@@ -47,6 +47,7 @@ export interface ClosureHistoryRow {
   businessDay?: string; openedAt: string; closedAt: string
   openedBy?: string; closedBy?: string; approvedBy?: string; approvalVerified: boolean
   storeKey?: string; deviceName?: string
+  openingFloatMinor?: number
   tillExpected: Record<string, number>; counted: Record<string, number>
   periodSalesTotalMinor: number; periodRefundsTotalMinor: number
   perpetualSalesTotalMinor: number; perpetualRefundsTotalMinor: number
@@ -67,6 +68,7 @@ export function toClosureHistoryRow(stored: StoredClosure): ClosureHistoryRow {
     approvalVerified: stored.approval_id !== null,
     ...(stored.store_key === null ? {} : { storeKey: stored.store_key }),
     ...(stored.device_name === null ? {} : { deviceName: stored.device_name }),
+    ...(stored.opening_float_minor === null ? {} : { openingFloatMinor: Number(stored.opening_float_minor) }),
     tillExpected: stored.till_expected, counted: stored.counted,
     periodSalesTotalMinor: stored.period_sales_total_minor, periodRefundsTotalMinor: stored.period_refunds_total_minor,
     perpetualSalesTotalMinor: stored.perpetual_sales_total_minor, perpetualRefundsTotalMinor: stored.perpetual_refunds_total_minor,

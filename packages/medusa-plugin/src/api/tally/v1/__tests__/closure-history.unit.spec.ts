@@ -59,7 +59,13 @@ describe('toClosureHistoryRow', () => {
     perpetual_sales_total_minor: 3000, perpetual_refunds_total_minor: 200, till_period_refunds_total_minor: null,
     unsynced_count: 2, unsynced_total_minor: 500, software_version: '1.0',
     order_ids: ['order_1'], movement_ids: ['movement_1'],
+    opening_float_minor: null,
   }
+
+  it('toClosureHistoryRow carries openingFloatMinor as a number and omits it when the session float is null', () => {
+    expect(toClosureHistoryRow({ ...stored, opening_float_minor: '250' }).openingFloatMinor).toBe(250)
+    expect(toClosureHistoryRow(stored)).not.toHaveProperty('openingFloatMinor')
+  })
 
   it('maps every stored field to its wire name, with approvalVerified true when an approval id is stored', () => {
     expect(toClosureHistoryRow(stored)).toStrictEqual({

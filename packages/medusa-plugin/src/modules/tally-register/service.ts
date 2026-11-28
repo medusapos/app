@@ -402,6 +402,7 @@ export default class TallyRegisterModuleService extends MedusaService({
       'till_period_refunds_total_minor', c.till_period_refunds_total_minor,
       'unsynced_count', c.unsynced_count, 'unsynced_total_minor', c.unsynced_total_minor, 'software_version', c.software_version,
       'order_ids', c.order_ids, 'movement_ids', c.movement_ids,
+      'opening_float_minor', s.counted_float_minor,
       'store_key', s.store_key, 'device_name', s.device_name, 'opened_by', s.opened_by) as closure
       from tally_register_closure c left join tally_register_session s on s.id = c.session_id
       where ${clauses.join(' and ')} order by c.number desc limit ?`, [...bindings, limit + 1])
