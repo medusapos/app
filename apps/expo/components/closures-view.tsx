@@ -20,7 +20,7 @@ import { openSessionOf } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerCollections } from '../lib/order-store';
 import type { RegisterContextValue } from '../lib/register-context';
-import { byCashier, closureCashierOptions, closureHistoryWindow, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, showsTodayClosures, type ClosureFilters } from '../lib/reports';
+import { byCashier, closureCashierOptions, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
 const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
@@ -57,7 +57,6 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const chosenRegister = closureFilters.registerId ?? boundRegisterId ?? registers[0]?.id ?? null;
   const ownRegister = !!boundRegisterId && chosenRegister === boundRegisterId;
   const showsToday = showsTodayClosures(range, today, ownRegister);
-  const historyWindow = closureHistoryWindow(range, today, ownRegister);
   const cashierNames = loadApprovers(defaultStorage(), session.baseUrl);
   const names = { ...cashierNames, ...Object.fromEntries(rows.flatMap((row) => row.closed_by
     && typeof row.breakdowns.closed_by_name === 'string' ? [[row.closed_by, row.breakdowns.closed_by_name]] : [])) };
@@ -71,7 +70,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     cashierName={openSession.openedBy ? names[openSession.openedBy] ?? openSession.openedBy : null}
     print={Platform.OS === 'web' && openSession.status === 'open' ? () => printXReport({ session: register.session!,
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, context: ctx }) : undefined} /> : null;
-  const showsEarlier = tab !== 'open' && !!chosenRegister && !!historyWindow;
+  const showsEarlier = tab !== 'open' && !!chosenRegister;
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
     closures: tab === 'open' || !showsToday ? [] : shownRows, earlier: showsEarlier ? earlierRows : [], local: closures });
@@ -112,11 +111,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           const closure = rows.find((row) => row.id === id);
           if (closure) setOpened({ closure, frozen: true });
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
-    {showsEarlier && chosenRegister && historyWindow ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx}
+    {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
-      localClosures={closures} onOpen={setOpened} from={historyWindow.from} to={historyWindow.to}
+      localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
-      heading={showsToday ? 'Earlier closures' : null} /> : null}
+      quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
     {opened ? <ClosureSheet currency={currency} onDone={() => setOpened(null)}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
       onPrint={Platform.OS === 'web' && opened.frozen

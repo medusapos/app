@@ -10,16 +10,19 @@ import { ClosureTable } from './closure-table';
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen,
+  hideIds, quietWhenEmpty,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
+  hideIds?: string[]; quietWhenEmpty?: boolean;
   from?: string; to?: string; cashierId?: string | null; heading?: string | null; onCashiers?: (ids: string[]) => void;
   /** Told how many rows are loaded, whenever they change (Closures' session count). */
   onCount?: (count: number) => void;
   /** Told the loaded rows whenever they change (Closures' stat cards). */
   onRows?: (rows: ClosureHistoryEntry[]) => void;
 }) {
-  const [rows, setRows] = useState<ClosureHistoryEntry[]>([]);
+  const [fetchedRows, setRows] = useState<ClosureHistoryEntry[]>([]);
+  const rows = hideIds ? fetchedRows.filter((row) => !hideIds.includes(row.closureId)) : fetchedRows;
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,10 +66,10 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     return () => { request.current++; };
   }, [session.baseUrl, session.token, registerId, today, from, to, cashierId]);
   useEffect(() => {
-    if (cashierId === null) onCashiers?.(closedByOf(rows));
+    if (cashierId === null) onCashiers?.(closedByOf(fetchedRows));
     onCount?.(rows.length);
     onRows?.(rows);
-  }, [rows]);
+  }, [fetchedRows, JSON.stringify(hideIds)]);
   const filtered = cashierId !== null;
   useEffect(() => {
     if (!onCashiers || !filtered || listedFor.current === inputs) return;
@@ -79,6 +82,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     return () => { listRequest.current++; };
   }, [inputs, filtered]);
 
+  if (quietWhenEmpty && !rows.length && !error && !more) return null;
   return <>
     {heading === null ? null : <Text testID="earlier-closures-heading" className="text-lg font-semibold text-foreground">{heading}</Text>}
     {loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
@@ -90,7 +94,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       {heading === null ? 'No closures in this period' : 'No earlier closures'}</Text> : null}
     {more ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
       className="min-h-11 items-center justify-center rounded-md px-4 border border-border"
-      onPress={() => void load(rows[rows.length - 1].number)}>
+      onPress={() => void load(fetchedRows[fetchedRows.length - 1].number)}>
       <Text className="text-foreground">{loading ? 'Loading…' : 'Load more'}</Text>
     </Pressable> : null}
     {error ? <>

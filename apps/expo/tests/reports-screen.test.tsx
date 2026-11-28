@@ -365,11 +365,11 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('closure-row-c2')).toBeTruthy();
     expect(screen.getByTestId('closures-cashier').textContent).toBe('Ben');
   });
-  it('Today reads the till\'s own closures and Yesterday the store list', async () => {
-    const yesterday = dayBefore(localDay(new Date()));
-    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ closures: [{ closureId: 'h7', number: 7,
+  it('Today reads the till\'s own closures and asks the store for today; Yesterday reads the store list', async () => {
+    const today = localDay(new Date()), yesterday = dayBefore(today);
+    const fetchMock = vi.fn<typeof fetch>(async (url) => new Response(JSON.stringify({ closures: String(url).includes(`to=${yesterday}`) ? [{ closureId: 'h7', number: 7,
       businessDay: yesterday, openedAt: new Date(Date.now() - 26 * 3600e3).toISOString(),
-      closedAt: new Date(Date.now() - 24 * 3600e3).toISOString(), periodSalesTotalMinor: 900 }], more: false })));
+      closedAt: new Date(Date.now() - 24 * 3600e3).toISOString(), periodSalesTotalMinor: 900 }] : [], more: false })));
     vi.stubGlobal('fetch', fetchMock);
     await registerCollections(store.orders).closures.insert(closure());
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -377,16 +377,18 @@ describe('ReportsScreen', () => {
     await openClosures();
     await screen.findByTestId('closure-row-c1');
     const storeCalls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/tally/v1/registers/'));
-    expect(storeCalls()).toEqual([]);
+    expect(storeCalls()).toHaveLength(1);
+    expect(storeCalls()[0]).toContain(`from=${today}`);
+    expect(storeCalls()[0]).toContain(`to=${today}`);
     fireEvent.click(screen.getByTestId('closures-period'));
     fireEvent.click(await screen.findByTestId('closures-period-yesterday'));
     await screen.findByTestId('earlier-closure-h7');
     expect(screen.queryByTestId('closures-table')).toBeNull();
     expect(screen.queryByTestId('closures-empty')).toBeNull();
     expect(screen.queryByTestId('earlier-closures-heading')).toBeNull();
-    expect(storeCalls()).toHaveLength(1);
-    expect(storeCalls()[0]).toContain(`from=${yesterday}`);
-    expect(storeCalls()[0]).toContain(`to=${yesterday}`);
+    expect(storeCalls()).toHaveLength(2);
+    expect(storeCalls()[1]).toContain(`from=${yesterday}`);
+    expect(storeCalls()[1]).toContain(`to=${yesterday}`);
   });
   it('the Closures header is the back arrow, then the store · register select; Export CSV ends the filter row', async () => {
     await registerCollections(store.orders).closures.insert(closure());
