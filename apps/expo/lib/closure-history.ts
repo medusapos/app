@@ -6,6 +6,7 @@ export const CLOSURE_HISTORY_PAGE = 20;
 export type ClosureHistoryEntry = {
   closureId: string; number: number; businessDay?: string; openedAt: string; closedAt: string; periodSalesTotalMinor: number;
   registerId?: string; closedBy?: string; counted?: Record<string, number>; tillExpected?: Record<string, number>;
+  openingFloatMinor?: number;
 };
 export class ClosureHistoryError extends Error {
   constructor(readonly code: 'unauthorized' | 'forbidden' | 'failed', message: string) { super(message); }
@@ -41,6 +42,7 @@ export async function fetchClosureHistory(session: Session, registerId: string, 
       throw new ClosureHistoryError('failed', "Couldn't load earlier closures.");
     const { closureId, number, businessDay, openedAt, closedAt, periodSalesTotalMinor } = row;
     const entry: ClosureHistoryEntry = { closureId, number, ...(businessDay === undefined ? {} : { businessDay }), openedAt, closedAt, periodSalesTotalMinor };
+    if (Number.isFinite(row.openingFloatMinor)) entry.openingFloatMinor = row.openingFloatMinor;
     for (const key of ['registerId', 'closedBy'] as const) {
       if (typeof row[key] === 'string') entry[key] = row[key];
     }
