@@ -129,7 +129,9 @@ test('a receipt sent to a long address stays inside the phone', async ({ page })
   await page.getByTestId('receipt-template-option-thermal-80mm').click();
   await expect(sent).toBeVisible();
   await page.getByTestId('paid-new-sale').click();
+  await expect(page.getByTestId('paid-footer')).toHaveCount(0);
   await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByTestId('cart-empty')).toBeVisible();
   await addE2E1(page);
   await startTender(page, 'cash');
   await tenderCash(page, 5);
