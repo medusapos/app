@@ -18,7 +18,7 @@ import {
 import { AccountButton } from '../components/account-button';
 import { customerSafeSale } from '../lib/customer-display';
 import { useCustomerDisplay } from '../lib/customer-display-context';
-import { FrameMenuButton, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
+import { FrameMenuButton, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
 import { CartAddMenu } from '../components/cart-add-menu';
 import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
@@ -406,8 +406,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // cart), or the user sheet, the way to the panel, while the session is open.
   const [panelOpen, setPanelOpen] = useState(false);
   const [userSheetOpen, setUserSheetOpen] = useState(false);
-  const displayName = session.name || session.email;
-  const initials = (session.name ? session.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') : session.email[0]).toUpperCase();
+  const { displayName, initials } = sessionAccount(session);
   // Every area's avatar opens this sheet (row 14a): opened from an area it, and its register panel, show over the
   // area whatever the sale's stage, and Switch register goes back to the sale before the picker.
   const [sheetFromArea, setSheetFromArea] = useState(false);
@@ -423,6 +422,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2 has one sheet (row 09c.5): while the session is open the header's register entries open the user sheet, as the
   // avatar does, and its drawer card drills into the panel; a last closure with no session still opens the panel.
   const openUserSheet = () => { setSheetFromArea(false); setUserSheetOpen(true); };
+  useFrameAccountOpenRequest(openUserSheet);
   const openRegister = () => { if (registerStatus === 'open') openUserSheet(); else setPanelOpen(true); };
   // v2's phone has no register row (row 17a): every state the wide header names shows in the phone header instead.
   const headerRegisterState = phone && sale.stage.kind !== 'tender' ? wideRegisterState(boundRegisterId, online, register) : null;

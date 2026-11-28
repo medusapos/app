@@ -65,7 +65,12 @@ export function frameStep(from: FrameAreaId, to: FrameAreaId): { method: 'push' 
 
 /** The Sale's account: the avatar's name and initials, and how to open the Sale's user sheet from an area. */
 export type FrameAccount = { displayName: string; initials: string; open: () => void };
+export function sessionAccount(session: { name?: string | null; email: string }) {
+  const initials = (session.name ? session.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') : session.email[0]).toUpperCase();
+  return { displayName: session.name || session.email, initials };
+}
 type FrameState = {
+  openRequest?: { current: boolean };
   openMenu?: () => void; setBadge: (id: FrameAreaId, count: number) => void;
   account: FrameAccount | null; setAccount: (account: FrameAccount | null) => void;
 };
@@ -96,12 +101,16 @@ export function useFrameAccountPublisher(account: FrameAccount | null) {
   useEffect(() => () => setAccount(null), [setAccount]);
 }
 
-/** The Sale's account, or null with no Sale under the area, off the frame or signed out. */
+export function useFrameAccountOpenRequest(onRequest: () => void) {
+  const { openRequest } = useContext(FrameContext);
+  useEffect(() => { if (openRequest?.current) { openRequest.current = false; onRequest(); } }, [openRequest, onRequest]);
+}
+/** The published Sale account or the session fallback; null off the frame or signed out. */
 export function useFrameAccount(): FrameAccount | null {
   return useContext(FrameContext).account;
 }
 
-/** An area's account avatar, opening the Sale's user sheet; nothing when there is no Sale under the area. */
+/** An area's account avatar, opening the Sale's user sheet when an account is available. */
 export function AreaAccountButton() {
   const account = useFrameAccount();
   if (!account) return null;
@@ -125,7 +134,7 @@ function VersionLine({ testID, className }: { testID: string; className: string 
   </Text>;
 }
 
-export function AppFrame({ signedIn, children }: { signedIn: boolean; children: ReactNode }) {
+export function AppFrame({ signedIn, fallbackAccount, children }: { signedIn: boolean; fallbackAccount?: ReturnType<typeof sessionAccount> | null; children: ReactNode }) {
   const pathname = usePathname();
   const { width, height } = useWindowDimensions();
   const wide = width >= WIDE_MIN_WIDTH && height >= WIDE_MIN_HEIGHT;
@@ -138,8 +147,10 @@ export function AppFrame({ signedIn, children }: { signedIn: boolean; children: 
     setBadges((prev) => (prev[id] ?? 0) === count ? prev : { ...prev, [id]: count }), []);
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const [account, setAccount] = useState<FrameAccount | null>(null);
+  const openRequest = useRef(false);
   const state = useMemo(() => ({ setBadge, openMenu: active && !wide ? openMenu : undefined,
-    account: signedIn ? account : null, setAccount }), [setBadge, openMenu, active, wide, signedIn, account]);
+    account: signedIn ? account ?? (fallbackAccount ? { ...fallbackAccount, open: () => { openRequest.current = true; router.dismissTo('/'); } } : null) : null,
+    setAccount, openRequest }), [setBadge, openMenu, active, wide, signedIn, account, fallbackAccount]);
   const items: ShellNavItem[] = FRAME_AREAS.map(({ id, label, Icon, ...area }) => ({
     id, label, icon: <Icon size={24} />, badge: badges[id] || undefined, group: 'group' in area ? area.group : 'top',
   }));

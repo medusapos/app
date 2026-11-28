@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
-import { AppFrame, AreaAccountButton, FrameMenuButton, frameStep, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
+import { AppFrame, AreaAccountButton, FrameMenuButton, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
 import { version as appVersion } from '../package.json';
 import { setWindowWidth } from './window-width';
 
@@ -181,6 +181,59 @@ describe('AppFrame on a phone', () => {
 });
 
 describe('the account channel (row 14a)', () => {
+  const fallbackAccount = { displayName: 'Dana Cole', initials: 'DC' };
+
+  it("with no Sale under the area, the frame draws the signed-in user's avatar, which goes to the Sale", () => {
+    vi.mocked(usePathname).mockReturnValue('/orders');
+    render(<AppFrame signedIn fallbackAccount={fallbackAccount}><AreaAccountButton /></AppFrame>);
+    const button = screen.getByRole('button', { name: 'Account: Dana Cole' });
+    expect(within(button).getByTestId('area-user-menu-avatar').textContent).toBe('DC');
+    fireEvent.click(button);
+    expect(router.dismissTo).toHaveBeenCalledOnce();
+    expect(router.dismissTo).toHaveBeenCalledWith('/');
+  });
+
+  it('after the fallback avatar is pressed, the Sale opens its user sheet once', () => {
+    vi.mocked(usePathname).mockReturnValue('/orders');
+    const openSheet = vi.fn();
+    function Sale() {
+      useFrameAccountOpenRequest(openSheet);
+      return null;
+    }
+    const frame = (showSale: boolean) => <AppFrame signedIn fallbackAccount={fallbackAccount}>
+      {showSale ? <Sale /> : <AreaAccountButton />}
+    </AppFrame>;
+    const { rerender } = render(frame(true));
+    expect(openSheet).not.toHaveBeenCalled();
+    rerender(frame(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Account: Dana Cole' }));
+    rerender(frame(true));
+    expect(openSheet).toHaveBeenCalledOnce();
+    rerender(frame(false));
+    rerender(frame(true));
+    expect(openSheet).toHaveBeenCalledOnce();
+  });
+
+  it('a published account wins over the fallback', () => {
+    vi.mocked(usePathname).mockReturnValue('/orders');
+    const open = vi.fn();
+    render(<AppFrame signedIn fallbackAccount={{ displayName: 'Ana', initials: 'A' }}><Publisher open={open} /><AreaAccountButton /></AppFrame>);
+    fireEvent.click(screen.getByRole('button', { name: 'Account: Dana Cole' }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(router.dismissTo).not.toHaveBeenCalled();
+  });
+
+  it('signed out, the fallback draws nothing', () => {
+    vi.mocked(usePathname).mockReturnValue('/orders');
+    render(<AppFrame signedIn={false} fallbackAccount={fallbackAccount}><AreaAccountButton /></AppFrame>);
+    expect(screen.queryByTestId('area-user-menu')).toBeNull();
+  });
+
+  it("sessionAccount keeps the Sale's name and initials rule", () => {
+    expect(sessionAccount({ name: 'Dana Cole', email: 'd@x.test' })).toEqual(fallbackAccount);
+    expect(sessionAccount({ name: '', email: 'ana@store.test' })).toEqual({ displayName: 'ana@store.test', initials: 'A' });
+  });
+
   function Publisher({ open }: { open: () => void }) {
     useFrameAccountPublisher({ displayName: 'Dana Cole', initials: 'DC', open });
     return null;

@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { PortalHost } from '@tallyui/primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable } from 'uniwind';
-import { AppFrame } from '../components/app-frame';
+import { AppFrame, sessionAccount } from '../components/app-frame';
 import { AppScale } from '../components/app-scale';
 import { useHeaderTitleStyle } from '../components/app-text';
 import { ClearLocalDataGate } from '../components/clear-local-data';
@@ -37,7 +37,7 @@ function GatedApp() {
   const headerTitleStyle = useHeaderTitleStyle();
   return (
     <LiveTabGate scope={session?.baseUrl}>
-      <DeviceScannerProvider><StorageHealth backendUrl={session?.baseUrl}><OutboxProvider><CustomerDisplayProvider><AppFrame signedIn={session !== null}><Stack
+      <DeviceScannerProvider><StorageHealth backendUrl={session?.baseUrl}><OutboxProvider><CustomerDisplayProvider><AppFrame signedIn={session !== null} fallbackAccount={session ? sessionAccount(session) : null}><Stack
         screenLayout={({ children, options, navigation }) => <SafeAreaView style={{ flex: 1 }}
           edges={options.headerShown === false ? ['top', 'left', 'right'] : ['left', 'right']}>
           <OutboxStrip header={options.headerShown === false ? undefined : navigation}>{children}</OutboxStrip>

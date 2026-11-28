@@ -68,6 +68,7 @@ export interface StoredClosure {
   unsynced_count: number; unsynced_total_minor: number; software_version: string
   order_ids: string[]; movement_ids: string[]
   store_key: string | null; device_name: string | null; opened_by: string | null
+  opening_float_minor: number | string | null
 }
 
 export type RegisterCounters = {
