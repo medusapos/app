@@ -93,13 +93,6 @@ export function closureScopeFor(input: { today: string; boundRegisterId: string 
 /** Reports > Closures filters; `registerId: null` is this till's register. */
 export type ClosureFilters = { preset: DatePreset | 'custom'; range: DayRange; registerId: string | null; cashierId: string | null };
 
-/** The days the store's closure list covers: the bound register's today comes from the till's own table instead. */
-export function closureHistoryWindow(range: DayRange, today: string, ownRegister: boolean): { from: string; to: string } | null {
-  const yesterday = dayBefore(today);
-  const to = ownRegister && yesterday < range.to ? yesterday : range.to;
-  return range.from > to ? null : { from: range.from, to };
-}
-
 export function showsTodayClosures(range: DayRange, today: string, ownRegister: boolean): boolean {
   return ownRegister && range.from <= today && today <= range.to;
 }

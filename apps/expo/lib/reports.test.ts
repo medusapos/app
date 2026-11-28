@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
-import { byCashier, closureCashierOptions, closureDayLabel, closureDays, closureHistoryWindow, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
+import { byCashier, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -341,13 +341,6 @@ describe('csv', () => {
 });
 
 describe('closure filters', () => {
-  it('closureHistoryWindow clips the own register to yesterday and keeps another register\'s days', () => {
-    expect(closureHistoryWindow({ from: '2026-11-03', to: '2026-11-10' }, today, true)).toEqual({ from: '2026-11-03', to: '2026-11-09' });
-    expect(closureHistoryWindow({ from: '2026-11-03', to: '2026-11-08' }, today, true)).toEqual({ from: '2026-11-03', to: '2026-11-08' });
-    expect(closureHistoryWindow({ from: '2026-11-03', to: '2026-11-10' }, today, false)).toEqual({ from: '2026-11-03', to: '2026-11-10' });
-    expect(closureHistoryWindow({ from: today, to: today }, today, true)).toBeNull();
-    expect(closureHistoryWindow({ from: today, to: today }, today, false)).toEqual({ from: today, to: today });
-  });
   it('showsTodayClosures only for the own register when the range holds today', () => {
     expect(showsTodayClosures({ from: today, to: today }, today, true)).toBe(true);
     expect(showsTodayClosures({ from: '2026-11-03', to: '2026-11-10' }, today, true)).toBe(true);

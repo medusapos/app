@@ -61,7 +61,7 @@ beforeEach(async () => {
     setItem: (key: string, value: string) => { data.set(key, value); },
     removeItem: (key: string) => { data.delete(key); },
   });
-  // Earlier closures read the store's list; Today never asks for it, and any ask finds nothing.
+  // By default the store has no closures in the chosen period.
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ closures: [], more: false }))));
   saveCachedSettings(localStorage, baseUrl, {
     storeName: 'Test shop', currency: 'EUR', location: { id: 'loc', name: 'Main', countryCode: 'IE' },
@@ -113,6 +113,36 @@ const value = (id: string) => screen.getByTestId(`closures-stat-${id}-value`);
 const detail = (id: string) => screen.getByTestId(`closures-stat-${id}-detail`).textContent;
 
 describe('Closures stat cards', () => {
+  it('Today lists another till\'s closure from the store once and not the till\'s own twice', async () => {
+    const own = closure({ server_closure_id: 'srv-c1' });
+    const today = own.business_day;
+    const closures = [{ closureId: 'srv-c1', number: 1 }, { closureId: 'c2', number: 2 }, { closureId: 'o9', number: 9 }]
+      .map((row) => ({ ...row, businessDay: today, openedAt: own.opened_at, closedAt: own.closed_at, periodSalesTotalMinor: 1000 }));
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ closures, more: false })));
+    vi.stubGlobal('fetch', fetchMock);
+    await registerCollections(store.orders).closures.insert(own);
+    await registerCollections(store.orders).closures.insert(closure({ id: 'c2', session_id: 'session-2', number: 2 }));
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    await screen.findByTestId('closure-row-c2');
+    await screen.findByTestId('earlier-closure-o9');
+    expect(screen.queryByTestId('earlier-closure-srv-c1')).toBeNull();
+    expect(screen.queryByTestId('earlier-closure-c2')).toBeNull();
+    expect(screen.getByTestId('earlier-closures-heading').textContent).toBe('Other tills today');
+    expect(value('sessions').textContent).toBe('4');
+    const url = fetchMock.mock.calls.map(([url]) => String(url)).find((url) => url.includes('/registers/register-1/closures?'));
+    expect(url).toContain(`from=${today}`);
+    expect(url).toContain(`to=${today}`);
+  });
+
+  it('Today with nothing on the store shows no store section', async () => {
+    await registerCollections(store.orders).closures.insert(shortClosure());
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    await waitFor(() => expect(value('sessions').textContent).toBe('2'));
+    for (const id of ['heading', 'empty', 'loading']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
+  });
+
   it('on a tablet, All sums the open session and today\'s closure between the filters and the tabs', async () => {
     await registerCollections(store.orders).closures.insert(shortClosure());
     await mountClosures();

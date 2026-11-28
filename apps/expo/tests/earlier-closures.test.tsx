@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { formatClosureDate, type Closure } from '@tallyui/pos';
 import { EarlierClosures } from '../components/earlier-closures';
@@ -58,6 +58,33 @@ it('shows an empty state', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [], more: false }));
   mount();
   expect((await screen.findByTestId('earlier-closures-empty')).textContent).toBe('No earlier closures');
+});
+
+it('hideIds leaves those rows out of the table and onRows but Load more pages from the last fetched row', async () => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first, second], more: true }))
+    .mockResolvedValueOnce(response({ closures: [third], more: false }));
+  const onRows = vi.fn(), onCount = vi.fn();
+  render(<EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx} registerName="Register 1"
+    cashierNames={{}} hideIds={[second.closureId]} onRows={onRows} onCount={onCount} />);
+  await screen.findByTestId('earlier-closure-c12');
+  expect(rowIds()).toEqual(['earlier-closure-c12']);
+  expect(onRows).toHaveBeenLastCalledWith([first]);
+  expect(onCount).toHaveBeenLastCalledWith(1);
+  fireEvent.click(screen.getByTestId('earlier-closures-more'));
+  await screen.findByTestId('earlier-closure-c10');
+  expect(fetchImpl.mock.calls[1][0]).toContain(`before=${second.number}`);
+});
+
+it('quietWhenEmpty renders nothing for an empty list but still shows an error', async () => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [], more: false })).mockResolvedValueOnce(response({}, 500));
+  const quiet = <EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx}
+    registerName="Register 1" cashierNames={{}} quietWhenEmpty />;
+  await act(async () => { render(quiet); });
+  for (const id of ['heading', 'empty', 'loading']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
+  cleanup();
+  render(quiet);
+  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe("Couldn't load earlier closures.");
+  expect(screen.getByTestId('earlier-closures-retry').textContent).toBe('Retry');
 });
 
 it('a failed load says why and Retry loads again', async () => {
