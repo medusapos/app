@@ -53,7 +53,7 @@ describe('EmailReceipt', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('sends the trimmed address once, closes on success and confirms under the button', async () => {
+  it('sends the trimmed address once, closes on success and reports the address', async () => {
     let resolve!: () => void;
     send.mockReturnValueOnce(new Promise<void>((done) => { resolve = done; }));
     render(<Harness {...props} />, { wrapper: Host });

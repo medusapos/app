@@ -1732,6 +1732,71 @@ describe('ProductsScreen network offline header', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('wide: Connection restored is hidden while the tender is open and shows back in the cart within its 3 s', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
+      status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    vi.useFakeTimers();
+    try {
+      goNetwork(false);
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(toast()?.textContent).toContain('Device went offline');
+      await checkout();
+      expect(screen.getByRole('button', { name: 'Complete sale' })).toBeTruthy();
+      goNetwork(true);
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(screen.queryByTestId('connection-restored-toast')).toBeNull();
+      act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+      expect(screen.getByTestId('connection-restored-toast').textContent).toBe('Connection restored');
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(screen.queryByTestId('connection-restored-toast')).toBeNull();
+      cleanup();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('wide: a recovery whose 3 s pass inside the tender shows nothing back in the cart', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
+      status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    vi.useFakeTimers();
+    try {
+      goNetwork(false);
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(toast()?.textContent).toContain('Device went offline');
+      await checkout();
+      expect(screen.getByRole('button', { name: 'Complete sale' })).toBeTruthy();
+      goNetwork(true);
+      act(() => { vi.advanceTimersByTime(8_000); });
+      act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+      expect(screen.getByTestId('cart-checkout')).toBeTruthy();
+      expect(screen.queryByTestId('connection-restored-toast')).toBeNull();
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(screen.queryByTestId('connection-restored-toast')).toBeNull();
+      cleanup();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('phone: Connection restored is hidden over the Cart view and shows over Products', async () => {
+    setWindowWidth(390, 844);
+    await mount();
+    vi.useFakeTimers();
+    try {
+      goNetwork(false);
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(toast()?.textContent).toContain('Device went offline');
+      goNetwork(true);
+      fireEvent.click(screen.getByTestId('phone-tab-cart'));
+      expect(screen.getByTestId('phone-tab-cart').getAttribute('aria-selected')).toBe('true');
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(screen.queryByTestId('connection-restored-toast')).toBeNull();
+      fireEvent.click(screen.getByTestId('phone-tab-products'));
+      expect(screen.getByTestId('connection-restored-toast').textContent).toBe('Connection restored');
+      cleanup();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('phone: the offline toast shows over Products only, not over the Cart view', async () => {
     setWindowWidth(390, 844);
     await mount();
