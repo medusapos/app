@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Customer } from '@tallyui/core';
 import { CustomersTable } from '../components/customers-table';
+import { DEFAULT_CUSTOMER_COLUMNS } from '../lib/customer-columns';
+import { formatDate } from '../lib/format-date';
 
 const ada: Customer = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
 const grace: Customer = { id: 'grace', name: 'Grace Hopper' };
@@ -73,7 +75,7 @@ describe('CustomersTable', () => {
   });
 
   it('opens in the given order when the Last name column is hidden', () => {
-    render(<CustomersTable customers={unsorted} columns={{ avatar: true, firstName: true, lastName: false, email: true }} />);
+    render(<CustomersTable customers={unsorted} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, lastName: false }} />);
     expect(rowOrder()).toEqual(['mia', 'ben', 'zoe', 'cal']);
     expect(ariaSort('firstName')).toBe('none');
     expect(ariaSort('email')).toBe('none');
@@ -127,7 +129,7 @@ describe('CustomersTable', () => {
   it('shows the given order again when the sorted column is hidden', () => {
     const { rerender } = render(<CustomersTable customers={unsorted} />);
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
-    rerender(<CustomersTable customers={unsorted} columns={{ avatar: true, firstName: true, lastName: false, email: true }} />);
+    rerender(<CustomersTable customers={unsorted} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, lastName: false }} />);
     expect(rowOrder()).toEqual(['mia', 'ben', 'zoe', 'cal']);
     expect(screen.queryByTestId('customers-sort-lastName')).toBeNull();
   });
@@ -135,5 +137,38 @@ describe('CustomersTable', () => {
   it('renders nothing for no customers', () => {
     render(<CustomersTable customers={[]} />);
     expect(screen.queryByTestId('customers-table')).toBeNull();
+  });
+});
+
+describe('Date created column', () => {
+  const customers = [
+    { ...mia, createdAt: '2026-03-01T09:00:00.000Z' },
+    { ...ben, createdAt: '2025-12-24T18:30:00.000Z' },
+    { ...zoe, createdAt: '2026-11-02T07:15:00.000Z' },
+    cal,
+  ];
+  const columns = { ...DEFAULT_CUSTOMER_COLUMNS, createdAt: true };
+
+  it('is hidden by default', () => {
+    render(<CustomersTable customers={customers} />);
+    expect(screen.getByTestId('customers-table').textContent).not.toContain('Date created');
+    expect(screen.queryByTestId('customers-sort-createdAt')).toBeNull();
+  });
+
+  it('shows Date created after Email when the column is on, formatted as the order sheet formats dates', () => {
+    render(<CustomersTable customers={customers} columns={columns} />);
+    expect(screen.getByTestId('customers-table').textContent).toMatch(/Email.*Date created/);
+    expect(screen.getByTestId('customer-cell-mia-created').textContent).toBe(formatDate('2026-03-01T09:00:00.000Z'));
+    expect(screen.getByTestId('customer-cell-cal-created').textContent).toBe('');
+  });
+
+  it('sorts by Date created oldest first, then newest first, with no date last both ways', () => {
+    render(<CustomersTable customers={customers} columns={columns} />);
+    fireEvent.click(sortHeader('createdAt'));
+    expect(rowOrder()).toEqual(['ben', 'mia', 'zoe', 'cal']);
+    expect(ariaSort('createdAt')).toBe('ascending');
+    fireEvent.click(sortHeader('createdAt'));
+    expect(rowOrder()).toEqual(['zoe', 'mia', 'ben', 'cal']);
+    expect(ariaSort('createdAt')).toBe('descending');
   });
 });
