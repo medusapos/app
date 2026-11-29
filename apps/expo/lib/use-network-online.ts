@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 
-// Native has no NetInfo dependency, so there the product pull's state alone decides; only the web listens.
+// This is the web implementation; on iOS/Android Metro uses use-network-online.native.ts (NetInfo).
 const web = () => typeof window !== 'undefined' && typeof window.addEventListener === 'function'
   && typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean';
 
-/** The browser's network state: `navigator.onLine`, then its `online`/`offline` events. Always true on native. */
+/** The browser's network state: `navigator.onLine`, then its `online`/`offline` events. */
 export function useNetworkOnline(): boolean {
   const [online, setOnline] = useState(() => web() ? navigator.onLine : true);
   useEffect(() => {
