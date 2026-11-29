@@ -7,6 +7,7 @@ See `docs/v2-parity/AUDIT.md` (2026-11-10) for the gap map against WCPOS 2.0.0. 
 Read on 2026-10-07:
 - **The app:** medusapos `main` at `88af56c`, `@tallyui/*` 3.8.0 (pinned in `apps/expo/package.json`), plugin 0.2.2 (`packages/medusa-plugin`). `apps/desktop` is a stub (its build script is a TODO); the MVP is web only (`docs/A-TRACK.md`).
 - **WCPOS:** the WCPOS wiki (`~/Projects/wiki`), i.e. the shipped 1.10 line plus the merged but unreleased 2.0 features.
+- **Refreshed 2026-11-29:** the three Orders and refunds rows, against `main` at `bdb1c12a` (`@tallyui/*` 5.12.0, plugin 0.3.0, `PLUGIN_CONTRACT` 9). The other rows are still as read on 2026-10-07; `docs/v2-parity/AUDIT.md` and `docs/v2-parity/DEMO-PARITY.md` are the current ratings.
 
 Quoted test names are Playwright tests in `e2e/` (repo root); each row names its file.
 
@@ -92,9 +93,9 @@ Quoted test names are Playwright tests in `e2e/` (repo root); each row names its
 
 | Feature | WCPOS tier (source) | Status | Evidence / what is left | Owner of the rest |
 |---|---|---|---|---|
-| Order history from the store | Pro (MS) | Partial | `apps/expo/app/orders.tsx` shows `OrdersList` of this till's outbox only. Waiting: TallyUI G7 b3, the `/tally/v1/orders` route spec (issue number to confirm) | TallyUI, then plugin + app |
-| Refunds | Pro (CR, PRO) | Missing | No refund command in plugin 0.2.2; TallyUI 3.8.0 has "no refund model yet" (`use-register-session.ts`). Waiting: TallyUI G7 b3 (issue number to confirm). Medusa's way: its own returns and refund workflows on the order | TallyUI, then plugin + app |
-| Coupons in the cart | 2.0 (CMP, PRO) | Missing | Waiting: TallyUI#500 / #501 (ADR-077; d1, d3a merged; d2 in TallyUI PR #513; d3/d4 in flight). The plugin then needs a mapping: `createOrderWorkflow`'s promotion refresh drops adjustments without an applied promotion code (`workflows/tally-order-create/plan.ts`) | TallyUI, then plugin |
+| Order history from the store | Pro (MS) | Has | `apps/expo/app/orders.tsx`: v2's table of the store's orders through TU connector-medusa `listOrders` and the plugin's `GET /tally/v1/orders` (#520, #556), under this till's unsent sales, with search, filter pills, a Billing Address column and day headers (#598); a row opens TU `OrderDetail` with Receipt reprint (#395) and Re-open (#624, #626). `e2e/orders-table.spec.ts` "each row shows its Medusa order's billing address, under one Today header" | — |
+| Refunds | Pro (CR, PRO) | Partial | Medusa's way: the plugin's `order.refund` v1 makes one Medusa return plus one payment refund on the order (ADR 0026, #540). Refund in the Orders sheet of this till's synced sales: TU `RefundModal` (Refund Qty per line, Restock, Shipping, Adjustment, Reason, destination cash or the sale's own method) through TU `submitOrderRefund` (#559, #636); a cash refund comes off expected cash; Reports has a Refunds card (#609). `e2e/refund.spec.ts` "Two refunds on a cash sale: one unit, then the last unit, restocking each; no third refund", "A card sale offers Refund to Card (label only)". Not yet: a refund on an order another till or the web took (the sheet is read-only, the plugin answers `not_till_order`); a card refund is recorded against the card's label only, as card is `external` | app, plugin |
+| Coupons in the cart | 2.0 (CMP, PRO) | Has | Medusa promotion codes, priced and applied by the store (ADR 0025; plugin #302, app #303), entered in the "Coupon code" field under Subtotal, the "+" menu's Add Coupon (#420) or the Add Discount sheet's Coupon tab, which also lists the till's usable codes from `GET /tally/v1/promotions` (contract 8; #679, #680). `e2e/coupons.spec.ts` "a €1.00 coupon typed in lower case prices the cart at €3.75, and Medusa writes the same order with the promotion's adjustment", "a listed coupon applies from the Add Discount Coupon tab" | — |
 
 ## Registers, cash and reports
 
@@ -154,7 +155,7 @@ The next item is the first row here that is not done. Rows marked TallyUI start 
 1. Register v2 store side and the till side: #174 item 1, PR #243 (TallyUI 3.8.0). Done.
 2. The superseded refusal follows the losing session's own open: PR #245. Done.
 3. The app-local gaps above, in their order.
-4. Coupons: waiting on TallyUI#500 / #501 (d2 in TallyUI PR #513), then the plugin's promotion mapping.
-5. Order history from the store: waiting on TallyUI G7 b3, `/tally/v1/orders` (issue number to confirm).
-6. Refunds: waiting on TallyUI G7 b3 (issue number to confirm); they start from an order.
+4. Coupons: done (ADR 0025; #302, #303, #420; the store's coupon list #679, #680).
+5. Order history from the store: done (`GET /tally/v1/orders`, #520, #556).
+6. Refunds: done for this till's own sales (ADR 0026; #540, #559, #636); a refund on an order another till or the web took is still open (row above).
 7. Everything else, in table order.
