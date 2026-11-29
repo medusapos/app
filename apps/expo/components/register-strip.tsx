@@ -1,15 +1,13 @@
 import { Fragment, useState, type JSX, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
-import { Path } from 'react-native-svg';
-import { createSvgIcon, IconButton } from '@tallyui/components';
+import { ChevronRightIcon, IconButton } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import type { RegisterContextValue } from '../lib/register-context';
 import { registerStripEquation } from '../lib/register-strip';
 import { closureVarianceMinor, varianceLabel } from '../lib/reports';
 import { RegisterPanelSheet } from './register';
 
-const ChevronRightIcon = createSvgIcon('ChevronRightIcon', () => <Path d="m9 18 6-6-6-6" />);
 
 /** The strip's Register and Last closure lines: a button to the register panel when it has one, else plain. */
 function LeftBlock({ onPress, children }: { onPress?: () => void; children: ReactNode }) {
