@@ -1638,6 +1638,25 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
     expect(button('Print receipt')).toBeTruthy();
   });
 
+  it('at 390 wide Escape does not open the cancel view while the sale saves; the save then shows the receipt', async () => {
+    setWindowWidth(390, 844);
+    let save!: () => void;
+    const record = vi.fn(() => new Promise<void>((resolve) => { save = resolve; }));
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), record });
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
+    await payByCard();
+    await act(async () => { fireEvent.click(button('Complete sale')); });
+    expect(record).toHaveBeenCalledTimes(1);
+    escape();
+    expect(screen.queryByTestId('tender-cancel-view')).toBeNull();
+    expect(button('Complete sale')).toBeTruthy();
+    expect(screen.queryByText('This sale is being saved. Retry to finish it.')).toBeNull();
+    await act(async () => { save(); });
+    expect(button('Print receipt')).toBeTruthy();
+  });
+
   // On the phone every Checkout is pressed in the cart view, so the cart is already open; a window narrowed to a
   // phone during a wide tender is the one way in with Products the open view, and Escape still lands on the cart.
   it('Escape from a tender started wide and narrowed to 390 lands on the cart, not Products', async () => {
