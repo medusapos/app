@@ -102,6 +102,9 @@ const STATE_LABEL: Record<SyncState, string> = {
 // Merchant-facing name of @medusapos/medusa-plugin (#129).
 const PLUGIN_NAME = 'the Medusa POS plugin';
 
+// TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
+const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
+
 // ADR 0009: phone mode below 600 px.
 const PHONE_BREAKPOINT = 600;
 // ADR 0009: from 600 px, products and cart stack in a column below 900 px and sit in a row from 900 px.
@@ -495,8 +498,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {/* v2's chip drops its search list in place, Guest first; a new customer stays under the "+" menu. */}
       {connector.searchCustomers && <CustomerDropdown testID="customer-chip" className="min-w-0 shrink"
         selected={sale.order.customer ?? null} online={online}
-        // connector-medusa 4.1.0 cannot page (searchCustomers only), so a later page is empty and the list never repeats page 1.
-        search={(q, page) => page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(syncContext, q)}
+        search={(q, page) => connector.searchCustomersPage
+          ? connector.searchCustomersPage(syncContext, q, { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
+          // A connector without searchCustomersPage can only search the first page.
+          : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(syncContext, q)}
+        {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(syncContext, '',
+          { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
         onSelect={(c) => { if (sale.stage.kind !== 'cart') return; sale.setCustomer(c ? { id: c.id, name: c.name, ...(c.email ? { email: c.email } : {}) } : null); }}
         onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); }}
         onEditAddress={sale.order.customer && online && connector.getCustomer && connector.updateCustomer
