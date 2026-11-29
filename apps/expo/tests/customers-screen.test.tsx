@@ -5,14 +5,15 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { PortalHost } from '@tallyui/primitives';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConnectorUnauthorizedError, CustomerServiceError, type Customer } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage } from '@tallyui/core';
 import type { Session } from '../lib/session';
-import CustomersScreen, { NETWORK_ERROR_TEXT, NO_MATCH_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
+import CustomersScreen, { LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { setWindowWidth } from './window-width';
 
-const { searchCustomers, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
+const { searchCustomers, searchCustomersPage, paging, updateCustomer, createCustomer, sessionState } = vi.hoisted(() => ({
+  searchCustomersPage: vi.fn(), paging: { enabled: false },
   searchCustomers: vi.fn(), updateCustomer: vi.fn(), createCustomer: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
 }));
@@ -31,7 +32,8 @@ function AccountPublisher({ open }: { open: () => void }) {
   return null;
 }
 vi.mock('../lib/pos-connector', () => ({
-  createPosConnector: () => ({ id: 'medusa', searchCustomers, updateCustomer, createCustomer }),
+  createPosConnector: () => ({ id: 'medusa', searchCustomers, updateCustomer, createCustomer,
+    ...(paging.enabled ? { searchCustomersPage } : {}) }),
   authHeaders: () => ({ Authorization: 'Bearer t' }),
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
@@ -234,6 +236,140 @@ describe('CustomersScreen', () => {
     await act(async () => { resolveFirst([ada]); });
     expect(screen.queryByTestId('customer-row-ada')).toBeNull();
     expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-grace')]);
+  });
+});
+
+describe('with searchCustomersPage', () => {
+  const grace = { id: 'grace', name: 'Grace Hopper' };
+  const firstPage = { customers: [ada, grace], total: 120 };
+  const count = () => screen.getByTestId('customers-count').textContent;
+  const loadMore = () => act(async () => { fireEvent.click(screen.getByTestId('customers-load-more')); });
+
+  beforeEach(() => {
+    paging.enabled = true;
+    searchCustomersPage.mockReset().mockResolvedValue(firstPage);
+  });
+  afterEach(() => { paging.enabled = false; });
+
+  it('loads the first page on open with the store count', async () => {
+    render(<CustomersScreen />);
+    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: 50, page: 1 });
+    expect(searchCustomers).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada'), screen.getByTestId('customer-row-grace')]);
+    expect(count()).toBe('Showing 2 of 120');
+  });
+
+  it('shows the empty store message without paging controls', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [], total: 0 });
+    render(<CustomersScreen />);
+    await debounce();
+    expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('customers-count')).toBeNull();
+    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+    typeQuery('nobody');
+    await debounce();
+    expect(screen.getByText(NO_MATCH_TEXT('nobody'))).toBeTruthy();
+  });
+
+  it('replaces rows for a trimmed query and appends only new IDs on each page', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    const matches = ['ann', 'anna', 'anne', 'annie'].map((id) => ({ id, name: id }));
+    searchCustomersPage.mockResolvedValueOnce({ customers: matches.slice(0, 2), total: 120 });
+    typeQuery(' ann ');
+    expect(screen.getByText(SEARCHING_TEXT)).toBeTruthy();
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'ann', { limit: 50, page: 1 });
+    expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+    expect(screen.queryByTestId('customer-row-grace')).toBeNull();
+    expect(count()).toBe('Showing 2 of 120');
+    let resolvePage!: (page: CustomerPage) => void;
+    searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { resolvePage = resolve; }));
+    await loadMore();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'ann', { limit: 50, page: 2 });
+    expect(screen.getByTestId('customers-load-more').getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { resolvePage({ customers: matches.slice(1), total: 120 }); });
+    expect(screen.getAllByTestId(/^customer-row-/)).toEqual(matches.map(({ id }) => screen.getByTestId(`customer-row-${id}`)));
+    expect(count()).toBe('Showing 4 of 120');
+  });
+
+  it('discards an older answer after a typed query resolves', async () => {
+    let resolveOpen!: (page: CustomerPage) => void;
+    searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { resolveOpen = resolve; }))
+      .mockResolvedValueOnce({ customers: [grace], total: 1 });
+    render(<CustomersScreen />);
+    await debounce();
+    typeQuery('grace');
+    await debounce();
+    await act(async () => { resolveOpen(firstPage); });
+    expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+    expect(screen.getByTestId('customer-row-grace')).toBeTruthy();
+    expect(count()).toBe('Showing 1 of 1');
+    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+  });
+
+  it('discards an in-flight Load more answer when the query changes', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    let resolveMore!: (page: CustomerPage) => void;
+    searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { resolveMore = resolve; }))
+      .mockResolvedValueOnce({ customers: [grace], total: 1 });
+    await loadMore();
+    typeQuery('grace');
+    await debounce();
+    await act(async () => { resolveMore({ customers: [ada], total: 120 }); });
+    expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+    expect(count()).toBe('Showing 1 of 1');
+  });
+
+  it('keeps the rows and retries the same page after a network failure', async () => {
+    searchCustomersPage.mockResolvedValueOnce({ customers: [ada], total: 2 })
+      .mockRejectedValueOnce(new CustomerServiceError('network', 'offline'))
+      .mockResolvedValueOnce({ customers: [grace], total: 2 });
+    render(<CustomersScreen />);
+    await debounce();
+    await loadMore();
+    expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    expect(count()).toBe('Showing 1 of 2');
+    await loadMore();
+    for (const call of [2, 3]) expect(searchCustomersPage).toHaveBeenNthCalledWith(call, context, '', { limit: 50, page: 2 });
+    expect(screen.getByTestId('customer-row-grace')).toBeTruthy();
+    expect(count()).toBe('Showing 2 of 2');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+  });
+
+  it('reports an unauthorized answer on open', async () => {
+    searchCustomersPage.mockRejectedValue(new ConnectorUnauthorizedError('expired', 401));
+    render(<CustomersScreen />);
+    await debounce();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('shows rows without paging controls when the store omits its count', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [ada] });
+    render(<CustomersScreen />);
+    await debounce();
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    expect(screen.queryByTestId('customers-count')).toBeNull();
+    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+  });
+
+  it('raises the total when adding a customer and skips that ID on the next page', async () => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    await debounce();
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'new@example.com');
+    changeField('First name', 'Nia');
+    await saveCustomer();
+    expect(count()).toBe('Showing 3 of 121');
+    searchCustomersPage.mockResolvedValueOnce({ customers: [{ id: 'nia', name: 'Nia' }], total: 121 });
+    await loadMore();
+    expect(screen.getAllByTestId('customer-row-nia')).toHaveLength(1);
+    expect(count()).toBe('Showing 3 of 121');
   });
 });
 
