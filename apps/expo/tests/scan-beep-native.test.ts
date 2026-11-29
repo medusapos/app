@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import scanBeep from '../assets/scan-beep.wav';
 
 const { player, createAudioPlayer, setAudioModeAsync } = vi.hoisted(() => {
-  const player = { isLoaded: true, seekTo: vi.fn<(seconds: number) => Promise<void>>(), play: vi.fn() };
+  const player = { isLoaded: true, currentStatus: { isLoaded: true }, seekTo: vi.fn<(seconds: number) => Promise<void>>(), play: vi.fn() };
   return { player, createAudioPlayer: vi.fn(() => player), setAudioModeAsync: vi.fn() };
 });
 vi.mock('expo-audio', () => ({ createAudioPlayer, setAudioModeAsync }));
@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.resetAllMocks();
   player.isLoaded = true;
+  player.currentStatus.isLoaded = true;
   createAudioPlayer.mockReturnValue(player);
   player.seekTo.mockResolvedValue(undefined);
   setAudioModeAsync.mockResolvedValue(undefined);
@@ -95,6 +96,7 @@ it('B6 the bundled WAV is 0.1 s mono 16-bit at 22050 Hz', () => {
 it('B7 plays a player that is not loaded yet without seeking', async () => {
   const { playScanBeep } = await import('../lib/scan-beep.native');
   player.isLoaded = false;
+  player.currentStatus.isLoaded = false;
   playScanBeep();
   await flush();
   expect(player.seekTo).not.toHaveBeenCalled();
@@ -106,13 +108,25 @@ it('B8 waits for the audio mode before the first play', async () => {
   let modeReady!: () => void;
   setAudioModeAsync.mockReturnValueOnce(new Promise<void>(resolve => { modeReady = resolve; }));
   player.isLoaded = false;
+  player.currentStatus.isLoaded = false;
   playScanBeep();
   await flush();
   expect(player.seekTo).not.toHaveBeenCalled();
   expect(player.play).not.toHaveBeenCalled();
   player.isLoaded = true;
+  player.currentStatus.isLoaded = true;
   modeReady();
   await flush();
   expect(player.seekTo).toHaveBeenCalledWith(0);
   expect(player.play).toHaveBeenCalledTimes(1);
+});
+
+it('B9 rewinds an ended Android player that reports isLoaded false', async () => {
+  const { playScanBeep } = await import('../lib/scan-beep.native');
+  player.isLoaded = false;
+  playScanBeep();
+  await flush();
+  expect(player.seekTo).toHaveBeenCalledWith(0);
+  expect(player.play).toHaveBeenCalledTimes(1);
+  expect(player.seekTo.mock.invocationCallOrder[0]).toBeLessThan(player.play.mock.invocationCallOrder[0]);
 });
