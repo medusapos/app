@@ -44,6 +44,6 @@ it('V1: advertises plugin contract 9 and order.refund [1] on /info', async () =>
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 9, pluginVersion: PLUGIN_VERSION,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 9, pluginVersion: PLUGIN_VERSION, cashRounding: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1] } }))
 })

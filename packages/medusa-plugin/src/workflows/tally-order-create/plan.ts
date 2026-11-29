@@ -1,10 +1,12 @@
 import type { OrderCreatePayload, CommandWarning } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import type { OrderCreatePayloadV3 } from './fiscal-figures'
+import { cashRoundingError, cashRoundingIncrementMinor, cashRoundingMinor, exactTotalMinor } from './cash-rounding'
 import { currencyDecimals, minorToMajor } from './money'
 import type { OrderCreateCustomLine, OrderCreateFee, OrderCreateShipping } from './v5'
 
 export type OrderRejectionCode =
   'unknown_variant' | 'invalid_quantity' | 'underpaid' | 'unsupported_currency' | 'tender_mismatch' | 'overpaid'
+  | 'cash_rounding_invalid'
 
 export type Rejection = { code: OrderRejectionCode; message: string }
 
@@ -16,7 +18,7 @@ export type LocationAddress = {
 /** Medusa data already fetched by the caller. */
 export type PlanContext = {
   commandId: string
-  region: { id: string; currency_code: string; country_codes: string[] }
+  region: { id: string; currency_code: string; country_codes: string[]; metadata?: Record<string, unknown> | null }
   salesChannelId: string
   location: { id: string; address: LocationAddress }
   variants: Record<string, { id: string }>
@@ -38,7 +40,7 @@ export type OrderCreatePlan = {
   currencyCode: string
   decimals: number
   locationId: string
-  /** Exactly totalMinor in major units; the payments sum to it, as overpayment is refused (ADR 0004). */
+  /** The exact total in major units: the till's totalMinor less its signed cash roundings. */
   paymentAmount: string
   draftOrder: {
     status: 'draft'; is_draft_order: true
@@ -119,9 +121,15 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
   if (paid < BigInt(payload.totalMinor)) {
     return { ok: false, rejection: { code: 'underpaid', message: 'Payment amounts are less than totalMinor' } }
   }
-  // If a later TallyUI adds cash roundings (its ADR-094), they are in totalMinor, so the legs must sum to it as sent.
+  // Cash roundings (ADR-094) are in totalMinor, so the legs must sum to it as sent.
   if (paid > BigInt(payload.totalMinor)) {
     return { ok: false, rejection: { code: 'overpaid', message: 'Payment amounts exceed totalMinor' } }
+  }
+  const entries = payload.cashRoundings
+  if (entries?.length) {
+    const increment = cashRoundingIncrementMinor(ctx.region.metadata?.tally_cash_rounding_increment, decimals)
+    const message = cashRoundingError(payload, increment)
+    if (message !== null) return { ok: false, rejection: { code: 'cash_rounding_invalid', message } }
   }
 
   return {
@@ -130,7 +138,7 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
       currencyCode,
       decimals,
       locationId: ctx.location.id,
-      paymentAmount: minorToMajor(payload.totalMinor, decimals),
+      paymentAmount: minorToMajor(exactTotalMinor(payload), decimals),
       draftOrder: {
         status: 'draft',
         is_draft_order: true,
@@ -150,6 +158,7 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
           tally_created_at: payload.createdAt,
           tally_command_id: ctx.commandId,
           tally_payments: payload.payments,
+          ...(entries?.length ? { tally_cash_roundings: entries.map(({ paymentId, minor }) => ({ paymentId, minor })) } : {}),
           ...(payload.registerId !== undefined ? { tally_register_id: payload.registerId } : {}),
           ...(payload.cashierRef !== undefined ? { tally_cashier_ref: payload.cashierRef } : {}),
           ...(v3.sessionId !== undefined
@@ -172,6 +181,7 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
                 discountMinor: payload.discountMinor ?? 0,
                 taxMinor: payload.taxMinor,
                 totalMinor: payload.totalMinor,
+                ...(entries?.length ? { cashRoundingMinor: cashRoundingMinor(payload) } : {}),
               },
               ...(fees.length || shipping.length ? { charges: structuredClone({ fees: v5.fees, shipping: v5.shipping }) } : {}),
               ...(display !== undefined && taxByRate !== undefined

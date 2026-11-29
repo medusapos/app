@@ -16,9 +16,9 @@ const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipp
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
   // @tallyui/core 5.5.0/5.9.0 gate tax exemption per sale and its reason on capabilities; Infinity keeps both unknown at any version since this plugin declares neither taxExempt nor taxExemptReason.
   taxExempt: Infinity, taxExemptReason: Infinity,
-  // @tallyui/core 5.0.0 (ADR-094) cash roundings, at any version: Infinity keeps them an unknown field, as before 5.0.0,
-  // since this plugin declares no cashRounding capability and its totals would not count them.
-  cashRoundings: Infinity })
+  // ADR-094 gates cash roundings on the cashRounding capability, not the order.create version.
+  cashRoundings: 1 })
+const ROUNDING_FIELDS = since<NonNullable<OrderCreatePayloadV3['cashRoundings']>[number]>({ paymentId: 1, minor: 1 })
 const LINE_FIELDS = since<OrderCreateLine & { custom?: OrderCreateCustomLine }>({ clientLineId: 1, variantId: 1, title: 1, quantity: 1, unitPriceMinor: 1,
   taxInclusive: 1, discountMinor: 2, custom: 5, regularUnitPriceMinor: 6, attributes: 6, anyAttributes: 6, sku: 12 })
 // @tallyui/core's ORDER_NOTE_MAX (TallyUI ADR-083), in UTF-16 units; kept here because the plugin imports core as types only.
@@ -163,6 +163,17 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
     if (payload[field] !== undefined) check(typeof payload[field] === 'string', field, 'a string')
   }
   if (payload.coupons !== undefined) check(Array.isArray(payload.coupons), 'coupons', 'an array')
+  if (payload.cashRoundings !== undefined) {
+    check(Array.isArray(payload.cashRoundings), 'cashRoundings', 'an array')
+    if (Array.isArray(payload.cashRoundings)) for (const [index, entry] of payload.cashRoundings.entries()) {
+      const path = `cashRoundings[${index}]`
+      check(object(entry), path, 'an object')
+      if (!object(entry)) continue
+      known(entry, ROUNDING_FIELDS, `${path}.`)
+      check(typeof entry.paymentId === 'string', `${path}.paymentId`, 'a string')
+      check(Number.isSafeInteger(entry.minor), `${path}.minor`, 'a safe integer')
+    }
+  }
   if (payload.note !== undefined) {
     check(typeof payload.note === 'string' && payload.note.length > 0 && payload.note.length <= ORDER_NOTE_MAX,
       'note', `a string of 1 to ${ORDER_NOTE_MAX} characters`)

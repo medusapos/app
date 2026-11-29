@@ -163,3 +163,10 @@ Only v4 adds top-level `discountBasis: 'net'` to `tally_pos_totals`; settlement 
 For v4, `figures_mismatch` compares net `discountMinor` against Medusa's `discount_subtotal`, rounding its exact
 `raw_discount_subtotal.value` once. Versions 1–3 never compare discount and keep their own-mode adjustments and metadata.
 The till sends v4 only to a store advertising 4 in `/tally/v1/info`, and resends each order at the version it first went out at.
+
+## Amendment: cash roundings (2026-11-29)
+
+A cash-rounded sale (ADR 0004, amendment of 29 Nov) keeps the till's rounded `totalMinor` in
+`tally_pos_totals.settlement.totalMinor`. It adds the signed sum of the roundings as
+`settlement.cashRoundingMinor`, and the entries as `tally_cash_roundings`. Medusa captures the exact total.
+Reports net the rounding: net = gross − tax − rounding.

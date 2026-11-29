@@ -173,6 +173,23 @@ it.each([
   expect(payloadShapeErrors({ ...payload, ...fields }, 7)).toEqual([`payload.${field}: unknown field for order.create version 7`])
 })
 
+it.each([1, 2, 3, 4, 5, 6, 7])('accepts cashRoundings at version %s', version => {
+  expect(payloadShapeErrors({ ...payload, cashRoundings: [{ paymentId: 'payment_1', minor: -2 }] }, version)).toEqual([])
+})
+
+it.each([
+  [null, 'cashRoundings: expected an array'],
+  [[null], 'cashRoundings[0]: expected an object'],
+  [[{ minor: -1 }], 'cashRoundings[0].paymentId: expected a string'],
+  [[{ paymentId: 1, minor: -1 }], 'cashRoundings[0].paymentId: expected a string'],
+  [[{ paymentId: 'payment_1' }], 'cashRoundings[0].minor: expected a safe integer'],
+  [[{ paymentId: 'payment_1', minor: 0.5 }], 'cashRoundings[0].minor: expected a safe integer'],
+  [[{ paymentId: 'payment_1', minor: 2 ** 53 }], 'cashRoundings[0].minor: expected a safe integer'],
+  [[{ paymentId: 'payment_1', minor: 1, extra: true }], 'cashRoundings[0].extra: unknown field for order.create version 7'],
+])('refuses malformed cashRoundings %j at the field path', (cashRoundings, error) => {
+  expect(payloadShapeErrors({ ...payload, cashRoundings }, 7)).toEqual([`payload.${error}`])
+})
+
 it('knows each field from the version that declares it', () => {
   const line = { ...payload.lines[0], discountMinor: 1 }
   const v2 = { ...payload, lines: [line], discountMinor: 1 }

@@ -16,7 +16,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     'order.refund': SUPPORTED_ORDER_REFUND_VERSIONS, ...(sync ? { sync: [1] } : {}),
   }, taxRounding: TAX_ROUNDING, registerApproval: { thresholdMinor: approvalThresholdMinor(options) }, lineTax: LINE_TAX,
   // TallyUI reads capabilities.coupons to enable store-priced coupons at the till.
-  coupons: true, pluginContract: PLUGIN_CONTRACT, pluginVersion: PLUGIN_VERSION,
+  coupons: true,
+  // TallyUI reads cashRounding to round cash legs using the increment set on the region (ADR-094).
+  cashRounding: true, pluginContract: PLUGIN_CONTRACT, pluginVersion: PLUGIN_VERSION,
   // TallyUI reads customerDisplay to offer a second-device customer display (ADR-085 d2, d7).
   customerDisplay: req.scope.resolve<TallyDisplayModuleService>(TALLY_DISPLAY_MODULE).customerDisplay() })
 }

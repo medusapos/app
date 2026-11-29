@@ -128,8 +128,11 @@ Version 3 (TallyUI ADR-065) adds optional fields:
 - `sessionId`, the register session, stored as `tally_session_id`;
 - `customer.customerId`, the Medusa customer. When that customer exists, the order uses it without the till's email; otherwise the order uses the till's email as before. `tally_customer_id` is stored either way.
 
+At every version, `cashRoundings` accepts one signed entry per named payment when region metadata `tally_cash_rounding_increment` is `"0.05"`, `"0.10"`, `"0.25"`, `"0.50"`, `"1"`, `"5"` or `"10"` (nearest); entries are refused without a whole increment of at least two minor units, for unknown or repeated payments, for magnitudes at least the increment, or for a negative exact total. Medusa captures the exact total (the till's `totalMinor` minus the entries' sum) and records the entries in `tally_cash_roundings` and their sum in `tally_pos_totals.settlement.cashRoundingMinor`.
+
 `GET /tally/v1/info` returns `{ "contracts": { "order.create": [1, 2, 3, 4, 5], "register": [1] } }`, with the same
 authentication and CORS as the command endpoint.
+It advertises `cashRounding: true` for tills that round cash legs (ADR-094).
 It also returns `"taxRounding": { "granularity": "per_order", "mode": "half_away_from_zero" }`: the store rounds tax once per order, half away from zero, so the till computes tax the same way (TallyUI #309).
 `/info` also carries `pluginVersion`, the installed plugin's package version (for example `"0.3.0"`), or `null` if it cannot be read.
 
