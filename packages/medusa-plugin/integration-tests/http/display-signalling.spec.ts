@@ -10,7 +10,7 @@ import type { SyncContext } from '@tallyui/core' with { 'resolution-mode': 'impo
 import { TALLY_DISPLAY_MODULE } from '../../src/modules/tally-display'
 import { DEFAULT_ICE_SERVERS, displayAdvertisement } from '../../src/modules/tally-display/ice-servers'
 import type TallyDisplayModuleService from '../../src/modules/tally-display/service'
-import { DISPLAY_REFUSAL_SOURCES_MAX, sha256Hex } from '../../src/modules/tally-display/service'
+import { DISPLAY_REFUSAL_SOURCES_MAX, RETIRED_TOKENS_MAX, sha256Hex } from '../../src/modules/tally-display/service'
 import tallyDisplayReset from '../../src/scripts/tally-display-reset'
 import { createHttpDisplaySignalling } from './display-signalling-client'
 
@@ -20,7 +20,8 @@ jest.setTimeout(180000)
 FeatureFlag.setFlag('rbac', true)
 
 const TABLES = ['tally_display_device', 'tally_display_code', 'tally_display_pending', 'tally_display',
-  'tally_display_signal', 'tally_display_snapshot', 'tally_display_claim_failure', 'tally_display_adoption']
+  'tally_display_signal', 'tally_display_snapshot', 'tally_display_claim_failure', 'tally_display_adoption', 'tally_display_retired_token']
+const DAY = 24 * 60 * 60_000
 // The contract's cashiers. The Medusa user id is the cashier id, so the registry and the adoption log name them.
 const CASHIERS = [
   { cashierId: 'cashier-a', canPair: true }, { cashierId: 'cashier-b', canPair: true },
@@ -108,7 +109,7 @@ medusaIntegrationTestRunner({
           const now = new Date(service().now())
           await knex()('tally_display_device').insert({ id: deviceId, key_hash: null, adopted: false, last_call_at: now })
           await knex()('tally_display').insert({ id: displayId, device_id: deviceId, name: 'Legacy', cashier_id: 'cashier-legacy',
-            confirmed_at: now, token_hash: sha256Hex(token) })
+            confirmed_at: now, token_hash: sha256Hex(token), token_expires_at: new Date(now.getTime() + 30 * DAY) })
           return { displayId, token }
         },
         adoptionLog: async () => (await knex()('tally_display_adoption').select('device_id', 'cashier_id').orderBy(['adopted_at', 'id']))
@@ -154,6 +155,7 @@ medusaIntegrationTestRunner({
         ['/tally/v1/display-codes', 'POST', 'authorization,x-tally-device-id,x-tally-device-key'],
         ['/tally/v1/displays/d1/snapshot', 'PUT', 'authorization,x-tally-device-id,x-tally-device-key'],
         ['/tally/v1/display/signals', 'POST', 'x-tally-display-token'],
+        ['/tally/v1/display/renew', 'POST', 'x-tally-display-token'],
         ['/tally/v1/display/snapshot', 'GET', 'x-tally-display-token'],
       ]) {
         const response = await fetch(`${baseUrl()}${url}`, { method: 'OPTIONS', headers: {
@@ -233,13 +235,14 @@ medusaIntegrationTestRunner({
     const expectPromptRefusal = (call: Promise<unknown>, code: string) =>
       expect(Promise.race([call, delay(2000, 'timed out')])).rejects.toMatchObject({ code })
 
-    it('H7: with a paired display, unknown and empty tokens are refused by all three calls without waiting for the lock', async () => {
+    it('H7: with a paired display, unknown and empty tokens are refused by all token calls without waiting for the lock', async () => {
       await pairedDisplay(await makeHarness())
       const source = '192.0.2.1'
       await withDisplayLock(async () => {
         for (const token of ['x'.repeat(22), '']) {
           await Promise.all([
             expectPromptRefusal(service().readSnapshot(token, source), 'token_refused'),
+            expectPromptRefusal(service().renew(token, source), 'token_refused'),
             expectPromptRefusal(service().displayReceiveSignals(token, source), 'token_refused'),
             expectPromptRefusal(service().displaySendSignal(token, { type: 'ice', payload: 'test' }, source), 'token_refused'),
           ])
@@ -355,6 +358,72 @@ medusaIntegrationTestRunner({
       }
       await expect(module.readSnapshot('', '10.4.0.0')).rejects.toMatchObject(refused)
       await expect(module.readSnapshot('', '10.0.0.2')).rejects.toMatchObject({ code: 'rate_limited' })
+    })
+
+    it('H16: renew gives a 30-day life and exactly five minutes of overlap', async () => {
+      const harness = await makeHarness()
+      service().advanceClock(0)
+      const { s, ctx, d, device, displayId, token } = await pairedDisplay(harness)
+      const t0 = service().now()
+      expect((await s.renew!(d, token)).expiresAt).toBe(new Date(t0 + 30 * DAY).toISOString())
+      service().advanceClock(5 * 60_000 - 1)
+      await s.postSnapshot(ctx, device, displayId, 'live')
+      expect(await s.readSnapshot(d, token)).toBe('live')
+      service().advanceClock(1)
+      await expect(s.readSnapshot(d, token)).rejects.toMatchObject({ code: 'token_refused' })
+      expect(await s.list(ctx, device)).toEqual([])
+    })
+
+    it('H17: a token two generations back is remembered until its own expiry', async () => {
+      for (const afterExpiry of [false, true]) {
+        const harness = await makeHarness()
+        service().advanceClock(0)
+        const { s, ctx, d, device, displayId, token } = await pairedDisplay(harness)
+        const expiresAt = service().now() + 30 * DAY
+        service().advanceClock(1)
+        const first = await s.renew!(d, token)
+        await s.readSnapshot(d, first.token)
+        service().advanceClock(5 * 60_000)
+        const second = await s.renew!(d, first.token)
+        const retired = () => knex()('tally_display_retired_token').where({ display_id: displayId }).select('id', 'expires_at')
+        const rows = await retired()
+        expect(rows).toHaveLength(1)
+        expect(rows[0].id).toBe(sha256Hex(token))
+        expect(new Date(rows[0].expires_at).getTime()).toBe(expiresAt)
+        if (afterExpiry) {
+          while (service().now() <= expiresAt) {
+            service().advanceClock(Math.min(10 * DAY, expiresAt + 1 - service().now()))
+            await s.readSnapshot(d, second.token)
+          }
+          await service().prune()
+          expect(await retired()).toEqual([])
+        }
+        await expect(s.readSnapshot(d, token)).rejects.toMatchObject({ code: 'token_refused' })
+        expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual(afterExpiry ? [displayId] : [])
+        expect(await retired()).toEqual([])
+      }
+    })
+
+    it('H18: a full retired set drops the display', async () => {
+      const harness = await makeHarness()
+      service().advanceClock(0)
+      const { s, ctx, d, device, displayId, token } = await pairedDisplay(harness)
+      await s.renew!(d, token)
+      for (let retry = 0; retry < RETIRED_TOKENS_MAX; retry++) await s.renew!(d, token)
+      const [{ count }] = await knex()('tally_display_retired_token').where({ display_id: displayId }).count('* as count')
+      expect(Number(count)).toBe(RETIRED_TOKENS_MAX)
+      await expect(s.renew!(d, token)).rejects.toMatchObject({ code: 'token_refused' })
+      expect(await s.list(ctx, device)).toEqual([])
+    })
+
+    it('H19: a collected token with no recorded expiry is refused without dropping the display', async () => {
+      const harness = await makeHarness()
+      service().advanceClock(0)
+      const { s, ctx, d, device, displayId, token } = await pairedDisplay(harness)
+      await knex()('tally_display').where({ id: displayId }).update({ token_expires_at: null })
+      await expect(s.readSnapshot(d, token)).rejects.toMatchObject({ code: 'token_refused' })
+      await expect(s.renew!(d, token)).rejects.toMatchObject({ code: 'token_refused' })
+      expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
     })
   },
 })

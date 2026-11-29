@@ -4,7 +4,7 @@ import type { Context, Logger } from '@medusajs/framework/types'
 import { InjectManager, MedusaContext, MedusaService } from '@medusajs/framework/utils'
 import {
   TallyDisplay, TallyDisplayAdoption, TallyDisplayClaimFailure, TallyDisplayCode, TallyDisplayDevice, TallyDisplayPending,
-  TallyDisplaySignal, TallyDisplaySnapshot,
+  TallyDisplayRetiredToken, TallyDisplaySignal, TallyDisplaySnapshot,
 } from './models/tally-display'
 import { displayAdvertisement, type DisplayAdvertisementWire } from './ice-servers'
 import { rateLimitSource } from './rate-limit-source'
@@ -13,6 +13,12 @@ import { DisplayRefusal, type DisplayRefusalCode } from './refusal'
 // The limits of TallyUI's reference server (core 4.1.0 memory-server.ts, ADR-085 d4, d6, d8).
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE
 export const CODE_TTL_MS = 10 * MINUTE, MAX_UNSPENT_CODES = 5, SNAPSHOT_TTL_MS = MINUTE, SNAPSHOT_MAX_BYTES = 204_800
+// Each token lives for 30 days from issue (ADR-096 d2).
+export const TOKEN_TTL_MS = 30 * DAY
+// A superseded token works for five minutes after rotation (ADR-096 d3).
+export const TOKEN_OVERLAP_MS = 5 * MINUTE
+// Remember up to ten retired tokens per day of token life (ADR-096 d5).
+export const RETIRED_TOKENS_MAX = 300
 // Bound the storage used by an inbox that is never drained.
 export const SIGNAL_INBOX_MAX = 100
 const SOURCE_WINDOW_MS = MINUTE, SOURCE_MAX = 10, STORE_WINDOW_MS = 10 * MINUTE, STORE_MAX = 100
@@ -40,7 +46,7 @@ const ago = (now: Date, ms: number): Date => new Date(now.getTime() - ms)
 
 export default class TallyDisplayModuleService extends MedusaService({
   TallyDisplayDevice, TallyDisplayCode, TallyDisplayPending, TallyDisplay, TallyDisplaySignal, TallyDisplaySnapshot,
-  TallyDisplayClaimFailure, TallyDisplayAdoption,
+  TallyDisplayClaimFailure, TallyDisplayAdoption, TallyDisplayRetiredToken,
 }) {
   private frozenAt: number | undefined
   private readonly displayRefusals = new Map<string, { openedAt: number; count: number }>()
@@ -111,6 +117,7 @@ export default class TallyDisplayModuleService extends MedusaService({
   private async pruneAt(em: EntityManager, now: Date): Promise<void> {
     await em.execute('delete from tally_display_code where expires_at <= ?', [now])
     await em.execute('delete from tally_display_pending where expires_at <= ?', [now])
+    await em.execute('delete from tally_display_retired_token where expires_at <= ?', [now])
     await em.execute('delete from tally_display_snapshot where posted_at <= ?', [ago(now, SNAPSHOT_TTL_MS)])
     await this.dropDisplays(em, 'coalesce(last_seen_at, confirmed_at) <= ?', [ago(now, ROW_TTL_MS)])
     await em.execute(`delete from tally_display_claim_failure where opened_at <= case when id = ? then ?::timestamptz else ?::timestamptz end`,
@@ -124,6 +131,7 @@ export default class TallyDisplayModuleService extends MedusaService({
   /** Deletes the matching displays with their token hash, snapshot and both inboxes; gives how many went. */
   private async dropDisplays(em: EntityManager, where: string, params: unknown[]): Promise<number> {
     const [{ count }] = await em.execute(`with gone as (delete from tally_display where ${where} returning id),
+      retired as (delete from tally_display_retired_token where display_id in (select id from gone)),
       snapshots as (delete from tally_display_snapshot where id in (select id from gone)),
       signals as (delete from tally_display_signal where display_id in (select id from gone))
       select count(*)::int as count from gone`, params)
@@ -148,7 +156,9 @@ export default class TallyDisplayModuleService extends MedusaService({
   @InjectManager()
   private async checkToken(token: string, @MedusaContext() sharedContext: Context = {}): Promise<void> {
     if (!token) throw refusal('token_refused')
-    const [found] = await (sharedContext.manager as EntityManager).execute('select 1 from tally_display where token_hash = ?', [sha256Hex(token)])
+    const hash = sha256Hex(token)
+    const [found] = await (sharedContext.manager as EntityManager).execute(`select 1 from tally_display where token_hash = ? or prev_token_hash = ?
+      union all select 1 from tally_display_retired_token where id = ?`, [hash, hash, hash])
     if (!found) throw refusal('token_refused')
   }
 
@@ -160,14 +170,28 @@ export default class TallyDisplayModuleService extends MedusaService({
     if (!known) throw refusal('collect_refused')
   }
 
-  /** The display a token names, marked seen; `token_refused` otherwise. */
-  private async byToken(em: EntityManager, token: string, now: Date): Promise<Row | DisplayRefusal> {
-    const tokenHash = token ? sha256Hex(token) : ''
-    const [row] = tokenHash ? await em.execute('select id, device_id, token_hash from tally_display where token_hash = ?', [tokenHash]) : []
-    // Found by its hash; the constant-time check is the spec's rule for every secret comparison.
-    if (!row || !sameHash(row.token_hash, tokenHash)) return refusal('token_refused')
-    await em.execute('update tally_display set last_seen_at = ? where id = ?', [now, row.id])
-    return row
+  private async byToken(em: EntityManager, token: string, now: Date, renewing = false): Promise<Row | DisplayRefusal> {
+    const hash = sha256Hex(token)
+    const [row] = await em.execute(`select id, device_id, token_hash, token_expires_at, token_seen,
+      prev_token_hash, prev_token_expires_at, prev_overlap_ends_at from tally_display where token_hash = ? or prev_token_hash = ?`, [hash, hash])
+    if (!row) {
+      const [retired] = await em.execute('select id, display_id from tally_display_retired_token where id = ? and expires_at > ?', [hash, now])
+      if (retired && sameHash(retired.id, hash)) await this.dropDisplays(em, 'id = ?', [retired.display_id])
+      return refusal('token_refused')
+    }
+    const current = row.token_hash !== null && sameHash(row.token_hash, hash)
+    if (current) {
+      if (!row.token_expires_at || new Date(row.token_expires_at) <= now) return refusal('token_refused')
+    } else {
+      if (!row.prev_token_hash || !sameHash(row.prev_token_hash, hash)) return refusal('token_refused')
+      const inOverlap = now < new Date(row.prev_overlap_ends_at)
+      if (!inOverlap || (renewing && row.token_seen)) {
+        if (inOverlap || new Date(row.prev_token_expires_at) > now) await this.dropDisplays(em, 'id = ?', [row.id])
+        return refusal('token_refused')
+      }
+    }
+    if (!renewing) await em.execute('update tally_display set last_seen_at = ?, token_seen = token_seen or ? where id = ?', [now, current, row.id])
+    return { ...row, current }
   }
 
   async registerDevice(cashierId: string, deviceId: string): Promise<{ deviceKey: string }> {
@@ -314,7 +338,7 @@ export default class TallyDisplayModuleService extends MedusaService({
       // Unique per till: a till lists only its own pending pairings.
       do checkCode = digits(4)
       while ((await em.execute('select 1 from tally_display_pending where device_id = ? and check_code = ?', [entry.device_id, checkCode])).length)
-      const [moving] = tokenHash === null ? [] : await em.execute('select id from tally_display where token_hash = ?', [tokenHash])
+      const [moving] = tokenHash === null ? [] : await em.execute('select id from tally_display where token_hash = ? and token_expires_at > ?', [tokenHash, now])
       await em.execute(`insert into tally_display_pending (id, device_id, secret_hash, display_name, check_code, expires_at, moving_display_id)
         values (?, ?, ?, ?, ?, ?, ?)`, [newId(), entry.device_id, secretHash, request.displayName, checkCode, entry.expires_at, moving?.id ?? null])
       return { claimSecret, checkCode }
@@ -328,13 +352,40 @@ export default class TallyDisplayModuleService extends MedusaService({
     // The token exists in plaintext only here and in this call's answer.
     const token = newSecret()
     const tokenHash = sha256Hex(token)
-    return this.locked(async em => {
+    return this.locked(async (em, now) => {
       const [waiting] = await em.execute('select secret_hash, check_code from tally_display_pending where secret_hash = ?', [secretHash])
       if (waiting && sameHash(waiting.secret_hash, secretHash)) return { status: 'pending' as const, checkCode: waiting.check_code as string }
       const [found] = await em.execute('select id, secret_hash from tally_display where secret_hash = ? and token_hash is null', [secretHash])
       if (!found || !sameHash(found.secret_hash, secretHash)) return refusal('collect_refused')
-      await em.execute('update tally_display set secret_hash = null, token_hash = ? where id = ?', [tokenHash, found.id])
+      await em.execute('update tally_display set secret_hash = null, token_hash = ?, token_expires_at = ?, token_seen = true where id = ?',
+        [tokenHash, new Date(now.getTime() + TOKEN_TTL_MS), found.id])
       return { status: 'paired' as const, displayId: found.id as string, token }
+    })
+  }
+
+  renew(token: string, source: string): Promise<{ token: string; expiresAt: string }> {
+    return this.displayAttempt(source, async () => {
+      await this.checkToken(token)
+      return this.locked(async (em, now) => {
+        const row = await this.byToken(em, token, now, true)
+        if (row instanceof DisplayRefusal) return row
+        const retiredHash = row.current ? row.prev_token_hash : row.token_hash
+        const retiredExpiry = row.current ? row.prev_token_expires_at : row.token_expires_at
+        if (retiredHash && new Date(retiredExpiry) > now) {
+          const [{ count }] = await em.execute('select count(*)::int as count from tally_display_retired_token where display_id = ?', [row.id])
+          if (count >= RETIRED_TOKENS_MAX) {
+            await this.dropDisplays(em, 'id = ?', [row.id])
+            return refusal('token_refused')
+          }
+          await em.execute('insert into tally_display_retired_token (id, display_id, expires_at) values (?, ?, ?)', [retiredHash, row.id, retiredExpiry])
+        }
+        if (row.current) await em.execute(`update tally_display set prev_token_hash = token_hash, prev_token_expires_at = token_expires_at,
+          prev_overlap_ends_at = ? where id = ?`, [new Date(now.getTime() + TOKEN_OVERLAP_MS), row.id])
+        const successor = newSecret(), expiresAt = new Date(now.getTime() + TOKEN_TTL_MS)
+        await em.execute('update tally_display set token_hash = ?, token_expires_at = ?, token_seen = false, last_seen_at = ? where id = ?',
+          [sha256Hex(successor), expiresAt, now, row.id])
+        return { token: successor, expiresAt: expiresAt.toISOString() }
+      })
     })
   }
 

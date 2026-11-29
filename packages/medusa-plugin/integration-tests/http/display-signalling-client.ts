@@ -66,6 +66,7 @@ export function createHttpDisplaySignalling(): DisplaySignalling {
     postSnapshot: (ctx, d, displayId, body) => till(ctx, d, 'PUT', `/tally/v1/displays/${at(displayId)}/snapshot`, { snapshot: body ?? null }),
     claim: (dctx, request) => call(dctx, 'POST', '/tally/v1/display/claim', {}, request),
     collect: (dctx, claimSecret) => call(dctx, 'POST', '/tally/v1/display/collect', {}, { claimSecret }),
+    renew: (dctx, t) => display(dctx, t, 'POST', '/tally/v1/display/renew'),
     displaySendSignal: (dctx, t, message) => display(dctx, t, 'POST', '/tally/v1/display/signals', message),
     displayReceiveSignals: async (dctx, t) =>
       (await display<{ signals: any[] }>(dctx, t, 'POST', '/tally/v1/display/signals/drain')).signals,

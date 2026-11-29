@@ -41,12 +41,24 @@ export const TallyDisplay = model.define('tally_display', {
   confirmed_at: model.dateTime(),
   last_seen_at: model.dateTime().nullable(),
   token_hash: model.text().nullable(),
+  token_expires_at: model.dateTime().nullable(),
+  token_seen: model.boolean().default(true),
+  prev_token_hash: model.text().nullable(),
+  prev_token_expires_at: model.dateTime().nullable(),
+  prev_overlap_ends_at: model.dateTime().nullable(),
   secret_hash: model.text().nullable(),
 }).indexes([
   { name: 'IDX_tally_display_device', on: ['device_id'], where: null },
   { name: 'IDX_tally_display_token', on: ['token_hash'], unique: true, where: 'token_hash is not null' },
+  { name: 'IDX_tally_display_prev_token', on: ['prev_token_hash'], unique: true, where: 'prev_token_hash is not null' },
   { name: 'IDX_tally_display_secret', on: ['secret_hash'], unique: true, where: 'secret_hash is not null' },
 ])
+
+export const TallyDisplayRetiredToken = model.define('tally_display_retired_token', {
+  id: model.text().primaryKey(),
+  display_id: model.text(),
+  expires_at: model.dateTime(),
+}).indexes([{ name: 'IDX_tally_display_retired_token_display', on: ['display_id'], where: null }])
 
 /** One queued signal; DML has no bigserial type, so `seq` is declared as a number here and bigserial in the migration. */
 export const TallyDisplaySignal = model.define('tally_display_signal', {
