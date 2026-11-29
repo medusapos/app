@@ -3,8 +3,8 @@ import { ScrollView, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchInput } from '@tallyui/components';
-import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type SyncContext } from '@tallyui/core';
+import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
@@ -20,10 +20,15 @@ import { useSession } from '../lib/session-context';
 import { defaultStorage, type Session } from '../lib/session';
 
 export const SEARCH_HINT = 'Search by name, email or phone.';
+// The connector's own cap.
+export const CUSTOMERS_PAGE_SIZE = 50;
+export const LOADING_CUSTOMERS_TEXT = 'Loading customers…';
+export const NO_CUSTOMERS_TEXT = 'No customers yet.';
 export const SEARCHING_TEXT = 'Searching…';
 export const NO_MATCH_TEXT = (query: string) => `No customers match “${query}”.`;
 export { NETWORK_ERROR_TEXT };
 export const SEARCH_ERROR_TEXT = "Couldn't search customers. Try again.";
+const errorText = (error: unknown) => error instanceof CustomerServiceError && error.code === 'network' ? NETWORK_ERROR_TEXT : SEARCH_ERROR_TEXT;
 
 // v2's add-customer glyph, tabler's `user-plus`.
 const UserPlusIcon = createSvgIcon('UserPlusIcon', () => <><Path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
@@ -45,8 +50,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   const [query, setQuery] = useState('');
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [message, setMessage] = useState<string | null>(SEARCH_HINT);
+  const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
+  const [message, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const request = useRef(0);
@@ -59,17 +67,22 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
 
   useEffect(() => {
     const current = ++request.current;
-    setCustomers([]);
+    setList({ customers: [] });
+    setPage(1);
+    setLoadingMore(false);
+    setPageError(null);
     setFailed(false);
-    setMessage(query.trim() ? SEARCHING_TEXT : SEARCH_HINT);
+    setMessage(query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
     const searchCustomers = connector.searchCustomers;
-    if (!query.trim() || !searchCustomers) return;
+    if ((!query.trim() && !connector.searchCustomersPage) || !searchCustomers) return;
     const timer = setTimeout(async () => {
       try {
-        const answer = await searchCustomers(context, query.trim(), { limit: 50 });
+        const answer = connector.searchCustomersPage
+          ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
+          : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
-        setCustomers(answer);
-        setMessage(answer.length ? null : NO_MATCH_TEXT(query));
+        setList(answer);
+        setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
         if (current !== request.current) return;
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
@@ -77,13 +90,37 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           return;
         }
         setFailed(true);
-        setMessage(error instanceof CustomerServiceError && error.code === 'network' ? NETWORK_ERROR_TEXT : SEARCH_ERROR_TEXT);
+        setMessage(errorText(error));
       }
     }, 250);
     return () => { clearTimeout(timer); ++request.current; };
   }, [connector, context, query, onUnauthorized]);
 
+  async function loadMore() {
+    if (!connector.searchCustomersPage || loadingMore) return;
+    const current = request.current;
+    setLoadingMore(true);
+    setPageError(null);
+    try {
+      const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
+      if (current !== request.current) return;
+      setList((list) => {
+        const rows = new Map(list.customers.map((customer) => [customer.id, customer]));
+        for (const customer of answer.customers) if (!rows.has(customer.id)) rows.set(customer.id, customer);
+        return { customers: [...rows.values()], total: answer.total };
+      });
+      setPage(page + 1);
+    } catch (error) {
+      if (current !== request.current) return;
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      else setPageError(errorText(error));
+    } finally {
+      if (current === request.current) setLoadingMore(false);
+    }
+  }
+
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
+  const hasMore = total !== undefined && customers.length < total;
   return <View className="flex-1 bg-background" role="main" aria-label="Customers">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
@@ -95,9 +132,18 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>
     {message ? <View className="flex-1 items-center justify-center">
       <Text className="text-sm text-muted-foreground" accessibilityRole={failed ? 'alert' : undefined}>{message}</Text>
-    </View> : <ScrollView>
+    </View> : <ScrollView testID="customers-list" className="flex-1">
       <CustomersTable customers={customers} columns={columns.settings} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
+      {(hasMore || !!pageError) && <View className="px-4 py-3">
+        {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
+        {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
+          disabled={loadingMore} onPress={loadMore}><ButtonText>Load more</ButtonText></Button>}
+      </View>}
     </ScrollView>}
+    {!message && total !== undefined && <View className="items-end px-4 py-2">
+      <Text testID="customers-count" className="text-sm text-muted-foreground">
+        {`Showing ${customers.length} of ${total}`}</Text>
+    </View>}
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
       <DialogContent testID="customer-editor" className="max-h-[90%]">
         <DialogTitle>{editing === 'new' ? 'Add Customer' : 'Edit customer'}</DialogTitle>
@@ -109,8 +155,9 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
               const added = await saveNewCustomer({ create: (input) => connector.createCustomer!(context, input),
                 update: connector.updateCustomer && ((id, patch) => connector.updateCustomer!(context, id, patch)) },
                 values, billing, shipping, createdCustomer, (saved) => {
-                setCustomers((list) => list.some((customer) => customer.id === saved.id)
-                  ? list.map((customer) => customer.id === saved.id ? saved : customer) : [saved, ...list]);
+                setList((list) => list.customers.some((customer) => customer.id === saved.id)
+                  ? { ...list, customers: list.customers.map((customer) => customer.id === saved.id ? saved : customer) }
+                  : { customers: [saved, ...list.customers], total: list.total === undefined ? undefined : list.total + 1 });
                 setMessage(null);
                 setFailed(false);
               });
@@ -118,7 +165,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
                 editing, values, billing, shipping);
-              if (updated) setCustomers((list) => list.map((customer) => customer.id === editing.id ? updated : customer));
+              if (updated) setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
             }
             createdCustomer.current = null;
             setEditing(null);
