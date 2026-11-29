@@ -141,7 +141,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     products, state, error, lastSyncedAt, stockOverlay, lastStockCheckAt, reconcileStock, unlisted, pullNotice, resumePull, syncNow,
     clearAndRefresh,
   } = useReplicatedProducts(connector, syncContext, onUnauthorized);
-  // v2's header "● Offline": the browser losing the network shows offline at once, not only after a pull fails.
+  // v2's header "● Offline": losing the device's network shows offline at once (browser events on web, NetInfo on iOS/Android), not only after a pull fails.
   const networkOnline = useNetworkOnline();
   const pullState: SyncState = networkOnline ? state : 'offline';
   const offline = useOfflineToast(networkOnline, state);
