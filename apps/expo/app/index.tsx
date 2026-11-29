@@ -74,6 +74,7 @@ import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
 import { printSalePage, RECEIPT_TEMPLATES, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { cameraScanSupported } from '../lib/camera-scan';
@@ -592,6 +593,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's auto-print: the paid screen prints each finished sale's receipt once, never a reprint from Orders.
   // v2's "Automatically show receipt after checkout" off skips the paid screen; an auto-print still prints from it first.
   const footerKey = `${receiptTemplateId}:${networkPrinter?.id ?? 'system'}`;
+  // v2's Download PDF (web): the chosen template as a file, whatever printer is chosen; Standard is the receipt alone.
+  const paidReceiptRef = useRef<View>(null);
+  const downloadPdf = Platform.OS === 'web' && sale.stage.kind === 'receipt' ? (() => {
+    const fileName = receiptPdfFileName(paidReceiptData({ order: sale.stage.order, posOrder: paidPosOrder, store: receiptStore,
+      cashier: session.name || session.email, registerId }).header.orderNumber);
+    return () => downloadReceiptPdf(thermalPage !== undefined ? { html: thermalPage }
+      : { element: paidReceiptRef.current as unknown as HTMLElement }, fileName);
+  })() : undefined;
   const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printingSettings.autoPrintReceipt,
     printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : sale.newSale, footerKey);
   // With no headline beside the ✕, the leading block starts under it (the ✕ is 44 px, 8 px down).
@@ -608,12 +617,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
         printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
       {thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
-        : <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} actions={false}
-          topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
-          cashier={session.name || session.email} registerId={registerId} />}
+        : <View testID="paid-receipt" ref={paidReceiptRef}>
+          <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} actions={false}
+            topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
+            cashier={session.name || session.email} registerId={registerId} />
+        </View>}
     </ScrollView>
     {/* A pending or failed print belongs to this template and printer only. */}
-    <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale}
+    <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale} downloadPdf={downloadPdf}
       notice={sentTo ? <EmailReceiptSent email={sentTo} /> : undefined}
       print={printPaidReceipt} printedLabel={paidPrintedLabel(networkPrinter, Platform.OS)} />
     <View dataSet={{ print: 'hide' }} className="absolute right-2" style={{ top: topInset + 8 }}>

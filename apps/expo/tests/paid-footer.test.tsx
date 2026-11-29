@@ -264,6 +264,44 @@ describe('PaidFooter', () => {
     expect(screen.queryByText("Couldn't print. Try again.")).toBeNull();
   });
 
+  const pdfButton = () => screen.getByRole('button', { name: 'Download PDF' });
+
+  it('no Download PDF button without downloadPdf', () => {
+    mount();
+    expect(screen.queryByTestId('paid-download-pdf')).toBeNull();
+    expect(screen.queryByText('Download PDF')).toBeNull();
+  });
+
+  it('Download PDF sits between Email receipt and Print and calls downloadPdf', async () => {
+    const downloadPdf = vi.fn(() => Promise.resolve());
+    render(<PaidFooter emailReceipt={<button type="button">email slot</button>} downloadPdf={downloadPdf} print={vi.fn()} newSale={vi.fn()} />);
+    expect(within(screen.getByTestId('paid-footer')).getAllByRole('button').map((button) => button.textContent))
+      .toEqual(['email slot', 'Download PDF', 'Print receipt', 'New sale']);
+    expect(screen.getByTestId('paid-download-pdf').textContent).toBe('Download PDF');
+    await act(async () => { fireEvent.click(pdfButton()); });
+    expect(downloadPdf).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('paid-pdf-status')).toBeNull();
+    expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('Download PDF failure shows a message and the button works again', async () => {
+    let fail!: (error: Error) => void;
+    const downloadPdf = vi.fn<() => Promise<void>>().mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => { fail = reject; })).mockResolvedValueOnce();
+    render(<PaidFooter downloadPdf={downloadPdf} print={vi.fn()} newSale={vi.fn()} />);
+    fireEvent.click(pdfButton());
+    expect(pdfButton().getAttribute('aria-disabled')).toBe('true');
+    expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getByTestId('paid-new-sale').getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => { fail(new Error('canvas')); });
+    expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
+    expect(screen.queryByTestId('paid-print-status')).toBeNull();
+    expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => { fireEvent.click(pdfButton()); });
+    expect(downloadPdf).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('paid-pdf-status')).toBeNull();
+  });
+
   it('starts a new sale', () => {
     const { newSale } = mount();
     fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
