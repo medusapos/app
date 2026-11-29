@@ -14,6 +14,8 @@ const since = <T>(fields: Record<keyof T, number>) => new Map<string, number>(Ob
 const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipping?: OrderCreateShipping[] }>({ clientOrderId: 1, createdAt: 1, currency: 1, pricesIncludeTax: 1, lines: 1,
   subtotalMinor: 1, taxMinor: 1, totalMinor: 1, payments: 1, customer: 1, registerId: 1, cashierRef: 1, locationId: 1,
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
+  // @tallyui/core 5.5.0/5.9.0 gate tax exemption per sale and its reason on capabilities; Infinity keeps both unknown at any version since this plugin declares neither taxExempt nor taxExemptReason.
+  taxExempt: Infinity, taxExemptReason: Infinity,
   // @tallyui/core 5.0.0 (ADR-094) cash roundings, at any version: Infinity keeps them an unknown field, as before 5.0.0,
   // since this plugin declares no cashRounding capability and its totals would not count them.
   cashRoundings: Infinity })

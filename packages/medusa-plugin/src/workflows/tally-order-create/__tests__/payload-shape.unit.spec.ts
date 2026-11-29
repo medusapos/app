@@ -166,6 +166,13 @@ it.each([
   expect(payloadShapeErrors({ ...payload, ...fields }, 1)).toEqual([`payload.${path}: unknown field for order.create version 1`])
 })
 
+it.each([
+  ['taxExempt', { taxExempt: true }],
+  ['taxExemptReason', { taxExemptReason: { text: 'diplomat' } }],
+])('refuses the tax-exempt field %s at version 7', (field, fields) => {
+  expect(payloadShapeErrors({ ...payload, ...fields }, 7)).toEqual([`payload.${field}: unknown field for order.create version 7`])
+})
+
 it('knows each field from the version that declares it', () => {
   const line = { ...payload.lines[0], discountMinor: 1 }
   const v2 = { ...payload, lines: [line], discountMinor: 1 }
