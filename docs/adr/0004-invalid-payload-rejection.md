@@ -103,12 +103,14 @@ Cash rounding: the roundings (TallyUI ADR-094) are in `totalMinor`, so the legs 
 
 `/info` declares `cashRounding: true`, and `order.create` accepts `cashRoundings: [{ paymentId, minor }]` at every version. The capability, not a contract version, gates the field: a plugin without it refuses the field as unknown. `PLUGIN_CONTRACT` stays 9.
 
-The shop opts in per region, with metadata `tally_cash_rounding_increment` set to one of WCPOS v2's values `"0.05" "0.10" "0.25" "0.50" "1" "5" "10"` (mode nearest). A sale with entries is refused `cash_rounding_invalid`, stored and answered like `underpaid`, when:
-- the region has no valid increment (absent, off-list, not a string, or under two whole minor units in the currency). The plugin never guesses one;
-- an entry names no payment on the sale, or names one twice;
-- an entry's |minor| is at least the increment;
-- the exact total (`totalMinor` less the entries' sum) is negative.
+The shop opts in per region, with metadata `tally_cash_rounding_increment` set to one of WCPOS v2's values `"0.05" "0.10" "0.25" "0.50" "1" "5" "10"` (mode nearest). The shape check matches `@tallyui/core`'s: at most 16 entries, a non-empty `paymentId`, a safe-integer `minor` (`invalid_payload`). After `overpaid`, a sale with entries is refused, and the first failure wins:
+- `store_configuration`, unstored with the claim released, when the refusal depends on the region's setting:
+  - the region has no valid increment (absent, off-list, not a string, or under two whole minor units in the currency). The plugin never guesses one;
+  - an entry's |minor|, or the |sum| of the entries, is at least the increment. Rounding to an increment moves a total by less than one increment.
+- `cash_rounding_invalid`, stored like `underpaid`, for facts of the sale itself:
+  - an entry names no payment on the sale, or names one twice;
+  - the exact total (`totalMinor` less the entries' sum) is negative.
 
-The named leg need not be cash: TallyUI books a write-off against a counted leg when no cash leg is left. The check runs after `overpaid`.
+The region-dependent refusals are unstored because an admin can change the region between the till rounding a sale offline and the sale syncing. A stored refusal would then reject that sale forever, the `unsupported_currency` lesson above. Once the region is fixed, the same command applies. The named leg need not be cash: TallyUI books a write-off against a counted leg when no cash leg is left.
 
 Why (desk ruling 29 Nov): Medusa captures the exact total, so the order stays exactly paid. The rounding is a till-side figure, kept as `tally_cash_roundings` and `tally_pos_totals.settlement.cashRoundingMinor`, and `total_mismatch` compares Medusa's total with the exact total. `tally_payments` keeps the rounded legs, which is the cash in the drawer, so expected cash is unchanged.

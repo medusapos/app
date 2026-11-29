@@ -178,16 +178,24 @@ it.each([1, 2, 3, 4, 5, 6, 7])('accepts cashRoundings at version %s', version =>
 })
 
 it.each([
-  [null, 'cashRoundings: expected an array'],
+  [null, 'cashRoundings: expected an array of at most 16 entries'],
   [[null], 'cashRoundings[0]: expected an object'],
-  [[{ minor: -1 }], 'cashRoundings[0].paymentId: expected a string'],
-  [[{ paymentId: 1, minor: -1 }], 'cashRoundings[0].paymentId: expected a string'],
+  [[{ minor: -1 }], 'cashRoundings[0].paymentId: expected a non-empty string'],
+  [[{ paymentId: 1, minor: -1 }], 'cashRoundings[0].paymentId: expected a non-empty string'],
+  [[{ paymentId: '', minor: -1 }], 'cashRoundings[0].paymentId: expected a non-empty string'],
   [[{ paymentId: 'payment_1' }], 'cashRoundings[0].minor: expected a safe integer'],
   [[{ paymentId: 'payment_1', minor: 0.5 }], 'cashRoundings[0].minor: expected a safe integer'],
   [[{ paymentId: 'payment_1', minor: 2 ** 53 }], 'cashRoundings[0].minor: expected a safe integer'],
   [[{ paymentId: 'payment_1', minor: 1, extra: true }], 'cashRoundings[0].extra: unknown field for order.create version 7'],
 ])('refuses malformed cashRoundings %j at the field path', (cashRoundings, error) => {
   expect(payloadShapeErrors({ ...payload, cashRoundings }, 7)).toEqual([`payload.${error}`])
+})
+
+it('accepts 16 cash rounding entries but refuses 17 at the array path', () => {
+  const cashRoundings = Array.from({ length: 16 }, (_, index) => ({ paymentId: String(index), minor: 1 }))
+  expect(payloadShapeErrors({ ...payload, cashRoundings }, 7)).toEqual([])
+  expect(payloadShapeErrors({ ...payload, cashRoundings: [...cashRoundings, { paymentId: '16', minor: 1 }] }, 7))
+    .toEqual(['payload.cashRoundings: expected an array of at most 16 entries'])
 })
 
 it('knows each field from the version that declares it', () => {

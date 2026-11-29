@@ -163,8 +163,8 @@ export async function runOrderCreate(
         variants: Object.fromEntries(variants.filter(sellable).map(variant => [variant.id, { id: variant.id }])),
       }, command.version)
       if (planned.ok === false) {
-        if (planned.rejection.code === 'unsupported_currency') {
-          throw new StoreConfigurationError(planned.rejection.message, 'unsupported_currency')
+        if (planned.rejection.code === 'unsupported_currency' || planned.rejection.code === 'store_configuration') {
+          throw new StoreConfigurationError(planned.rejection.message, planned.rejection.code)
         }
         return { id: command.id, status: 'rejected', error: planned.rejection }
       }

@@ -23,6 +23,8 @@ const LINE_FIELDS = since<OrderCreateLine & { custom?: OrderCreateCustomLine }>(
   taxInclusive: 1, discountMinor: 2, custom: 5, regularUnitPriceMinor: 6, attributes: 6, anyAttributes: 6, sku: 12 })
 // @tallyui/core's ORDER_NOTE_MAX (TallyUI ADR-083), in UTF-16 units; kept here because the plugin imports core as types only.
 const ORDER_NOTE_MAX = 1000
+// Mirrors @tallyui/core's server shape check; the plugin imports core as types only.
+const MAX_CASH_ROUNDINGS = 16
 // In u mode a valid surrogate pair is one code point, so only an unpaired surrogate matches.
 const LONE_SURROGATE = /\p{Cs}/u
 const FEE_FIELDS = since<OrderCreateFee>({ clientFeeId: 5, name: 5, amountMinor: 5, taxStatus: 5, taxClass: 5, taxMinor: 5 })
@@ -164,13 +166,15 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
   }
   if (payload.coupons !== undefined) check(Array.isArray(payload.coupons), 'coupons', 'an array')
   if (payload.cashRoundings !== undefined) {
-    check(Array.isArray(payload.cashRoundings), 'cashRoundings', 'an array')
-    if (Array.isArray(payload.cashRoundings)) for (const [index, entry] of payload.cashRoundings.entries()) {
+    const entries = payload.cashRoundings
+    const valid = Array.isArray(entries) && entries.length <= MAX_CASH_ROUNDINGS
+    check(valid, 'cashRoundings', `an array of at most ${MAX_CASH_ROUNDINGS} entries`)
+    if (valid) for (const [index, entry] of entries.entries()) {
       const path = `cashRoundings[${index}]`
       check(object(entry), path, 'an object')
       if (!object(entry)) continue
       known(entry, ROUNDING_FIELDS, `${path}.`)
-      check(typeof entry.paymentId === 'string', `${path}.paymentId`, 'a string')
+      check(typeof entry.paymentId === 'string' && entry.paymentId.length > 0, `${path}.paymentId`, 'a non-empty string')
       check(Number.isSafeInteger(entry.minor), `${path}.minor`, 'a safe integer')
     }
   }

@@ -88,11 +88,12 @@ medusaIntegrationTestRunner({
       return order
     }
 
-    async function expectRejected(sale: Sale) {
+    async function expectRejected(sale: Sale, code: 'cash_rounding_invalid' | 'store_configuration') {
       const result = await post(sale)
-      expect(result).toMatchObject({ id: sale.id, status: 'rejected', error: { code: 'cash_rounding_invalid' } })
+      expect(result).toMatchObject({ id: sale.id, status: 'rejected', error: { code } })
       const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
-      expect(await ledger.retrieveTallyCommand(sale.id)).toMatchObject({ status: 'rejected', result })
+      if (code === 'store_configuration') expect(await ledger.listTallyCommands({ id: sale.id })).toHaveLength(0)
+      else expect(await ledger.retrieveTallyCommand(sale.id)).toMatchObject({ status: 'rejected', result })
       expect(await ordersFor(sale)).toHaveLength(0)
     }
 
@@ -120,16 +121,21 @@ medusaIntegrationTestRunner({
       await setIncrement('0.05')
       const unknown = command(1192, -2)
       unknown.payload.cashRoundings![0].paymentId = randomUUID()
-      await expectRejected(unknown)
-      await expectRejected(command(1190, 5))
+      await expectRejected(unknown, 'cash_rounding_invalid')
+      await expectRejected(command(1190, 5), 'store_configuration')
     })
 
-    it('case 4: an off-list or absent increment refuses rounded sales only', async () => {
+    it('case 4: an off-list or absent increment refuses rounded sales only, and fixing the region allows retry', async () => {
       for (const value of ['0.07', '']) {
         const region = await setIncrement(value)
         if (value === '') expect(region.metadata ?? {}).not.toHaveProperty('tally_cash_rounding_increment')
-        await expectRejected(command(1192, -2))
+        const sale = command(1192, -2)
+        await expectRejected(sale, 'store_configuration')
         await readOrder(await post(command(1192)), 1192)
+        if (value === '') {
+          await setIncrement('0.05')
+          await readOrder(await post(sale), 1192)
+        }
       }
     })
   },

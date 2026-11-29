@@ -38,6 +38,8 @@ describe('cash roundings', () => {
     ['split, cash up', [card(1000), cash(195)], [entry(2)], 1195, 2, '11.93'],
     ['cash due written off against card', [card(998)], [entry(-2, 'card')], 998, -2, '10.00'],
     ['two rounded cash legs', [cash(500), cash(695, 'other')], [entry(1), entry(-2, 'other')], 1195, -1, '11.96'],
+    ['sum just below increment', [cash(50), cash(50, 'other')], [entry(2), entry(2, 'other')], 100, 4, '0.96'],
+    ['opposite entries cancel', [cash(50), cash(50, 'other')], [entry(4), entry(-4, 'other')], 100, 0, '1.00'],
     ['positive increment less one', [cash(100)], [entry(4)], 100, 4, '0.96'],
     ['negative increment less one', [cash(100)], [entry(-4)], 100, -4, '1.04'],
   ] satisfies Array<[string, OrderCreatePayload['payments'], NonNullable<OrderCreatePayload['cashRoundings']>, number, number, string]>)
@@ -60,7 +62,6 @@ describe('cash roundings', () => {
   it.each([
     [[entry(1, 'other')], 'cashRoundings[0].paymentId'],
     [[entry(1), entry(-1)], 'cashRoundings[1].paymentId'],
-    [[entry(5)], 'cashRoundings[0].minor'], [[entry(-5)], 'cashRoundings[0].minor'],
     [[entry(2)], 'exact total is negative'],
   ] as Array<[NonNullable<OrderCreatePayload['cashRoundings']>, string]>)('rejects %j naming %s', (cashRoundings, reason) => {
     expect(planOrderCreate({ ...payload, payments: [cash(1)], totalMinor: 1, cashRoundings }, { ...ctx, region }))
@@ -68,12 +69,23 @@ describe('cash roundings', () => {
   })
 
   it.each([
+    [[entry(5)], 'cashRoundings[0].minor: magnitude'], [[entry(-5)], 'cashRoundings[0].minor: magnitude'],
+    [[entry(3), entry(3, 'other')], 'cashRoundings: sum magnitude'],
+    [[entry(-3), entry(-3, 'other')], 'cashRoundings: sum magnitude'],
+    [[entry(2), entry(3, 'other')], 'cashRoundings: sum magnitude'],
+  ] as Array<[NonNullable<OrderCreatePayload['cashRoundings']>, string]>)('refuses %j against the region increment', (cashRoundings, reason) => {
+    expect(planOrderCreate({ ...payload, payments: [cash(1), cash(1, 'other')], totalMinor: 2, cashRoundings }, { ...ctx, region }))
+      .toEqual({ ok: false, rejection: { code: 'store_configuration', message: `Invalid ${reason} must be less than the region's increment of 5` } })
+  })
+
+  it.each([
     ['EUR', undefined], ['EUR', ''], ['EUR', '0.07'], ['EUR', '0.1'], ['EUR', '0.5'], ['EUR', 0.05], ['JPY', '0.05'],
+    ['JPY', '1'],
   ] as const)('region %s with increment %p refuses entries only', (currency, value) => {
     const sale = { ...payload, currency }, original = { ...ctx, region: { ...ctx.region, currency_code: currency } }
     const context = { ...ctx, region: { ...original.region, metadata: { tally_cash_rounding_increment: value } } }
     expect(planOrderCreate({ ...sale, cashRoundings: [entry(-2, 'payment_1')] }, context)).toEqual({ ok: false,
-      rejection: { code: 'cash_rounding_invalid', message: "the store's region offers no cash rounding" } })
+      rejection: { code: 'store_configuration', message: "the store's region offers no cash rounding" } })
     expect(planOrderCreate(sale, context)).toStrictEqual(planOrderCreate(sale, original))
     expect(planOrderCreate(sale, context).ok).toBe(true)
   })

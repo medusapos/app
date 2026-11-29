@@ -6,7 +6,7 @@ import type { OrderCreateCustomLine, OrderCreateFee, OrderCreateShipping } from 
 
 export type OrderRejectionCode =
   'unknown_variant' | 'invalid_quantity' | 'underpaid' | 'unsupported_currency' | 'tender_mismatch' | 'overpaid'
-  | 'cash_rounding_invalid'
+  | 'cash_rounding_invalid' | 'store_configuration'
 
 export type Rejection = { code: OrderRejectionCode; message: string }
 
@@ -128,8 +128,8 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
   const entries = payload.cashRoundings
   if (entries?.length) {
     const increment = cashRoundingIncrementMinor(ctx.region.metadata?.tally_cash_rounding_increment, decimals)
-    const message = cashRoundingError(payload, increment)
-    if (message !== null) return { ok: false, rejection: { code: 'cash_rounding_invalid', message } }
+    const rejection = cashRoundingError(payload, increment)
+    if (rejection !== null) return { ok: false, rejection }
   }
 
   return {
