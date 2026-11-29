@@ -77,11 +77,15 @@ function SaleView({ onSaleCompleted, with: shown = pricing }: HarnessProps) {
   if (sale.stage.kind === 'receipt') return <Receipt order={sale.stage.order} posOrder={sale.stage.posOrder} store={store} taxLabel={taxLabel}
     topInset={topInset} formatDate={formatDate}
     cashier={session.email} registerId="register-1" newSale={sale.newSale} />;
-  return sale.stage.kind === 'cart' ? <Cart sale={sale} taxLabel={(ppm) => `VAT ${ppm / 10000}%`} /> : <Tender sale={sale} />;
+  return sale.stage.kind === 'cart' ? <Cart sale={sale} taxLabel={(ppm) => `VAT ${ppm / 10000}%`} /> : <Tender sale={sale} confirmVoid />;
 }
 const money = (amount: number) => formatMoney({ amount, currency: settings.currency });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const captured = () => sale.order.payments.filter(countsTowardPaid);
+function confirmVoid(id: string) {
+  fireEvent.click(screen.getByTestId(`tender-leg-${id}-void`));
+  fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
+}
 function addSaleLines() { act(() => { sale.add(entries[0], traits); sale.add(entries[1], traits); sale.add(entries[0], traits); }); }
 
 beforeEach(() => {
@@ -212,7 +216,7 @@ describe('sale', () => {
   // A long synchronous tender sequence; a loaded CI runner took >5 s (#390, #391, #395).
   it('keeps an underpaid tender on finalize failure, replaces amounts and removes it on Back', async () => {
     const completed = vi.fn();
-    render(<SaleHarness onSaleCompleted={completed} />);
+    render(<><SaleHarness onSaleCompleted={completed} /><PortalHost /></>);
     addSaleLines();
     click('Cash');
     keyIn('10.00');
@@ -227,12 +231,12 @@ describe('sale', () => {
     expect(sale.order.payments).toEqual([tender]);
     expect(completed).not.toHaveBeenCalled();
     // The pane replaces an amount by cancelling the leg (it stays on the ledger as voided and is never sent) and taking another.
-    fireEvent.click(screen.getByTestId(`tender-leg-${tender.id}-void`));
+    confirmVoid(tender.id);
     keyIn('20.00');
     take();
     expect(captured()).toHaveLength(1);
     expect(captured()[0].amountMinor).toBe(2000);
-    fireEvent.click(screen.getByTestId(`tender-leg-${captured()[0].id}-void`));
+    confirmVoid(captured()[0].id);
     keyIn('50.00');
     take();
     expect(captured()).toHaveLength(1);

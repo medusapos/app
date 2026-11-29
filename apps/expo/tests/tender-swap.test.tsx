@@ -236,6 +236,7 @@ it('with no payment, or only a cancelled one, the tender summary has no Payments
   takeLeg('external', '10.00');
   expect(summary.getByTestId('tender-summary-payments')).toBeTruthy();
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
   expect(summary.queryByTestId('tender-summary-payments')).toBeNull();
   expect(summary.getByTestId('tender-summary-totals').textContent).toContain('Total');
 }, 15000);

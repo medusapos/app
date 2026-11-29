@@ -16,7 +16,7 @@ import { savePrintingSettings } from '../lib/printing-settings';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { pickMethod, take, takeLeg, tenderBalance, tenderEntry } from './tender-pane';
+import { keyIn, pickMethod, take, takeLeg, tenderBalance, tenderEntry } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
@@ -87,6 +87,17 @@ async function startSplit() {
 function tender(method: 'card' | 'cash', amount: string) {
   takeLeg(method === 'card' ? 'external' : 'cash', amount);
 }
+function percentCash(percent: '50' | '33') {
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+  fireEvent.click(screen.getByTestId('tender-percent'));
+  fireEvent.click(screen.getByTestId(percent === '50' ? 'tender-percent-50' : 'tender-percent-type'));
+  if (percent === '33') keyIn('33');
+  pickMethod('cash');
+  take();
+}
+function confirmVoid() {
+  fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
+}
 async function complete() {
   await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   await screen.findByRole('button', { name: 'New sale' });
@@ -94,6 +105,76 @@ async function complete() {
   const order = record.mock.calls[0][0];
   return toOrderCreateEnvelope(order, 'register-1');
 }
+
+it('takes half the sale in cash with the 50% chip', async () => {
+  await startSplit();
+  percentCash('50');
+  expect(screen.getByTestId('tender-caption').textContent).toContain('Remaining');
+  expect(tenderBalance()).toBe('€12.00');
+  tender('card', '12.00');
+  const { payload } = await complete();
+  expect(payload.payments).toEqual([
+    expect.objectContaining({ method: 'cash', amountMinor: 1200 }),
+    expect.objectContaining({ method: 'external', amountMinor: 1200 }),
+  ]);
+}, 15000);
+
+it('takes half the remaining balance after a card leg', async () => {
+  await startSplit();
+  tender('card', '10.00');
+  percentCash('50');
+  expect(tenderBalance()).toBe('€7.00');
+  tender('card', '7.00');
+  const { payload } = await complete();
+  expect(payload.payments[1]).toMatchObject({ method: 'cash', amountMinor: 700 });
+}, 15000);
+
+it('rounds a typed 33% of €23.99 to 792 minor', async () => {
+  await startSplit();
+  tender('card', '0.01');
+  expect(tenderBalance()).toBe('€23.99');
+  percentCash('33');
+  expect(tenderBalance()).toBe('€16.07');
+  tender('card', '16.07');
+  const { payload } = await complete();
+  expect(payload.payments[1]).toMatchObject({ method: 'cash', amountMinor: 792 });
+}, 15000);
+
+it('keeps the captured leg when the void dialog is dismissed', async () => {
+  await startSplit();
+  tender('card', '10.00');
+  fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  const dialog = within(screen.getByTestId('tender-leg-void-dialog'));
+  expect(dialog.getByText('Cancel this payment?')).toBeTruthy();
+  fireEvent.click(dialog.getByTestId('tender-leg-void-dialog-cancel'));
+  expect(screen.queryByTestId('tender-leg-void-dialog')).toBeNull();
+  expect(screen.getByTestId(/^tender-leg-.*-status$/).textContent).toBe('Captured');
+  expect(tenderBalance()).toBe('€14.00');
+}, 15000);
+
+it('restores the balance when the void is confirmed', async () => {
+  await startSplit();
+  tender('cash', '8.00');
+  fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  expect(tenderBalance()).toBe('€16.00');
+  confirmVoid();
+  expect(screen.getByTestId(/^tender-leg-.*-status$/).textContent).toBe('Cancelled');
+  expect(tenderBalance()).toBe('€24.00');
+}, 15000);
+
+it('voids only the card leg and keeps the cash leg', async () => {
+  await startSplit();
+  tender('card', '10.00');
+  const card = within(legs()[0]);
+  tender('cash', '5.00');
+  fireEvent.click(card.getByTestId(/-void$/));
+  confirmVoid();
+  expect(card.getByTestId(/-status$/).textContent).toBe('Cancelled');
+  const ledger = within(screen.getByTestId('tender-ledger'));
+  const cash = legs().find((row) => row.contains(ledger.getByText('Cash')))!;
+  expect(within(cash).getByTestId(/-status$/).textContent).toBe('Captured');
+  expect(tenderBalance()).toBe('€19.00');
+}, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
 it('takes a card part and a cash remainder, shows change from cash only, and records both payments', async () => {
@@ -155,6 +236,7 @@ it('removing a tender restores the balance due', async () => {
   expect(tenderBalance()).toBe('€14.00');
   // The pane's Cancel payment voids the leg: it stays on the ledger, struck through, and counts nothing.
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  confirmVoid();
   expect(screen.queryByTestId('tender-paid')).toBeNull();
   expect([headline(), tenderBalance()]).toEqual(['To paySplit', '€24.00']);
   expect(tenderEntry()).toBe('€24.00');
