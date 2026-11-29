@@ -120,6 +120,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   }
 
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
+  const hasMore = total !== undefined && customers.length < total;
   return <View className="flex-1 bg-background" role="main" aria-label="Customers">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
@@ -131,14 +132,18 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>
     {message ? <View className="flex-1 items-center justify-center">
       <Text className="text-sm text-muted-foreground" accessibilityRole={failed ? 'alert' : undefined}>{message}</Text>
-    </View> : <ScrollView>
+    </View> : <ScrollView testID="customers-list" className="flex-1">
       <CustomersTable customers={customers} columns={columns.settings} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
-      {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
-        {`Showing ${customers.length} of ${total}`}</Text>}
-      {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
-      {total !== undefined && customers.length < total && <Button variant="outline" className="self-center" testID="customers-load-more"
-        disabled={loadingMore} onPress={loadMore}><ButtonText>Load more</ButtonText></Button>}
+      {(hasMore || !!pageError) && <View className="px-4 py-3">
+        {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
+        {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
+          disabled={loadingMore} onPress={loadMore}><ButtonText>Load more</ButtonText></Button>}
+      </View>}
     </ScrollView>}
+    {!message && total !== undefined && <View className="items-end px-4 py-2">
+      <Text testID="customers-count" className="text-sm text-muted-foreground">
+        {`Showing ${customers.length} of ${total}`}</Text>
+    </View>}
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
       <DialogContent testID="customer-editor" className="max-h-[90%]">
         <DialogTitle>{editing === 'new' ? 'Add Customer' : 'Edit customer'}</DialogTitle>

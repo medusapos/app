@@ -261,6 +261,15 @@ describe('with searchCustomersPage', () => {
     expect(count()).toBe('Showing 2 of 120');
   });
 
+  it('keeps the count outside the scrolling rows and Load more inside', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    const list = screen.getByTestId('customers-list');
+    expect(list.contains(screen.getByTestId('customer-row-ada'))).toBe(true);
+    expect(list.contains(screen.getByTestId('customers-load-more'))).toBe(true);
+    expect(list.contains(screen.getByTestId('customers-count'))).toBe(false);
+  });
+
   it('shows the empty store message without paging controls', async () => {
     searchCustomersPage.mockResolvedValue({ customers: [], total: 0 });
     render(<CustomersScreen />);
