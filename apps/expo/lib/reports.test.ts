@@ -434,10 +434,27 @@ describe('salesRoomFigures with the store\'s refunds', () => {
     const sales = [order({ id: 'sale-1' }), order({ id: 'yesterday', createdAt: new Date(2026, 10, 9, 12, 0).toISOString() })];
     const { figures } = salesRoomFigures(sales, filters, 'EUR');
     const input = lastInput();
-    expect(Object.keys(input).sort()).toEqual(['compare', 'orders', 'range', 'timezone']);
+    expect(Object.keys(input).sort()).toEqual(['bucket', 'compare', 'orders', 'range', 'timezone']);
     expect(figures.totals.refundBasis).toBe('embedded');
     expect(JSON.stringify(figures)).toBe(JSON.stringify(salesFigures({ orders: input.orders, range: filters.range,
-      compare: input.compare, timezone: 'device' })));
+      compare: input.compare, timezone: 'device', bucket: 'hour' })));
+  });
+  it('charts a one-day range by local hour', () => {
+    const sales = [order(), order({ id: 'morning', totalMinor: 800, createdAt: new Date(2026, 10, 10, 9, 15).toISOString() })];
+    const { figures } = salesRoomFigures(sales, filters, 'EUR');
+    const { hourly } = figures;
+    expect(hourly).toHaveLength(24);
+    expect(hourly?.map((point) => point.hour)).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
+    expect(hourly?.[12]).toMatchObject({ grossMinor: 1200, orderCount: 1 });
+    expect(hourly?.[9]).toMatchObject({ grossMinor: 800, orderCount: 1 });
+    expect(hourly?.filter(({ hour }) => hour !== 12 && hour !== 9).every(({ orderCount }) => orderCount === 0)).toBe(true);
+    expect(hourly?.reduce((sum, point) => sum + point.grossMinor, 0)).toBe(figures.totals.grossMinor);
+    expect(figures.comparison?.hourly).toHaveLength(24);
+  });
+  it('keeps a multi-day range charted by day', () => {
+    const { figures } = salesRoomFigures([order()], { ...filters, preset: 'custom', range: { from: '2026-11-04', to: '2026-11-10' } }, 'EUR');
+    expect(figures.hourly).toBeUndefined();
+    expect(figures.series).toHaveLength(7);
   });
   it('store refunds leave gross, net and tax unchanged', () => {
     const sales = [order({ id: 'sale-1' }), order({ id: 'sale-2', totalMinor: 800 })];

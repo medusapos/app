@@ -75,7 +75,8 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
   const dated: ReportRefund[] | undefined = refunds && reportOrders.flatMap((order) => (refunds.get(order.id) ?? [])
     .map((refund) => ({ id: refund.id, orderId: order.id, at: order.at, amountMinor: refund.amountMinor })));
   return {
-    figures: salesFigures({ orders: reportOrders, range: filters.range, compare, timezone: 'device', ...(dated ? { refunds: dated } : {}) }),
+    // TallyUI ignores the hourly bucket for multi-day ranges.
+    figures: salesFigures({ orders: reportOrders, range: filters.range, compare, timezone: 'device', bucket: 'hour', ...(dated ? { refunds: dated } : {}) }),
     notSentCount: counted.filter((order) => order.syncStatus === 'pending' && inRange(order.createdAt, filters.range, 'device')).length,
     leftOutCount: orders.filter((order) => order.currency.toUpperCase() !== currency.toUpperCase()
       && inRange(order.createdAt, filters.range, 'device')).length,
