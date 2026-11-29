@@ -409,7 +409,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tenderPane = orders === null
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // v2's phone checkout has no Back: the header ✕ closes it.
-    : <Tender sale={sale} methods={TILL_PAYMENT_METHODS} back={!phone} />;
+    // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
+    : <Tender sale={sale} methods={TILL_PAYMENT_METHODS} back={!phone} percentSplit confirmVoid />;
   // The register control (ADR 0017): the header state brings up the gate (on a phone, the cart view, even with an empty
   // cart), or the user sheet, the way to the panel, while the session is open.
   const [panelOpen, setPanelOpen] = useState(false);

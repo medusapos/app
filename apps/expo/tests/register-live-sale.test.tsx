@@ -102,6 +102,10 @@ async function openPanel() {
   fireEvent.click(await screen.findByTestId('user-sheet-register'));
   return within(await screen.findByTestId('register-panel'));
 }
+async function confirmVoid(button: HTMLElement) {
+  fireEvent.click(button);
+  await act(async () => { fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm')); });
+}
 /** The panel's expected cash, read with the panel open, then the panel dismissed. */
 async function expectedCash(amount: string) {
   const panel = await openPanel();
@@ -240,7 +244,7 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await checkout();
     const voids = screen.getAllByTestId(/^tender-leg-.*-void$/);
     expect(voids).toHaveLength(1);
-    await act(async () => { fireEvent.click(voids[0]); });
+    await confirmVoid(voids[0]);
     await escape();
     await waitFor(() => expect(screen.queryByTestId('tender-pane')).toBeNull());
     await dismiss(await expectedCash('€100.00'));
@@ -364,7 +368,7 @@ describe('the app\'s own guards', () => {
 /** Clears L3's refusal by taking the cart back to a fresh one: the kept leg is voided and the line removed. */
 async function escapeCart() {
   await checkout();
-  await act(async () => { fireEvent.click(screen.getAllByTestId(/^tender-leg-.*-void$/)[0]); });
+  await confirmVoid(screen.getAllByTestId(/^tender-leg-.*-void$/)[0]);
   await escape();
   await waitFor(() => expect(screen.queryByTestId('tender-pane')).toBeNull());
   fireEvent.click(button('Edit quantity of Shirt'));
