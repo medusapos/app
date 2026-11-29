@@ -68,7 +68,8 @@ it('hideIds leaves those rows out of the table and onRows but Load more pages fr
     cashierNames={{}} hideIds={[second.closureId]} onRows={onRows} onCount={onCount} />);
   await screen.findByTestId('earlier-closure-c12');
   expect(rowIds()).toEqual(['earlier-closure-c12']);
-  expect(onRows).toHaveBeenLastCalledWith([first]);
+  // onRows and onCount come from an effect that can run after the row renders (as onCashiers does, #492).
+  await vi.waitFor(() => expect(onRows).toHaveBeenLastCalledWith([first]));
   expect(onCount).toHaveBeenLastCalledWith(1);
   fireEvent.click(screen.getByTestId('earlier-closures-more'));
   await screen.findByTestId('earlier-closure-c10');
