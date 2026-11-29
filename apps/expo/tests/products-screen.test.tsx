@@ -172,7 +172,7 @@ describe('ProductsScreen catalogue', () => {
     await mount();
     expect(screen.getByRole('button', { name: 'Customer: Store Admin' })).toBeTruthy();
     await vi.waitFor(() => expect(fetchStub).toHaveBeenCalledWith(
-      'https://store.test/admin/customers?q=admin%40store.test&limit=20', expect.anything()));
+      'https://store.test/admin/customers?q=admin%40store.test&limit=20&fields=*addresses', expect.anything()));
     await act(async () => {});
     expect(screen.getByRole('button', { name: 'Customer: Store Admin' })).toBeTruthy();
     expect(loadCashierCustomer(localStorage, 'https://store.test', 'admin@store.test')).toEqual({ id: 'cus_admin', name: 'Store Admin', email: 'admin@store.test' });
