@@ -1,8 +1,9 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { addE2E1, adminToken, appliedResponse, inventoryLevel, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
 
-// v2's paid screen: one footer bar along the bottom of the left pane (Email receipt, Print receipt, New sale) and a ✕ at
-// the pane's top right that starts the next sale.
+// v2's paid screen: one footer bar along the bottom of the left pane (Email receipt, Download PDF, Print receipt,
+// New sale) and a ✕ at the pane's top right that starts the next sale.
 
 // The suite shares E2E-1 stock: read its level before each test sells, give it back after (also when the test fails).
 let token: string;
@@ -88,6 +89,76 @@ test('the thermal template keeps one Print receipt and one New sale in the foote
   await expect(page.getByTestId('cart-empty')).toBeVisible();
 });
 
+// v2's Download PDF: the chosen template saved as a file, no printer involved. Returns the file's bytes and its page's
+// picture, decoded by the browser.
+async function downloadedPdf(page: Page) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('paid-download-pdf').click()]);
+  expect(download.suggestedFilename()).toMatch(/^receipt-[A-Za-z0-9_-]+\.pdf$/);
+  const bytes = await readFile((await download.path())!);
+  expect(bytes.length).toBeGreaterThan(2000);
+  expect(bytes.length).toBeLessThan(300_000);
+  expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  // The page is one picture filling it, a JPEG (/DCTDecode) whose stream is a whole JPEG file. Decoded, a receipt's
+  // text makes at least 1% of its pixels dark (luminance < 128), where a blank white page has none; at most half,
+  // since a never-drawn (transparent) canvas encodes to solid black. Size alone passed a blank page before.
+  const text = bytes.toString('latin1');
+  const image = text.indexOf('/DCTDecode');
+  expect(image).toBeGreaterThan(-1);
+  const start = text.indexOf('stream\n', image) + 'stream\n'.length;
+  const jpeg = bytes.subarray(start, text.indexOf('\nendstream', start)).toString('base64');
+  const picture = await page.evaluate(async (base64) => {
+    const file = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+    const bitmap = await createImageBitmap(file);
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    let dark = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2] < 128) dark += 1;
+    return { width: bitmap.width, dark: dark / (bitmap.width * bitmap.height) };
+  }, jpeg);
+  expect(picture.dark).toBeGreaterThanOrEqual(0.01);
+  expect(picture.dark).toBeLessThanOrEqual(0.5);
+  return { bytes, picture };
+}
+
+test('paid screen downloads the Standard receipt as a PDF', async ({ page }) => {
+  await paidWithChange(page);
+  await expect(page.getByTestId('paid-receipt')).toBeVisible();
+  const { picture } = await downloadedPdf(page);
+  // The receipt's own column (the card holding receipt-order), not the pane-wide wrapper with white margins either
+  // side: the picture is drawn at scale 2, so half its width is the column's on screen, give or take.
+  const column = (await page.getByTestId('receipt-order').locator('..').boundingBox())!;
+  expect(picture.width / 2).toBeLessThanOrEqual(column.width * 1.3);
+  await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
+});
+
+// The Standard receipt is the light one on a dark theme too (ocean's card is dark with light text), and the screen
+// keeps its theme: only html2canvas's copy of the page turns light.
+test('paid screen downloads the Standard receipt light on a dark theme', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('medusapos.theme', 'ocean'));
+  await paidWithChange(page);
+  const html = page.locator('html');
+  await expect(html).toHaveClass(/(^|\s)ocean(\s|$)/);
+  await downloadedPdf(page);
+  await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
+  await expect(html).toHaveClass(/(^|\s)ocean(\s|$)/);
+  await expect(html).not.toHaveClass(/(^|\s)light(\s|$)/);
+});
+
+test('paid screen downloads the thermal 80mm receipt as a PDF', async ({ page }) => {
+  await paidWithChange(page);
+  await page.getByTestId('receipt-template-select').click();
+  await page.getByTestId('receipt-template-option-thermal-80mm').click();
+  await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
+  const { bytes } = await downloadedPdf(page);
+  // The thermal page's own column, not the paid screen: the page is narrower than it is tall.
+  const media = /\/MediaBox \[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(bytes.toString('latin1'));
+  expect(media).not.toBeNull();
+  const [x0, y0, x1, y1] = media!.slice(1).map(Number);
+  expect(x1 - x0).toBeLessThan(y1 - y0);
+  await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
+});
+
 test('the paid receipt prints whole on a short window', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 420 });
   await paidWithChange(page);
@@ -120,10 +191,10 @@ test('a receipt sent to a long address stays inside the phone', async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const email = await box(page, 'receipt-email-open');
   expect(email.x + email.width).toBeLessThanOrEqual(390);
-  const print = await box(page, 'paid-print');
-  const next = await box(page, 'paid-new-sale');
-  expect(Math.max(email.y, print.y, next.y) - Math.min(email.y, print.y, next.y)).toBeLessThanOrEqual(1);
-  expect((await sent.boundingBox())!.y).toBeGreaterThanOrEqual(print.y + print.height);
+  // With Download PDF the four buttons wrap on a phone (as v2's do); each stays inside, and the sent line comes after them.
+  const buttons = await Promise.all(['paid-download-pdf', 'paid-print', 'paid-new-sale'].map((id) => box(page, id)));
+  for (const b of buttons) expect(b.x + b.width).toBeLessThanOrEqual(390);
+  expect((await sent.boundingBox())!.y).toBeGreaterThanOrEqual(Math.max(...[email, ...buttons].map((b) => b.y + b.height)));
 
   await page.getByTestId('receipt-template-select').click();
   await page.getByTestId('receipt-template-option-thermal-80mm').click();

@@ -14,12 +14,14 @@ export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os:
 }
 
 /**
- * v2's paid-screen footer bar along the bottom of the left pane: Email receipt, Print receipt, then New sale (primary);
+ * v2's paid-screen footer bar along the bottom of the left pane: Email receipt, Download PDF (web), Print receipt, then
+ * New sale (primary);
  * screen only, not printed. A print that returns a promise (a thermal page through the print queue) holds Print until it
  * settles and says so when it fails; a successful print shows its destination when a label is provided.
- * The latest print decides the status, and an auto-print job's status survives a remount.
+ * The latest print decides the status, and an auto-print job's status survives a remount. Download PDF holds its own
+ * button while its file is made and says so when that fails; it never holds Print or New sale.
  */
-export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabel, newSale, doneLabel = 'New sale' }: {
+export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabel, newSale, doneLabel = 'New sale', downloadPdf }: {
   emailReceipt?: ReactNode;
   notice?: ReactNode;
   print: () => void | Promise<void>;
@@ -27,10 +29,17 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
   printedLabel?: string;
   newSale: () => void;
   doneLabel?: string;
+  downloadPdf?: () => Promise<void>;
 }) {
   const [status, setStatus] = useState<PrintStatus>('idle');
   const [printed, setPrinted] = useState(false);
   const job = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
+  const [pdf, setPdf] = useState<'idle' | 'making' | 'failed'>('idle');
+  const makePdf = (make: () => Promise<void>) => {
+    setPdf('making');
+    // A throw before make's promise exists fails the same way as a rejection, never leaving the button disabled.
+    new Promise<void>((resolve) => resolve(make())).then(() => setPdf('idle'), () => setPdf('failed'));
+  };
   const trackPrint = (result: void | Promise<void>) => {
     const current = job.current;
     const sequence = ++current.sequence;
@@ -58,11 +67,15 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
   return <View testID="paid-footer" dataSet={{ print: 'hide' }}
     className="flex-row flex-wrap items-start gap-3 border-t border-border bg-card p-4">
     {emailReceipt}
+    {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
+      <Text>Download PDF</Text>
+    </Button> : null}
     <Button variant="outline" testID="paid-print" disabled={status === 'printing'} onPress={() => trackPrint(print())}>
       <Text>{printedLabel && printed ? 'Print again' : 'Print receipt'}</Text>
     </Button>
     <Button testID="paid-new-sale" onPress={newSale}><Text>{doneLabel}</Text></Button>
     {notice}
+    {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
     {status === 'failed' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">Couldn't print. Try again.</Text> : null}
     {printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
   </View>;
