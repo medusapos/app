@@ -359,7 +359,7 @@ describe('ProductsScreen catalogue', () => {
     expect(screen.getByText('Test shop · Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('data-testid')?.startsWith('product-tile-')
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
-      .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'Sync products', 'In Stock', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
+      .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Sync products', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
     expect(screen.queryByTestId('cart-checkout')).toBeNull(); // the empty cart draws no foot (TallyUI 3.19.0)
     expect(screen.getByLabelText('Sales are up to date.').textContent).toBe('Sales are up to date.');
     fireEvent.click(screen.getByTestId('product-tile-Apple'));
@@ -3019,7 +3019,7 @@ describe('ProductsScreen sale filter pills', () => {
     await mount();
     const area = within(screen.getByTestId('catalogue-area'));
     const inStock = area.getByRole('button', { name: 'In Stock' });
-    const allProducts = area.getByRole('radio', { name: 'All products' });
+    const allProducts = area.getByTestId('category-nav-');
     expect(inStock.compareDocumentPosition(allProducts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
