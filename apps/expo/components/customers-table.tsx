@@ -6,13 +6,14 @@ import {
 import type { Customer } from '@tallyui/core';
 import { sortProducts, type ProductSort } from '@tallyui/pos';
 import { DEFAULT_CUSTOMER_COLUMNS, type CustomerColumnSettings } from '../lib/customer-columns';
+import { formatDate } from '../lib/format-date';
 import { AppText as Text } from './app-text';
 
-type SortField = 'firstName' | 'lastName' | 'email';
+type SortField = 'firstName' | 'lastName' | 'email' | 'createdAt';
 // v2's opening order for the customers table.
 export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc' };
 
-// v2's customers table; Billing address and Date created wait until the connector's search returns them.
+// v2's customers table; only Billing address is not built yet.
 export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS }: {
   customers: Customer[]; onOpen?: (customer: Customer) => void; columns?: CustomerColumnSettings;
 }) {
@@ -37,6 +38,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         {columns.firstName ? sortHead('firstName', 'First name') : null}
         {columns.lastName ? sortHead('lastName', 'Last name') : null}
         {columns.email ? sortHead('email', 'Email', 'flex-[2]') : null}
+        {columns.createdAt ? sortHead('createdAt', 'Date created') : null}
         {onOpen ? <TableHead className="w-10 flex-none" /> : null}
       </TableRow></TableHeader>
       <TableBody>{rows.map((customer) => {
@@ -50,6 +52,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
           {columns.firstName ? <TableCell testID={`${cell}-first`}><Text className="text-foreground">{customer.firstName ?? ''}</Text></TableCell> : null}
           {columns.lastName ? <TableCell testID={`${cell}-last`}><Text className="text-foreground">{customer.lastName ?? ''}</Text></TableCell> : null}
           {columns.email ? <TableCell testID={`${cell}-email`} className="flex-[2]"><Text className="text-foreground">{customer.email ?? ''}</Text></TableCell> : null}
+          {columns.createdAt ? <TableCell testID={`${cell}-created`}><Text className="text-foreground">{formatDate(customer.createdAt)}</Text></TableCell> : null}
           {onOpen ? <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell> : null}
         </>;
         return <TableRow key={customer.id}>

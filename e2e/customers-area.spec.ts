@@ -115,6 +115,32 @@ test('the Customers settings sheet hides the Email column, and the choice surviv
   await expect(page.getByTestId(`customer-cell-${id}-email`)).toHaveCount(0);
 });
 
+test('the Customers settings sheet shows a Date created column that sorts', async ({ page }) => {
+  const token = await adminToken();
+  const email = `created-${crypto.randomUUID()}@example.com`;
+  const id = await createAdminCustomer(token, email, 'Ada', 'Lovelace');
+  await signIn(page);
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-search').fill(email);
+  await expect(page.getByTestId(`customer-cell-${id}-email`)).toBeVisible();
+  const cell = page.getByTestId(`customer-cell-${id}-created`);
+  await expect(cell).toHaveCount(0);
+  const settings = page.getByTestId('customers-settings-button');
+  const toggle = page.getByTestId('customers-settings-column-createdAt');
+  const close = page.getByTestId('customers-settings-close');
+  await settings.click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await close.click();
+  await expect(cell).toBeVisible();
+  await expect(cell).toHaveText(/\d/);
+  await expect(page.getByTestId('customers-sort-createdAt')).toBeVisible();
+  await settings.click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await close.click();
+});
+
 test('the Customers table opens by Last name ascending, a header tap reverses and a second restores', async ({ page }) => {
   const token = await adminToken();
   const uuid = crypto.randomUUID();

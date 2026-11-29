@@ -15,9 +15,18 @@ const KEY = 'medusapos.customer-columns.https://a.test';
 describe('customer-columns', () => {
   it('round-trips a saved value', () => {
     const storage = fakeStorage();
-    const settings = { avatar: false, firstName: true, lastName: false, email: true };
+    const settings = { avatar: false, firstName: true, lastName: false, email: true, createdAt: true };
     saveCustomerColumns(storage, 'https://a.test', settings);
     expect(loadCustomerColumns(storage, 'https://a.test')).toEqual(settings);
+  });
+
+  it('starts with Date created hidden and every other column shown', () => {
+    expect(DEFAULT_CUSTOMER_COLUMNS).toEqual({ avatar: true, firstName: true, lastName: true, email: true, createdAt: false });
+  });
+
+  it('loads a value saved before Date created existed with Date created hidden', () => {
+    const storage = fakeStorage({ [KEY]: JSON.stringify({ avatar: false, firstName: true, lastName: true, email: true }) });
+    expect(loadCustomerColumns(storage, 'https://a.test')).toEqual({ avatar: false, firstName: true, lastName: true, email: true, createdAt: false });
   });
 
   it('returns the defaults when nothing is stored', () => {
@@ -52,7 +61,7 @@ describe('customer-columns', () => {
 
   it('refuses to save with every column off', () => {
     const storage = fakeStorage();
-    expect(() => saveCustomerColumns(storage, 'https://a.test', { avatar: false, firstName: false, lastName: false, email: false }))
+    expect(() => saveCustomerColumns(storage, 'https://a.test', { avatar: false, firstName: false, lastName: false, email: false, createdAt: false }))
       .toThrow('At least one column must show.');
     expect(storage.getItem(KEY)).toBeNull();
   });
