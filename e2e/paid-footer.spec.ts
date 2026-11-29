@@ -114,7 +114,7 @@ async function downloadedPdf(page: Page) {
     const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
     let dark = 0;
     for (let i = 0; i < pixels.length; i += 4) if (0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2] < 128) dark += 1;
-    return { width: bitmap.width, dark: dark / (bitmap.width * bitmap.height) };
+    return { width: bitmap.width, height: bitmap.height, dark: dark / (bitmap.width * bitmap.height) };
   }, jpeg);
   expect(picture.dark).toBeGreaterThanOrEqual(0.01);
   expect(picture.dark).toBeLessThanOrEqual(0.5);
@@ -142,6 +142,39 @@ test('paid screen downloads the Standard receipt light on a dark theme', async (
   await downloadedPdf(page);
   await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
   await expect(html).toHaveClass(/(^|\s)ocean(\s|$)/);
+  await expect(html).not.toHaveClass(/(^|\s)light(\s|$)/);
+});
+
+// What Print hides (TU's dataSet print: 'hide', such as the unsent-note line) stays out of the PDF too: a 600px black
+// screen-only block appended to the receipt's column must not reach the picture.
+test('paid screen\'s PDF leaves out what the screen alone shows', async ({ page }) => {
+  await paidWithChange(page);
+  await expect(page.getByTestId('paid-receipt')).toBeVisible();
+  const columnHeight = await page.getByTestId('paid-receipt').evaluate((receipt) => {
+    const column = receipt.lastElementChild as HTMLElement;
+    const height = column.getBoundingClientRect().height;
+    const block = column.appendChild(document.createElement('div'));
+    block.setAttribute('data-print', 'hide');
+    block.style.cssText = 'background: #000; width: 100%; height: 600px;';
+    return height;
+  });
+  const { picture } = await downloadedPdf(page);
+  // At scale 2, half the picture's height is the column's on screen. Drawn, the block would add 600px to it, so the
+  // picture would reach the column's height plus 600 (well over 1.5x a receipt column a few hundred px tall).
+  expect(columnHeight).toBeLessThan(1200);
+  expect(picture.height / 2).toBeLessThan(columnHeight * 1.5);
+});
+
+// Theme System on a dark OS: Uniwind's theme is dark (its adaptive path), and the Standard receipt is still the light one.
+test('paid screen downloads the Standard receipt light on System with a dark OS', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => localStorage.setItem('medusapos.theme', 'system'));
+  await paidWithChange(page);
+  const html = page.locator('html');
+  await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+  await downloadedPdf(page);
+  await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
+  await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
   await expect(html).not.toHaveClass(/(^|\s)light(\s|$)/);
 });
 
