@@ -90,6 +90,49 @@ describe('useOfflineToast', () => {
     expect(result.current.restored).toBe(false);
   });
 
+  it('a new outage while restored shows hides it at once, and only that outage settling and ending shows it again', () => {
+    const { result, rerender } = mountHook(false);
+    advance(5_000);
+    expect(result.current.kind).toBe('device');
+    rerender({ online: true, pull: 'synced' });
+    advance(5_000);
+    expect(result.current.restored).toBe(true);
+    rerender({ online: false, pull: 'synced' });
+    expect(result.current.restored).toBe(false);
+    advance(5_000);
+    expect(result.current.kind).toBe('device');
+    rerender({ online: true, pull: 'synced' });
+    advance(4_999);
+    expect(result.current.restored).toBe(false);
+    advance(1);
+    expect(result.current.restored).toBe(true);
+  });
+
+  it('a device outage that turns into a store outage before 5 s keeps one wait, and its end shows restored', () => {
+    const { result, rerender } = mountHook(false);
+    advance(3_000);
+    rerender({ online: true, pull: 'offline' });
+    advance(1_999);
+    expect(result.current.kind).toBeNull();
+    advance(1);
+    expect(result.current.kind).toBe('store');
+    rerender({ online: true, pull: 'synced' });
+    advance(5_000);
+    expect(result.current.restored).toBe(true);
+  });
+
+  it('a settled store outage that turns into a device outage keeps the toast, and its end shows restored', () => {
+    const { result, rerender } = mountHook(true, 'offline');
+    advance(5_000);
+    expect(result.current.kind).toBe('store');
+    rerender({ online: false, pull: 'offline' });
+    expect(result.current.kind).toBe('device');
+    expect(result.current.restored).toBe(false);
+    rerender({ online: true, pull: 'synced' });
+    advance(5_000);
+    expect(result.current.restored).toBe(true);
+  });
+
   it('an outage that never settled leads to no restored toast', () => {
     const { result, rerender } = mountHook(false);
     advance(3_000);

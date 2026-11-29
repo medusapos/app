@@ -425,6 +425,15 @@ describe('productAreaProducts', () => {
     });
   });
 
+  it("a carried option value missing from the option's values comes after the listed ones", () => {
+    const extra = { ...hoodie.variants[0], id: 'XL-Blue', options: [
+      { option_id: 'size', value: 'XL' }, { option_id: 'color', value: 'Blue' },
+    ] };
+    const [product] = productAreaProducts([{ ...hoodie, variants: [extra, ...hoodie.variants] }], traits, 'EUR');
+    const size = product.optionFilters.find(({ id }) => id === 'size');
+    expect(size?.values.map(({ value }) => value)).toEqual(['S', 'M', 'XL']);
+  });
+
   it('filterPlaceRowsByOptions narrows by every chosen option and ignores unknown choices', () => {
     const doc = { ...hoodie, variants: [...hoodie.variants, { ...hoodie.variants[0], id: 'no-options', options: [] }] };
     const [product] = productAreaProducts([doc], traits, 'EUR');

@@ -1301,6 +1301,35 @@ describe('the Variations choice', () => {
       expect(screen.queryByTestId('products-place-options')).toBeNull();
     });
 
+    it('Escape with an option chosen goes back to the list, and the product opens again with no choice', () => {
+      openHoodie();
+      pick('size', 'M');
+      expect(footer()).toBe('Showing 2 of 4');
+      act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      expect(screen.queryByTestId('products-place-options')).toBeNull();
+      press('product-variations-p6');
+      expect(screen.getByTestId('products-option-size').textContent).toBe('Size');
+      expect(footer()).toBe('Showing 4 of 4');
+    });
+
+    it('switching Variations away and back with an option chosen shows the list, not the product with its choice', () => {
+      openHoodie();
+      pick('size', 'M');
+      expect(footer()).toBe('Showing 2 of 4');
+      press('products-settings-button');
+      press('products-settings-variations-popover');
+      press('products-settings-close');
+      press('products-settings-button');
+      press('products-settings-variations-list');
+      press('products-settings-close');
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      expect(screen.queryByTestId('products-place-options')).toBeNull();
+      press('product-variations-p6');
+      expect(screen.getByTestId('products-option-size').textContent).toBe('Size');
+      expect(footer()).toBe('Showing 4 of 4');
+    });
+
     it('on a phone the chips sit above the in-place list and narrow it', () => {
       setWindowWidth(390, 844);
       openHoodie();

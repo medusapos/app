@@ -208,6 +208,101 @@ describe('sweepProductCaches and the recorded name', () => {
   });
 });
 
+describe('a removal holds the name\'s turn (#732)', () => {
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  const collections = { products: { schema: {
+    title: 'cache test', version: 0, primaryKey: 'id', type: 'object',
+    properties: { id: { type: 'string', maxLength: 100 } }, required: ['id'],
+  } } };
+  async function cacheWithDoc(name: string) {
+    const db = await createRxDatabase({ name, storage: productCacheStorage(), multiInstance: false });
+    await db.addCollections(collections);
+    await db.products.insert({ id: 'priced-in-old-context' });
+    return db;
+  }
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); },
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  async function startSignOut(baseUrl: string) {
+    const name = pricedCacheName('medusa', baseUrl, { region_id: 'reg_eu' });
+    recordProductCache(baseUrl, name);
+    let finish!: () => void;
+    let fail!: (error: Error) => void;
+    const db = {
+      remove: () => new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; }),
+      close: async () => {},
+    };
+    const first = await openProductCache(name, async () => db);
+    const clearing = clearProductCache('medusa', baseUrl);
+    await first.close();
+    return { name, clearing, finish, fail };
+  }
+
+  it("sign-out's removal holds a same-name open until it settles", async () => {
+    const { name, clearing, finish } = await startSignOut('https://held-removal.test');
+    const openNext = vi.fn(async () => ({ close: async () => {}, remove: async () => {} }));
+    const queued = openProductCache(name, openNext);
+    await flush();
+    expect(openNext).not.toHaveBeenCalled();
+    finish();
+    await clearing;
+    await flush();
+    expect(openNext).toHaveBeenCalledOnce();
+    await (await queued).close();
+  });
+
+  it('a failed sign-out removal still releases the next open', async () => {
+    const { name, clearing, fail } = await startSignOut('https://failed-removal.test');
+    const openNext = vi.fn(async () => ({ close: async () => {}, remove: async () => {} }));
+    const queued = openProductCache(name, openNext);
+    await flush();
+    expect(openNext).not.toHaveBeenCalled();
+    fail(new Error('remove failed'));
+    await clearing;
+    await flush();
+    expect(openNext).toHaveBeenCalledOnce();
+    await (await queued).close();
+  });
+
+  it("sign-out's removal does not hold an open of another name", async () => {
+    const baseUrl = 'https://unrelated-removal.test';
+    const { clearing, finish } = await startSignOut(baseUrl);
+    const other = pricedCacheName('medusa', baseUrl, { region_id: 'reg_de' });
+    recordProductCache(baseUrl, other);
+    const openNext = vi.fn(async () => ({ close: async () => {}, remove: async () => {} }));
+    const opened = openProductCache(other, openNext);
+    expect(openNext).toHaveBeenCalledOnce();
+    finish();
+    await clearing;
+    await (await opened).close();
+  });
+
+  it("the sweep's removal holds a same-name open until it settles", async () => {
+    const baseUrl = 'https://held-sweep.test';
+    const old = pricedCacheName('medusa', baseUrl, { region_id: 'reg_eu' });
+    const current = pricedCacheName('medusa', baseUrl, { region_id: 'reg_de' });
+    recordProductCache(baseUrl, old);
+    recordProductCache(baseUrl, current);
+    await (await cacheWithDoc(old)).close();
+    const sweeping = sweepProductCaches('medusa', baseUrl, current);
+    const openNext = vi.fn(async () => ({ close: async () => {}, remove: async () => {} }));
+    const queued = openProductCache(old, openNext);
+    await flush();
+    expect(openNext).not.toHaveBeenCalled();
+    await sweeping;
+    await flush();
+    expect(openNext).toHaveBeenCalledOnce();
+    await (await queued).close();
+  });
+});
+
 describe('legacyDexieName', () => {
   it('uses the pre-SQLite prefix with the same injective encoding', () => {
     expect(legacyDexieName('medusa', 'http://localhost:9000'))
