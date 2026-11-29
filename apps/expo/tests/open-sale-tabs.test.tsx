@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
@@ -21,7 +22,8 @@ import { saveDefaultCustomer } from '../lib/default-customer';
 import { defaultStorage } from '../lib/session';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
+  Stack: { Screen: ({ options }: { options: { headerRight: () => ReactNode } }) => options.headerRight() } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
@@ -284,7 +286,7 @@ it.each([1280, 390])('hides tabs during tender and restores the same tab on canc
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   expect(screen.getByTestId('tender-pane')).toBeTruthy();
   expect(screen.queryByTestId('open-sale-tabs')).toBeNull();
-  fireEvent.click(button('Back'));
+  fireEvent.click(width === 390 ? screen.getByTestId('tender-close') : button('Back'));
   expect(screen.queryByTestId('tender-pane')).toBeNull();
   expect(screen.getByTestId('open-sale-tabs')).toBeTruthy();
   expect(saleTabs().getAllByRole('tab')).toHaveLength(1);

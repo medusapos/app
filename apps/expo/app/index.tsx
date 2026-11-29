@@ -395,7 +395,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // catalogue don't need a store to add lines, so only this pane is gated.
   const tenderPane = orders === null
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
-    : <Tender sale={sale} methods={TILL_PAYMENT_METHODS} />;
+    // v2's phone checkout has no Back: the header ✕ closes it.
+    : <Tender sale={sale} methods={TILL_PAYMENT_METHODS} back={!phone} />;
   // The register control (ADR 0017): the header state brings up the gate (on a phone, the cart view, even with an empty
   // cart), or the user sheet, the way to the panel, while the session is open.
   const [panelOpen, setPanelOpen] = useState(false);

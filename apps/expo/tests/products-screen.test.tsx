@@ -1418,7 +1418,7 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
     expect(button('Cash').closest('[data-testid="tender-pane"]')).toBeTruthy();
     expect(search()).toBeNull();
     expect(screen.queryByTestId('cart-checkout')).toBeNull();
-    fireEvent.click(button('Back'));
+    fireEvent.click(screen.getByTestId('tender-close'));
     await payByCard();
     await act(async () => { fireEvent.click(button('Complete sale')); });
     fireEvent.click(button('New sale'));

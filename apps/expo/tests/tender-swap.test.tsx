@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { type PosOrder } from '@tallyui/pos';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { openOrderStore } from '../lib/order-store';
@@ -17,7 +18,8 @@ import { setWindowWidth } from './window-width';
 import { takeLeg, tenderPane } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
+  Stack: { Screen: ({ options }: { options: { headerRight: () => ReactNode } }) => options.headerRight() } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
@@ -73,6 +75,7 @@ it("at 1280 the tender takes the catalogue's side and a read-only order summary 
   const slot = screen.getByTestId('tender-slot');
   const summary = screen.getByTestId('tender-order-summary');
   expect(within(slot).getByTestId('tender-pane')).toBeTruthy();
+  expect(within(screen.getByTestId('tender-pane')).getByRole('button', { name: 'Back' })).toBeTruthy();
   expect(screen.queryByRole('searchbox')).toBeNull();
   expect(screen.queryByTestId('product-tile-Shirt')).toBeNull();
   const [line] = within(summary).getAllByTestId(/^tender-summary-line-/);
@@ -123,6 +126,9 @@ it('on a phone the tender stays full height with no order summary', async () => 
   expect(screen.getByTestId('tender-pane')).toBeTruthy();
   expect(screen.queryByTestId('tender-order-summary')).toBeNull();
   expect(screen.queryByTestId('tender-slot')).toBeNull();
+  expect(within(screen.getByTestId('tender-pane')).queryByRole('button', { name: 'Back' })).toBeNull();
+  fireEvent.click(screen.getByTestId('tender-close'));
+  expect(screen.queryByTestId('tender-pane')).toBeNull();
 });
 
 /** The tender summary's payment rows (each `summary-payment-<id>`, not its -status or -tendered parts). */
