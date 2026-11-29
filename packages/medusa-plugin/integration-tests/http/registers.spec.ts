@@ -260,7 +260,7 @@ medusaIntegrationTestRunner({
         registerApproval: { thresholdMinor: 500 },
         lineTax: { none: false, classes: false },
         coupons: true,
-        pluginContract: 8,
+        pluginContract: 9,
         pluginVersion: require('../../package.json').version,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
       })
@@ -1000,6 +1000,7 @@ medusaIntegrationTestRunner({
         expect(read.data.more).toBe(false)
         expect(read.data.closures.map(c => c.number)).toEqual([3, 2, 1])
         expect(read.data.closures[2]).toEqual({
+          openingFloatMinor: 100,
           closureId: closure1.payload.closureId, sessionId: session1.payload.sessionId, registerId, number: 1,
           openedAt, closedAt, openedBy: 'user_opener', storeKey: 'store-a', approvalVerified: false,
           tillExpected: { cash: 1100 }, counted: { cash: 1100 }, periodSalesTotalMinor: 1000, periodRefundsTotalMinor: 0,

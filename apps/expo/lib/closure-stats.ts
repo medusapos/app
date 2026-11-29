@@ -47,7 +47,8 @@ export function closureStats({ open, closures, earlier, local }: { open: OpenSes
     const own = historyClosure(entry, local);
     const { countedMinor, varianceMinor } = historyTableRow(entry, '', {});
     stats.closed += 1;
-    add(own?.frozen ? floatOf(own.closure) : null, entry.tillExpected ? entry.tillExpected.cash ?? 0 : null, countedMinor, varianceMinor);
+    const float = (own?.frozen ? floatOf(own.closure) : null) ?? entry.openingFloatMinor ?? null;
+    add(float, entry.tillExpected ? entry.tillExpected.cash ?? 0 : null, countedMinor, varianceMinor);
   }
   return stats;
 }

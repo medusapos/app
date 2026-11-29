@@ -51,6 +51,22 @@ describe('closureStats', () => {
       activityKnown: 1, countedMinor: 1900, counts: 1, varianceMinor: -100, short: 1 });
   });
 
+  it('a store closure the till has no copy of takes its float from the store', () => {
+    const earlier = [
+      entry({ closureId: 'h1', openingFloatMinor: 1000, tillExpected: { cash: 3000 }, counted: { cash: 3000 } }),
+      entry({ closureId: 'h2', openingFloatMinor: 0, tillExpected: { cash: 500 }, counted: { cash: 500 } }),
+      entry({ closureId: 'h3', openingFloatMinor: 200 }),
+    ];
+    expect(closureStats({ open: null, closures: [], earlier, local: [] })).toMatchObject({
+      floatsMinor: 1200, floatsKnown: 3, activityMinor: 2500, activityKnown: 2 });
+  });
+
+  it('a store closure the till has locally keeps the till copy\'s float over the store\'s', () => {
+    const own = closure('h1', 800, { expected: 2000, counted: 2000, variance: 0 });
+    const stats = closureStats({ open: null, closures: [], local: [own], earlier: [entry({ openingFloatMinor: 999 })] });
+    expect(stats.floatsMinor).toBe(800);
+  });
+
   it('a store closure without counted or expected figures counts as a closed session only', () => {
     expect(closureStats({ open: null, closures: [], earlier: [entry()], local: [] })).toEqual({ sessions: 1, open: 0,
       closed: 1, floatsMinor: 0, floatsKnown: 0, activityMinor: 0, activityKnown: 0, countedMinor: 0, counts: 0,
