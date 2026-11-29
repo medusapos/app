@@ -84,7 +84,7 @@ function addNote(note: string) {
   fireEvent.change(field(), { target: { value: note } });
   fireEvent.click(screen.getByTestId('cart-note-close'));
 }
-const rowText = () => screen.getByTestId('cart-note-text').textContent;
+const rowText = () => screen.getByTestId('cart-note-row').textContent;
 
 it('the cart has no "Add order note" link; the ⋮ beside Checkout holds Order details, then Void', async () => {
   await mount();
@@ -107,6 +107,16 @@ it('Order details in the ⋮ menu opens the note sheet, and Close shows the note
   expect(screen.getByTestId('cart-note-row')).toBeTruthy();
   expect(rowText()).toBe('Gift wrap, please');
   expect(observed.sale!.order.note).toBe('Gift wrap, please'); // the note order.create sends
+});
+
+it('shows exactly one note row, in the cart footer before Checkout', async () => {
+  await mount(); addNote('Gift wrap, please');
+  expect(screen.getAllByTestId('cart-note-row')).toHaveLength(1);
+  const footer = within(screen.getByTestId('cart-footer'));
+  const row = footer.getByTestId('cart-note-row');
+  const checkout = footer.getByTestId('cart-checkout');
+  expect(checkout.closest('[data-testid="cart-footer"] > *')?.contains(row)).toBe(true);
+  expect(row.compareDocumentPosition(checkout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("the sheet is v2's Order details: title, ✕, Form | JSON tabs, the note field and a Print, Close, Void footer, over the products", async () => {
@@ -195,9 +205,9 @@ it('pressing the row opens the sheet holding the note, to edit it', async () => 
   expect(rowText()).toBe('Ring the bell');
 });
 
-it('emptying the field and Close removes the row, and no link comes back', async () => {
+it('emptying the field and Close removes the footer row, and no link comes back', async () => {
   await mount(); addNote('Gift wrap, please');
-  fireEvent.click(screen.getByTestId('cart-note-row'));
+  fireEvent.click(within(screen.getByTestId('cart-footer')).getByTestId('cart-note-row'));
   fireEvent.change(field(), { target: { value: '' } });
   fireEvent.click(screen.getByTestId('cart-note-close'));
   expect(screen.queryByTestId('cart-note-sheet')).toBeNull();
@@ -206,16 +216,35 @@ it('emptying the field and Close removes the row, and no link comes back', async
   expect(observed.sale!.order.note ?? '').toBe('');
 });
 
-it('an empty cart shows the note row too', async () => {
+it('an empty cart shows one editable note row without a footer', async () => {
   await mount(); addNote('Gift wrap, please');
   // The line's quantity popover holds its Remove (TallyUI 3.19.0's popover editor).
   fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
   fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
   expect(observed.sale!.order.lineItems).toHaveLength(0);
+  expect(screen.queryByTestId('cart-footer')).toBeNull();
+  expect(screen.getAllByTestId('cart-note-row')).toHaveLength(1);
   expect(rowText()).toBe('Gift wrap, please');
   expect(screen.queryByText('Add order note')).toBeNull();
+  fireEvent.click(screen.getByTestId('cart-note-row'));
+  expect(screen.getByTestId('cart-note-sheet')).toBeTruthy();
+  expect(field().value).toBe('Gift wrap, please');
 });
+
+it.each([['fee', 'addFee'], ['shipping', 'addShipping']] as const)(
+  'a %s-only cart shows exactly one note row, inside the footer', async (charge, addCharge) => {
+    await mount(); addNote('Gift wrap, please');
+    act(() => {
+      expect(observed.sale![addCharge]({ name: charge, amountMinor: 100 })).toMatchObject({ id: expect.any(String) });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
+    expect(observed.sale!.order.lineItems).toHaveLength(0);
+    expect(screen.getAllByTestId('cart-note-row')).toHaveLength(1);
+    expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-note-row')).toBeTruthy();
+  },
+);
 
 it('starting a tender closes the sheet, and a cancelled tender does not reopen it', async () => {
   await mount(); addNote('Gift wrap, please');
