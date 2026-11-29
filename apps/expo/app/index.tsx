@@ -417,6 +417,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const openRegister = () => { if (registerStatus === 'open') openUserSheet(); else setPanelOpen(true); };
   // v2's phone has no register row (row 17a): every state the wide header names shows in the phone header instead.
   const headerRegisterState = phone && sale.stage.kind !== 'tender' ? wideRegisterState(boundRegisterId, online, register) : null;
+  // v2's pills beside In Stock, Medusa's way: sale price lists, product tags and product collections; no Featured or Brand.
+  // Picks are kept per store on this device. Catalogue draws and applies the pills from `getTerms` and `termPicks`.
+  // A stored pick whose term no product has is kept but not applied.
   const [saleFilters, setSaleFilters] = useState(() => loadSaleFilters(defaultStorage(), session.baseUrl));
   const changeSaleFilters = (change: Partial<SaleFilters>) => {
     const next = { ...saleFilters, ...change };

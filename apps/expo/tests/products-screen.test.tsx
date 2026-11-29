@@ -2961,7 +2961,7 @@ describe('ProductsScreen user sheet opened from an area', () => {
 });
 
 // v2's pills beside In Stock, Medusa's way (ready item 17, AUDIT 3): On Sale (sale price lists), Tag and Collection,
-// kept per store on this device and applied by the app through Catalogue's `items`; `products` stays whole for codes.
+// kept per store on this device. Catalogue's filter bar (above the category chips) draws and applies them from `saleTerms` and the stored picks.
 describe('ProductsScreen sale filter pills', () => {
   const key = 'medusapos.sale-filters.https://store.test';
   const organic = { id: 'ptag_organic', value: 'Organic' };
