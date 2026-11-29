@@ -9,6 +9,7 @@ import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
+import { runShortcut } from '../lib/shortcuts';
 import { sessionFixture } from './session-fixture';
 import { fetchStoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
@@ -129,7 +130,8 @@ it('on a phone the tender stays full height with no order summary', async () => 
   expect(within(screen.getByTestId('tender-pane')).queryByRole('button', { name: 'Back' })).toBeNull();
   fireEvent.click(screen.getByTestId('tender-close'));
   expect(screen.queryByTestId('tender-pane')).toBeNull();
-  expect(screen.queryByTestId('tender-close-dialog')).toBeNull();
+  expect(screen.queryByTestId('tender-cancel-view')).toBeNull();
+  expect(screen.getByTestId('cart-checkout')).toBeTruthy();
 });
 
 /** The tender summary's payment rows (each `summary-payment-<id>`, not its -status or -tendered parts). */
@@ -144,36 +146,47 @@ const openTender = async (width = 1280) => {
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
 };
 
-it('part-paid phone close names the amount and keeps the cash leg on either choice', async () => {
+it('phone close can keep the cash leg and reopen the cancel view', async () => {
   await openTender(390);
   takeLeg('cash', '5.00');
   fireEvent.click(screen.getByTestId('tender-close'));
-  const dialog = within(screen.getByTestId('tender-close-dialog'));
-  expect(dialog.getByText('Close checkout?')).toBeTruthy();
-  expect(dialog.getByText('€5.00 has been taken on this sale. It stays on the sale: to give it back, keep taking payment and cancel it there.')).toBeTruthy();
-  fireEvent.click(dialog.getByRole('button', { name: 'Keep taking payment' }));
-  expect(screen.queryByTestId('tender-close-dialog')).toBeNull();
-  expect(screen.getByTestId('tender-pane')).toBeTruthy();
+  const view = within(tenderPane().getByTestId('tender-cancel-view'));
+  const keep = view.getByTestId('tender-cancel-keep');
+  expect(keep.textContent).toBe('Keep taking payment');
+  fireEvent.click(keep);
+  expect(tenderPane().queryByTestId('tender-cancel-view')).toBeNull();
   expect(tenderLegs()).toEqual(['Cash €5.00']);
   fireEvent.click(screen.getByTestId('tender-close'));
-  fireEvent.click(within(screen.getByTestId('tender-close-dialog')).getByRole('button', { name: 'Close checkout' }));
-  expect(screen.queryByTestId('tender-pane')).toBeNull();
-  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-  expect(tenderLegs()).toEqual(['Cash €5.00']);
+  expect(tenderPane().getByTestId('tender-cancel-view')).toBeTruthy();
 }, 15000);
 
-it.each([390, 1280])('part-paid Escape confirms only on the phone at %i px', async width => {
+it('phone cancel and void returns to the cart with the full total due', async () => {
+  setWindowWidth(390);
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+  add();
+  await act(async () => { runShortcut('checkout.open'); });
+  takeLeg('cash', '5.00');
+  fireEvent.click(screen.getByTestId('tender-close'));
+  fireEvent.click(tenderPane().getByTestId('tender-cancel-confirm'));
+  expect(screen.queryByTestId('tender-pane')).toBeNull();
+  expect(screen.queryByTestId('cart-checkout')).not.toBeNull();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  expect(tenderPane().getByTestId('tender-take').textContent).toBe('Take €24.00 in Cash');
+}, 15000);
+
+it.each([390, 1280])('part-paid Escape opens the cancel view at %i px', async width => {
   await openTender(width);
   takeLeg('cash', '5.00');
   act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
-  if (width === 390) {
-    expect(screen.getByTestId('tender-close-dialog')).toBeTruthy();
-    expect(screen.getByTestId('tender-pane')).toBeTruthy();
-  } else {
-    expect(screen.queryByTestId('tender-close-dialog')).toBeNull();
-    expect(screen.queryByTestId('tender-pane')).toBeNull();
-    expect(screen.getByTestId('cart-checkout')).toBeTruthy();
-  }
+  expect(tenderPane().getByTestId('tender-cancel-view')).toBeTruthy();
+}, 15000);
+
+it('unpaid Escape returns to the cart at 1280 px', async () => {
+  await openTender(1280);
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.queryByTestId('tender-pane')).toBeNull();
+  expect(screen.getByTestId('cart-checkout')).toBeTruthy();
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
