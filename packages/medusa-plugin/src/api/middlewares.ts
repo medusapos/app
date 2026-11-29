@@ -108,6 +108,7 @@ export default defineMiddlewares({
     ...tillDisplayRoute('/tally/v1/display-signals/drain', 'POST'),
     displaySideRoute('/tally/v1/display/claim', 'POST'),
     displaySideRoute('/tally/v1/display/collect', 'POST'),
+    displaySideRoute('/tally/v1/display/renew', 'POST'),
     displaySideRoute('/tally/v1/display/signals', 'POST'),
     displaySideRoute('/tally/v1/display/signals/drain', 'POST'),
     displaySideRoute('/tally/v1/display/snapshot', 'GET'),
