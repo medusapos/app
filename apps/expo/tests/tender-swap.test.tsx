@@ -151,6 +151,7 @@ it('phone close can keep the cash leg and reopen the cancel view', async () => {
   takeLeg('cash', '5.00');
   fireEvent.click(screen.getByTestId('tender-close'));
   const view = within(tenderPane().getByTestId('tender-cancel-view'));
+  expect(view.getByTestId(/^tender-cancel-leg-/).textContent).toBe('Return €5.00 cash to the customer');
   const keep = view.getByTestId('tender-cancel-keep');
   expect(keep.textContent).toBe('Keep taking payment');
   fireEvent.click(keep);
