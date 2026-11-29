@@ -18,8 +18,10 @@ import { openRegisterFixture } from './register-fixture';
 import { pickMethod, take } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
-const { searchCustomers, createCustomer, getCustomer, updateCustomer, observed } = vi.hoisted(() => ({
+const { searchCustomers, searchCustomersPage, paging, createCustomer, getCustomer, updateCustomer, observed } = vi.hoisted(() => ({
   searchCustomers: vi.fn<NonNullable<TallyConnector['searchCustomers']>>(),
+  searchCustomersPage: vi.fn<NonNullable<TallyConnector['searchCustomersPage']>>(),
+  paging: { enabled: false },
   createCustomer: vi.fn<NonNullable<TallyConnector['createCustomer']>>(),
   getCustomer: vi.fn<NonNullable<TallyConnector['getCustomer']>>(),
   updateCustomer: vi.fn<NonNullable<TallyConnector['updateCustomer']>>(),
@@ -27,7 +29,8 @@ const { searchCustomers, createCustomer, getCustomer, updateCustomer, observed }
 }));
 vi.mock('../lib/pos-connector', async (original) => {
   const mock = await (await import('./pos-connector-mock')).mockPosConnector(original);
-  return { ...mock, createPosConnector: () => ({ ...mock.createPosConnector(), searchCustomers, createCustomer, getCustomer, updateCustomer }) };
+  return { ...mock, createPosConnector: () => ({ ...mock.createPosConnector(), searchCustomers, createCustomer, getCustomer, updateCustomer,
+    searchCustomersPage: paging.enabled ? searchCustomersPage : undefined }) };
 });
 vi.mock('../lib/customer-billing', async (original) => ({
   ...await original<typeof import('../lib/customer-billing')>(), loadCustomerAddresses: vi.fn(),
@@ -85,6 +88,7 @@ beforeEach(async () => {
   vi.mocked(loadCustomerAddresses).mockResolvedValue({});
 });
 afterEach(async () => {
+  paging.enabled = false;
   cleanup(); await store.close(); vi.unstubAllGlobals(); vi.resetAllMocks(); observed.sale = null;
 });
 async function start() {
@@ -104,6 +108,50 @@ async function pick() {
   fireEvent.change(screen.getByTestId('customer-dropdown-search'), { target: { value: customer.email } });
   fireEvent.click(await screen.findByLabelText(`${customer.name}, ${customer.email}`));
 }
+
+it('lists customers on open without typing when the connector can page', async () => {
+  paging.enabled = true;
+  searchCustomersPage.mockResolvedValue({ customers: [customer] });
+  await mount();
+  expect(await screen.findByLabelText(`${customer.name}, ${customer.email}`)).toBeTruthy();
+  expect(searchCustomersPage).toHaveBeenCalledWith(expect.objectContaining({ headers: { Authorization: 'Bearer jwt' } }), '', { limit: 50, page: 1 });
+});
+
+it('pages a browse at the end of the list and stops after a short page', async () => {
+  paging.enabled = true;
+  const rows = Array.from({ length: 53 }, (_, index) => ({ id: `cus_${index}`, name: `Customer ${index}`, email: `${index}@example.com` }));
+  searchCustomersPage.mockResolvedValueOnce({ customers: rows.slice(0, 50) }).mockResolvedValue({ customers: rows.slice(50) });
+  await mount();
+  await screen.findByLabelText('Customer 49, 49@example.com');
+  const list = screen.getByTestId('customer-dropdown-list');
+  Object.defineProperties(list, { scrollHeight: { value: 1000 }, offsetHeight: { value: 200 } });
+  fireEvent.scroll(list, { target: { scrollTop: 800 } });
+  for (const row of rows.slice(50)) expect(await screen.findByLabelText(`${row.name}, ${row.email}`)).toBeTruthy();
+  expect(searchCustomersPage).toHaveBeenNthCalledWith(2, expect.objectContaining({ headers: { Authorization: 'Bearer jwt' } }), '', { limit: 50, page: 2 });
+  await act(async () => {
+    fireEvent.scroll(list, { target: { scrollTop: 800 } });
+    await new Promise(resolve => setTimeout(resolve, 120));
+  });
+  expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+});
+
+it('uses paged search instead of searchCustomers for a typed query', async () => {
+  paging.enabled = true;
+  searchCustomersPage.mockImplementation(async (_context, query) => ({ customers: query ? [customer] : [] }));
+  await mount();
+  fireEvent.change(screen.getByTestId('customer-dropdown-search'), { target: { value: 'Ada' } });
+  expect(await screen.findByLabelText(`${customer.name}, ${customer.email}`)).toBeTruthy();
+  expect(searchCustomersPage).toHaveBeenCalledWith(expect.objectContaining({ headers: { Authorization: 'Bearer jwt' } }), 'Ada', { limit: 50, page: 1 });
+  expect(searchCustomers).not.toHaveBeenCalled();
+});
+
+it('lists only Guest on open without a customer call when the connector cannot page', async () => {
+  await mount();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(screen.getAllByRole('option')).toEqual([screen.getByTestId('customer-dropdown-option-guest')]);
+  expect(searchCustomers).not.toHaveBeenCalled();
+  expect(searchCustomersPage).not.toHaveBeenCalled();
+});
 
 it('searching and picking a customer sets it on the sale and the chip shows their name', async () => {
   await mount(); await pick();
