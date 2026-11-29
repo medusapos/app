@@ -15,7 +15,69 @@
     "plugins": [
       "expo-router",
       "expo-localization",
-      ["expo-camera", { "cameraPermission": "MedusaPOS uses the camera to scan product barcodes.", "recordAudioAndroid": false }]
+      ["expo-camera", { "cameraPermission": "MedusaPOS uses the camera to scan product barcodes.", "recordAudioAndroid": false }],
+      ["expo-font", {
+        "ios": {
+          "fonts": [
+            "./public/fonts/DMSans-400.ttf",
+            "./public/fonts/DMSans-500.ttf",
+            "./public/fonts/DMSans-600.ttf",
+            "./public/fonts/DMSans-700.ttf",
+            "./public/fonts/InstrumentSerif-400.ttf",
+            "./public/fonts/InstrumentSerif-400Italic.ttf",
+            "./public/fonts/JetBrainsMono-400.ttf",
+            "./public/fonts/JetBrainsMono-500.ttf",
+            "./public/fonts/JetBrainsMono-600.ttf",
+            "./public/fonts/SpaceGrotesk-500.ttf",
+            "./public/fonts/SpaceGrotesk-600.ttf",
+            "./public/fonts/SpaceGrotesk-700.ttf",
+            "./public/fonts/Fraunces-500.ttf",
+            "./public/fonts/Fraunces-600.ttf",
+            "./public/fonts/Fraunces-500Italic.ttf",
+            "./public/fonts/Fraunces-600Italic.ttf",
+            "./public/fonts/Manrope-500.ttf",
+            "./public/fonts/Manrope-600.ttf",
+            "./public/fonts/Manrope-700.ttf",
+            "./public/fonts/Manrope-800.ttf"
+          ]
+        },
+        "android": {
+          "fonts": [
+            { "fontFamily": "DM Sans", "fontDefinitions": [
+              { "path": "./public/fonts/DMSans-400.ttf", "weight": 400, "style": "normal" },
+              { "path": "./public/fonts/DMSans-500.ttf", "weight": 500, "style": "normal" },
+              { "path": "./public/fonts/DMSans-600.ttf", "weight": 600, "style": "normal" },
+              { "path": "./public/fonts/DMSans-700.ttf", "weight": 700, "style": "normal" }
+            ] },
+            { "fontFamily": "Instrument Serif", "fontDefinitions": [
+              { "path": "./public/fonts/InstrumentSerif-400.ttf", "weight": 400, "style": "normal" },
+              { "path": "./public/fonts/InstrumentSerif-400Italic.ttf", "weight": 400, "style": "italic" }
+            ] },
+            { "fontFamily": "JetBrains Mono", "fontDefinitions": [
+              { "path": "./public/fonts/JetBrainsMono-400.ttf", "weight": 400, "style": "normal" },
+              { "path": "./public/fonts/JetBrainsMono-500.ttf", "weight": 500, "style": "normal" },
+              { "path": "./public/fonts/JetBrainsMono-600.ttf", "weight": 600, "style": "normal" }
+            ] },
+            { "fontFamily": "Space Grotesk", "fontDefinitions": [
+              { "path": "./public/fonts/SpaceGrotesk-500.ttf", "weight": 500, "style": "normal" },
+              { "path": "./public/fonts/SpaceGrotesk-600.ttf", "weight": 600, "style": "normal" },
+              { "path": "./public/fonts/SpaceGrotesk-700.ttf", "weight": 700, "style": "normal" }
+            ] },
+            { "fontFamily": "Fraunces", "fontDefinitions": [
+              { "path": "./public/fonts/Fraunces-500.ttf", "weight": 500, "style": "normal" },
+              { "path": "./public/fonts/Fraunces-600.ttf", "weight": 600, "style": "normal" },
+              { "path": "./public/fonts/Fraunces-500Italic.ttf", "weight": 500, "style": "italic" },
+              { "path": "./public/fonts/Fraunces-600Italic.ttf", "weight": 600, "style": "italic" }
+            ] },
+            { "fontFamily": "Manrope", "fontDefinitions": [
+              { "path": "./public/fonts/Manrope-500.ttf", "weight": 500, "style": "normal" },
+              { "path": "./public/fonts/Manrope-600.ttf", "weight": 600, "style": "normal" },
+              { "path": "./public/fonts/Manrope-700.ttf", "weight": 700, "style": "normal" },
+              { "path": "./public/fonts/Manrope-800.ttf", "weight": 800, "style": "normal" }
+            ] }
+          ]
+        }
+      }]
     ],
     "experiments": {
       "typedRoutes": true
