@@ -6,13 +6,14 @@ export function receiptPdfFileName(reference: string): string {
   return safe ? `receipt-${safe}.pdf` : 'receipt.pdf';
 }
 
-// One page the canvas's own size (px), the canvas drawn as PNG filling it.
-export async function pdfFromCanvas(canvas: { width: number; height: number; toDataURL(type: string): string }): Promise<Blob> {
+// One page the canvas's own size (px), the canvas drawn as a JPEG filling it. jsPDF stores a PNG's pixels
+// uncompressed (about 3 MB for one item); a JPEG at 0.95 stays sharp at scale 2 and is well under 300 KB.
+export async function pdfFromCanvas(canvas: { width: number; height: number; toDataURL(type: string, quality?: number): string }): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
   const { width, height } = canvas;
   const doc = new jsPDF({ unit: 'px', format: [width, height], orientation: width > height ? 'landscape' : 'portrait',
     hotfixes: ['px_scaling'] });
-  doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, width, height);
+  doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, width, height);
   return doc.output('blob');
 }
 
@@ -23,7 +24,8 @@ async function rasterize(element: HTMLElement, size?: { width: number; height: n
 
 // A thermal page renders in a hidden same-origin frame (never allow-scripts) at its own width, not the paid screen's
 // scaled preview. The body spans the whole frame, so it is rasterized to the page's own right edge (as the paid
-// screen's frame measures it) and its scroll height.
+// screen's frame measures it) and its scroll height. html2canvas draws on a canvas of the frame's own document, which
+// Chromium wipes to transparent when the frame is removed: it is copied to one of the app's first.
 async function rasterizePage(html: string): Promise<HTMLCanvasElement> {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin');
@@ -37,7 +39,12 @@ async function rasterizePage(html: string): Promise<HTMLCanvasElement> {
     const body = frame.contentDocument?.body;
     if (!body) throw new Error('The receipt page did not load');
     const right = Math.max(0, ...Array.from(body.children, (el) => el.getBoundingClientRect().right));
-    return await rasterize(body, { width: Math.ceil(right) || body.scrollWidth, height: body.scrollHeight });
+    const drawn = await rasterize(body, { width: Math.ceil(right) || body.scrollWidth, height: body.scrollHeight });
+    const canvas = document.createElement('canvas');
+    canvas.width = drawn.width;
+    canvas.height = drawn.height;
+    canvas.getContext('2d')!.drawImage(drawn, 0, 0);
+    return canvas;
   } finally {
     frame.remove();
   }

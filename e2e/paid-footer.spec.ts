@@ -89,20 +89,46 @@ test('the thermal template keeps one Print receipt and one New sale in the foote
   await expect(page.getByTestId('cart-empty')).toBeVisible();
 });
 
-// v2's Download PDF: the chosen template saved as a file, no printer involved.
+// v2's Download PDF: the chosen template saved as a file, no printer involved. Returns the file's bytes and its page's
+// picture, decoded by the browser.
 async function downloadedPdf(page: Page) {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('paid-download-pdf').click()]);
   expect(download.suggestedFilename()).toMatch(/^receipt-[A-Za-z0-9_-]+\.pdf$/);
   const bytes = await readFile((await download.path())!);
   expect(bytes.length).toBeGreaterThan(2000);
+  expect(bytes.length).toBeLessThan(300_000);
   expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-  return bytes;
+  // The page is one picture filling it, a JPEG (/DCTDecode) whose stream is a whole JPEG file. Decoded, a receipt's
+  // text makes at least 1% of its pixels dark (luminance < 128), where a blank white page has none; at most half,
+  // since a never-drawn (transparent) canvas encodes to solid black. Size alone passed a blank page before.
+  const text = bytes.toString('latin1');
+  const image = text.indexOf('/DCTDecode');
+  expect(image).toBeGreaterThan(-1);
+  const start = text.indexOf('stream\n', image) + 'stream\n'.length;
+  const jpeg = bytes.subarray(start, text.indexOf('\nendstream', start)).toString('base64');
+  const picture = await page.evaluate(async (base64) => {
+    const file = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+    const bitmap = await createImageBitmap(file);
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    let dark = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2] < 128) dark += 1;
+    return { width: bitmap.width, dark: dark / (bitmap.width * bitmap.height) };
+  }, jpeg);
+  expect(picture.dark).toBeGreaterThanOrEqual(0.01);
+  expect(picture.dark).toBeLessThanOrEqual(0.5);
+  return { bytes, picture };
 }
 
 test('paid screen downloads the Standard receipt as a PDF', async ({ page }) => {
   await paidWithChange(page);
   await expect(page.getByTestId('paid-receipt')).toBeVisible();
-  await downloadedPdf(page);
+  const { picture } = await downloadedPdf(page);
+  // The receipt's own column (the card holding receipt-order), not the pane-wide wrapper with white margins either
+  // side: the picture is drawn at scale 2, so half its width is the column's on screen, give or take.
+  const column = (await page.getByTestId('receipt-order').locator('..').boundingBox())!;
+  expect(picture.width / 2).toBeLessThanOrEqual(column.width * 1.3);
   await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
 });
 
@@ -111,7 +137,7 @@ test('paid screen downloads the thermal 80mm receipt as a PDF', async ({ page })
   await page.getByTestId('receipt-template-select').click();
   await page.getByTestId('receipt-template-option-thermal-80mm').click();
   await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
-  const bytes = await downloadedPdf(page);
+  const { bytes } = await downloadedPdf(page);
   // The thermal page's own column, not the paid screen: the page is narrower than it is tall.
   const media = /\/MediaBox \[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(bytes.toString('latin1'));
   expect(media).not.toBeNull();

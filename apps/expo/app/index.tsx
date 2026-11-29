@@ -593,13 +593,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's auto-print: the paid screen prints each finished sale's receipt once, never a reprint from Orders.
   // v2's "Automatically show receipt after checkout" off skips the paid screen; an auto-print still prints from it first.
   const footerKey = `${receiptTemplateId}:${networkPrinter?.id ?? 'system'}`;
-  // v2's Download PDF (web): the chosen template as a file, whatever printer is chosen; Standard is the receipt alone.
+  // v2's Download PDF (web): the chosen template as a file, whatever printer is chosen; Standard is the receipt alone,
+  // its card column (TU's Receipt renders it last, after an optional inset), not the pane-wide wrapper around it.
   const paidReceiptRef = useRef<View>(null);
   const downloadPdf = Platform.OS === 'web' && sale.stage.kind === 'receipt' ? (() => {
     const fileName = receiptPdfFileName(paidReceiptData({ order: sale.stage.order, posOrder: paidPosOrder, store: receiptStore,
       cashier: session.name || session.email, registerId }).header.orderNumber);
     return () => downloadReceiptPdf(thermalPage !== undefined ? { html: thermalPage }
-      : { element: paidReceiptRef.current as unknown as HTMLElement }, fileName);
+      : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
   const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printingSettings.autoPrintReceipt,
     printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : sale.newSale, footerKey);
