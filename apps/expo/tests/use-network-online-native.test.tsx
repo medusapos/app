@@ -5,9 +5,11 @@ import { useNetworkOnline } from '../lib/use-network-online.native';
 
 let listener: (state: { isConnected: boolean | null }) => void;
 const unsubscribe = vi.fn();
+const configure = vi.hoisted(() => vi.fn());
 
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure,
     addEventListener(callback: typeof listener) {
       listener = callback;
       return unsubscribe;
@@ -46,5 +48,10 @@ describe('useNetworkOnline on native', () => {
     const { unmount } = renderHook(useNetworkOnline);
     unmount();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("N5 turns NetInfo's internet probe off", () => {
+    expect(configure).toHaveBeenCalledTimes(1);
+    expect(configure.mock.calls[0][0].reachabilityShouldRun()).toBe(false);
   });
 });
