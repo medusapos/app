@@ -5,6 +5,7 @@ import type { RegisterSessionUnknownWarning } from '../../modules/tally-ledger/c
 import { TALLY_REGISTER_MODULE } from '../../modules/tally-register'
 import type TallyRegisterModuleService from '../../modules/tally-register/service'
 import { escapeLike, normaliseCustomerEmail, pickCustomer } from './customer-email'
+import { exactTotalMinor } from './cash-rounding'
 import type { OrderCreatePayloadV3 } from './fiscal-figures'
 import { currencyDecimals, majorToMinor, minorToMajor } from './money'
 import { customerWarnings, figuresWarnings, planOrderCreate, totalWarnings } from './plan'
@@ -139,7 +140,7 @@ export async function runOrderCreate(
     }
     let byId: { id: string } | null = null
     const createOrder = async (normalised: string | null): Promise<CommandResult | undefined> => {
-      const { data: regions } = await query.graph({ entity: 'region', fields: ['id', 'currency_code', 'countries.iso_2'] })
+      const { data: regions } = await query.graph({ entity: 'region', fields: ['id', 'currency_code', 'countries.iso_2', 'metadata'] })
       const region = pickSaleRegion(regions, payload.currency, location.address.country_code)
       const { data: variants } = await query.graph({
         entity: 'product_variant', fields: ['id', 'manage_inventory', 'allow_backorder',
@@ -156,13 +157,14 @@ export async function runOrderCreate(
         commandId: command.id, salesChannelId: channels[0].id,
         location: { id: location.id, address: { address_1, address_2, city, country_code, province, postal_code, phone } },
         region: region ? {
+          metadata: region.metadata,
           id: region.id, currency_code: region.currency_code, country_codes: region.countries.map(country => country.iso_2),
         } : { id: '', currency_code: '', country_codes: [] },
         variants: Object.fromEntries(variants.filter(sellable).map(variant => [variant.id, { id: variant.id }])),
       }, command.version)
       if (planned.ok === false) {
-        if (planned.rejection.code === 'unsupported_currency') {
-          throw new StoreConfigurationError(planned.rejection.message, 'unsupported_currency')
+        if (planned.rejection.code === 'unsupported_currency' || planned.rejection.code === 'store_configuration') {
+          throw new StoreConfigurationError(planned.rejection.message, planned.rejection.code)
         }
         return { id: command.id, status: 'rejected', error: planned.rejection }
       }
@@ -185,7 +187,7 @@ export async function runOrderCreate(
       orderId = result.orderId
     }
     if (orderId) {
-      await resumeOrderCreate(container, orderId, Number(minorToMajor(payload.totalMinor, currencyDecimals(payload.currency))),
+      await resumeOrderCreate(container, orderId, Number(minorToMajor(exactTotalMinor(payload), currencyDecimals(payload.currency))),
         locationId, shippingOptionId)
     } else {
       const customerId = v3.customer?.customerId
@@ -228,7 +230,7 @@ export async function runOrderCreate(
   const sessionWarnings: RegisterSessionUnknownWarning[] = sessionId !== undefined
     && !await container.resolve<TallyRegisterModuleService>(TALLY_REGISTER_MODULE).isKnownSession(sessionId)
     ? [{ code: 'register_session_unknown', sessionId }] : []
-  const warnings = [...totalWarnings(payload.totalMinor, serverMinor), ...(command.version >= 3 ? figuresWarnings(
+  const warnings = [...totalWarnings(exactTotalMinor(payload), serverMinor), ...(command.version >= 3 ? figuresWarnings(
     { subtotalMinor: payload.subtotalMinor, taxMinor: payload.taxMinor, discountMinor: (payload.discountMinor ?? 0)
       + (command.version >= 6 ? (payload.coupons ?? []).reduce((sum, coupon) => sum + coupon.discountMinor, 0) : 0) },
     { subtotalMinor: serverSubtotal, taxMinor: serverTax,
