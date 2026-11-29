@@ -304,6 +304,21 @@ describe('with searchCustomersPage', () => {
     expect(count()).toBe('Showing 4 of 120');
   });
 
+  it('advances through three pages after two Load more presses', async () => {
+    const customers = ['ada', 'grace', 'ann', 'nia', 'jo', 'sam'].map((id) => ({ id, name: id }));
+    searchCustomersPage.mockResolvedValueOnce({ customers: customers.slice(0, 2), total: 6 })
+      .mockResolvedValueOnce({ customers: customers.slice(2, 4), total: 6 })
+      .mockResolvedValueOnce({ customers: customers.slice(4), total: 6 });
+    render(<CustomersScreen />);
+    await debounce();
+    await loadMore();
+    await loadMore();
+    expect(searchCustomersPage.mock.calls).toEqual([1, 2, 3].map((page) => [context, '', { limit: 50, page }]));
+    expect(screen.getAllByTestId(/^customer-row-/)).toEqual(customers.map(({ id }) => screen.getByTestId(`customer-row-${id}`)));
+    expect(count()).toBe('Showing 6 of 6');
+    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+  });
+
   it('discards an older answer after a typed query resolves', async () => {
     let resolveOpen!: (page: CustomerPage) => void;
     searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { resolveOpen = resolve; }))
