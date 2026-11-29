@@ -175,11 +175,21 @@ it('phone cancel and void returns to the cart with the full total due', async ()
   expect(tenderPane().getByTestId('tender-take').textContent).toBe('Take €24.00 in Cash');
 }, 15000);
 
-it.each([390, 1280])('part-paid Escape opens the cancel view at %i px', async width => {
-  await openTender(width);
+it('part-paid Escape opens the cancel view at 390 px', async () => {
+  await openTender(390);
   takeLeg('cash', '5.00');
   act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
   expect(tenderPane().getByTestId('tender-cancel-view')).toBeTruthy();
+}, 15000);
+
+it('part-paid Escape returns to the cart with the cash leg kept at 1280 px', async () => {
+  await openTender(1280);
+  takeLeg('cash', '5.00');
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.queryByTestId('tender-pane')).toBeNull();
+  const checkout = screen.getByTestId('cart-checkout');
+  await act(async () => { fireEvent.click(checkout); });
+  expect(tenderLegs()).toEqual(['Cash €5.00']);
 }, 15000);
 
 it('unpaid Escape returns to the cart at 1280 px', async () => {

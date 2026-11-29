@@ -387,8 +387,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.saving) return;
     setBackRequest((count) => count + 1);
   }
-  // Escape presses the tender's Back on every layout.
-  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', requestTenderBack);
+  // On phones Escape presses Back like ✕; on wider layouts it leaves tender with any taken legs kept on the sale.
+  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', phone ? requestTenderBack : () => {
+    if (sale.saving) return;
+    sale.cancelTender();
+  });
   const sellableCount = sorted.length;
   // On a phone the status line shares one line with the sync arrow, so it drops the store name and
   // the unlisted count, and puts an error before the count, where the ellipsis leaves it.
