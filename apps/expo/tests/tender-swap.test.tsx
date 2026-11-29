@@ -15,7 +15,7 @@ import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { takeLeg, tenderPane } from './tender-pane';
+import { takeLeg, tenderLegs, tenderPane } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
@@ -129,17 +129,52 @@ it('on a phone the tender stays full height with no order summary', async () => 
   expect(within(screen.getByTestId('tender-pane')).queryByRole('button', { name: 'Back' })).toBeNull();
   fireEvent.click(screen.getByTestId('tender-close'));
   expect(screen.queryByTestId('tender-pane')).toBeNull();
+  expect(screen.queryByTestId('tender-close-dialog')).toBeNull();
 });
 
 /** The tender summary's payment rows (each `summary-payment-<id>`, not its -status or -tendered parts). */
 const summaryRows = () => within(screen.getByTestId('tender-summary-payments')).queryAllByTestId(/^summary-payment-/)
   .filter((row) => !/-(status|tendered)$/.test(row.getAttribute('data-testid')!));
-const openTender = async () => {
+const openTender = async (width = 1280) => {
+  setWindowWidth(width);
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
   await screen.findByTestId('product-tile-Shirt');
   add();
+  if (width === 390) fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
 };
+
+it('part-paid phone close names the amount and keeps the cash leg on either choice', async () => {
+  await openTender(390);
+  takeLeg('cash', '5.00');
+  fireEvent.click(screen.getByTestId('tender-close'));
+  const dialog = within(screen.getByTestId('tender-close-dialog'));
+  expect(dialog.getByText('Close checkout?')).toBeTruthy();
+  expect(dialog.getByText('€5.00 has been taken on this sale. It stays on the sale: to give it back, keep taking payment and cancel it there.')).toBeTruthy();
+  fireEvent.click(dialog.getByRole('button', { name: 'Keep taking payment' }));
+  expect(screen.queryByTestId('tender-close-dialog')).toBeNull();
+  expect(screen.getByTestId('tender-pane')).toBeTruthy();
+  expect(tenderLegs()).toEqual(['Cash €5.00']);
+  fireEvent.click(screen.getByTestId('tender-close'));
+  fireEvent.click(within(screen.getByTestId('tender-close-dialog')).getByRole('button', { name: 'Close checkout' }));
+  expect(screen.queryByTestId('tender-pane')).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  expect(tenderLegs()).toEqual(['Cash €5.00']);
+}, 15000);
+
+it.each([390, 1280])('part-paid Escape confirms only on the phone at %i px', async width => {
+  await openTender(width);
+  takeLeg('cash', '5.00');
+  act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+  if (width === 390) {
+    expect(screen.getByTestId('tender-close-dialog')).toBeTruthy();
+    expect(screen.getByTestId('tender-pane')).toBeTruthy();
+  } else {
+    expect(screen.queryByTestId('tender-close-dialog')).toBeNull();
+    expect(screen.queryByTestId('tender-pane')).toBeNull();
+    expect(screen.getByTestId('cart-checkout')).toBeTruthy();
+  }
+}, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
 it('after a cash part payment the tender summary lists it under Payments with Total, Paid and Remaining', async () => {

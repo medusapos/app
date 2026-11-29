@@ -5,11 +5,11 @@ import { Redirect, router, Stack, usePathname } from 'expo-router';
 import { getCalendars } from 'expo-localization';
 
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
   Catalogue, CustomerDropdown, IconButton, Receipt, SyncStatus, Tender, Text as UiText, XIcon,
   DEFAULT_PRODUCT_FILTERS, type ProductFilters,
 } from '@tallyui/components';
-import { ConnectorProvider, ConnectorUnauthorizedError, resolvePrice } from '@tallyui/core';
+import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePrice } from '@tallyui/core';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, useCameraScan, useSaleDisplay, type CatalogueViewState,
@@ -88,6 +88,7 @@ import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-ord
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useEscapeBack } from '../lib/use-escape-back';
+import { takenToCancelMinor } from '../lib/tender-close';
 import { stepSale, useShortcut } from '../lib/shortcuts';
 import { useWedgeScan } from '../lib/use-wedge-scan';
 
@@ -236,6 +237,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // the method (Card terminal included), and a ⋮ menu holds Order details (v2's sheet, holding the note) and Void,
   // which asks first: the open sale has no copy to restore.
   const [voidOpen, setVoidOpen] = useState(false);
+  const [tenderCloseOpen, setTenderCloseOpen] = useState(false);
   const voidOffered = sale.order.lineItems.length > 0 && sale.order.payments.length === 0;
   const checkout = {
     onCheckout: () => cartSale.startTender('cash'),
@@ -376,8 +378,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useWedgeScan(wedgeActive, scannerSettings, onScan);
   // A device scanner adds only with the Sale cart in front (every layout on `/`), never on an area; Products takes its own scans.
   useDeviceScans(wedgeActive, onScan);
+  function closeTender() {
+    if (sale.saving) return;
+    if (phone && takenToCancelMinor(sale.order) > 0) {
+      setTenderCloseOpen(true);
+      return;
+    }
+    sale.cancelTender();
+    if (phone) setCartOpen(true);
+  }
+  useEffect(() => { if (sale.stage.kind !== 'tender') setTenderCloseOpen(false); }, [sale.stage.kind]);
   // On web, Escape in the tender does what its ✕ / Back does only with the Sale in front (not while saving).
-  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', () => { if (sale.saving) return; sale.cancelTender(); if (phone) setCartOpen(true); });
+  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', closeTender);
   const sellableCount = sorted.length;
   // On a phone the status line shares one line with the sync arrow, so it drops the store name and
   // the unlisted count, and puts an error before the count, where the ellipsis leaves it.
@@ -629,11 +641,27 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         {!phoneTender && <AccountButton testID="user-menu" displayName={displayName} initials={initials}
           onPress={openUserSheet} />}
         {phoneTender && <IconButton testID="tender-close" accessibilityLabel="Close" className="h-11 w-11"
-          disabled={sale.saving} onPress={() => { sale.cancelTender(); setCartOpen(true); }}>
+          disabled={sale.saving} onPress={closeTender}>
           <View className="text-foreground"><XIcon size={24} /></View>
         </IconButton>}
         </View>
       ) }} />
+      {sale.stage.kind === 'tender' && tenderCloseOpen && <AlertDialog open onOpenChange={setTenderCloseOpen}>
+        <AlertDialogContent testID="tender-close-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close checkout?</AlertDialogTitle>
+            <AlertDialogDescription>{formatMoney({ amount: takenToCancelMinor(sale.order), currency: sale.order.currency })} has been taken on this sale. It stays on the sale: to give it back, keep taking payment and cancel it there.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel asChild onPress={() => setTenderCloseOpen(false)}>
+              <Button variant="outline"><UiText>Keep taking payment</UiText></Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild onPress={() => { setTenderCloseOpen(false); sale.cancelTender(); setCartOpen(true); }}>
+              <Button><UiText>Close checkout</UiText></Button>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen && (sheetFromArea || sale.stage.kind !== 'receipt')} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
