@@ -17,7 +17,8 @@ export async function pdfFromCanvas(canvas: { width: number; height: number; toD
   return doc.output('blob');
 }
 
-type RasterizeOptions = { width?: number; height?: number; onclone?: (document: Document) => void };
+type RasterizeOptions = { width?: number; height?: number; onclone?: (document: Document) => void;
+  ignoreElements?: (element: Element) => boolean };
 
 async function rasterize(element: HTMLElement, options?: RasterizeOptions): Promise<HTMLCanvasElement> {
   const { default: html2canvas } = await import('html2canvas-pro');
@@ -27,9 +28,10 @@ async function rasterize(element: HTMLElement, options?: RasterizeOptions): Prom
 // A Standard receipt is always the light one, whatever theme the till shows: Uniwind's theme is one class on <html>
 // (it removes the others before adding it), so html2canvas's cloned document swaps it for light. The live page is
 // never touched, so the screen does not flash. Uniwind loads on press too: vitest cannot parse its React Native import.
+// What Print hides (dataSet print: 'hide', the cashier-only parts) is left out too: html2canvas ignores @media print.
 async function rasterizeLight(element: HTMLElement): Promise<HTMLCanvasElement> {
   const { Uniwind } = await import('uniwind');
-  return rasterize(element, { onclone: (clone) => {
+  return rasterize(element, { ignoreElements: (el) => el.getAttribute('data-print') === 'hide', onclone: (clone) => {
     clone.documentElement.classList.remove(Uniwind.currentTheme);
     clone.documentElement.classList.add('light');
   } });
