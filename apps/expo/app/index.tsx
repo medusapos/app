@@ -6,8 +6,8 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, CustomerDropdown, IconButton, ProductFilterBar, Receipt, SyncStatus, Tender, Text as UiText, XIcon,
-  DEFAULT_PRODUCT_FILTERS, type ProductFilterChip, type ProductFilters,
+  Catalogue, CustomerDropdown, IconButton, Receipt, SyncStatus, Tender, Text as UiText, XIcon,
+  DEFAULT_PRODUCT_FILTERS, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, resolvePrice } from '@tallyui/core';
 import {
@@ -71,8 +71,8 @@ import { usePrinterProfiles } from '../lib/printers';
 import { isStoredOpensDrawer, printReceiptToNetwork, useCashDrawerOnSale } from '../lib/thermal-printing';
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
-import { listProductCollections, listProductTags, productCollectionIds } from '../lib/products-area';
-import { isOnSale, loadSaleFilters, loadSaleInStock, saleFilterItems, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
+import { productCollectionIds } from '../lib/products-area';
+import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
 import { printSalePage, RECEIPT_TEMPLATES, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
@@ -121,13 +121,6 @@ function injectPaidScrollPrintStyle() {
 
 // The rate arrives in parts per million (10 000 ppm = 1%).
 const taxLabel = receiptTaxLabel;
-
-// Rendered with one Catalogue instance: when it goes (a stage, a tab, a width, a new key) its search box goes with it,
-// so the app's tracked copy of the text is emptied too.
-function QueryReset({ setQuery }: { setQuery: (text: string) => void }) {
-  useEffect(() => () => setQuery(''), [setQuery]);
-  return null;
-}
 
 export default function ProductsScreen() {
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
@@ -200,8 +193,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   // Clear and Refresh (v2): the search is Catalogue's own state, so a new key empties it; the filters go back to the start.
   const [catalogueKey, setCatalogueKey] = useState(0);
-  // Catalogue's search text, tracked so the app's own pick filtering keeps it (Catalogue does not report a cleared box).
-  const [query, setQuery] = useState('');
   // Stable, so the published snapshot (the Products area's sync arrow) does not change every render.
   const clearCatalogue = useCallback(() => {
     clearAndRefresh();
@@ -426,47 +417,23 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const openRegister = () => { if (registerStatus === 'open') openUserSheet(); else setPanelOpen(true); };
   // v2's phone has no register row (row 17a): every state the wide header names shows in the phone header instead.
   const headerRegisterState = phone && sale.stage.kind !== 'tender' ? wideRegisterState(boundRegisterId, online, register) : null;
-  // v2's pills beside In Stock, Medusa's way: sale price lists, product tags and product collections (no Featured or
-  // Brand). Kept per store on this device; Catalogue cannot apply or seed them (TallyUI#1352, #1238), so the app passes
-  // `items` while one applies. A stored pick with no pill to show it is kept but not applied, as a stored category is.
+  // v2's pills beside In Stock, Medusa's way: sale price lists, product tags and product collections; no Featured or Brand.
+  // Picks are kept per store on this device. Catalogue draws and applies the pills from `getTerms` and `termPicks`.
+  // A stored pick whose term no product has is kept but not applied.
   const [saleFilters, setSaleFilters] = useState(() => loadSaleFilters(defaultStorage(), session.baseUrl));
   const changeSaleFilters = (change: Partial<SaleFilters>) => {
     const next = { ...saleFilters, ...change };
     setSaleFilters(next);
     saveSaleFilters(defaultStorage(), session.baseUrl, next);
   };
-  const tags = useMemo(() => listProductTags(sorted), [sorted]);
   const collectionIds = useMemo(() => productCollectionIds(sorted), [sorted]);
   const collectionTitles = useProductCollections(session.baseUrl, collectionIds);
-  const collections = useMemo(() => listProductCollections(sorted, collectionTitles), [sorted, collectionTitles]);
+  const catalogueTraits = useMemo(() => ({ ...traits, getTerms: (doc: unknown) => saleTerms(doc, collectionTitles) }), [traits, collectionTitles]);
   const anyOnSale = useMemo(() => sorted.some((doc) => isOnSale(doc, traits, pricing.currency)), [sorted, traits, pricing.currency]);
   const onSale = anyOnSale && saleFilters.onSale;
-  const tag = tags.some(({ id }) => id === saleFilters.tag) ? saleFilters.tag : null;
-  const collection = collections.some(({ id }) => id === saleFilters.collection) ? saleFilters.collection : null;
-  const items = useMemo(() => onSale || tag !== null || collection !== null
-    ? saleFilterItems(sorted, { traits, currency: pricing.currency, picks: { onSale, tag, collection },
-      categoryId: viewState.categoryId, query, inStock: filters.inStock, sort: viewState.sort }) : undefined,
-  [sorted, traits, pricing.currency, onSale, tag, collection, viewState.categoryId, query, filters.inStock, viewState.sort]);
-  // Picking the picked term again takes it off, as its cross does.
-  const toggled = (current: string | null, next: string | undefined) => (next === undefined || next === current ? null : next);
-  const chips: ProductFilterChip[] = ['inStock', ...anyOnSale ? ['onSale' as const] : [], ...tags.length ? ['tag' as const] : []];
-  const filterRow = <>
-    <ProductFilterBar value={{ ...filters, onSale }} chips={chips} onChange={(next) => {
-      if (next.inStock !== filters.inStock) setInStock(next.inStock);
-      if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
-    }} terms={{ tag: { options: tags.map(({ id, value }) => ({ value: id, label: value })), value: tag ?? undefined,
-      onChange: (next) => changeSaleFilters({ tag: toggled(tag, next) }) } }}
-      termGroups={collections.length ? [{ id: 'collection', label: 'Collection', searchPlaceholder: 'Search collections',
-        options: collections.map(({ id, value }) => ({ value: id, label: value })), value: collection ?? undefined,
-        onChange: (next) => changeSaleFilters({ collection: toggled(collection, next) }) }] : undefined} />
-    {items?.length === 0 && !query.trim() ? <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
-      No products match the picked filters.</Text> : null}
-  </>;
-  // Enter on a code (from the scanner's minimum length) adds it and empties Catalogue's box without reporting it.
-  const selectEntry = (entry: Parameters<typeof add>[0]) => {
-    if (query.trim().length >= scannerSettings.minChars && findEntryByCode(entries, query)?.variant.id === entry.variant.id) setQuery('');
-    return add(entry);
-  };
+  const termPicks: Record<string, string> = {};
+  if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
+  if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
   const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone} />;
@@ -479,16 +446,19 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* In Stock starts off until the cashier turns it on, and is kept per store on this device. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
-    <Catalogue key={catalogueKey} products={sorted} traits={traits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
+    <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
-      onSelect={selectEntry} onQueryChange={setQuery} items={items} rowsSlot={filterRow} statusText={statusText} statusAccessory={statusAccessory}
+      onSelect={add} statusText={statusText} statusAccessory={statusAccessory}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
-      showFilterBar filterChips={[]} filters={filters} onFiltersChange={setFilters}
+      showFilterBar filterChips={anyOnSale ? ['inStock', 'onSale'] : ['inStock']} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
+        if (next.inStock !== filters.inStock) setInStock(next.inStock);
+        if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
+      }} termPills={['tag', 'collection']} termPicks={termPicks}
+      onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations} tileFields={productSettings.tileFields}
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
-    <QueryReset key={`query-${catalogueKey}`} setQuery={setQuery} />
     </View>
     <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />
   </View>;

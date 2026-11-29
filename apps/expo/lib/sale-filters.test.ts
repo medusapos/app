@@ -1,7 +1,7 @@
 import { medusaProductTraits } from '@tallyui/connector-medusa';
 import type { ProductTraits } from '@tallyui/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isOnSale, loadSaleFilters, loadSaleInStock, NO_SALE_FILTERS, saleFilterItems, saveSaleFilters, saveSaleInStock, type SaleFilters } from './sale-filters';
+import { isOnSale, loadSaleFilters, loadSaleInStock, NO_SALE_FILTERS, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from './sale-filters';
 import type { SessionStorage } from './session';
 
 const traits = medusaProductTraits as ProductTraits<unknown>;
@@ -123,73 +123,17 @@ describe('isOnSale', () => {
   });
 });
 
-describe('saleFilterItems', () => {
-  const organic = { id: 'ptag_organic', value: 'Organic' };
-  const seasonal = { id: 'ptag_seasonal', value: 'Seasonal' };
-  const drinks = { id: 'pcat_drinks', name: 'Drinks' };
-  const stock = (inventory_quantity: number, allow_backorder = false) => ({ manage_inventory: true, inventory_quantity, allow_backorder });
-  // Apple: organic, on sale, Drinks, featured. Banana: organic, out of stock. Cherry: seasonal, backorder, on sale.
-  // Date: organic, featured, unknown stock. Elder: nothing.
-  const apple = product('apple', 'Apple', [{ ...priced(30, 25), ...stock(5) }], { tags: [organic], categories: [drinks], collection_id: 'pcol_featured' });
-  const banana = product('banana', 'Banana', [{ ...priced(20), ...stock(0) }], { tags: [organic] });
-  const cherry = product('cherry', 'Cherry', [{ ...priced(10, 9), ...stock(0, true) }], { tags: [seasonal], categories: [drinks] });
-  const date = product('date', 'Date', [priced(40)], { tags: [organic, seasonal], collection_id: 'pcol_featured' });
-  const elder = product('elder', 'Elder', [{ ...priced(50), ...stock(3) }]);
-  const products = [elder, cherry, apple, date, banana];
-  const none: SaleFilters = NO_SALE_FILTERS;
-  const ids = (picks: Partial<SaleFilters>, more: Partial<Parameters<typeof saleFilterItems>[1]> = {}) =>
-    saleFilterItems(products, { traits, currency: 'EUR', picks: { ...none, ...picks }, query: '', inStock: false,
-      sort: { field: 'name', dir: 'asc' }, ...more }).map(({ id }) => id);
+describe('saleTerms', () => {
+  const product = { tags: [{ id: 'organic', value: 'Organic' }, { id: 'seasonal', value: 'Seasonal' }], collection_id: 'featured' };
+  const tags = [{ group: 'tag', groupName: 'Tag', id: 'organic', name: 'Organic' },
+    { group: 'tag', groupName: 'Tag', id: 'seasonal', name: 'Seasonal' }];
 
-  it('lists everything, sorted, with no pick', () => {
-    expect(ids({})).toEqual(['apple', 'banana', 'cherry', 'date', 'elder']);
+  it('lists the tags followed by the titled collection', () => {
+    expect(saleTerms(product, new Map([['featured', 'Featured']]))).toEqual([...tags,
+      { group: 'collection', groupName: 'Collection', id: 'featured', name: 'Featured' }]);
   });
 
-  it('narrows by each pick alone', () => {
-    expect(ids({ onSale: true })).toEqual(['apple', 'cherry']);
-    expect(ids({ tag: 'ptag_organic' })).toEqual(['apple', 'banana', 'date']);
-    expect(ids({ tag: 'ptag_none' })).toEqual([]);
-    expect(ids({ collection: 'pcol_featured' })).toEqual(['apple', 'date']);
-  });
-
-  it('ANDs the picks with each other', () => {
-    expect(ids({ onSale: true, tag: 'ptag_organic' })).toEqual(['apple']);
-    expect(ids({ tag: 'ptag_seasonal', collection: 'pcol_featured' })).toEqual(['date']);
-    expect(ids({ onSale: true, tag: 'ptag_organic', collection: 'pcol_featured' })).toEqual(['apple']);
-    expect(ids({ onSale: true, tag: 'ptag_seasonal', collection: 'pcol_featured' })).toEqual([]);
-  });
-
-  it('applies a listed category, and ignores one no product is in', () => {
-    expect(ids({ onSale: true }, { categoryId: 'pcat_drinks' })).toEqual(['apple', 'cherry']);
-    expect(ids({ tag: 'ptag_seasonal' }, { categoryId: 'pcat_drinks' })).toEqual(['cherry']);
-    expect(ids({ tag: 'ptag_seasonal' }, { categoryId: 'pcat_gone' })).toEqual(['cherry', 'date']);
-    expect(ids({ tag: 'ptag_seasonal' }, { categoryId: null })).toEqual(['cherry', 'date']);
-  });
-
-  it('applies the search by name and by SKU', () => {
-    expect(ids({ tag: 'ptag_organic' }, { query: 'an' })).toEqual(['banana']);
-    expect(ids({ tag: 'ptag_organic' }, { query: '  DATE-0 ' })).toEqual(['date']);
-    expect(ids({ tag: 'ptag_organic' }, { query: 'cherry' })).toEqual([]);
-  });
-
-  it('In Stock drops out of stock and backorder and keeps unknown', () => {
-    expect(ids({ tag: 'ptag_organic' }, { inStock: true })).toEqual(['apple', 'date']);
-    expect(ids({ onSale: true }, { inStock: true })).toEqual(['apple']);
-    expect(ids({ tag: 'ptag_seasonal' }, { inStock: true })).toEqual(['date']);
-  });
-
-  it('sorts as asked', () => {
-    expect(ids({ tag: 'ptag_organic' }, { sort: { field: 'name', dir: 'desc' } })).toEqual(['date', 'banana', 'apple']);
-    expect(ids({ tag: 'ptag_organic' }, { sort: { field: 'price', dir: 'asc' } })).toEqual(['banana', 'apple', 'date']);
-  });
-
-  it('returns a new array and leaves the input untouched', () => {
-    const input = [...products];
-    const before = JSON.stringify(input);
-    const out = saleFilterItems(input, { traits, currency: 'EUR', picks: none, query: '', inStock: false, sort: { field: 'name', dir: 'asc' } });
-    expect(out).not.toBe(input);
-    expect(input.map(({ id }) => id)).toEqual(['elder', 'cherry', 'apple', 'date', 'banana']);
-    expect(JSON.stringify(input)).toBe(before);
-    expect(out[0]).toBe(apple);
+  it('omits a collection without a known title', () => {
+    expect(saleTerms(product, new Map())).toEqual(tags);
   });
 });

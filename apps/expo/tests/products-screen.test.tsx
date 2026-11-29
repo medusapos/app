@@ -359,7 +359,7 @@ describe('ProductsScreen catalogue', () => {
     expect(screen.getByText('Test shop · Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('data-testid')?.startsWith('product-tile-')
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
-      .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'Sync products', 'In Stock', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
+      .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Sync products', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
     expect(screen.queryByTestId('cart-checkout')).toBeNull(); // the empty cart draws no foot (TallyUI 3.19.0)
     expect(screen.getByLabelText('Sales are up to date.').textContent).toBe('Sales are up to date.');
     fireEvent.click(screen.getByTestId('product-tile-Apple'));
@@ -2961,7 +2961,7 @@ describe('ProductsScreen user sheet opened from an area', () => {
 });
 
 // v2's pills beside In Stock, Medusa's way (ready item 17, AUDIT 3): On Sale (sale price lists), Tag and Collection,
-// kept per store on this device and applied by the app through Catalogue's `items`; `products` stays whole for codes.
+// kept per store on this device. Catalogue's filter bar (above the category chips) draws and applies them from `saleTerms` and the stored picks.
 describe('ProductsScreen sale filter pills', () => {
   const key = 'medusapos.sale-filters.https://store.test';
   const organic = { id: 'ptag_organic', value: 'Organic' };
@@ -2985,7 +2985,7 @@ describe('ProductsScreen sale filter pills', () => {
   ];
   const tiles = () => screen.queryAllByTestId(/^product-tile-/).map((tile) => tile.dataset.testid!.slice('product-tile-'.length));
   const all = ['Apple', 'Banana', 'Cherry', 'Date', 'Elder'];
-  const pills = () => Array.from(screen.getByTestId('catalogue-rows').querySelectorAll('[data-testid^="filter-chip-"]'))
+  const pills = () => Array.from(screen.getByTestId('catalogue-area').querySelectorAll('[data-testid^="filter-chip-"]'))
     .map((el) => (el as HTMLElement).dataset.testid).filter((id) => !/-(remove|menu|search)$/.test(id!));
   const pick = (chip: string, value: string) => {
     fireEvent.click(screen.getByTestId(chip));
@@ -3008,11 +3008,19 @@ describe('ProductsScreen sale filter pills', () => {
     stubCollections();
     await mount();
     await screen.findByTestId('filter-chip-group-collection');
-    expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-tag', 'filter-chip-group-collection']);
+    expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-group-tag', 'filter-chip-group-collection']);
     expect(screen.getAllByRole('button', { name: 'In Stock' })).toHaveLength(1);
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Tag');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Tag');
     expect(screen.getByTestId('filter-chip-group-collection').textContent).toBe('Collection');
     expect(tiles()).toEqual(all);
+  });
+
+  it('draws the In Stock pill before the All products category button', async () => {
+    await mount();
+    const area = within(screen.getByTestId('catalogue-area'));
+    const inStock = area.getByRole('button', { name: 'In Stock' });
+    const allProducts = area.getByTestId('category-nav-');
+    expect(inStock.compareDocumentPosition(allProducts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('draws only In Stock with no tag, no read collection and nothing on sale', async () => {
@@ -3024,7 +3032,7 @@ describe('ProductsScreen sale filter pills', () => {
   it('draws Tag but not On Sale or Collection when only tags are there', async () => {
     products([doc('date', 'Date', 'DAT-1', { tags: [organic] })]);
     await mount();
-    expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-tag']);
+    expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-group-tag']);
   });
 
   it('On Sale narrows the grid to products on a sale price list, and a second press brings everything back', async () => {
@@ -3038,51 +3046,51 @@ describe('ProductsScreen sale filter pills', () => {
     expect(stored().onSale).toBe(false);
   });
 
-  it('a tag narrows the grid; its cross, or picking it again, brings everything back', async () => {
+  it('a tag narrows the grid; its cross brings everything back', async () => {
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Organic');
     expect(tiles()).toEqual(['Apple', 'Banana', 'Date']);
     expect(stored().tag).toBe('ptag_organic');
-    fireEvent.click(screen.getByTestId('filter-chip-tag-remove'));
+    fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
     expect(tiles()).toEqual(all);
     expect(stored().tag).toBeNull();
-    pick('filter-chip-tag', 'ptag_seasonal');
+    pick('filter-chip-group-tag', 'ptag_seasonal');
     expect(tiles()).toEqual(['Cherry']);
-    pick('filter-chip-tag', 'ptag_seasonal');
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Tag');
+    fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Tag');
     expect(tiles()).toEqual(all);
     expect(stored().tag).toBeNull();
   });
 
-  it('a collection narrows the grid; its cross, or picking it again, brings everything back; it ANDs with a tag', async () => {
+  it('a collection narrows the grid; its cross brings everything back; it ANDs with a tag', async () => {
     stubCollections();
     await mount();
     await screen.findByTestId('filter-chip-group-collection');
     pick('filter-chip-group-collection', 'pcol_featured');
     expect(screen.getByTestId('filter-chip-group-collection').textContent).toBe('Featured');
     expect(tiles()).toEqual(['Apple', 'Elder']);
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     expect(tiles()).toEqual(['Apple']);
-    fireEvent.click(screen.getByTestId('filter-chip-tag-remove'));
+    fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
     expect(tiles()).toEqual(['Apple', 'Elder']);
     fireEvent.click(screen.getByTestId('filter-chip-group-collection-remove'));
     expect(tiles()).toEqual(all);
     pick('filter-chip-group-collection', 'pcol_featured');
-    pick('filter-chip-group-collection', 'pcol_featured');
+    fireEvent.click(screen.getByTestId('filter-chip-group-collection-remove'));
     expect(tiles()).toEqual(all);
     expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
   });
 
   it('ANDs a tag with In Stock and with a category', async () => {
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     fireEvent.click(screen.getByRole('button', { name: 'In Stock', pressed: false }));
     expect(tiles()).toEqual(['Apple', 'Date']);
     fireEvent.click(screen.getByRole('button', { name: 'In Stock', pressed: true }));
     fireEvent.click(screen.getByTestId('category-nav-fruit'));
     expect(tiles()).toEqual(['Apple']);
-    fireEvent.click(screen.getByTestId('filter-chip-tag-remove'));
+    fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
     expect(tiles()).toEqual(['Apple', 'Cherry']);
   });
 
@@ -3090,7 +3098,7 @@ describe('ProductsScreen sale filter pills', () => {
     await mount();
     type('e');
     expect(tiles()).toEqual(['Apple', 'Cherry', 'Date', 'Elder']);
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     expect(search().value).toBe('e');
     expect(tiles()).toEqual(['Apple', 'Date']);
     type('ap');
@@ -3103,10 +3111,10 @@ describe('ProductsScreen sale filter pills', () => {
     localStorage.setItem('medusapos.sale-filters.https://other.test', JSON.stringify({ onSale: true, tag: 'ptag_seasonal', collection: null }));
     await mount();
     expect(tiles()).toEqual(all);
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     cleanup();
     await mount();
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Organic');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Organic');
     expect(tiles()).toEqual(['Apple', 'Banana', 'Date']);
     expect(JSON.parse(localStorage.getItem('medusapos.sale-filters.https://other.test')!))
       .toEqual({ onSale: true, tag: 'ptag_seasonal', collection: null });
@@ -3115,7 +3123,7 @@ describe('ProductsScreen sale filter pills', () => {
 
   it('Clear and Refresh empties the search and keeps the picks', async () => {
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     fireEvent.click(screen.getByTestId('filter-chip-onSale'));
     type('zzz');
     expect(tiles()).toEqual([]);
@@ -3134,18 +3142,18 @@ describe('ProductsScreen sale filter pills', () => {
     products(list);
     const view = await mount();
     expect(tiles()).toEqual(['Cherry', 'Elder']);
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Tag');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Tag');
     expect(screen.queryByTestId('filter-chip-onSale')).toBeNull();
     expect(stored()).toEqual({ onSale: true, tag: 'ptag_new', collection: 'pcol_gone' });
     products([...list, doc('fig', 'Fig', 'FIG-1', { tags: [{ id: 'ptag_new', value: 'New' }] })]);
     await act(async () => { view.rerender(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>); });
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('New');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('New');
     expect(tiles()).toEqual(['Fig']);
   });
 
   it('Enter on the code of a product the pick hides adds it once, and the grid goes back to the picked list', async () => {
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     type('CHR-1');
     expect(tiles()).toEqual([]);
     fireEvent.keyDown(search(), { key: 'Enter' });
@@ -3158,7 +3166,7 @@ describe('ProductsScreen sale filter pills', () => {
   it('a code below the scanner\'s minimum length stays a search', async () => {
     saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100, minChars: 6 });
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     type('APL-1');
     fireEvent.keyDown(search(), { key: 'Enter' });
     expect(screen.queryByRole('button', { name: /^Edit quantity of / })).toBeNull();
@@ -3168,7 +3176,7 @@ describe('ProductsScreen sale filter pills', () => {
 
   it('a tile tapped mid-search (a text of the scanner\'s length that is no code) adds it once and keeps the search', async () => {
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     type('appl');
     expect(tiles()).toEqual(['Apple']);
     fireEvent.click(screen.getByTestId('product-tile-Apple'));
@@ -3180,7 +3188,7 @@ describe('ProductsScreen sale filter pills', () => {
   it('a tile tapped while its full code below the scanner\'s minimum length is searched keeps the search', async () => {
     saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100, minChars: 6 });
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     type('APL-1');
     expect(tiles()).toEqual(['Apple']);
     fireEvent.click(screen.getByTestId('product-tile-Apple'));
@@ -3191,7 +3199,7 @@ describe('ProductsScreen sale filter pills', () => {
 
   it('the table view takes the picks', async () => {
     await mount();
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     fireEvent.click(screen.getByTestId('view-toggle-table'));
     expect(screen.queryAllByTestId(/^product-row-/).map((row) => row.dataset.testid))
       .toEqual(['product-row-apple', 'product-row-banana', 'product-row-date']);
@@ -3202,15 +3210,13 @@ describe('ProductsScreen sale filter pills', () => {
     const note = 'No products match the picked filters.';
     expect(screen.queryByText(note)).toBeNull();
     fireEvent.click(screen.getByTestId('filter-chip-onSale'));
-    pick('filter-chip-tag', 'ptag_seasonal');
+    pick('filter-chip-group-tag', 'ptag_seasonal');
     expect(tiles()).toEqual([]);
-    const shown = screen.getByText(note);
-    expect(screen.getByTestId('catalogue-rows').contains(shown)).toBe(true);
-    expect(shown.getAttribute('aria-live')).toBe('polite');
+    expect(screen.getByText(note)).toBeTruthy();
     type('zzz');
     expect(screen.queryByText(note)).toBeNull();
     type('');
-    fireEvent.click(screen.getByTestId('filter-chip-tag-remove'));
+    fireEvent.click(screen.getByTestId('filter-chip-group-tag-remove'));
     expect(screen.queryByText(note)).toBeNull();
     expect(tiles()).toEqual(['Apple']);
   });
@@ -3218,13 +3224,13 @@ describe('ProductsScreen sale filter pills', () => {
   // Catalogue's box goes with it when it unmounts; the picked list must not stay searched by a text no longer shown.
   const escape = () => act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
   const pickAndSearch = () => {
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     type('ap');
     expect(tiles()).toEqual(['Apple']);
   };
   const searchGone = () => {
     expect(search().value).toBe('');
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Organic');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Organic');
     expect(tiles()).toEqual(['Apple', 'Banana', 'Date']);
   };
 
@@ -3276,7 +3282,7 @@ describe('ProductsScreen sale filter pills', () => {
     escape();
     expect(search().value).toBe('');
     expect(tiles()).toEqual(all);
-    pick('filter-chip-tag', 'ptag_organic');
+    pick('filter-chip-group-tag', 'ptag_organic');
     expect(tiles()).toEqual(['Apple', 'Banana', 'Date']);
   });
 
@@ -3285,7 +3291,7 @@ describe('ProductsScreen sale filter pills', () => {
     await mount();
     expect(tiles()).toEqual(all);
     expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('filter-chip-tag').textContent).toBe('Tag');
+    expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Tag');
   });
 });
 

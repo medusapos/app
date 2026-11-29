@@ -16,16 +16,16 @@ async function pick(page: Page, chip: string, label: string) {
 test('Tag → Organic leaves products 1 and 3, kept across a page load; its cross brings back all 5', async ({ page }) => {
   await signIn(page);
   await expect(tiles(page)).toHaveCount(5);
-  await pick(page, 'filter-chip-tag', 'Organic');
+  await pick(page, 'filter-chip-group-tag', 'Organic');
   await expect(tiles(page)).toHaveCount(2);
   await expect(tile(page, 1)).toBeVisible();
   await expect(tile(page, 3)).toBeVisible();
   await page.reload();
   await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
-  await expect(page.getByTestId('filter-chip-tag')).toHaveText('Organic');
+  await expect(page.getByTestId('filter-chip-group-tag')).toHaveText('Organic');
   await expect(tiles(page)).toHaveCount(2);
-  await page.getByTestId('filter-chip-tag-remove').click();
-  await expect(page.getByTestId('filter-chip-tag')).toHaveText('Tag');
+  await page.getByTestId('filter-chip-group-tag-remove').click();
+  await expect(page.getByTestId('filter-chip-group-tag')).toHaveText('Tag');
   await expect(tiles(page)).toHaveCount(5);
 });
 
@@ -66,7 +66,7 @@ test('with a sale price list on E2E-3, On Sale leaves product 3', async ({ page 
 
 test('with Organic on, a wedge scan of E2E-2 adds it to the cart and the grid stays at 2', async ({ page }) => {
   await signIn(page);
-  await pick(page, 'filter-chip-tag', 'Organic');
+  await pick(page, 'filter-chip-group-tag', 'Organic');
   await expect(tiles(page)).toHaveCount(2);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.type('E2E-2', { delay: 10 });
