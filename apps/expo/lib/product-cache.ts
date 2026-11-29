@@ -18,8 +18,20 @@ const pendingCloses = new Set<Promise<void>>();
 // Opens from `openProductCache` still in flight: resolves to the registered
 // `{ close }`, or `undefined` if the open failed (which counts as closed).
 const pendingOpens = new Set<Promise<{ close: () => Promise<void> } | undefined>>();
-// Per cache name, the turn of the latest `openProductCache`: settles once that open failed or its close settled.
+// Per cache name, the latest open or removal turn.
 const turns = new Map<string, Promise<void>>();
+
+// A same-name open must wait for both the removal and the turn that the removal took over.
+function takeRemovalTurn(name: string): () => void {
+  const previous = turns.get(name);
+  let release!: () => void;
+  const removed = new Promise<void>((resolve) => { release = resolve; });
+  const turn = Promise.allSettled([previous, removed]).then(() => {
+    if (turns.get(name) === turn) turns.delete(name);
+  });
+  turns.set(name, turn);
+  return release;
+}
 
 /**
  * Persistent storage on web (ADR-061's SQLite-wasm); memory on native. Web without SQLite-wasm
@@ -82,11 +94,13 @@ export async function sweepProductCaches(connectorId: string, baseUrl: string, n
   const removed = new Set<string>();
   for (const other of new Set([...names, productCacheName(connectorId, baseUrl)])) {
     if (other === name || openCaches.has(other)) continue;
+    const release = takeRemovalTurn(other);
     try {
       await closers.get(other)?.(); // closed already, but the close may still be settling
       await removeRxDatabase(other, productCacheStorage());
       removed.add(other);
     } catch { /* Cache cleanup must never throw. */ }
+    finally { release(); }
   }
   try { // Re-read, so a cache recorded during the sweep stays recorded.
     const kept = recorded(baseUrl).filter((other) => other !== name && !removed.has(other));
@@ -221,12 +235,15 @@ export async function clearProductCache(connectorId: string, baseUrl: string): P
     names = recorded(baseUrl);
     defaultStorage()?.removeItem(recordKey(baseUrl));
   } catch { /* Web storage may be unavailable. */ }
-  for (const name of new Set([...names, productCacheName(connectorId, baseUrl)])) {
+  const removals = Array.from(new Set([...names, productCacheName(connectorId, baseUrl)]),
+    (name) => ({ name, release: takeRemovalTurn(name) }));
+  for (const { name, release } of removals) {
     try {
       const db = openCaches.get(name);
       if (db) await db.remove();
       else await removeRxDatabase(name, productCacheStorage());
     } catch { /* Cache cleanup must not prevent sign-out. */ }
+    finally { release(); }
   }
 }
 
