@@ -215,10 +215,10 @@ export const rows: CaptureRow[] = [
     try {
       await page.getByTestId('catalogue-sync').click();
       await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
-      await page.getByTestId('filter-chip-tag').click();
-      await page.getByTestId('filter-chip-tag-menu').getByText('Organic', { exact: true }).click();
-      await expect(page.getByTestId('filter-chip-tag')).toHaveText('Organic');
-      for (const chip of ['inStock', 'onSale', 'tag', 'group-collection']) await expect(page.getByTestId(`filter-chip-${chip}`)).toBeVisible();
+      await page.getByTestId('filter-chip-group-tag').click();
+      await page.getByTestId('filter-chip-group-tag-menu').getByText('Organic', { exact: true }).click();
+      await expect(page.getByTestId('filter-chip-group-tag')).toHaveText('Organic');
+      for (const chip of ['inStock', 'onSale', 'group-tag', 'group-collection']) await expect(page.getByTestId(`filter-chip-${chip}`)).toBeVisible();
       await expect(tiles(page)).toHaveCount(2);
     } finally {
       // The cached catalogue keeps the sale for the shot; the next load (the next row's reset) drops the pick once.

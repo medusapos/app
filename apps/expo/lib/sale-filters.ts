@@ -1,5 +1,5 @@
-import { resolvePrice, type ProductTraits } from '@tallyui/core';
-import { catalogueEntries, inCategory, listCategories, productSortValue, searchProducts, sortProducts, type ProductSort } from '@tallyui/pos';
+import { resolvePrice, type ProductTerm, type ProductTraits } from '@tallyui/core';
+import { catalogueEntries } from '@tallyui/pos';
 import { productCollectionId, productTags } from './products-area';
 import type { SessionStorage } from './session';
 
@@ -42,23 +42,10 @@ export function isOnSale<Doc>(product: Doc, traits: ProductTraits<Doc>, currency
   return catalogueEntries([product], traits, { currency }).some(({ variant }) => Boolean(resolvePrice(variant.prices, currency)?.was));
 }
 
-export type SaleFilterOptions<Doc> = {
-  traits: ProductTraits<Doc>; currency: string;
-  /** The applied picks only: a stored pick with no pill to show it is passed as off. */
-  picks: SaleFilters;
-  /** The viewState's category, applied only while some product is still in it. */
-  categoryId?: string | null;
-  query: string; inStock: boolean; sort?: ProductSort | null;
-};
-
-/** What Catalogue would list, in its own order and by its own rules (category, search, In Stock), narrowed by the picks,
- * then sorted. Returns a new array; the input is untouched. */
-export function saleFilterItems<Doc>(products: readonly Doc[], { traits, currency, picks, categoryId, query, inStock, sort }: SaleFilterOptions<Doc>): Doc[] {
-  const listed = categoryId && listCategories(products, traits).some((category) => category.id === categoryId);
-  const matched = searchProducts(listed ? products.filter((doc) => inCategory(doc, categoryId, traits)) : [...products], query, traits);
-  const picked = matched.filter((doc) => (!inStock || !['out_of_stock', 'backorder'].includes(traits.getStock(doc).status))
-    && (!picks.onSale || isOnSale(doc, traits, currency))
-    && (picks.tag === null || productTags(doc).some((tag) => tag.id === picks.tag))
-    && (picks.collection === null || productCollectionId(doc) === picks.collection));
-  return sortProducts(picked, sort, (doc, field) => productSortValue(doc, field, traits, { currency }));
+export function saleTerms(doc: unknown, titles: ReadonlyMap<string, string>): ProductTerm[] {
+  const terms = productTags(doc).map(({ id, value }) => ({ group: 'tag', groupName: 'Tag', id, name: value }));
+  const collection = productCollectionId(doc);
+  const title = collection && titles.get(collection);
+  if (collection && title) terms.push({ group: 'collection', groupName: 'Collection', id: collection, name: title });
+  return terms;
 }
