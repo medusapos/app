@@ -4,6 +4,9 @@
     "slug": "medusapos",
     "version": "0.2.0",
     "scheme": "medusapos",
+    "android": {
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"]
+    },
     "web": {
       "description": "MedusaPOS is an open-source point of sale for Medusa stores. Try the demo in one click; demo data resets nightly.",
       "bundler": "metro",
