@@ -37,7 +37,8 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
   const [pdf, setPdf] = useState<'idle' | 'making' | 'failed'>('idle');
   const makePdf = (make: () => Promise<void>) => {
     setPdf('making');
-    make().then(() => setPdf('idle'), () => setPdf('failed'));
+    // A throw before make's promise exists fails the same way as a rejection, never leaving the button disabled.
+    new Promise<void>((resolve) => resolve(make())).then(() => setPdf('idle'), () => setPdf('failed'));
   };
   const trackPrint = (result: void | Promise<void>) => {
     const current = job.current;

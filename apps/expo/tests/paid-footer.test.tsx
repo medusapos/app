@@ -302,6 +302,15 @@ describe('PaidFooter', () => {
     expect(screen.queryByTestId('paid-pdf-status')).toBeNull();
   });
 
+  it('Download PDF that throws at once shows the failure and the button works again', async () => {
+    const downloadPdf = vi.fn<() => Promise<void>>(() => { throw new Error('x'); });
+    render(<PaidFooter downloadPdf={downloadPdf} print={vi.fn()} newSale={vi.fn()} />);
+    await act(async () => { fireEvent.click(pdfButton()); });
+    expect(downloadPdf).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
+    expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
   it('starts a new sale', () => {
     const { newSale } = mount();
     fireEvent.click(screen.getByRole('button', { name: 'New sale' }));

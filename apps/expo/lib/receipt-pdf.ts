@@ -17,9 +17,22 @@ export async function pdfFromCanvas(canvas: { width: number; height: number; toD
   return doc.output('blob');
 }
 
-async function rasterize(element: HTMLElement, size?: { width: number; height: number }): Promise<HTMLCanvasElement> {
+type RasterizeOptions = { width?: number; height?: number; onclone?: (document: Document) => void };
+
+async function rasterize(element: HTMLElement, options?: RasterizeOptions): Promise<HTMLCanvasElement> {
   const { default: html2canvas } = await import('html2canvas-pro');
-  return html2canvas(element, { scale: 2, backgroundColor: '#ffffff', ...size });
+  return html2canvas(element, { scale: 2, backgroundColor: '#ffffff', ...options });
+}
+
+// A Standard receipt is always the light one, whatever theme the till shows: Uniwind's theme is one class on <html>
+// (it removes the others before adding it), so html2canvas's cloned document swaps it for light. The live page is
+// never touched, so the screen does not flash. Uniwind loads on press too: vitest cannot parse its React Native import.
+async function rasterizeLight(element: HTMLElement): Promise<HTMLCanvasElement> {
+  const { Uniwind } = await import('uniwind');
+  return rasterize(element, { onclone: (clone) => {
+    clone.documentElement.classList.remove(Uniwind.currentTheme);
+    clone.documentElement.classList.add('light');
+  } });
 }
 
 // A thermal page renders in a hidden same-origin frame (never allow-scripts) at its own width, not the paid screen's
@@ -51,7 +64,7 @@ async function rasterizePage(html: string): Promise<HTMLCanvasElement> {
 }
 
 export async function downloadReceiptPdf(source: { element: HTMLElement } | { html: string }, fileName: string): Promise<void> {
-  const canvas = 'element' in source ? await rasterize(source.element) : await rasterizePage(source.html);
+  const canvas = 'element' in source ? await rasterizeLight(source.element) : await rasterizePage(source.html);
   const blob = await pdfFromCanvas(canvas);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

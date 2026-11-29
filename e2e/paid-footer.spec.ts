@@ -132,6 +132,19 @@ test('paid screen downloads the Standard receipt as a PDF', async ({ page }) => 
   await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
 });
 
+// The Standard receipt is the light one on a dark theme too (ocean's card is dark with light text), and the screen
+// keeps its theme: only html2canvas's copy of the page turns light.
+test('paid screen downloads the Standard receipt light on a dark theme', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('medusapos.theme', 'ocean'));
+  await paidWithChange(page);
+  const html = page.locator('html');
+  await expect(html).toHaveClass(/(^|\s)ocean(\s|$)/);
+  await downloadedPdf(page);
+  await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
+  await expect(html).toHaveClass(/(^|\s)ocean(\s|$)/);
+  await expect(html).not.toHaveClass(/(^|\s)light(\s|$)/);
+});
+
 test('paid screen downloads the thermal 80mm receipt as a PDF', async ({ page }) => {
   await paidWithChange(page);
   await page.getByTestId('receipt-template-select').click();
