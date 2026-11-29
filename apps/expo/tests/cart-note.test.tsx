@@ -232,6 +232,20 @@ it('an empty cart shows one editable note row without a footer', async () => {
   expect(field().value).toBe('Gift wrap, please');
 });
 
+it.each([['fee', 'addFee'], ['shipping', 'addShipping']] as const)(
+  'a %s-only cart shows exactly one note row, inside the footer', async (charge, addCharge) => {
+    await mount(); addNote('Gift wrap, please');
+    act(() => {
+      expect(observed.sale![addCharge]({ name: charge, amountMinor: 100 })).toMatchObject({ id: expect.any(String) });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
+    expect(observed.sale!.order.lineItems).toHaveLength(0);
+    expect(screen.getAllByTestId('cart-note-row')).toHaveLength(1);
+    expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-note-row')).toBeTruthy();
+  },
+);
+
 it('starting a tender closes the sheet, and a cancelled tender does not reopen it', async () => {
   await mount(); addNote('Gift wrap, please');
   fireEvent.click(screen.getByTestId('cart-note-row'));

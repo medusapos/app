@@ -483,10 +483,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tillSales = openSales(sale.order, parked);
   const openOrdersRow = <OpenOrdersStrip sales={tillSales} currency={pricing.currency} listOpen={ordersListOpen}
     onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)} onNew={() => { setOrdersListOpen(false); switchTo(null); }} />;
-  // With lines, TallyUI's CartFoot draws v2's note row directly above Checkout.
-  // An empty cart draws no foot, so the app's own row shows above the lines.
+  // TallyUI's CartFoot draws v2's note row directly above Checkout.
+  // A cart with no lines, fees or shipping draws no foot, so the app's own row shows above the lines.
   const noteSet = (sale.order.note ?? '').trim() !== '';
   const hasLines = sale.order.lineItems.length > 0;
+  // Mirrors TallyUI Cart's `empty`, the cart that draws no foot.
+  const cartEmpty = !hasLines && !sale.order.fees?.length && !sale.order.shipping?.length;
   // v2's Alt+F / Alt+N / Alt+P (lib/shortcuts.ts), on the Sale's cart stage only; Checkout runs the cart's own Checkout.
   const tillKeys = pathname === '/' && sale.stage.kind === 'cart' && !counting;
   // Stopgap until TallyUI's Catalogue exposes a search focus: its testID wraps the search box's input.
@@ -531,7 +533,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </View>
     </View>
     {/* Medusa keeps the note in the order's metadata.tally_note, seen only in Admin, so it is an order note (ADR 0024). */}
-    {noteSet && !hasLines && <View className="px-3">{noteRow}</View>}
+    {noteSet && cartEmpty && <View className="px-3">{noteRow}</View>}
     {/* v2's cart has no Total row: the total is on the Checkout button. */}
     {/* A single order discount's amount moves to its removable "Discount (10%) ✕" row in the totals;
         several order discounts keep their combined amount in Cart's Discount row. */}
