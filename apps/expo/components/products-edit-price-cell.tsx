@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
 import { minorUnitDigits, useFormatMoney, useMoneyFormat, type ProductEditSnapshot } from '@tallyui/core';
 import { parsePrice, Text } from '@tallyui/components';
 import type { ProductEditController, ProductEditNotice } from '@tallyui/pos';
+import type { ProductAreaItem } from '../lib/products-area';
 
 /** Minor units as input text: no grouping, the currency's places, in the store's decimal separator ('.' without one). */
 function inputText(amount: number, currency: string, separator = '.'): string {
@@ -30,12 +31,13 @@ function noticeText(notice: ProductEditNotice, value: (snapshot: ProductEditSnap
  * price while idle, the store's fresh amount once read; a blur or Enter writes the base price through the controller.
  * `readOnly` is the plain cell, shown when the row has no edit target.
  */
-export function EditableRegularPrice({ id, regularPrice, doc, edit, readOnly }: {
-  id: string; regularPrice: string; doc: unknown; edit: ProductEditController; readOnly: ReactNode;
+export function EditableRegularPrice({ row, edit, readOnly }: {
+  row: Extract<ProductAreaItem, { kind: 'variant' }>; edit: ProductEditController; readOnly: ReactNode;
 }) {
+  const { id, regularPrice, onSale } = row;
   const formatMoney = useFormatMoney();
   const format = useMoneyFormat();
-  const target = edit.targetOf(doc);
+  const target = edit.targetOf(row);
   const cell = target ? edit.stateOf(target) : null;
   const snapshot = cell?.snapshot;
   const price = snapshot?.basePrice;
@@ -64,7 +66,7 @@ export function EditableRegularPrice({ id, regularPrice, doc, edit, readOnly }: 
       {readOnly}
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
     </> : <TextInput testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
-      className="w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums text-foreground"
+      className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'}`}
       value={cell.phase === 'open' || cell.phase === 'saving' ? text : regularPrice}
       onFocus={() => edit.open(target, 'basePrice')} onBlur={commit} onSubmitEditing={commit}
       onChangeText={(next) => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />}

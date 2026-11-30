@@ -67,7 +67,7 @@ function RegularPriceCell({ row }: { row: ProductAreaItem }) {
   const text = <Text className={`tabular-nums${row.onSale ? ' text-muted-foreground' : ''}`}
     testID={`product-regular-price-${row.id}`}>{row.regularPrice}</Text>;
   return edit && row.kind === 'variant'
-    ? <EditableRegularPrice id={row.id} regularPrice={row.regularPrice} doc={row} edit={edit} readOnly={text} /> : text;
+    ? <EditableRegularPrice row={row} edit={edit} readOnly={text} /> : text;
 }
 
 // A variant row's Product cell: its label, then a muted line per sub-switch that is on and has a value.
@@ -182,7 +182,7 @@ function ProductsCatalogue({ session, connector, syncContext, onUnauthorized, pr
     publishCatalogue({ owner: 'products', baseUrl: session.baseUrl, products: catalogue, traits: connector.traits.product,
       currency: pricing.currency, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing,
       syncContext, productEdit: connector.productEdit });
-  }, [session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing, syncContext]);
+  }, [session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing, syncContext, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue('products'), []);
   return null;
 }

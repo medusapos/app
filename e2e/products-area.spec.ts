@@ -348,12 +348,12 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
     await expect(head('Sale price')).toBeVisible();
     // E2E product 3 is on sale at €3.00: its €4.25 regular price is greyed, as v2's demo, not struck through.
     await expect(page.getByTestId(`product-sale-price-${variantId}`)).toHaveText('€3.00');
-    const saleRegular = page.getByTestId(`product-regular-price-${variantId}`);
-    await expect(saleRegular).toHaveText('€4.25');
+    const saleRegular = page.getByTestId(`product-edit-basePrice-${variantId}`);
+    await expect(saleRegular).toHaveValue('€4.25');
     // E2E product 1 has no sale: its regular price stands and its sale cell is empty.
     const first = page.locator('[data-testid^="product-row-"]', { hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
-    const regular = first.locator('[data-testid^="product-regular-price-"]');
-    await expect(regular).toHaveText('€2.00');
+    const regular = first.locator('[data-testid^="product-edit-basePrice-"]');
+    await expect(regular).toHaveValue('€2.00');
     await expect(saleRegular).not.toHaveCSS('text-decoration-line', /line-through/);
     const colour = (cell: typeof regular) => cell.evaluate((el) => getComputedStyle(el).color);
     expect(await colour(saleRegular)).not.toBe(await colour(regular));

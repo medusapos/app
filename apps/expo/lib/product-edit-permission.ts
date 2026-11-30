@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PRODUCT_EDIT_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
@@ -26,14 +26,13 @@ export function useEditProducts(session: Session | null | undefined): boolean {
   const baseUrl = session?.baseUrl;
   const token = session?.token;
   const contract = session?.capabilities?.pluginContract ?? 0;
-  const key = baseUrl && token ? JSON.stringify([baseUrl, token, contract]) : null;
-  const [answer, setAnswer] = useState<{ key: string; value: boolean } | null>(null);
+  const request = useMemo(() => baseUrl && token ? { baseUrl, token, contract } : null, [baseUrl, token, contract]);
+  const [allowed, setAllowed] = useState<typeof request>(null);
   useEffect(() => {
-    if (!baseUrl || !token) return;
+    if (!request) return;
     let active = true;
-    const read = JSON.stringify([baseUrl, token, contract]);
-    void readEditProducts({ baseUrl, token }, contract).then((value) => { if (active) setAnswer({ key: read, value }); });
+    void readEditProducts(request, request.contract).then((value) => { if (active) setAllowed(value ? request : null); });
     return () => { active = false; };
-  }, [baseUrl, token, contract]);
-  return answer !== null && answer.key === key && answer.value;
+  }, [request]);
+  return request !== null && allowed === request;
 }

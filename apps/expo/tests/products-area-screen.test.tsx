@@ -1558,7 +1558,7 @@ describe('the Type column', () => {
 
 // Row 78: a user the store allows edits a variant row's Regular price in place, through TallyUI's useProductEdit.
 describe('the Regular price edit', () => {
-  const syncContext = { baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' } } as unknown as SyncContext;
+  const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
   const snapshot = (amount: number) => ({ basePrice: { amount, currency: 'EUR', taxInclusive: false } });
   const setUp = ({ editProducts = true, contract = 12, withEdit = true } = {}) => {
     const data = new Map<string, string>([EXPANDED_ROWS,
@@ -1625,6 +1625,24 @@ describe('the Regular price edit', () => {
     await act(async () => {});
     expect(inputs()).toHaveLength(0);
     expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+  });
+
+  it('does not reuse an earlier permission while a returning session awaits a fresh answer', async () => {
+    setUp();
+    const view = await mountRead();
+    await screen.findByTestId('product-edit-basePrice-v1');
+    const original = sessionState.session!;
+    const answers: ((response: Response) => void)[] = [];
+    vi.stubGlobal('fetch', () => new Promise<Response>(resolve => answers.push(resolve)));
+    for (const token of ['other', original.token]) {
+      sessionState.session = { ...original, token };
+      view.rerender(<ProductsAreaScreen />);
+      expect(inputs()).toHaveLength(0);
+    }
+    await act(async () => answers[0](Response.json({ permissions: { editProducts: true } })));
+    expect(inputs()).toHaveLength(0);
+    await act(async () => answers[1](Response.json({ permissions: { editProducts: false } })));
+    expect(inputs()).toHaveLength(0);
   });
 
   it('U4: focus reads the variant, 12.50 and a blur writes the base price, and a save syncs the catalogue once', async () => {
