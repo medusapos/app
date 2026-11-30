@@ -9,6 +9,7 @@ import { AppFrame, sessionAccount } from '../components/app-frame';
 import { AppScale } from '../components/app-scale';
 import { useHeaderTitleStyle } from '../components/app-text';
 import { ClearLocalDataGate } from '../components/clear-local-data';
+import { HealthRailBadge } from '../components/health-rail-badge';
 import { DeviceScannerProvider } from '../components/device-scanner';
 import { AppFontProvider } from '../components/font-choice';
 import { LiveTabGate } from '../components/live-tab-gate';
@@ -37,7 +38,7 @@ function GatedApp() {
   const headerTitleStyle = useHeaderTitleStyle();
   return (
     <LiveTabGate scope={session?.baseUrl}>
-      <DeviceScannerProvider><StorageHealth backendUrl={session?.baseUrl}><OutboxProvider><CustomerDisplayProvider><AppFrame signedIn={session !== null} fallbackAccount={session ? sessionAccount(session) : null}><Stack
+      <DeviceScannerProvider><StorageHealth backendUrl={session?.baseUrl}><OutboxProvider><CustomerDisplayProvider><AppFrame signedIn={session !== null} fallbackAccount={session ? sessionAccount(session) : null}><HealthRailBadge /><Stack
         screenLayout={({ children, options, navigation }) => <SafeAreaView style={{ flex: 1 }}
           edges={options.headerShown === false ? ['top', 'left', 'right'] : ['left', 'right']}>
           <OutboxStrip header={options.headerShown === false ? undefined : navigation}>{children}</OutboxStrip>

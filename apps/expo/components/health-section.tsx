@@ -9,7 +9,7 @@ import { version as appVersion } from '../package.json';
 import { healthReadiness } from '../lib/health-readiness';
 import { formatLogLine, recentLogs, subscribeRecentLogs } from '../lib/logging';
 import { useOutboxContext } from '../lib/outbox-context';
-import { readPluginInfoSummary } from '../lib/plugin-contract';
+import { refreshPluginSummary, usePluginSummary } from '../lib/plugin-summary';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { SettingsGroup, SettingsRow } from '../lib/settings-layout';
@@ -43,7 +43,8 @@ export function HealthSection({ session }: { session: Session }) {
   const { state: sales } = useOutboxContext();
   const { registerOutbox } = useRegister();
   const health = summarizeOutboxHealth(sales, registerOutbox.state);
-  const [plugin, setPlugin] = useState<Awaited<ReturnType<typeof readPluginInfoSummary>> | null>(null);
+  // The answer the rail's Health dot shows too; opening the view reads /info afresh for both.
+  const plugin = usePluginSummary(session);
   const readiness = healthReadiness(plugin, health);
   const { title, strip, text } = banner[readiness.state];
   const [storage, setStorage] = useState<number | null>(null);
@@ -51,7 +52,7 @@ export function HealthSection({ session }: { session: Session }) {
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void readPluginInfoSummary(session).then((summary) => { if (live) setPlugin(summary); });
+    void refreshPluginSummary(session);
     void storageUsageBytes().then((bytes) => { if (live) setStorage(bytes); });
     return () => { live = false; };
   }, [session]);
@@ -94,10 +95,10 @@ export function HealthSection({ session }: { session: Session }) {
         action={<Value testID="settings-health-till-pending">{health.tillUpdates.pending}</Value>} />
       <SettingsRow label="Need attention" divider action={<Value testID="settings-health-attention">{health.attention}</Value>} />
     </SettingsGroup>
-    <SettingsGroup divider title="Logs" description="Warnings and errors since the app started. Kept in memory on this device only.">
+    <SettingsGroup divider title="Logs" description="The last 200 warnings and errors, kept on this device across reloads.">
       <View className="gap-3 px-4 py-3">
         {logs.length === 0
-          ? <Text testID="settings-health-logs-empty" className="text-sm text-muted-foreground">No warnings or errors since the app started.</Text>
+          ? <Text testID="settings-health-logs-empty" className="text-sm text-muted-foreground">No warnings or errors kept on this device.</Text>
           : <View className="gap-1">
             {[...logs].reverse().map((entry, index) => <Text key={`${entry.timestamp}-${logs.length - index}`} testID="settings-health-log-line"
               className={`text-sm ${entry.level === 'error' ? 'text-destructive' : 'text-foreground'}`}>{shortLine(entry)}</Text>)}

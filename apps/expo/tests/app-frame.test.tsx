@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
-import { AppFrame, AreaAccountButton, FrameMenuButton, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
+import { AppFrame, AreaAccountButton, FrameMenuButton, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
 import { version as appVersion } from '../package.json';
 import { setWindowWidth } from './window-width';
 
@@ -16,13 +16,18 @@ function Area({ count = 0 }: { count?: number }) {
   return <FrameMenuButton />;
 }
 
+function HealthFlag({ warning }: { warning: boolean }) {
+  useFrameHealthWarning(warning);
+  return null;
+}
+
 function mount(pathname: string, { signedIn = true, count = 0 } = {}) {
   vi.mocked(usePathname).mockReturnValue(pathname);
   return render(<AppFrame signedIn={signedIn}><Area count={count} /></AppFrame>);
 }
 
 const navIds = (root: ParentNode = document) => Array.from(root.querySelectorAll('[data-testid^="nav-item-"]'))
-  .map((node) => node.getAttribute('data-testid')).filter((id) => !id!.endsWith('-badge'));
+  .map((node) => node.getAttribute('data-testid')).filter((id) => !id!.endsWith('-badge') && !id!.endsWith('-warning'));
 
 beforeEach(() => setWindowWidth(1440, 900));
 afterEach(() => {
@@ -51,12 +56,12 @@ describe('AppFrame on a wide window', () => {
     }
   });
 
-  it('draws the rail with POS, Products, Orders, Customers, Reports and Settings in that order, and no menu button', () => {
+  it('draws the rail with POS, Products, Orders, Customers, Reports, Health and Settings in that order, and no menu button', () => {
     mount('/');
     expect(screen.getByTestId('app-frame')).toBeTruthy();
     expect(screen.getByTestId('nav-rail')).toBeTruthy();
-    expect(navIds()).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-customers', 'nav-item-reports', 'nav-item-settings']);
-    expect(['POS', 'Products', 'Orders', 'Customers', 'Reports', 'Settings'].map((name) => screen.getByRole('button', { name }).getAttribute('data-testid')))
+    expect(navIds()).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
+    expect(['POS', 'Products', 'Orders', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => screen.getByRole('button', { name }).getAttribute('data-testid')))
       .toEqual(navIds());
     expect(screen.queryByTestId('frame-menu')).toBeNull();
   });
@@ -75,6 +80,23 @@ describe('AppFrame on a wide window', () => {
     expect(navIds(panel)[0]).toBe('nav-item-sale');
     expect(within(panel).getByRole('button', { name: 'POS' }).getAttribute('data-testid')).toBe('nav-item-sale');
     expect(within(panel).queryByRole('button', { name: 'Sale' })).toBeNull();
+  });
+
+  it('draws the Health entry\'s amber dot while the health flag is set, labelled Needs a look, and drops it when cleared', () => {
+    const frame = (warning: boolean) => <AppFrame signedIn><HealthFlag warning={warning} /></AppFrame>;
+    vi.mocked(usePathname).mockReturnValue('/');
+    const view = render(frame(true));
+    const health = screen.getByTestId('nav-item-health');
+    const dot = within(health).getByTestId('nav-item-health-warning');
+    expect(dot.getAttribute('aria-label')).toBe('Needs a look');
+    expect(health.getAttribute('aria-label')).toBe('Health');
+    expect(screen.queryByTestId('nav-item-health-badge')).toBeNull();
+    view.rerender(frame(false));
+    expect(screen.queryByTestId('nav-item-health-warning')).toBeNull();
+    view.rerender(frame(true));
+    expect(screen.getByTestId('nav-item-health-warning')).toBeTruthy();
+    view.rerender(<AppFrame signedIn>{null}</AppFrame>);
+    expect(screen.queryByTestId('nav-item-health-warning')).toBeNull();
   });
 
   it('shows the attention count on Orders and hides it at 0', () => {
@@ -117,6 +139,10 @@ describe('AppFrame on a wide window', () => {
 
 describe('frameStep', () => {
   it('is null to the same area, dismisses to /, pushes from the sale and replaces between areas', () => {
+    expect(frameAreaFor('/health')).toBe('health');
+    expect(frameStep('sale', 'health')).toEqual({ method: 'push', href: '/health' });
+    expect(frameStep('health', 'settings')).toEqual({ method: 'replace', href: '/settings' });
+    expect(frameStep('health', 'sale')).toEqual({ method: 'dismissTo', href: '/' });
     expect(frameStep('orders', 'orders')).toBeNull();
     expect(frameStep('settings', 'sale')).toEqual({ method: 'dismissTo', href: '/' });
     expect(frameStep('sale', 'reports')).toEqual({ method: 'push', href: '/reports' });
@@ -162,14 +188,27 @@ describe('AppFrame on a phone', () => {
     expect(screen.queryByTestId('nav-drawer')).toBeNull();
   });
 
-  it('lists POS, Products, Orders, Customers, Reports and Settings in the drawer in v2\'s order', () => {
+  it('lists POS, Products, Orders, Customers, Reports, Health and Settings in the drawer in v2\'s order', () => {
     setWindowWidth(390, 844);
     mount('/');
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const panel = screen.getByTestId('nav-drawer-panel');
-    expect(navIds(panel)).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-customers', 'nav-item-reports', 'nav-item-settings']);
-    expect(['POS', 'Products', 'Orders', 'Customers', 'Reports', 'Settings'].map((name) => within(panel).getByRole('button', { name }).getAttribute('data-testid')))
+    expect(navIds(panel)).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
+    expect(['POS', 'Products', 'Orders', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => within(panel).getByRole('button', { name }).getAttribute('data-testid')))
       .toEqual(navIds(panel));
+  });
+
+  it('the drawer\'s Health row carries the amber dot while the flag is set, and none once cleared', () => {
+    setWindowWidth(390, 844);
+    vi.mocked(usePathname).mockReturnValue('/');
+    const frame = (warning: boolean) => <AppFrame signedIn><HealthFlag warning={warning} /><FrameMenuButton /></AppFrame>;
+    const view = render(frame(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    const panel = screen.getByTestId('nav-drawer-panel');
+    expect(within(within(panel).getByTestId('nav-item-health')).getByTestId('nav-item-health-warning').getAttribute('aria-label')).toBe('Needs a look');
+    expect(within(panel).getByRole('button', { name: 'Health' }).getAttribute('data-testid')).toBe('nav-item-health');
+    view.rerender(frame(false));
+    expect(within(panel).queryByTestId('nav-item-health-warning')).toBeNull();
   });
 
   it('a phone on its side (844 x 390) is a phone', () => {

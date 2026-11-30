@@ -1,11 +1,24 @@
 import { saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_LOG_LIMIT, recentLogs, subscribeRecentLogs } from './logging';
+import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, subscribeRecentLogs } from './logging';
 import { formatBytes, storageUsageBytes } from './storage-usage';
+
+// A web localStorage for the kept log: each test starts with an empty one.
+function memoryStorage() {
+  const items = new Map<string, string>();
+  return {
+    getItem: vi.fn((key: string) => items.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => { items.set(key, value); }),
+    removeItem: vi.fn((key: string) => { items.delete(key); }),
+  };
+}
+let storage: ReturnType<typeof memoryStorage>;
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  storage = memoryStorage();
+  vi.stubGlobal('localStorage', storage);
   installLogSinks();
   clearRecentLogs();
 });
@@ -41,6 +54,111 @@ describe('the recent log ring buffer', () => {
     expect(second).toHaveBeenCalledOnce();
     expect(recentLogs().at(-1)?.message).toBe('still logs');
     first(); off();
+  });
+});
+
+describe('the kept log (medusapos.logs)', () => {
+  const stored = () => JSON.parse(storage.getItem(RECENT_LOGS_KEY) ?? 'null') as LogEntry[];
+  // A reload: a fresh copy of the module (and of TallyUI's loggers) over the same storage.
+  async function reload() {
+    vi.resetModules();
+    const [logging, pos] = await Promise.all([import('./logging'), import('@tallyui/pos')]);
+    logging.installLogSinks();
+    return { logging, pos };
+  }
+
+  it('is one device-wide key under medusapos.', () => {
+    expect(RECENT_LOGS_KEY).toBe('medusapos.logs');
+  });
+
+  it('entries kept by the sink come back after a reload, before the next is logged', async () => {
+    saleLogger.warn('kept one', { a: 1 });
+    taxLogger.error('kept two');
+    expect(stored().map(({ message }) => message)).toEqual(['kept one', 'kept two']);
+    const { logging, pos } = await reload();
+    expect(logging.recentLogs().map(({ level, scope, message, data }) => ({ level, scope, message, data }))).toEqual([
+      { level: 'warn', scope: 'sale', message: 'kept one', data: { a: 1 } },
+      { level: 'error', scope: 'tax', message: 'kept two', data: undefined },
+    ]);
+    pos.saleLogger.warn('after reload');
+    expect(logging.recentLogs().map(({ message }) => message)).toEqual(['kept one', 'kept two', 'after reload']);
+    expect(stored().map(({ message }) => message)).toEqual(['kept one', 'kept two', 'after reload']);
+  });
+
+  it('holds at most 200 entries in storage, oldest dropped first', () => {
+    for (let n = 1; n <= RECENT_LOG_LIMIT + 5; n++) saleLogger.warn(`entry ${n}`);
+    expect(stored()).toHaveLength(200);
+    expect(stored()[0]?.message).toBe('entry 6');
+    expect(stored()[199]?.message).toBe('entry 205');
+  });
+
+  it('a restore keeps only the newest 200 of an over-long stored list', async () => {
+    storage.setItem(RECENT_LOGS_KEY, JSON.stringify(Array.from({ length: 250 }, (_, n) =>
+      ({ level: 'warn', scope: 'sale', message: `old ${n + 1}`, timestamp: n }))));
+    const { logging } = await reload();
+    expect(logging.recentLogs()).toHaveLength(200);
+    expect(logging.recentLogs()[0]?.message).toBe('old 51');
+  });
+
+  it('stores data up to 1000 characters as it is, and truncates larger or unserialisable data', () => {
+    const fits = { text: 'x'.repeat(980) };
+    expect(JSON.stringify(fits).length).toBeLessThanOrEqual(1000);
+    saleLogger.warn('fits', fits);
+    saleLogger.warn('big', { big: 'y'.repeat(5000) });
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    saleLogger.warn('cyclic', cyclic);
+    const [first, second, third] = stored();
+    expect(first?.data).toEqual(fits);
+    const truncated = (second?.data as { truncated: string }).truncated;
+    expect(Object.keys(second!.data!)).toEqual(['truncated']);
+    expect(truncated).toHaveLength(1000);
+    expect(truncated).toBe(JSON.stringify({ big: 'y'.repeat(5000) }).slice(0, 1000));
+    expect(third?.data).toEqual({ truncated: '[unserialisable data]' });
+    // The in-memory copy keeps the entry as logged.
+    expect(recentLogs()[1]?.data).toEqual({ big: 'y'.repeat(5000) });
+  });
+
+  it('malformed JSON, a non-array or bad entries never throw, and bad entries are dropped', async () => {
+    for (const value of ['{not json', '{"a":1}', '"text"', 'null', '42']) {
+      storage.setItem(RECENT_LOGS_KEY, value);
+      const { logging } = await reload();
+      expect(logging.recentLogs()).toEqual([]);
+    }
+    const good = { level: 'error', scope: 'outbox', message: 'good', timestamp: 5 };
+    storage.setItem(RECENT_LOGS_KEY, JSON.stringify([
+      null, 'line', { ...good, timestamp: '5' }, { ...good, level: 'info' }, { ...good, scope: 3 }, { ...good, message: undefined },
+      { level: 'warn', scope: 'sale', message: 'no time' }, good,
+    ]));
+    const { logging } = await reload();
+    expect(logging.recentLogs()).toEqual([good]);
+  });
+
+  it('a storage that throws on read starts empty', async () => {
+    storage.getItem.mockImplementation(() => { throw new Error('denied'); });
+    const { logging } = await reload();
+    expect(logging.recentLogs()).toEqual([]);
+  });
+
+  it('a setItem that throws does not throw from saleLogger.warn, and the entry stays in memory', () => {
+    storage.setItem.mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    expect(() => saleLogger.warn('still logs')).not.toThrow();
+    expect(recentLogs().at(-1)?.message).toBe('still logs');
+  });
+
+  it('with no localStorage (native) the log stays in memory', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(() => saleLogger.warn('memory only')).not.toThrow();
+    expect(recentLogs().at(-1)?.message).toBe('memory only');
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('clearRecentLogs() removes the key', () => {
+    saleLogger.warn('x');
+    expect(storage.getItem(RECENT_LOGS_KEY)).not.toBeNull();
+    clearRecentLogs();
+    expect(storage.getItem(RECENT_LOGS_KEY)).toBeNull();
+    expect(recentLogs()).toEqual([]);
   });
 });
 
