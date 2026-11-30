@@ -4,11 +4,13 @@ import { Redirect, Stack, usePathname } from 'expo-router';
 import {
   Button, Card, CategoryNav, ChevronDownIcon, Loader, ProductList, ProductTable, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
-import { listCategories, type ProductSort } from '@tallyui/pos';
+import type { Cashier, ProductEdit } from '@tallyui/core';
+import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
+import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
 import { StripHeightContext } from '../components/store-refused';
@@ -18,7 +20,7 @@ import {
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
-  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NO_MATCH,
+  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NO_MATCH,
   PRODUCTS_NONE_IN_STOCK, PRODUCTS_NONE_ON_SALE, PRODUCTS_NONE_ON_SALE_IN_STOCK, PRODUCTS_NONE_TAGGED, PRODUCTS_ON_SALE_LABEL,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, PRODUCTS_NONE_IN_COLLECTION,
@@ -27,6 +29,7 @@ import {
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns, type ProductsAreaColumn } from '../lib/products-area-columns';
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
+import { useEditProducts } from '../lib/product-edit-permission';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -55,6 +58,17 @@ const OpensInPlace = createContext(false);
 
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
+// The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
+const ProductEditing = createContext<ProductEditController | null>(null);
+
+// v2's Regular price: greyed beside a sale price, as v2's demo; an input on a variant row while the user may edit it.
+function RegularPriceCell({ row }: { row: ProductAreaItem }) {
+  const edit = useContext(ProductEditing);
+  const text = <Text className={`tabular-nums${row.onSale ? ' text-muted-foreground' : ''}`}
+    testID={`product-regular-price-${row.id}`}>{row.regularPrice}</Text>;
+  return edit && row.kind === 'variant'
+    ? <EditableRegularPrice id={row.id} regularPrice={row.regularPrice} doc={row} edit={edit} readOnly={text} /> : text;
+}
 
 // A variant row's Product cell: its label, then a muted line per sub-switch that is on and has a value.
 function VariantProductCell({ row }: { row: VariantItem }) {
@@ -108,10 +122,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <Text numberOfLines={1}>{row.categories}</Text> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, render: (row) => <Text className="tabular-nums">{row.price}</Text> },
-  // v2's Regular and Sale price: the regular price is greyed beside a sale price, as v2's demo.
-  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1, render: (row) =>
-    <Text className={`tabular-nums${row.onSale ? ' text-muted-foreground' : ''}`}
-      testID={`product-regular-price-${row.id}`}>{row.regularPrice}</Text> },
+  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
     <Text className="tabular-nums" testID={`product-sale-price-${row.id}`}>{row.salePrice}</Text> },
 ];
@@ -169,8 +180,9 @@ function ProductsCatalogue({ session, connector, syncContext, onUnauthorized, pr
   const syncing = state === 'syncing' || state === 'connecting';
   useEffect(() => {
     publishCatalogue({ owner: 'products', baseUrl: session.baseUrl, products: catalogue, traits: connector.traits.product,
-      currency: pricing.currency, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing });
-  }, [session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing]);
+      currency: pricing.currency, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing,
+      syncContext, productEdit: connector.productEdit });
+  }, [session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing, syncContext]);
   useEffect(() => () => withdrawCatalogue('products'), []);
   return null;
 }
@@ -217,6 +229,31 @@ export default function ProductsAreaScreen() {
   const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
+  // Row 78: the Regular price edit, for a user the store allows (GET /tally/v1/permissions). The explicit empty
+  // permission list is the guard: TallyUI's `can` lets a missing cashier through.
+  const editProducts = useEditProducts(session);
+  const cashier = useMemo<Cashier>(() => ({ id: session?.email ?? '', name: session?.name ?? session?.email ?? '',
+    permissions: editProducts ? ['editProducts'] : [] }), [session?.email, session?.name, editProducts]);
+  // A variant row's id is its variant id; its product is the catalogue document holding it.
+  const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
+    [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
+  const targetOf = useCallback((doc: unknown) => {
+    const item = doc as ProductAreaItem;
+    const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
+    return productId ? { productId, variantId: item.id } : null;
+  }, [owners]);
+  // A saved price syncs the catalogue so the rows show it; the result goes back unchanged and errors are not caught.
+  const baseEdit = ready?.productEdit;
+  const syncCatalogue = ready?.sync;
+  const productEdit = useMemo<ProductEdit | undefined>(() => baseEdit && {
+    read: (context, target) => baseEdit.read(context, target),
+    update: async (context, target, change) => {
+      const result = await baseEdit.update(context, target, change);
+      if (result.status === 'saved') syncCatalogue?.();
+      return result;
+    },
+  }, [baseEdit, syncCatalogue]);
+  const edit = useProductEdit({ productEdit, context: ready?.syncContext ?? null, cashier, targetOf });
   // A chosen category no longer in the catalogue counts as All, as the Sale's chips do.
   const activeId = categoryId !== null && categories.some((category) => category.id === categoryId) ? categoryId : null;
   const tags = useMemo(() => ready ? listProductTags(ready.products) : [], [ready]);
@@ -297,6 +334,7 @@ export default function ProductsAreaScreen() {
         chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />)}
   </View> } : {};
   return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
+  <ProductEditing.Provider value={edit}>
   <View className="flex-1 bg-background" role="main" aria-label="Products">
     <Stack.Screen options={{ title: 'Products', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -341,7 +379,7 @@ export default function ProductsAreaScreen() {
       </View> : null}
     </View> : null}
     <View className="px-4 pb-2">
-      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{PRODUCTS_ADMIN_NOTE}</Text>
+      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
     {ready && place ? <View className="flex-row items-center gap-1 px-4 pb-2" testID="products-place">
@@ -381,5 +419,5 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
+  </View></ProductEditing.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
 }

@@ -568,3 +568,54 @@ test('the Products area\'s settings sheet drags the Price row above SKU, moving 
   await page.getByTestId('products-settings-close').click();
   await expect.poll(before('SKU', 'Price')).toBe(true);
 });
+
+// Row 78: with RBAC off the e2e admin may edit prices; E2E-4B's Regular price is edited in place and Medusa keeps it.
+test('the Products area edits E2E-4B\'s Regular price in place, Medusa stores it, and a reload shows it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const token = await adminToken();
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const bId = await variantIdBySku(token, 'E2E-4B');
+  const listed = await fetch(`${backend}/admin/product-variants?id[]=${bId}&fields=id,product_id`, { headers });
+  expect(listed.ok, await listed.clone().text()).toBeTruthy();
+  const productId: string = (await listed.json()).variants[0].product_id;
+  type Price = { id: string; amount: number; currency_code: string; min_quantity: number | null; max_quantity: number | null; rules?: object };
+  const prices = async (): Promise<Price[]> => {
+    const response = await fetch(`${backend}/admin/products/${productId}`, { headers });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return (await response.json()).product.variants.find((variant: { id: string }) => variant.id === bId).prices;
+  };
+  const before = await prices();
+  // The variant's one unruled EUR price: the base price the connector binds for the Europe till.
+  const base = before.find((price) => price.currency_code === 'eur' && !Object.keys(price.rules ?? {}).length)!;
+  const next = Math.round((base.amount + 1.11) * 100) / 100;
+  try {
+    await signIn(page);
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-regularPrice').click();
+    await expect(page.getByTestId('products-settings-column-regularPrice')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('products-settings-close').click();
+    await page.getByTestId('products-search').fill('E2E-4B');
+    const input = page.getByTestId(`product-edit-basePrice-${bId}`);
+    await expect(input).toHaveValue(`€${base.amount.toFixed(2)}`);
+    await input.click();
+    await expect(page.getByTestId(`product-edit-busy-${bId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`product-edit-locked-${bId}`)).toHaveCount(0);
+    await expect(input).toHaveValue(base.amount.toFixed(2));
+    await input.fill(next.toFixed(2));
+    await input.press('Enter');
+    await expect.poll(async () => (await prices()).find(({ id }) => id === base.id)?.amount).toBe(next);
+    await expect(page.getByTestId(`product-edit-busy-${bId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`product-edit-notice-${bId}`)).toHaveCount(0);
+    await page.reload();
+    await page.getByTestId('products-search').fill('E2E-4B');
+    await expect(page.getByTestId(`product-edit-basePrice-${bId}`)).toHaveValue(`€${next.toFixed(2)}`, { timeout: 30_000 });
+  } finally {
+    // Other specs price E2E-4B: put the amount back, in the shape the connector writes (every default price by id).
+    const restored = await fetch(`${backend}/admin/products/${productId}/variants/${bId}`, { method: 'POST', headers,
+      body: JSON.stringify({ prices: before.map(({ id, currency_code, min_quantity, max_quantity }) =>
+        ({ id, currency_code, min_quantity, max_quantity, ...(id === base.id ? { amount: base.amount } : {}) })) }) });
+    expect(restored.ok, await restored.clone().text()).toBeTruthy();
+    expect((await prices()).find(({ id }) => id === base.id)?.amount).toBe(base.amount);
+  }
+});

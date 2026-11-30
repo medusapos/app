@@ -22,12 +22,14 @@ export const COUPON_LIST_PLUGIN_CONTRACT = 8;
 export const CLOSURE_FLOAT_PLUGIN_CONTRACT = 9;
 // An emptying order.refund v2 can return the sale's cash rounding.
 export const CASH_ROUNDING_REFUND_PLUGIN_CONTRACT = 10;
+// GET /tally/v1/permissions says whether the user may edit product prices (row 78).
+export const PRODUCT_EDIT_PLUGIN_CONTRACT = 12;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
   DEVICE_CLEAR_PLUGIN_CONTRACT, REFUND_PLUGIN_CONTRACT, CARD_READERS_PLUGIN_CONTRACT,
   REFUND_LINES_PLUGIN_CONTRACT, PARTIAL_REFUND_PLUGIN_CONTRACT, COUPON_LIST_PLUGIN_CONTRACT,
-  CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT,
+  CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT,
 );
 
 /** `unknown`: the read was inconclusive (offline, a timeout, a non-2xx, not an info body) and never latches. */

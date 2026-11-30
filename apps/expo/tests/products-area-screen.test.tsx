@@ -4,14 +4,14 @@ import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StoreSettingsError, type ProductTraits, type StoreSettings as PricingSettings, type VariantSummary } from '@tallyui/core';
+import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
-  PRODUCTS_ADMIN_NOTE, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NO_MATCH, PRODUCTS_NONE_IN_STOCK, PRODUCTS_NONE_ON_SALE,
+  PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NO_MATCH, PRODUCTS_NONE_IN_STOCK, PRODUCTS_NONE_ON_SALE,
   PRODUCTS_NONE_IN_COLLECTION, PRODUCTS_NONE_ON_SALE_IN_STOCK, PRODUCTS_NONE_TAGGED, PRODUCTS_ON_SALE_LABEL, PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, saveProductsAreaCategory, saveProductsAreaTag,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
@@ -1553,5 +1553,110 @@ describe('the Type column', () => {
     expect(screen.getByTestId('product-type-v4a').textContent).toBe('Apparel');
     expect(screen.getByTestId('product-type-v4b').textContent).toBe('Apparel');
     expect(typeReads(fetchMock)).toHaveLength(1);
+  });
+});
+
+// Row 78: a user the store allows edits a variant row's Regular price in place, through TallyUI's useProductEdit.
+describe('the Regular price edit', () => {
+  const syncContext = { baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' } } as unknown as SyncContext;
+  const snapshot = (amount: number) => ({ basePrice: { amount, currency: 'EUR', taxInclusive: false } });
+  const setUp = ({ editProducts = true, contract = 12, withEdit = true } = {}) => {
+    const data = new Map<string, string>([EXPANDED_ROWS,
+      ['medusapos.products-area-columns.https://store.test', JSON.stringify({ regularPrice: true })]]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } });
+    const fetchMock = vi.fn(async (input: string | URL | Request) => String(input).endsWith('/tally/v1/permissions')
+      ? new Response(JSON.stringify({ permissions: { editProducts } }), { status: 200 }) : new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue(snapshot(1000)), update: vi.fn<ProductEdit['update']>() };
+    const sync = vi.fn();
+    sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
+    publishCatalogue(sale({ syncContext, sync, clearAndRefresh: () => {}, ...(withEdit ? { productEdit } : {}) }));
+    const permissionReads = () => fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/tally/v1/permissions'));
+    return { productEdit, sync, permissionReads };
+  };
+  const inputs = () => document.querySelectorAll('[data-testid^="product-edit-basePrice-"]');
+  const openInput = async (productEdit: ReturnType<typeof setUp>['productEdit']) => {
+    const input = await screen.findByTestId('product-edit-basePrice-v1') as HTMLInputElement;
+    await act(async () => { fireEvent.focus(input); });
+    await vi.waitFor(() => expect(input.value).toBe('10.00'));
+    expect(productEdit.read).toHaveBeenCalledWith(syncContext, { productId: 'p1', variantId: 'v1' });
+    return input;
+  };
+  const typeAndBlur = async (input: HTMLInputElement, text: string) => {
+    fireEvent.change(input, { target: { value: text } });
+    await act(async () => { fireEvent.blur(input); });
+  };
+
+  it('U1: with editProducts each variant row has an input, a product row none, and the note says prices can be edited', async () => {
+    setUp();
+    await mountRead();
+    expect(await screen.findByTestId('product-edit-basePrice-v1')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-variations-p4'));
+    expect(screen.getByTestId('product-edit-basePrice-v4a')).toBeTruthy();
+    expect(screen.getByTestId('product-edit-basePrice-v4b')).toBeTruthy();
+    expect(screen.queryByTestId('product-edit-basePrice-p4')).toBeNull();
+    expect(screen.getByTestId('product-regular-price-p4').textContent).toBe('€20.00 – €25.00');
+    expect((screen.getByTestId('product-edit-basePrice-v1') as HTMLInputElement).value).toBe('€10.00');
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE_EDIT);
+  });
+
+  it('U2: without editProducts, or on plugin contract 11 (which never asks), no input and the old note', async () => {
+    const { permissionReads } = setUp({ editProducts: false });
+    await mountRead();
+    await vi.waitFor(() => expect(permissionReads()).toHaveLength(1));
+    await act(async () => {});
+    expect(inputs()).toHaveLength(0);
+    expect(screen.getByTestId('product-regular-price-v1').textContent).toBe('€10.00');
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+    cleanup();
+    act(() => withdrawCatalogue('sale'));
+    const old = setUp({ contract: 11 });
+    await mountRead();
+    expect(inputs()).toHaveLength(0);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+    expect(old.permissionReads()).toEqual([]);
+  });
+
+  it('U3: with editProducts but no productEdit on the snapshot, no input', async () => {
+    const { permissionReads } = setUp({ withEdit: false });
+    await mountRead();
+    await vi.waitFor(() => expect(permissionReads()).toHaveLength(1));
+    await act(async () => {});
+    expect(inputs()).toHaveLength(0);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+  });
+
+  it('U4: focus reads the variant, 12.50 and a blur writes the base price, and a save syncs the catalogue once', async () => {
+    const { productEdit, sync } = setUp();
+    productEdit.update.mockResolvedValue({ status: 'saved', snapshot: snapshot(1250) });
+    await mountRead();
+    const input = await openInput(productEdit);
+    await typeAndBlur(input, '12.50');
+    expect(productEdit.update).toHaveBeenCalledWith(syncContext, { productId: 'p1', variantId: 'v1' },
+      { field: 'basePrice', from: 1000, to: 1250, basis: { currency: 'EUR', taxInclusive: false } });
+    await vi.waitFor(() => expect(input.value).toBe('12.50'));
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
+  });
+
+  it('U5: a refused forbidden write shows its notice and does not sync', async () => {
+    const { productEdit, sync } = setUp();
+    productEdit.update.mockResolvedValue({ status: 'refused', code: 'forbidden' });
+    await mountRead();
+    await typeAndBlur(await openInput(productEdit), '12.50');
+    const notice = await screen.findByTestId('product-edit-notice-v1');
+    expect(notice.textContent).toContain('This store does not let you edit products.');
+    expect(sync).not.toHaveBeenCalled();
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
+  });
+
+  it('U6: abc and a blur shows the error line and writes nothing', async () => {
+    const { productEdit } = setUp();
+    await mountRead();
+    await typeAndBlur(await openInput(productEdit), 'abc');
+    expect(screen.getByTestId('product-edit-error-v1').textContent).toBe('Enter a number.');
+    expect(productEdit.update).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { ProductTraits, TallyConnector } from '@tallyui/core';
+import type { ProductEdit, ProductTraits, SyncContext, TallyConnector } from '@tallyui/core';
 import { withStockOverlay } from '@tallyui/pos';
 import type { SyncState } from './use-replicated-products';
 
@@ -10,6 +10,8 @@ export type CatalogueSnapshot = {
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
   // The owner's sync arrow: a sync, a Clear and Refresh, and whether a pull is running.
   sync?: () => void; clearAndRefresh?: () => void; syncing?: boolean;
+  // The owner's priced sync context and its connector's product edit, for the area's price edit (row 78).
+  syncContext?: SyncContext; productEdit?: ProductEdit;
 };
 
 let current: CatalogueSnapshot | null = null;
