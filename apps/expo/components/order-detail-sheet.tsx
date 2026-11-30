@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import {
   Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt, Text, XIcon,
@@ -13,6 +13,8 @@ import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { usePrinterProfiles } from '../lib/printers';
+import { printWindow } from '../lib/printing-settings';
+import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { refundFormInput, refundVersion } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -125,6 +127,13 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
   const page = paper && reprintReceipt ? receiptTemplatePage(paper, reprintReceipt) : null;
   const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
+  // The paid screen's Download PDF (web): a thermal page, or Standard's card column (the Receipt's last child).
+  const receiptRef = useRef<View>(null);
+  const downloadPdf = Platform.OS === 'web' && reprintReceipt ? (() => {
+    const fileName = receiptPdfFileName(reprintReceipt.header.orderNumber);
+    return () => downloadReceiptPdf(page ? { html: page }
+      : { element: (receiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
+  })() : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
       <View className="flex-row items-center justify-end px-4 pt-4">
@@ -140,9 +149,12 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         {page ? <><ThermalPaidReceipt page={page} />
           <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`}
             print={paper && networkPrinter && reprintReceipt ? () => printReceiptToNetwork(networkPrinter, reprintReceipt, paper) : () => printSalePage(page)}
-            doneLabel="Back" newSale={() => setReprint(false)} />
-        </> : <Receipt receipt={receipt} posOrder={order} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate}
-          doneLabel="Back" newSale={() => setReprint(false)} />}
+            doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
+        </> : <><View ref={receiptRef}>
+          <Receipt receipt={receipt} posOrder={order} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
+        </View>
+          <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
+        </>}
       </ScrollView> : <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
         {...orderDetailFigures(order)}
         customerSlot={<View className="gap-1">

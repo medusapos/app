@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test as base, type BrowserContext, type Locator, type Page, type Request, type Response } from '@playwright/test';
 import { E2E_RUN } from './ports';
 
@@ -578,4 +579,36 @@ export async function refundInModal(page: Page, { units, reason, adjustment }: {
   await modal.getByTestId('refund-confirm').click();
   await expect.poll(async () => await modal.count() === 0 ? 'closed' : await messages() || 'open', { timeout: 15_000 }).toBe('closed');
   return totalMinor;
+}
+
+// v2's Download PDF: the chosen template saved as a file, no printer involved. Returns the file's bytes and its page's
+// picture, decoded by the browser, and its suggested file name.
+export async function downloadedPdf(page: Page) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('paid-download-pdf').click()]);
+  expect(download.suggestedFilename()).toMatch(/^receipt-[A-Za-z0-9_-]+\.pdf$/);
+  const bytes = await readFile((await download.path())!);
+  expect(bytes.length).toBeGreaterThan(2000);
+  expect(bytes.length).toBeLessThan(300_000);
+  expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  // The page is one picture filling it, a JPEG (/DCTDecode) whose stream is a whole JPEG file. Decoded, a receipt's
+  // text makes at least 1% of its pixels dark (luminance < 128), where a blank white page has none; at most half,
+  // since a never-drawn (transparent) canvas encodes to solid black. Size alone passed a blank page before.
+  const text = bytes.toString('latin1');
+  const image = text.indexOf('/DCTDecode');
+  expect(image).toBeGreaterThan(-1);
+  const start = text.indexOf('stream\n', image) + 'stream\n'.length;
+  const jpeg = bytes.subarray(start, text.indexOf('\nendstream', start)).toString('base64');
+  const picture = await page.evaluate(async (base64) => {
+    const file = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+    const bitmap = await createImageBitmap(file);
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    let dark = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2] < 128) dark += 1;
+    return { width: bitmap.width, height: bitmap.height, dark: dark / (bitmap.width * bitmap.height) };
+  }, jpeg);
+  expect(picture.dark).toBeGreaterThanOrEqual(0.01);
+  expect(picture.dark).toBeLessThanOrEqual(0.5);
+  return { bytes, picture, fileName: download.suggestedFilename() };
 }

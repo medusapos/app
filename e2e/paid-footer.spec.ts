@@ -1,6 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, inventoryLevel, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, downloadedPdf, inventoryLevel, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
 
 // v2's paid screen: one footer bar along the bottom of the left pane (Email receipt, Download PDF, Print receipt,
 // New sale) and a ✕ at the pane's top right that starts the next sale.
@@ -88,38 +87,6 @@ test('the thermal template keeps one Print receipt and one New sale in the foote
   await footer.getByRole('button', { name: 'New sale', exact: true }).click();
   await expect(page.getByTestId('cart-empty')).toBeVisible();
 });
-
-// v2's Download PDF: the chosen template saved as a file, no printer involved. Returns the file's bytes and its page's
-// picture, decoded by the browser.
-async function downloadedPdf(page: Page) {
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('paid-download-pdf').click()]);
-  expect(download.suggestedFilename()).toMatch(/^receipt-[A-Za-z0-9_-]+\.pdf$/);
-  const bytes = await readFile((await download.path())!);
-  expect(bytes.length).toBeGreaterThan(2000);
-  expect(bytes.length).toBeLessThan(300_000);
-  expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-  // The page is one picture filling it, a JPEG (/DCTDecode) whose stream is a whole JPEG file. Decoded, a receipt's
-  // text makes at least 1% of its pixels dark (luminance < 128), where a blank white page has none; at most half,
-  // since a never-drawn (transparent) canvas encodes to solid black. Size alone passed a blank page before.
-  const text = bytes.toString('latin1');
-  const image = text.indexOf('/DCTDecode');
-  expect(image).toBeGreaterThan(-1);
-  const start = text.indexOf('stream\n', image) + 'stream\n'.length;
-  const jpeg = bytes.subarray(start, text.indexOf('\nendstream', start)).toString('base64');
-  const picture = await page.evaluate(async (base64) => {
-    const file = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
-    const bitmap = await createImageBitmap(file);
-    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
-    context.drawImage(bitmap, 0, 0);
-    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-    let dark = 0;
-    for (let i = 0; i < pixels.length; i += 4) if (0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2] < 128) dark += 1;
-    return { width: bitmap.width, height: bitmap.height, dark: dark / (bitmap.width * bitmap.height) };
-  }, jpeg);
-  expect(picture.dark).toBeGreaterThanOrEqual(0.01);
-  expect(picture.dark).toBeLessThanOrEqual(0.5);
-  return { bytes, picture };
-}
 
 test('paid screen downloads the Standard receipt as a PDF', async ({ page }) => {
   await paidWithChange(page);
