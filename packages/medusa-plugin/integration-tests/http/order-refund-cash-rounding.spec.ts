@@ -1,0 +1,215 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
+import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import type { CommandResult } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import feeFixture from '../../src/workflows/tally-order-create/__fixtures__/order-create-v5-fee.json'
+import { loadSessionFigures } from '../../src/workflows/tally-register-command/figures'
+import { seed } from './seed'
+
+jest.setTimeout(240000)
+FeatureFlag.setFlag('rbac', true)
+const openedAt = '2026-01-01T08:00:00.000Z'
+
+medusaIntegrationTestRunner({
+  cwd: path.resolve(__dirname, '../plugin-app'),
+  env: { MEDUSA_FF_RBAC: 'true' },
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let data: Awaited<ReturnType<typeof seed>>
+    let headers: Record<string, string>
+
+    async function login(roleId: string) {
+      const email = `refund-${randomUUID()}@example.com`, password = 'integration-test-password'
+      const user = await container.resolve(Modules.USER).createUsers({ email })
+      const auth = container.resolve(Modules.AUTH)
+      const { authIdentity, error } = await auth.register('emailpass', { body: { email, password } })
+      expect(error).toBeUndefined()
+      await auth.updateAuthIdentities({ id: authIdentity!.id, app_metadata: { user_id: user.id } })
+      await container.resolve(ContainerRegistrationKeys.LINK).create({
+        [Modules.USER]: { user_id: user.id }, [Modules.RBAC]: { rbac_role_id: roleId } })
+      const response = await api.post('/auth/user/emailpass', { email, password })
+      expect(response.status).toBe(200)
+      return { Authorization: `Bearer ${response.data.token}`, 'X-Tally-Protocol': '1' }
+    }
+
+    beforeEach(async () => {
+      container = getContainer()
+      data = await seed(container)
+      headers = await login('role_super_admin')
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.05' } })
+    })
+
+    function command<P>(type: string, payload: P, version = 1) {
+      return { id: randomUUID(), type, version, payload, createdAt: openedAt, deviceId: 'test-refund', attempt: 1 }
+    }
+    async function post(commands: unknown[]): Promise<CommandResult[]> {
+      const response = await api.post('/tally/v1/commands', { commands }, { headers, validateStatus: () => true })
+      expect(response.status).toBe(200)
+      expect(response.data.results).toHaveLength(commands.length)
+      return response.data.results
+    }
+    async function applied(commands: unknown[]) {
+      const results = await post(commands)
+      for (const result of results) expect(result).toMatchObject({ status: 'applied' })
+      return results
+    }
+
+    async function sell(unitPriceMinor: number, quantity: number, rounding?: number, cardMinor = 0) {
+      const session = { sessionId: randomUUID(), registerId: randomUUID() }
+      const cashId = randomUUID(), cardId = randomUUID(), clientLineId = randomUUID()
+      const exact = quantity * unitPriceMinor, totalMinor = exact + (rounding ?? 0)
+      const cashMinor = totalMinor - cardMinor, netMinor = Math.round(exact / 1.19), taxMinor = exact - netMinor
+      const { customer, fees, display: { fees: displayFees, ...display }, ...base } = feeFixture.payload
+      const sale = command('order.create', {
+        ...base, ...session, clientOrderId: randomUUID(), createdAt: openedAt, pricesIncludeTax: true,
+        lines: [{ ...base.lines[0], variantId: data.variantA, clientLineId, quantity, unitPriceMinor }],
+        subtotalMinor: netMinor, taxMinor, totalMinor,
+        payments: [...(cardMinor ? [{ clientPaymentId: cardId, method: 'card', amountMinor: cardMinor }] : []),
+          { clientPaymentId: cashId, method: 'cash', amountMinor: cashMinor, tenderedMinor: cashMinor, changeMinor: 0 }],
+        ...(rounding === undefined ? {} : { cashRoundings: [{ paymentId: cashId, minor: rounding }] }),
+        display: { ...display, taxInclusive: true, subtotalMinor: exact, taxMinor, totalMinor,
+          lines: [{ clientLineId, amountMinor: exact, discounts: [] }] },
+        taxByRate: [{ ratePpm: 190000, netMinor, taxMinor, grossMinor: exact }],
+      }, 7)
+      const [opened, created] = await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 }), sale])
+      expect(opened.register!.session!.expected!.cash).toBe(100)
+      expect(created.serverRefs!.totalMinor).toBe(exact)
+      const orderId = created.serverRefs!.orderId!
+      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId },
+        fields: ['items.id', 'payment_collections.amount', 'payment_collections.captured_amount'] })
+      expect(order.payment_collections!.map(collection => [Number(collection!.amount), Number(collection!.captured_amount)]))
+        .toEqual([[exact / 100, exact / 100]])
+      return { ...session, orderId, lineId: order.items![0]!.id, cashId, cardId }
+    }
+
+    type Till = Awaited<ReturnType<typeof sell>>
+    function refund(till: Till, quantity: number, totalMinor: number, cashRoundingMinor?: number, destination = 'cash') {
+      return command('order.refund', { clientRefundId: randomUUID(), orderId: till.orderId, registerId: till.registerId,
+        sessionId: till.sessionId, lines: [{ orderLineId: till.lineId, quantity, restock: true }], shippingMinor: 0,
+        adjustmentMinor: 0, totalMinor, destination, reason: 'Wrong size', createdAt: openedAt,
+        ...(cashRoundingMinor === undefined ? {} : { cashRoundingMinor }) })
+    }
+    async function medusaRefunds(orderId: string) {
+      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId },
+        fields: ['payment_collections.payments.id', 'payment_collections.payments.refunds.id', 'payment_collections.payments.refunds.amount'] })
+      return order.payment_collections!.flatMap(collection => collection!.payments!.flatMap(payment =>
+        payment!.refunds!.map(entry => Number(entry!.amount))))
+    }
+    async function refundRows(orderId: string) {
+      const rows = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund')
+        .where({ order_id: orderId }).orderBy('created_at').select('total_minor', 'cash_rounding_minor', 'by_method')
+      return rows.map(row => ({ total_minor: Number(row.total_minor), cash_rounding_minor: Number(row.cash_rounding_minor), by_method: row.by_method }))
+    }
+    function entry(paymentId: string, totalMinor: number) {
+      return { id: expect.stringMatching(/^tref_.+:\d$/), paymentId, totalMinor, state: 'succeeded' }
+    }
+    function cashResult(till: Till, totalMinor: number) {
+      return { totalMinor, byMethod: { cash: totalMinor }, refunds: [entry(till.cashId, totalMinor)] }
+    }
+    async function expectMismatch(till: Till, submission: ReturnType<typeof refund>, expectedRoundingMinor: number, requestedRoundingMinor: number) {
+      const [result] = await post([submission])
+      expect(result.status).toBe('rejected')
+      expect(result.error).toEqual({ code: 'amount_mismatch', message: expect.any(String), data: { expectedRoundingMinor, requestedRoundingMinor } })
+      expect(await refundRows(till.orderId)).toEqual([])
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+    }
+
+    it('CR1: a full cash refund returns the rounded amount to the drawer figures exactly once', async () => {
+      const till = await sell(124, 2, 2)
+      const sale = await api.get(`/tally/v1/orders?ids=${till.orderId}&allChannels=true`, { headers })
+      expect(sale.data.orders[0]).toMatchObject({ id: till.orderId, cashRoundingMinor: 2 })
+      const figures = () => loadSessionFigures(container, till.sessionId)
+      expect((await figures())!.expected.cash).toBe(350)
+      const submission = refund(till, 2, 250, 2)
+      const [result] = await applied([submission])
+      expect(result.refund).toEqual(cashResult(till, 250))
+      expect((await figures())!.expected.cash).toBe(100)
+      const [replay] = await post([submission])
+      expect(replay.status).toBe('duplicate')
+      expect(replay.refund).toEqual(result.refund)
+      expect(await medusaRefunds(till.orderId)).toEqual([2.48])
+      expect(await refundRows(till.orderId)).toEqual([{ total_minor: 248, cash_rounding_minor: 2, by_method: { cash: 250 } }])
+    })
+
+    it('CR2: the first unit refunds exact money; CR3: the last unit also hands back the rounding', async () => {
+      const till = await sell(124, 2, 2)
+      const [first] = await applied([refund(till, 1, 124)])
+      expect(first.refund).toEqual(cashResult(till, 124))
+      expect(await medusaRefunds(till.orderId)).toEqual([1.24])
+      const firstRow = { total_minor: 124, cash_rounding_minor: 0, by_method: { cash: 124 } }
+      expect(await refundRows(till.orderId)).toEqual([firstRow])
+
+      const [last] = await applied([refund(till, 1, 126, 2)])
+      expect(last.refund).toEqual(cashResult(till, 126))
+      expect(await medusaRefunds(till.orderId)).toEqual([1.24, 1.24])
+      expect(await refundRows(till.orderId)).toEqual([firstRow, { total_minor: 124, cash_rounding_minor: 2, by_method: { cash: 126 } }])
+    })
+
+    it('CR4: a negative rounding reduces the cash entry but not the Medusa refund', async () => {
+      const till = await sell(126, 2, -2)
+      const [result] = await applied([refund(till, 2, 250, -2)])
+      expect(result.refund).toEqual(cashResult(till, 250))
+      expect(await medusaRefunds(till.orderId)).toEqual([2.52])
+      expect(await refundRows(till.orderId)).toEqual([{ total_minor: 252, cash_rounding_minor: -2, by_method: { cash: 250 } }])
+    })
+
+    it('CR4b: original_method caps the cash leg before applying its negative rounding', async () => {
+      const till = await sell(126, 2, -2)
+      const [result] = await applied([refund(till, 2, 250, -2, 'original_method')])
+      expect(result.refund).toEqual({ totalMinor: 250, byMethod: { cash: 250 },
+        refunds: [entry(till.cashId, 248), entry(`${till.orderId}:cash`, 2)] })
+      expect(result.refund!.refunds.reduce((sum, part) => sum + part.totalMinor, 0)).toBe(250)
+      expect(await medusaRefunds(till.orderId)).toEqual([2.52])
+      expect(await refundRows(till.orderId)).toEqual([{ total_minor: 252, cash_rounding_minor: -2, by_method: { cash: 250 } }])
+    })
+
+    it('CR5: original_method hands back the rounding on cash, not the card', async () => {
+      const till = await sell(1048, 1, 2, 500)
+      const [result] = await applied([refund(till, 1, 1050, 2, 'original_method')])
+      expect(result.refund).toEqual({ totalMinor: 1050, byMethod: { card: 500, cash: 550 },
+        refunds: [entry(till.cardId, 500), entry(till.cashId, 550)] })
+      expect(await medusaRefunds(till.orderId)).toEqual([10.48])
+      expect(await refundRows(till.orderId)).toEqual([{ total_minor: 1048, cash_rounding_minor: 2, by_method: { card: 500, cash: 550 } }])
+    })
+
+    it('CR6: a full refund from an old till hands back only the exact money', async () => {
+      const till = await sell(124, 2, 2)
+      const [result] = await applied([refund(till, 2, 248)])
+      expect(result.refund).toEqual(cashResult(till, 248))
+      expect(await medusaRefunds(till.orderId)).toEqual([2.48])
+      expect(await refundRows(till.orderId)).toEqual([{ total_minor: 248, cash_rounding_minor: 0, by_method: { cash: 248 } }])
+    })
+
+    it('CR7: refusing the wrong rounding leaves the sale available for the correct refund', async () => {
+      const till = await sell(124, 2, 2)
+      await expectMismatch(till, refund(till, 2, 251, 3), 2, 3)
+      const [result] = await applied([refund(till, 2, 250, 2)])
+      expect(result.refund).toEqual(cashResult(till, 250))
+    })
+
+    it('CR8: a partial refund cannot claim the sale rounding', async () => {
+      const till = await sell(124, 2, 2)
+      await expectMismatch(till, refund(till, 1, 126, 2), 0, 2)
+    })
+
+    it('CR9: an unrounded sale cannot hand back rounding', async () => {
+      const till = await sell(125, 2)
+      const sale = await api.get(`/tally/v1/orders?ids=${till.orderId}&allChannels=true`, { headers })
+      expect(sale.data.orders[0]).not.toHaveProperty('cashRoundingMinor')
+      await expectMismatch(till, refund(till, 2, 252, 2), 0, 2)
+    })
+
+    it("CR10: a pricing mismatch on a rounded refund reports the till's totals", async () => {
+      const till = await sell(124, 2, 2)
+      const [refused] = await post([refund(till, 2, 251, 2)])
+      expect(refused.status).toBe('rejected')
+      expect(refused.error).toEqual({ code: 'amount_mismatch', message: expect.any(String), data: { expectedMinor: 251, serverMinor: 250 } })
+      expect(await refundRows(till.orderId)).toEqual([])
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+      const [result] = await applied([refund(till, 2, 250, 2)])
+      expect(result.refund).toEqual(cashResult(till, 250))
+    })
+  },
+})

@@ -509,6 +509,22 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "cash_rounding_minor": {
+          "name": "cash_rounding_minor",
+          "type": "bigint",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "0",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "bigint"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamptz",

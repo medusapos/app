@@ -4,7 +4,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
 
 const FIELDS = ['clientRefundId', 'orderId', 'registerId', 'sessionId', 'clientOrderId', 'cashierRef', 'lines', 'shippingMinor',
-  'totalMinor', 'adjustmentMinor', 'destination', 'reason', 'createdAt']
+  'totalMinor', 'adjustmentMinor', 'cashRoundingMinor', 'destination', 'reason', 'createdAt']
 
 /** order.refund v1 shape errors, at most 10, before the claim. */
 export function refundPayloadErrors(payload: unknown): string[] {
@@ -54,6 +54,8 @@ export function refundPayloadErrors(payload: unknown): string[] {
     check(Number.isSafeInteger(payload[field]) && (payload[field] as number) >= 0, field, 'a safe integer >= 0')
   }
   check(Number.isSafeInteger(payload.adjustmentMinor), 'adjustmentMinor', 'a safe integer')
+  // Plugin extension proposed upstream in TallyUI#1530.
+  if (payload.cashRoundingMinor !== undefined) check(Number.isSafeInteger(payload.cashRoundingMinor), 'cashRoundingMinor', 'a safe integer')
   check(payload.destination === 'original_method' || payload.destination === 'cash', 'destination', 'original_method or cash')
   noNul(payload.destination, 'destination')
   check(typeof payload.reason === 'string' && payload.reason.trim().length > 0 && payload.reason.length <= 500,

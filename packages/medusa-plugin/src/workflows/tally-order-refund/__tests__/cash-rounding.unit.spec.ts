@@ -1,0 +1,93 @@
+import { placeRounding, refundRoundingRefusal, storedCashRoundings } from '../cash-rounding'
+import type { SplitEntry } from '../split'
+
+describe('storedCashRoundings', () => {
+  const valid = { paymentId: 'cash1', minor: 2, ignored: true }
+  it('copies only the payment id and signed minor from each entry', () => {
+    const second = { paymentId: 'cash2', minor: -1 }
+    const entries = storedCashRoundings({ tally_cash_roundings: [valid, second] })
+    expect(entries).toEqual([{ paymentId: 'cash1', minor: 2 }, second])
+    expect(entries[1]).not.toBe(second)
+  })
+
+  it.each([undefined, null, {}, ...[undefined, null, 'bad', [valid, null], [valid, 2], [valid, []],
+    [valid, { ...valid, paymentId: '' }], [valid, { ...valid, paymentId: 1 }], [valid, { ...valid, minor: 2 ** 53 }],
+    [valid, { ...valid, minor: -1.5 }], [valid, Object.assign(new Date(), valid)],
+  ].map(value => ({ tally_cash_roundings: value }))])('ignores all of malformed metadata %p', metadata => {
+    expect(storedCashRoundings(metadata)).toEqual([])
+  })
+})
+
+describe('refundRoundingRefusal', () => {
+  it.each([
+    [0, 2, true, 0], [0, 2, false, 0], [2, 2, true, 0], [-2, -2, true, 0], [0, 2, false, 2],
+  ] as const)('accepts requested %i, stored %i, emptying %p, earlier %i', (requestedMinor, storedMinor, emptiesLines, earlierRoundingMinor) => {
+    expect(refundRoundingRefusal({ requestedMinor, storedMinor, emptiesLines, earlierRoundingMinor })).toBeNull()
+  })
+
+  it.each([
+    [2, 0, true, 0, 0, 'This sale took no cash rounding to hand back.'],
+    [3, 2, true, 0, 2, "The cash rounding differs from the sale's."],
+    [-2, 2, false, 2, 2, "The cash rounding differs from the sale's."],
+    [2, 2, false, 0, 0, "The cash rounding goes back only on the refund that takes every line's remaining quantity."],
+  ] as const)('refuses requested %i, stored %i, emptying %p, earlier %i', (requestedMinor, storedMinor, emptiesLines, earlierRoundingMinor, expectedRoundingMinor, message) => {
+    expect(refundRoundingRefusal({ requestedMinor, storedMinor, emptiesLines, earlierRoundingMinor })).toEqual({
+      code: 'amount_mismatch', message, data: { expectedRoundingMinor, requestedRoundingMinor: requestedMinor },
+    })
+  })
+
+  it.each([true, false])('refuses a second handback before checking emptying (%p)', emptiesLines => {
+    expect(refundRoundingRefusal({ requestedMinor: 2, storedMinor: 2, emptiesLines, earlierRoundingMinor: 2 })).toEqual({
+      code: 'order_state', message: "This sale's cash rounding was already handed back.", data: { reason: 'cash_rounding_refunded' },
+    })
+  })
+})
+
+describe('placeRounding', () => {
+  const cash = (totalMinor: number, paymentId = 'cash1') => ({ paymentId, method: 'cash', totalMinor })
+  const card = { paymentId: 'card1', method: 'card', totalMinor: 500 }
+  const place = (refunds: SplitEntry[], minor: number) => placeRounding({ orderId: 'o', refunds,
+    roundings: [{ paymentId: 'cash1', minor }], roundingMinor: minor })
+
+  it.each([
+    { refunds: [cash(248)], minor: 2, expected: [cash(250)], byMethod: { cash: 250 } },
+    { refunds: [card, cash(548)], minor: 2, expected: [card, cash(550)], byMethod: { card: 500, cash: 550 } },
+    { refunds: [cash(252)], minor: -2, expected: [cash(250)], byMethod: { cash: 250 } },
+    { refunds: [card, cash(300, 'o:cash')], minor: 2, expected: [card, cash(302, 'o:cash')], byMethod: { card: 500, cash: 302 } },
+    { refunds: [card], minor: 2, expected: [card, cash(2, 'o:cash')], byMethod: { card: 500, cash: 2 } },
+    { refunds: [cash(2), card], minor: -2, expected: [card], byMethod: { card: 500 } },
+  ])('places $minor on $refunds without changing the input', ({ refunds, minor, expected, byMethod }) => {
+    const before = refunds.map(entry => ({ ...entry }))
+    expect(place(refunds, minor)).toEqual({ ok: true, refunds: expected, byMethod })
+    expect(refunds).toEqual(before)
+  })
+
+  it.each([{ refunds: [card], minor: -2 }, { refunds: [cash(2)], minor: -3 }])('refuses unpayable $minor on $refunds', ({ refunds, minor }) => {
+    expect(place(refunds, minor)).toEqual({ ok: false, error: { code: 'order_state',
+      message: "The sale's cash rounding cannot come off this refund's cash.", data: { reason: 'cash_rounding_unpayable' } } })
+  })
+
+  it('places each stored rounding on its own tender', () => {
+    const roundings = [{ paymentId: 'cash1', minor: 2 }, { paymentId: 'cash2', minor: -1 }]
+    expect(placeRounding({ orderId: 'o', refunds: [cash(248), cash(101, 'cash2')], roundings, roundingMinor: 1 }))
+      .toEqual({ ok: true, refunds: [cash(250), cash(100, 'cash2')], byMethod: { cash: 350 } })
+  })
+
+  it('uses the last cash entry, including one just appended', () => {
+    const roundings = [{ paymentId: 'missing', minor: 3 }, { paymentId: 'also-missing', minor: -1 }]
+    expect(placeRounding({ orderId: 'o', refunds: [card], roundings, roundingMinor: 2 }))
+      .toEqual({ ok: true, refunds: [card, cash(2, 'o:cash')], byMethod: { card: 500, cash: 2 } })
+    expect(placeRounding({ orderId: 'o', refunds: [cash(10), cash(20, 'cash2'), card], roundings, roundingMinor: 2 }))
+      .toEqual({ ok: true, refunds: [cash(10), cash(22, 'cash2'), card], byMethod: { cash: 32, card: 500 } })
+  })
+
+  it('places zero by copying every entry unchanged and summing the methods', () => {
+    const refunds = [cash(248), cash(3, 'cash2'), { ...card, totalMinor: 0 }]
+    const result = placeRounding({ orderId: 'o', refunds, roundings: [{ paymentId: 'cash1', minor: 2 }], roundingMinor: 0 })
+    expect(result).toEqual({ ok: true, refunds, byMethod: { cash: 251, card: 0 } })
+    if (result.ok) {
+      expect(result.refunds).not.toBe(refunds)
+      result.refunds.forEach((entry, index) => expect(entry).not.toBe(refunds[index]))
+    }
+  })
+})

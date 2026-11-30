@@ -196,6 +196,20 @@ Anyone else is refused `forbidden`, and the app shows TallyUI's own text for tha
 - The app sets `REFUND_PLUGIN_CONTRACT = 5` and turns on `ServerCapabilities.orderRefund` only against a plugin at 5 or above.
 - Against an older plugin, Refund stays hidden.
 
+### 9. A cash-rounded sale's rounding goes back on the emptying refund (AUDIT 11, front desk 2026-11-30, D2/D3)
+A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exact total in Medusa. Its refunds follow rule B:
+- **The field.** `order.refund` carries an optional signed `cashRoundingMinor`, a plugin extension proposed upstream as TallyUI#1530 (T3; the result-side note is #1531, T4). `totalMinor` is then the exact money plus the rounding.
+- **Checks**, under the order lock and before pricing:
+  - it equals the sum of the stored entries;
+  - it goes only on the refund that takes every line's remaining quantity;
+  - it goes back once per order.
+
+  Failures are `amount_mismatch` with `{ expectedRoundingMinor, requestedRoundingMinor }`, or `order_state` `cash_rounding_refunded`.
+- **Money.** The exact part is priced and capped as in decision 5, and Medusa refunds only that. `tally_refund.total_minor` stays the exact money, and `cash_rounding_minor` records the rounding.
+- **Split.** The rounding is placed on the stored cash leg, else the last cash entry, else a new `<orderId>:cash` entry. `by_method`, `refunds` and the result's `totalMinor` include it, so the session's cash figures move by the cash actually handed back. With `original_method` and a negative rounding, the split can cap the exact money at the cash leg first, leaving two cash entries; the cash total is the same.
+- **Old tills.** A refund without the field is an exact refund (D3).
+- **Reading it.** `GET /tally/v1/orders` carries `cashRoundingMinor` per order, and `PLUGIN_CONTRACT` goes from 9 to 10.
+
 ## Consequences
 - **Three PRs** (ruling F), none of them needs-paul:
   1. this ADR, which the desk approves;
