@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MedusaError, generateEntityId } from '@medusajs/framework/utils'
-import type { CommandEnvelope, CommandResult, OrderRefundPayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { CommandEnvelope, CommandResult } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
 import type TallyLedgerModuleService from '../../modules/tally-ledger/service'
 import { parseCommandResult } from '../../modules/tally-ledger/command-result'
@@ -16,7 +16,8 @@ import { envelopeErrors, MAX_PAYLOAD_ERRORS } from '../tally-order-create/payloa
 import { clientTimeStageErrors } from '../client-time'
 import { refundPayloadErrors } from './payload-shape'
 import { asSoldSplit, returnedQuantity, type SoldItem } from './as-sold'
-import { medusaSumMinor, priceRefund, refundMoneyMinor, type PricedLine, type RefundableLine } from './price'
+import { placeRounding, refundRoundingRefusal, storedCashRoundings, type CashRounding, type RefundPayloadWithRounding } from './cash-rounding'
+import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestReturn } from './workflow'
@@ -25,6 +26,7 @@ import { moveOrderRefund } from './admin'
 type Raw = { value: string }
 type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
   status: 'in_progress' | 'applied' | 'needs_admin'; lines: PricedLine[]; shipping_minor: string | number
+  cash_rounding_minor: string | number
   total_minor: string | number; reason: string; by_method: Record<string, number>; refunds: SplitEntry[]
   return_id: string | null; received_at: Date | null; medusa_refund_id: string | null; money_started_at: Date | null }
 type Run = { outcome: ExecuteOutcome; keepClaim: boolean }
@@ -45,6 +47,7 @@ const sessionClosedMessage = (id: string) =>
 
 /** What a refund needs of a Medusa order, in minor units. */
 export interface RefundOrder {
+  cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
   lines: RefundableLine[]; linesMoneyMinor: number | null; shippingMinor: number; payment: { id: string; providerId: string; amountMinor: number; refundedMinor: number } | null
 }
@@ -70,6 +73,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const tenders = Array.isArray(metadata.tally_payments) ? metadata.tally_payments as Record<string, unknown>[] : []
   return {
     id: order.id, decimals,
+    cashRoundings: storedCashRoundings(metadata),
     state: order.is_draft_order ? 'draft' : order.status === 'draft' || order.status === 'canceled' ? order.status : undefined,
     tillId: typeof metadata.tally_client_id === 'string' && metadata.tally_client_id.length ? metadata.tally_client_id : undefined,
     locationId: fulfillment?.location_id ?? undefined,
@@ -86,8 +90,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   }
 }
 
-export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_minor' | 'by_method' | 'refunds'>): CommandResult {
-  return { id, status: 'applied', refund: { totalMinor: Number(row.total_minor), byMethod: row.by_method,
+export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_minor' | 'cash_rounding_minor' | 'by_method' | 'refunds'>): CommandResult {
+  return { id, status: 'applied', refund: { totalMinor: Number(row.total_minor) + Number(row.cash_rounding_minor ?? 0), byMethod: row.by_method,
     refunds: row.refunds.map((entry, n) => ({ id: `${row.id}:${n}`, paymentId: entry.paymentId, totalMinor: entry.totalMinor, state: 'succeeded' })) },
   } as CommandResult
 }
@@ -122,7 +126,7 @@ function failedOutcome(container: MedusaContainer, id: string, error: Error): Ex
  * command's refund row begun keeps it); only the lock holder writes the outcome, by command id, so its result still lands.
  */
 async function runLocked(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string
-  order: RefundOrder; payload?: OrderRefundPayload; row?: RefundRow }): Promise<Run> {
+  order: RefundOrder; payload?: RefundPayloadWithRounding; row?: RefundRow }): Promise<Run> {
   const { id, claimToken, order, payload } = ctx
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
@@ -169,8 +173,13 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       // Every refund of the order already started counts, so a refund still running or parked is never priced twice. The
       // order is read again under the lock, so its refunded money includes a refund that finished while this one waited.
       const earlier = await trx('tally_refund').where({ order_id: order.id }).whereIn('status', COUNTED_REFUND_STATUSES)
-        .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at') as RefundRow[]
+        .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor') as RefundRow[]
       const current = await loadRefundOrder(container, order.id) ?? order
+      const roundingMinor = payload.cashRoundingMinor ?? 0
+      const refusal = refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
+        emptiesLines: takesEveryLine(current.lines, earlier, payload.lines),
+        earlierRoundingMinor: earlier.reduce((sum, entry) => sum + Number(entry.cash_rounding_minor), 0) })
+      if (refusal) return { outcome: rejected(id, refusal.code, refusal.message, refusal.data), keepClaim: false }
       const recorded = current.payment ? await recordedRefundsMinor(trx, order, current.payment.id) : 0
       const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
         earlier: earlier.map(entry => ({ lines: entry.lines, shippingMinor: Number(entry.shipping_minor), medusaRefundId: entry.medusa_refund_id,
@@ -180,14 +189,17 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         unrecorded: earlier.filter(entry => entry.medusa_refund_id === null && entry.money_started_at !== null && Number(entry.total_minor) > 0)
           .map(entry => ({ commandId: entry.command_id, totalMinor: Number(entry.total_minor) })),
         refundableMoneyMinor: current.payment ? current.payment.amountMinor - current.payment.refundedMinor
-          - earlier.filter(entry => entry.medusa_refund_id === null).reduce((sum, entry) => sum + Number(entry.total_minor), 0) : null, request: payload })
+          - earlier.filter(entry => entry.medusa_refund_id === null).reduce((sum, entry) => sum + Number(entry.total_minor), 0) : null,
+        request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
       if (price.ok === false) return { outcome: rejected(id, price.error.code, price.error.message, price.error.data), keepClaim: false }
       const split = splitRefund({ orderId: order.id, tenders: order.tenders, earlier: earlier.flatMap(entry => entry.refunds),
         totalMinor: price.totalMinor, destination: payload.destination })
+      const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor })
+      if (placement.ok === false) return { outcome: rejected(id, placement.error.code, placement.error.message, placement.error.data), keepClaim: false }
       const fields = { id: generateEntityId(undefined, 'tref'), client_refund_id: payload.clientRefundId, command_id: id,
         order_id: order.id, session_id: session.id, status: 'in_progress' as const, lines: price.lines,
         shipping_minor: payload.shippingMinor, adjustment_minor: payload.adjustmentMinor, total_minor: price.totalMinor,
-        reason: payload.reason, by_method: split.byMethod, refunds: split.refunds }
+        cash_rounding_minor: roundingMinor, reason: payload.reason, by_method: placement.byMethod, refunds: placement.refunds }
       // Outside the transaction: the row must outlive a rollback once Medusa has been written to.
       await knex('tally_refund').insert({ ...fields, lines: JSON.stringify(fields.lines), by_method: JSON.stringify(fields.by_method),
         refunds: JSON.stringify(fields.refunds) })
@@ -325,7 +337,7 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
 export async function executeOrderRefund(container: MedusaContainer, command: CommandEnvelope<unknown>, upperBound: number,
   actorId?: string): Promise<ExecuteOutcome> {
   const { id } = command
-  const payload = command.payload as OrderRefundPayload
+  const payload = command.payload as RefundPayloadWithRounding
   const errors = [...envelopeErrors(command), ...refundPayloadErrors(payload)].slice(0, MAX_PAYLOAD_ERRORS)
   if (errors.length) return rejected(id, 'invalid_payload', errors.join('; '))
   const timeErrors = clientTimeStageErrors(command, upperBound)
