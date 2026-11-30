@@ -59,6 +59,10 @@ describe('placeRounding', () => {
     { refunds: [card], minor: -2, expected: [{ ...card, totalMinor: 498 }], byMethod: { card: 498 } },
     { refunds: [card, cash(1, 'o:cash')], minor: -2, expected: [{ ...card, totalMinor: 498 }, cash(1, 'o:cash')], byMethod: { card: 498, cash: 1 } },
     { refunds: [card, cash(4, 'other'), cash(1)], minor: -2, expected: [card, cash(2, 'other'), cash(1)], byMethod: { card: 500, cash: 3 } },
+    { refunds: [{ ...card, totalMinor: 5 }, cash(4, 'o:cash')], minor: -8, expected: [{ ...card, totalMinor: 1 }], byMethod: { card: 1 } },
+    { refunds: [{ ...card, totalMinor: 3 }, { paymentId: 'gift1', method: 'gift', totalMinor: 3 }, cash(3, 'o:cash')], minor: -7,
+      expected: [{ ...card, totalMinor: 2 }], byMethod: { card: 2 } },
+    { refunds: [{ ...card, totalMinor: 5 }, cash(4, 'o:cash')], minor: -9, expected: [], byMethod: {} },
   ])('places $minor on $refunds without changing the input', ({ refunds, minor, expected, byMethod }) => {
     const before = refunds.map(entry => ({ ...entry }))
     expect(place(refunds, minor)).toEqual({ ok: true, refunds: expected, byMethod })
@@ -67,6 +71,11 @@ describe('placeRounding', () => {
 
   it.each([{ refunds: [], minor: -2 }, { refunds: [cash(2)], minor: -3 }])('refuses unpayable $minor on $refunds', ({ refunds, minor }) => {
     expect(place(refunds, minor)).toEqual({ ok: false, error: { code: 'order_state',
+      message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
+  })
+
+  it('refuses when the whole split is one minor unit short', () => {
+    expect(place([{ ...card, totalMinor: 5 }, cash(4, 'o:cash')], -10)).toEqual({ ok: false, error: { code: 'order_state',
       message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
   })
 

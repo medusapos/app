@@ -243,5 +243,20 @@ medusaIntegrationTestRunner({
       expect(await refundRows(till.orderId)).toEqual([])
       expect(await medusaRefunds(till.orderId)).toEqual([])
     })
+
+    it('CR15: the emptying refund spreads a negative rounding across the remaining split', async () => {
+      await container.resolve(Modules.REGION).updateRegions(data.regionId, { metadata: { tally_cash_rounding_increment: '0.50' } })
+      const till = await sell(32, 10, -20, 272)
+      const [first] = await applied([refund(till, 1, 32)])
+      expect(first.refund).toEqual(cashResult(till, 32))
+      const [second] = await applied([refund(till, 8, 256, undefined, 'original_method')])
+      expect(second.refund).toEqual({ totalMinor: 256, byMethod: { card: 256 }, refunds: [entry(till.cardId, 256)] })
+
+      const [last] = await applied([refund(till, 1, 12, -20, 'original_method')])
+      expect(last.refund).toEqual({ totalMinor: 12, byMethod: { card: 12 }, refunds: [entry(till.cardId, 12)] })
+      expect(first.refund!.totalMinor + second.refund!.totalMinor + last.refund!.totalMinor).toBe(300)
+      expect((await medusaRefunds(till.orderId)).sort((left, right) => left - right)).toEqual([0.32, 0.32, 2.56])
+      expect((await refundRows(till.orderId)).at(-1)).toEqual({ total_minor: 32, cash_rounding_minor: -20, by_method: { card: 12 } })
+    })
   },
 })
