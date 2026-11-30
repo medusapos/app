@@ -34,8 +34,7 @@ import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-d
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
-import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
-import { drainReceiptEmailQueue, enqueueReceiptEmail, useReceiptEmailQueue } from '../lib/receipt-email-queue';
+import { drainReceiptEmailQueue, enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
@@ -595,7 +594,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Settings shows printers only in a browser, so the paid screen's pickers are there alone (and a thermal choice with them).
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
-  const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; queued: boolean } | null>(null);
+  const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined;
   const currentSaleId = useRef(saleId);
   currentSaleId.current = saleId;
@@ -606,16 +605,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       resolveOrderId: async (id) => (await orders?.findOne(id).exec())?.serverRefs?.orderId,
       send: (orderId, email) => connector.emailReceipt!(syncContext, orderId, email),
       onSent: (row) => {
-        if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, queued: false });
+        if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, at: Date.now() });
       },
     });
-  const newest = emailQueue.filter(row => row.saleId === saleId).reduce<(typeof emailQueue)[number] | undefined>(
-    (latest, row) => !latest || row.queuedAt >= latest.queuedAt ? row : latest, undefined);
-  const notice = newest?.status === 'failed' ? <EmailReceiptFailed email={newest.email} reason={newest.lastError ?? RECEIPT_EMAIL_FAILED} />
-    : newest ? <EmailReceiptQueued email={newest.email} />
-    : sentReceipt && sentReceipt.saleId === saleId && !sentReceipt.queued ? <EmailReceiptSent email={sentReceipt.email} /> : undefined;
+  const outcome = paidEmailNotice(emailQueue, saleId, sentReceipt);
+  const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
+    : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
+    : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
   const emailReceipt = connector.emailReceipt && saleId !== undefined ? <EmailReceipt
-    onSentChange={(sent) => setSentReceipt(sent ? { saleId, ...sent } : null)}
+    onSentChange={(sent) => {
+      if (sent === null) setSentReceipt(null);
+      else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now() });
+    }}
     queue={(email, attempted) => {
       enqueueReceiptEmail(defaultStorage(), session.baseUrl, saleId, email, Date.now(), attempted);
       drainEmails();

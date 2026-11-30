@@ -1,11 +1,58 @@
 import { expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
 import { RECEIPT_EMAIL_FAILED } from './receipt-email';
-import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, receiptEmailQueueKey,
+import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, paidEmailNotice, receiptEmailQueueKey,
   RECEIPT_EMAIL_QUEUE_LIMIT, retryableReceiptEmailError } from './receipt-email-queue';
 
 const baseUrl = 'https://store.test';
 const address = 'buyer@example.com';
+const pending = { saleId: 'one', email: address, queuedAt: 1000, nextAttemptAt: 0, attempts: 0, status: 'pending' } as const;
+const failed = { ...pending, status: 'failed', lastError: 'Invalid address' } as const;
+const sent = { saleId: 'one', email: 'corrected@example.com', at: 2000 };
+
+it('N1: ignores rows and sends without a matching sale', () => {
+  expect(paidEmailNotice([failed], undefined, sent)).toBeUndefined();
+  expect(paidEmailNotice([], 'one', null)).toBeUndefined();
+  expect(paidEmailNotice([failed], 'two', sent)).toBeUndefined();
+});
+
+it('N2: shows the newest queued or failed row and supplies a missing failure reason', () => {
+  const later = { ...pending, email: sent.email, queuedAt: 1500 };
+  expect(paidEmailNotice([later, failed], 'one', null)).toEqual({ kind: 'queued', email: later.email });
+  expect(paidEmailNotice([pending, { ...failed, queuedAt: 1500 }], 'one', null))
+    .toEqual({ kind: 'failed', email: address, reason: failed.lastError });
+  expect(paidEmailNotice([{ ...pending, status: 'failed' }], 'one', null))
+    .toEqual({ kind: 'failed', email: address, reason: RECEIPT_EMAIL_FAILED });
+});
+
+it('N3: shows a successful send to the corrected address after a refusal', () => {
+  expect(paidEmailNotice([failed], 'one', sent)).toEqual({ kind: 'sent', email: sent.email });
+});
+
+it('N4: shows a re-queue refusal after an earlier send', () => {
+  expect(paidEmailNotice([{ ...failed, queuedAt: 3000 }], 'one', sent))
+    .toEqual({ kind: 'failed', email: address, reason: failed.lastError });
+});
+
+it('N5: shows the drained send even though the older refusal remains queued', async () => {
+  const { enqueue, load, now, drain, send, onSent } = fixture();
+  enqueue();
+  send.mockRejectedValueOnce(new CustomerServiceError('invalid', failed.lastError, { status: 400 }));
+  await drain();
+  now.mockReturnValue(1500);
+  const [, newer] = enqueue('one', sent.email);
+  now.mockReturnValue(2000);
+  await drain();
+  expect(load()).toMatchObject([{ email: address, status: 'failed' }]);
+  expect(onSent).toHaveBeenCalledExactlyOnceWith(newer);
+  expect(paidEmailNotice(load(), 'one', { saleId: newer.saleId, email: newer.email, at: now() }))
+    .toEqual({ kind: 'sent', email: sent.email });
+});
+
+it('N6: prefers the send when timestamps tie', () => {
+  expect(paidEmailNotice([failed], 'one', { ...sent, at: failed.queuedAt })).toEqual({ kind: 'sent', email: sent.email });
+});
+
 function fixture() {
   const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null,

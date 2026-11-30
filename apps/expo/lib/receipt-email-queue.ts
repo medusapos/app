@@ -7,6 +7,20 @@ export type QueuedReceiptEmail = {
   saleId: string; email: string; queuedAt: number; attempts: number; nextAttemptAt: number;
   status: 'pending' | 'failed'; lastError?: string;
 };
+export type PaidEmailNotice = { kind: 'sent' | 'queued' | 'failed'; email: string; reason?: string };
+export function paidEmailNotice(rows: readonly QueuedReceiptEmail[], saleId: string | undefined,
+  sent: { saleId: string; email: string; at: number } | null): PaidEmailNotice | undefined {
+  if (saleId === undefined) return undefined;
+  let newest: QueuedReceiptEmail | undefined;
+  for (const row of rows) {
+    if (row.saleId === saleId && (!newest || row.queuedAt >= newest.queuedAt)) newest = row;
+  }
+  if (sent?.saleId === saleId && (!newest || sent.at >= newest.queuedAt)) return { kind: 'sent', email: sent.email };
+  if (!newest) return undefined;
+  return newest.status === 'failed' ? { kind: 'failed', email: newest.email, reason: newest.lastError ?? RECEIPT_EMAIL_FAILED }
+    : { kind: 'queued', email: newest.email };
+}
+
 export const RECEIPT_EMAIL_MAX_ATTEMPTS = 6;
 export const RECEIPT_EMAIL_BACKOFF_MS = 30_000;
 export const RECEIPT_EMAIL_BACKOFF_MAX_MS = 15 * 60_000;
