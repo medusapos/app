@@ -1,7 +1,8 @@
 import type { RefundFormValue } from '@tallyui/components';
-import type { StoreOrder, StoreOrderLine } from '@tallyui/core';
+import type { ServerCapabilities, StoreOrder, StoreOrderLine } from '@tallyui/core';
 import { priceRefund, refundableLines, type EarlierRefund, type PosOrder } from '@tallyui/pos';
 import { paymentLabel } from './order-detail';
+import { CASH_ROUNDING_REFUND_PLUGIN_CONTRACT } from './plugin-contract';
 
 /** The plugin refuses a longer reason (packages/medusa-plugin/src/workflows/tally-order-refund/payload-shape.ts). */
 export const REFUND_REASON_MAX = 500;
@@ -9,12 +10,18 @@ export const REFUND_REASON_MAX = 500;
 const gross = (charge: { totalMinor: number; taxMinor: number }) => charge.totalMinor + charge.taxMinor;
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
+export function refundVersion(capabilities?: ServerCapabilities): 1 | 2 {
+  return (capabilities?.orderRefund ?? 0) >= 2 && (capabilities?.pluginContract ?? 0) >= CASH_ROUNDING_REFUND_PLUGIN_CONTRACT ? 2 : 1;
+}
+
 export type RefundFormInput =
   | { offered: true; lines: StoreOrderLine[]; refunds: EarlierRefund[]; tillRefunded: Map<string, number>; orderTotalMinor: number; refundedMinor: number;
+      refundVersion: 1 | 2; saleRoundingMinor: number;
       refundableShippingMinor: number; remainderShareMinor: number; originalMethod?: { title: string; available: true } }
   | { offered: false; reason: 'canceled' | 'refunded' | 'no_payment' | 'money_drift' | 'lines_unknown' | 'sold_unknown' };
 
-export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']): RefundFormInput {
+export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments'],
+  options?: { refundVersion: 1 | 2; cashRoundings?: PosOrder['cashRoundings'] }): RefundFormInput {
   if (order.status === 'canceled') return { offered: false, reason: 'canceled' };
   const paidMinor = sum(order.payments.map((payment) => payment.amountMinor));
   if (order.paymentRecordUnreadable || paidMinor === 0) return { offered: false, reason: 'no_payment' };
@@ -55,15 +62,23 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
     }
   }
   const labels = [...new Set(tenders.filter((tender) => tender.method !== 'cash').map((tender) => paymentLabel(tender.method)))];
+  const version = options?.refundVersion ?? 1;
+  const saleRoundingMinor = version === 1 || excess.length ? 0 : Number.isSafeInteger(order.cashRoundingMinor)
+    ? order.cashRoundingMinor! : sum((options?.cashRoundings ?? []).map(({ minor }) => minor));
   return {
-    offered: true, lines, refunds, tillRefunded, orderTotalMinor: paidMinor, refundedMinor, refundableShippingMinor, remainderShareMinor,
+    offered: true, lines, refunds, tillRefunded, refundVersion: version, saleRoundingMinor, refundedMinor, refundableShippingMinor, remainderShareMinor,
+    orderTotalMinor: paidMinor + Math.max(0, saleRoundingMinor),
     ...(labels.length ? { originalMethod: { title: labels.join(', '), available: true as const } } : {}),
   };
 }
 
 export function refundRequest(value: RefundFormValue, input: Extract<RefundFormInput, { offered: true }>): RefundFormValue {
-  if (!value.lines.length || input.remainderShareMinor === 0) return value;
-  const emptiesLines = input.lines.every(({ id, quantity }) => (input.tillRefunded.get(id) ?? 0)
+  const emptiesLines = value.lines.length > 0 && input.lines.every(({ id, quantity }) => (input.tillRefunded.get(id) ?? 0)
     + (value.lines.find((line) => line.orderLineId === id)?.quantity ?? 0) >= quantity);
-  return emptiesLines ? { ...value, adjustmentMinor: value.adjustmentMinor - input.remainderShareMinor } : value;
+  // ADR 0026 decision 9: the plugin prices the line remainder; only the sale's rounding goes back separately in v2.
+  if (input.refundVersion === 2) {
+    const { cashRoundingMinor: _formShare, ...request } = value;
+    return emptiesLines && input.saleRoundingMinor !== 0 ? { ...request, cashRoundingMinor: input.saleRoundingMinor } : request;
+  }
+  return emptiesLines && input.remainderShareMinor !== 0 ? { ...value, adjustmentMinor: value.adjustmentMinor - input.remainderShareMinor } : value;
 }

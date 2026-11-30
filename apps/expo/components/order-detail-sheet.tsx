@@ -14,7 +14,7 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { usePrinterProfiles } from '../lib/printers';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
-import { refundFormInput } from '../lib/refund';
+import { refundFormInput, refundVersion } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -98,7 +98,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const capabilities = session?.capabilities;
   const gate = !!order && !!storeOrder && records !== null && (capabilities?.orderRefund ?? 0) >= 1
     && (capabilities?.pluginContract ?? 0) >= PARTIAL_REFUND_PLUGIN_CONTRACT;
-  const input = gate && order && storeOrder ? refundFormInput(storeOrder, order.payments) : null;
+  const input = gate && order && storeOrder ? refundFormInput(storeOrder, order.payments,
+    { refundVersion: refundVersion(capabilities), cashRoundings: order.cashRoundings }) : null;
   // Until the store's copy carries each applied refund, the form would read stale remaining quantities: no new refund starts.
   const unlanded = unlandedRefunds(records ?? [], storeOrder?.refunds ?? []);
   const canRefund = gate && !resume && unlanded.length === 0 && !!input?.offered;

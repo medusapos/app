@@ -38,10 +38,11 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onClos
     if (value.reason.trim().length > REFUND_REASON_MAX) return setMessage(`Keep the reason to ${REFUND_REASON_MAX} characters.`);
     const request = refundRequest(value, input);
     const createdAt = new Date().toISOString();
-    const envelope: OrderRefundEnvelope = { id: mintUuid(), type: 'order.refund', version: 1, createdAt,
+    const envelope: OrderRefundEnvelope = { id: mintUuid(), type: 'order.refund', version: input.refundVersion, createdAt,
       deviceId: getDeviceId(defaultStorage(), REGISTER_ID_KEY), attempt: 1,
       payload: { clientRefundId, orderId: order.id, clientOrderId: order.clientOrderId, lines: request.lines,
         shippingMinor: request.shippingMinor, adjustmentMinor: request.adjustmentMinor, totalMinor: request.totalMinor,
+        ...(input.refundVersion === 2 && request.cashRoundingMinor ? { cashRoundingMinor: request.cashRoundingMinor } : {}),
         destination: request.destination, reason: request.reason.trim(), registerId: boundRegisterId, sessionId, createdAt } };
     inFlight.current = true;
     setMessage('');
@@ -63,6 +64,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onClos
   return <RefundModal open onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
     lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
     refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
-    cashRoundingMinor={input.remainderShareMinor} currency={order.currency} orderReference={order.reference}
+    refundVersion={input.refundVersion} cashRoundingMinor={input.remainderShareMinor + input.saleRoundingMinor}
+    currency={order.currency} orderReference={order.reference}
     online={online} error={error} onConfirm={confirm} />;
 }
