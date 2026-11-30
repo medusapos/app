@@ -433,3 +433,60 @@ it("Alt+V's void shortcut is unavailable while the Open orders list is open", as
   await act(async () => { expect(runShortcut('sale.void')).toBe(false); });
   expect(screen.queryByTestId('cart-void-dialog')).toBeNull();
 });
+
+function openVoidDialog() {
+  const footer = within(screen.getByTestId('cart-footer'));
+  fireEvent.click(footer.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(within(footer.getByTestId('cart-foot-menu')).getByRole('menuitem', { name: 'Void' }));
+}
+
+it('Void from the ⋮ menu on a resumed tab removes its tab and leaves no draft', async () => {
+  await mount(); add(); await newSale();
+  const [draft] = await drafts().find().exec();
+  const tabId = `open-sale-tab-${draft.id}`;
+  const tab = await screen.findByTestId(tabId);
+  await act(async () => { fireEvent.click(tab); });
+  expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
+  expect(await drafts().find().exec()).toHaveLength(0);
+
+  openVoidDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
+  await waitFor(() => expect(screen.queryAllByTestId(/^open-sale-tab-/)).toHaveLength(0));
+  expect(screen.getByTestId('cart-empty')).toBeTruthy();
+  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(record).not.toHaveBeenCalled();
+});
+
+it('Cancel in the void confirm keeps the resumed tab and its lines', async () => {
+  await mount(); add(); await newSale();
+  const [draft] = await drafts().find().exec();
+  const tabId = `open-sale-tab-${draft.id}`;
+  const tab = await screen.findByTestId(tabId);
+  await act(async () => { fireEvent.click(tab); });
+  expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
+  expect(await drafts().find().exec()).toHaveLength(0);
+
+  openVoidDialog();
+  fireEvent.click(screen.getByTestId('cart-void-keep'));
+  expect(screen.queryByTestId('cart-void-dialog')).toBeNull();
+  expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
+  expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+});
+
+it('voiding one resumed tab keeps the other parked tab', async () => {
+  await mount(); add(); await newSale();
+  const [first] = await drafts().find().exec();
+  add(); await newSale();
+  const second = (await drafts().find().exec()).find((draft) => draft.id !== first.id)!;
+  const firstTab = await screen.findByTestId(`open-sale-tab-${first.id}`);
+  await act(async () => { fireEvent.click(firstTab); });
+  expect(screen.getByTestId(`open-sale-tab-${first.id}`).getAttribute('aria-selected')).toBe('true');
+
+  openVoidDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
+  const secondTabId = `open-sale-tab-${second.id}`;
+  await waitFor(() => expect(saleTabs().getByRole('tab').getAttribute('data-testid')).toBe(secondTabId));
+  expect(screen.getByTestId(secondTabId).getAttribute('aria-selected')).toBe('false');
+  expect((await drafts().find().exec()).map((draft) => draft.id)).toEqual([second.id]);
+  expect(record).not.toHaveBeenCalled();
+});
