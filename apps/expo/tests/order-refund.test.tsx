@@ -115,6 +115,45 @@ beforeEach(async () => {
 afterEach(async () => { cleanup(); await db.remove(); vi.clearAllMocks(); });
 
 describe('Refund in the Orders sheet (#569)', () => {
+  it.each([
+    { version: 2, minor: 2, partial: false, exact: 248, total: 250 },
+    { version: 2, minor: -2, partial: false, exact: 252, total: 250 },
+    { version: 2, minor: 2, partial: true, exact: 248, total: 124 },
+  ])('v$version, sale rounding $minor, partial=$partial: sends $total', async ({ version, minor, partial, exact, total }) => {
+    sessionState.session = { ...sessionState.session!, capabilities: { ...REFUND_ON, orderRefund: version, pluginContract: 10 } };
+    send.mockImplementation(async (batch) => applied(batch));
+    const lines = ['a', 'b'].map((id) => ({ ...storeOrder.lines[0], id, clientLineId: `client-${id}`,
+      totalMinor: exact / 2, subtotalMinor: exact / 2, soldTotalMinor: exact / 2 }));
+    const store = { ...storeOrder, lines, totalMinor: exact, payments: [{ ...storeOrder.payments[0], amountMinor: exact }] };
+    const local = { ...order, payments: [{ ...order.payments[0], amountMinor: exact + minor }], cashRoundings: [{ paymentId: order.payments[0].id, minor }] };
+    render(sheet({ store, local }));
+    const form = await openModal();
+    plus(form, 'a');
+    if (!partial) plus(form, 'b');
+    reason(form);
+    expect(form.getByTestId('refund-total').textContent).toBe(money(total));
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ version: 2, payload: { totalMinor: total, adjustmentMinor: 0, destination: 'cash' } });
+    if (partial) expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
+    else expect(sent().payload.cashRoundingMinor).toBe(minor);
+  });
+
+  it.each([[1, -1, 353], [2, 1, 355]])('v%i shows a combined share of %i and sends %i without changing goodwill', async (version, share, total) => {
+    sessionState.session = { ...sessionState.session!, capabilities: { ...REFUND_ON, orderRefund: version, pluginContract: 10 } };
+    send.mockImplementation(async (batch) => applied(batch));
+    render(sheet({ store: threeCents, local: { ...order, cashRoundings: [{ paymentId: order.payments[0].id, minor: 2 }] } }));
+    const form = await openModal();
+    for (const id of ['a', 'b', 'c']) plus(form, id);
+    reason(form);
+    expect(form.getByTestId('refund-rounding').textContent).toBe(money(share));
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ version, payload: { totalMinor: total, adjustmentMinor: 0, destination: 'cash' } });
+    if (version === 1) expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
+    else expect(sent().payload.cashRoundingMinor).toBe(2);
+  });
+
   it('C1: Refund requires orderRefund and contract 7', async () => {
     for (const capabilities of [{}, { orderRefund: 1, pluginContract: 5 }, { orderRefund: 1, pluginContract: 6 }, { ...REFUND_ON, orderRefund: 0 }] as ServerCapabilities[]) {
       sessionState.session = { ...sessionState.session!, capabilities };

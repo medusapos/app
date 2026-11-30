@@ -3,7 +3,7 @@ import type { StoreOrder, StoreOrderLine } from '@tallyui/core';
 import { priceRefund, refundableLines, type PosOrder } from '@tallyui/pos';
 import type { RefundFormValue } from '@tallyui/components';
 import { paymentLabel } from './order-detail';
-import { refundFormInput, refundRequest } from './refund';
+import { refundFormInput, refundRequest, refundVersion } from './refund';
 
 // 0.99 ex 19% splits the plugin's way (net = round(gross − tax)): net 99, tax 19, 1.18 a line.
 const line = (id: string, extra: Partial<StoreOrderLine> = {}): StoreOrderLine => ({
@@ -181,5 +181,68 @@ describe('refundRequest', () => {
     expect(input.offered && refundRequest(partial, input)).toBe(partial);
     const exact = refundFormInput(order({ paid: 354 }), cash);
     expect(exact.offered && refundRequest(formValue, exact)).toEqual(formValue);
+  });
+});
+
+describe('cash rounding on the emptying refund', () => {
+  const rounded = (minor: number) => ({ refundVersion: 2 as const, cashRoundings: [{ paymentId: 'p1', minor }] });
+  const exact = { ...formValue, adjustmentMinor: 0, totalMinor: 354 };
+
+  it.each([[2, 10, 2], [3, 11, 2], [1, 10, 1], [2, 9, 1]])('orderRefund %i and contract %i select v%i', (orderRefund, pluginContract, version) => {
+    expect(refundVersion({ orderCreate: 7, orderRefund, pluginContract })).toBe(version);
+  });
+
+  it('contract 9 keeps v1 and ignores local rounding even when orderRefund is 2', () => {
+    const version = refundVersion({ orderCreate: 7, orderRefund: 2, pluginContract: 9 });
+    const input = refundFormInput(order({ paid: 354 }), cash, { ...rounded(2), refundVersion: version });
+    expect(input).toMatchObject({ offered: true, refundVersion: 1, saleRoundingMinor: 0, orderTotalMinor: 354 });
+    expect(input.offered && refundRequest(exact, input)).toStrictEqual(exact);
+  });
+
+  it('hands back the rounding when a second till refund takes the rest', () => {
+    const input = refundFormInput(order({ paid: 354, refunds: [firstRefund] }), cash, rounded(2));
+    const rest = { ...exact, lines: exact.lines.slice(1), totalMinor: 238 };
+    expect(input.offered && refundRequest({ ...rest, cashRoundingMinor: 2 }, input)).toStrictEqual({ ...rest, cashRoundingMinor: 2 });
+    const partial = { ...exact, lines: exact.lines.slice(1, 2), totalMinor: 118 };
+    expect(input.offered && refundRequest({ ...partial, cashRoundingMinor: 2 }, input)).toStrictEqual(partial);
+  });
+
+  it.each([[2, 1, 355], [0, -1, 353]])('sends only the sale rounding (%i), not the combined form share (%i)', (rounding, share, totalMinor) => {
+    const input = refundFormInput(order({ paid: 353 }), cash, rounding ? rounded(rounding) : { refundVersion: 2 });
+    expect(input.offered && input.remainderShareMinor + input.saleRoundingMinor).toBe(share);
+    const value = { ...exact, totalMinor, cashRoundingMinor: share };
+    expect(input.offered && refundRequest(value, input)).toStrictEqual({ ...exact, totalMinor, ...(rounding ? { cashRoundingMinor: rounding } : {}) });
+  });
+
+  it('preserves goodwill separately from the sale rounding', () => {
+    const input = refundFormInput(order({ paid: 404, shipping: [{ name: 'Courier', totalMinor: 50, taxMinor: 0 }] }), cash, rounded(2));
+    const value = { ...exact, adjustmentMinor: 50, totalMinor: 406, cashRoundingMinor: 2 };
+    expect(input.offered && refundRequest(value, input)).toStrictEqual(value);
+  });
+
+  it('returns the cash leg rounding even to the original method', () => {
+    const tenders = [{ ...cash[0], amountMinor: 154 }, { ...card[0], id: 'p2', amountMinor: 200 }];
+    const input = refundFormInput(order({ paid: 354 }), tenders, rounded(2));
+    const value = { ...exact, totalMinor: 356, destination: 'original_method' as const, cashRoundingMinor: 2 };
+    expect(input.offered && refundRequest(value, input)).toStrictEqual(value);
+  });
+
+  it('withholds rounding when an admin return accounts for part of the sale', () => {
+    const input = refundFormInput(order({ paid: 354, lines: [line('a', { returnedQuantity: 1 }), line('b'), line('c')] }), cash, rounded(2));
+    const rest = { ...exact, lines: exact.lines.slice(1), totalMinor: 236 };
+    expect(input).toMatchObject({ offered: true, saleRoundingMinor: 0, orderTotalMinor: 354 });
+    expect(input.offered && refundRequest(rest, input)).toStrictEqual(rest);
+  });
+
+  it.each([[3, 3], [0, 0], [1.5, 2]])('prefers a safe integer store rounding (%i) over the local sum', (store, expected) => {
+    const cashRoundings = [{ paymentId: 'p1', minor: 1 }, { paymentId: 'p2', minor: 1 }];
+    const input = refundFormInput(order({ paid: 354, cashRoundingMinor: store }), cash, { refundVersion: 2, cashRoundings });
+    const value = { ...exact, totalMinor: exact.totalMinor + expected };
+    expect(input).toMatchObject({ offered: true, saleRoundingMinor: expected });
+    expect(input.offered && refundRequest(value, input)).toStrictEqual({ ...value, ...(expected ? { cashRoundingMinor: expected } : {}) });
+  });
+
+  it.each([[2, 356], [-2, 354]])('rounding %i leaves the form cap at %i', (minor, cap) => {
+    expect(refundFormInput(order({ paid: 354 }), cash, rounded(minor))).toMatchObject({ offered: true, orderTotalMinor: cap });
   });
 });
