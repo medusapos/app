@@ -53,7 +53,7 @@ import { TenderOrderSummary } from '../components/tender-order-summary';
 import { UserSheet } from '../components/user-sheet';
 import { loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { tillPaymentMethods } from '../lib/card-payments';
-import { cashRoundingFor } from '../lib/cash-rounding';
+import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartLines, useCartSettings } from '../lib/cart-settings';
 import { changeDueMinor } from '../lib/change-due';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
@@ -138,7 +138,7 @@ export default function ProductsScreen() {
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, pricing, syncContext, onRetry, onBusy, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
-  const methods = useMemo(() => tillPaymentMethods(cashRoundingFor(increment, pricing.currency)), [increment, pricing.currency]);
+  const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
   const traits = connector.traits.product;
   const { setSaleHold } = useSession();
   const {

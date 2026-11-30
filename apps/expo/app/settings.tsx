@@ -39,7 +39,7 @@ import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-ch
 import { averageKeyMs, stripScanAffixes } from '../lib/use-wedge-scan';
 import { playScanBeep } from '../lib/scan-beep';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
-import { cashRoundingFor } from '../lib/cash-rounding';
+import { tillCashRounding } from '../lib/cash-rounding';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { fetchPaymentProviders, type PaymentProvider } from '../lib/payment-providers';
 import { CARD_READERS_PLUGIN_CONTRACT, readPluginContractVersion } from '../lib/plugin-contract';
@@ -163,7 +163,7 @@ function StoreSection({ session }: { session: Session }) {
   const [format] = useState(() => currencyFormat(held.pricing?.currency));
   const region = held.settings?.regions?.find((entry) => entry.id === held.pricing?.pricingContext?.region_id);
   const cashRounding = !region || !held.pricing ? UNKNOWN
-    : session.capabilities?.cashRounding === true && cashRoundingFor(region.cashRoundingIncrement, held.pricing.currency)
+    : tillCashRounding(session.capabilities, region.cashRoundingIncrement, held.pricing.currency)
       ? `Nearest ${region.cashRoundingIncrement}` : 'Off';
   // In the wide card's value column a two-line value reads from the left, as v2's do; a phone's keeps it at the right edge.
   const flat = useContext(SettingsFlatContext);
