@@ -100,9 +100,9 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
     await act(async () => { render(<ScaleProvider scale="spacious"><SessionProvider><SettingsScreen /></SessionProvider></ScaleProvider>); });
     const general = within(screen.getByTestId('settings-store'));
     expect(screen.queryAllByTestId(/-admin-source$/)).toHaveLength(0);
-    expect(general.getAllByRole('link', { name: /in Medusa Admin$/ })).toHaveLength(4);
+    expect(general.getAllByRole('link', { name: /in Medusa Admin$/ })).toHaveLength(5);
     act(() => setWindowWidth(1280));
-    for (const row of ['name', 'currency', 'location', 'sales-channel']) {
+    for (const row of ['name', 'currency', 'cash-rounding', 'location', 'sales-channel']) {
       expect(general.getByTestId(`settings-store-${row}-admin-source`).textContent).toBe('Set in Medusa Admin');
     }
   });
@@ -182,7 +182,7 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
     await mount();
     expect(within(screen.getByTestId('settings-store')).getAllByRole('link', { name: /in Medusa Admin$/ })
       .map((link) => link.dataset.testid)).toEqual(['settings-store-name-admin', 'settings-store-currency-admin',
-      'settings-store-location-admin', 'settings-store-sales-channel-admin']);
+      'settings-store-cash-rounding-admin', 'settings-store-location-admin', 'settings-store-sales-channel-admin']);
     expectOpens(screen.getByRole('link', { name: 'Open Store name in Medusa Admin' }), `${admin}/store`);
     cleanup();
     params.section = 'tax';

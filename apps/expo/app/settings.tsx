@@ -176,6 +176,9 @@ function StoreSection({ session }: { session: Session }) {
     <SettingsRow label="Currency" divider action={
       <Text testID="settings-store-currency" className="max-w-40 text-right text-sm text-foreground">{held.pricing?.currency || UNKNOWN}</Text>
     } aside={<AdminLink session={session} label="Currency" page="regions" testID="settings-store-currency-admin" />} />
+    <SettingsRow label="Cash rounding" divider action={
+      <Text testID="settings-store-cash-rounding" className="max-w-40 text-right text-sm text-foreground">{cashRounding}</Text>
+    } aside={<AdminLink session={session} label="Cash rounding" page="regions" testID="settings-store-cash-rounding-admin" />} />
     <SettingsRow label="Stock location" divider action={
       <View className={`max-w-40 ${flat ? 'items-start' : 'items-end'}`}>
         <Text testID="settings-store-location" className={`max-w-40 ${flat ? '' : 'text-right '}text-sm text-foreground`}>{held.settings?.location.name || UNKNOWN}</Text>
@@ -204,9 +207,6 @@ function StoreSection({ session }: { session: Session }) {
     <SettingsRow label="Number of decimals" divider action={
       <Text testID="settings-currency-decimals" className="max-w-40 text-right text-sm text-foreground">{format ? String(format.decimals) : UNKNOWN}</Text>
     } />
-    <SettingsRow label="Cash rounding" divider action={
-      <Text testID="settings-currency-cash-rounding" className="max-w-40 text-right text-sm text-foreground">{cashRounding}</Text>
-    } aside={<AdminLink session={session} label="Cash rounding" page="regions" testID="settings-currency-cash-rounding-admin" />} />
     <SettingsRow label="Example" divider action={
       <Text testID="settings-currency-example" className="max-w-40 text-right text-sm text-foreground">{format ? format.example : UNKNOWN}</Text>
     } />

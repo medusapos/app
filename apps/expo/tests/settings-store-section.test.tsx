@@ -160,7 +160,7 @@ describe('SettingsScreen Store section', () => {
 
   it('with nothing cached, every Store row shows —', async () => {
     await mountSection('store');
-    for (const id of ['settings-store-name', 'settings-store-currency', 'settings-store-location', 'settings-store-sales-channel']) {
+    for (const id of ['settings-store-name', 'settings-store-currency', 'settings-store-cash-rounding', 'settings-store-location', 'settings-store-sales-channel']) {
       expect(screen.getByTestId(id).textContent).toBe('—');
     }
     expect(screen.queryByTestId('settings-store-location-address')).toBeNull();
@@ -218,19 +218,19 @@ describe('SettingsScreen Store section', () => {
     saveCachedSettings(localStorage, baseUrl, { ...held, regions: [{ id, name: 'Region', cashRoundingIncrement }] });
     saveCachedPricing(localStorage, baseUrl, pricing);
     await mountSection('store');
-    expect(screen.getByTestId('settings-currency-cash-rounding').textContent).toBe(expected);
+    expect(screen.getByTestId('settings-store-cash-rounding').textContent).toBe(expected);
   });
 
   it('opens regions in Medusa Admin from Cash rounding', async () => {
     vi.stubGlobal('open', vi.fn());
     await mountSection('store');
-    fireEvent.click(screen.getByTestId('settings-currency-cash-rounding-admin'));
+    fireEvent.click(screen.getByTestId('settings-store-cash-rounding-admin'));
     expect(window.open).toHaveBeenCalledExactlyOnceWith(`${baseUrl}/app/settings/regions`, '_blank', 'noopener,noreferrer');
   });
 
   it('with nothing cached, every currency-format row shows —', async () => {
     await mountSection('store');
-    for (const id of ['settings-currency-symbol', 'settings-currency-position', 'settings-currency-thousands', 'settings-currency-decimal', 'settings-currency-decimals', 'settings-currency-cash-rounding', 'settings-currency-example']) {
+    for (const id of ['settings-currency-symbol', 'settings-currency-position', 'settings-currency-thousands', 'settings-currency-decimal', 'settings-currency-decimals', 'settings-currency-example']) {
       expect(screen.getByTestId(id).textContent).toBe('—');
     }
   });
