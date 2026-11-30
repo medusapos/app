@@ -303,6 +303,21 @@ describe('toStoreOrder', () => {
     expectGrossRoundedOnce(inclusiveOrder, mapped)
   })
 
+  it.each([
+    [{ tally_cash_roundings: [{ paymentId: 'c', minor: 2 }] }, 2],
+    [{ tally_cash_roundings: [{ paymentId: 'c', minor: -2 }] }, -2],
+    [{ tally_cash_roundings: [{ paymentId: 'c', minor: 2 }, { paymentId: 'd', minor: -1 }] }, 1],
+    [{ tally_cash_roundings: [{ paymentId: 'c', minor: 2 }, { paymentId: 'd', minor: -2 }] }, undefined],
+    [{}, undefined],
+    [{ tally_cash_roundings: null }, undefined],
+    [{ tally_cash_roundings: 'bad' }, undefined],
+    [{ tally_cash_roundings: [{ paymentId: 'c', minor: 1.5 }] }, undefined],
+  ] as const)('maps sale rounding from %j to %s', (metadata, expected) => {
+    const mapped = toStoreOrder({ ...tillOrder, metadata })
+    if (expected === undefined) expect(mapped).not.toHaveProperty('cashRoundingMinor')
+    else expect(mapped.cashRoundingMinor).toBe(expected)
+  })
+
   it('maps an order no till created', () => {
     const mapped = toStoreOrder({
       id: 'order_web', display_id: 7, status: 'completed', created_at: new Date('2026-11-18T08:30:00.000Z'),

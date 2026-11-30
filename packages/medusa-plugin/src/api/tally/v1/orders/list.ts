@@ -4,6 +4,7 @@ import type {
 import { MathBN } from '@medusajs/framework/utils'
 import { currencyDecimals, majorToMinor } from '../../../../workflows/tally-order-create/money'
 import { asSoldSplit, returnedQuantity, type SoldItem } from '../../../../workflows/tally-order-refund/as-sold'
+import { storedCashRoundings } from '../../../../workflows/tally-order-refund/cash-rounding'
 
 export const ORDERS_DEFAULT_PER_PAGE = 25
 // Core's ListOrdersQuery caps perPage at 100; it also bounds one query.graph read of whole orders with their relations.
@@ -133,6 +134,8 @@ type PaymentRow = {
 }
 // TallyUI maps the contract 7 line fields as optional.
 export type PluginStoreOrderLine = StoreOrderLine & { soldTotalMinor: number; soldTaxMinor: number; returnedQuantity: number }
+// Contract 10 adds order cash rounding ahead of TallyUI's order type (TallyUI#1527).
+export type PluginStoreOrder = StoreOrder & { cashRoundingMinor?: number }
 export type OrderRow = {
   id: string; display_id: number; status: string; created_at: string | Date; currency_code: string
   email?: string | null; customer_id?: string | null; metadata?: Record<string, unknown> | null
@@ -181,9 +184,10 @@ export function refundLinesById(rows: Array<{ medusa_refund_id: string; lines: u
   return byId
 }
 
-export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map()): StoreOrder {
+export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map()): PluginStoreOrder {
   const decimals = currencyDecimals(row.currency_code)
   const metadata = row.metadata ?? {}
+  const cashRoundingMinor = storedCashRoundings(metadata).reduce((sum, entry) => sum + entry.minor, 0)
   const items = present(row.items)
   const shippingMethods = present(row.shipping_methods)
   const isFee = (item: ItemRow) => item.metadata?.tally_fee_uuid !== undefined
@@ -270,6 +274,7 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
     discountTaxMinor: discount.taxMinor,
     taxMinor: majorToMinor(row.raw_tax_total.value, decimals),
     totalMinor: majorToMinor(row.raw_total.value, decimals),
+    ...(cashRoundingMinor !== 0 ? { cashRoundingMinor } : {}),
     // Medusa records no provider name, so title is left out.
     payments: payments.map((payment): StoreOrderPayment => ({
       method: payment.provider_id, ...(kind ? { kind } : {}), amountMinor: majorToMinor(payment.raw_amount.value, decimals),

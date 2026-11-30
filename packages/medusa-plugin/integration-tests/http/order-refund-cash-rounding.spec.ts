@@ -118,6 +118,8 @@ medusaIntegrationTestRunner({
 
     it('CR1: a full cash refund returns the rounded amount to the drawer figures exactly once', async () => {
       const till = await sell(124, 2, 2)
+      const sale = await api.get(`/tally/v1/orders?ids=${till.orderId}&allChannels=true`, { headers })
+      expect(sale.data.orders[0]).toMatchObject({ id: till.orderId, cashRoundingMinor: 2 })
       const figures = () => loadSessionFigures(container, till.sessionId)
       expect((await figures())!.expected.cash).toBe(350)
       const submission = refund(till, 2, 250, 2)
@@ -194,6 +196,8 @@ medusaIntegrationTestRunner({
 
     it('CR9: an unrounded sale cannot hand back rounding', async () => {
       const till = await sell(125, 2)
+      const sale = await api.get(`/tally/v1/orders?ids=${till.orderId}&allChannels=true`, { headers })
+      expect(sale.data.orders[0]).not.toHaveProperty('cashRoundingMinor')
       await expectMismatch(till, refund(till, 2, 252, 2), 0, 2)
     })
   },

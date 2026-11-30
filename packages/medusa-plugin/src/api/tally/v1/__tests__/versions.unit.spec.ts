@@ -38,12 +38,12 @@ it('PLUGIN_VERSION is the package.json version', () => {
 })
 
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
-it('V1: advertises plugin contract 9 and order.refund [1] on /info', async () => {
-  expect(PLUGIN_CONTRACT).toBe(9)
+it('V1: advertises plugin contract 10 and order.refund [1] on /info', async () => {
+  expect(PLUGIN_CONTRACT).toBe(10)
   expect(SUPPORTED_ORDER_REFUND_VERSIONS).toEqual([1])
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 9, pluginVersion: PLUGIN_VERSION, cashRounding: true,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 10, pluginVersion: PLUGIN_VERSION, cashRounding: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1] } }))
 })
