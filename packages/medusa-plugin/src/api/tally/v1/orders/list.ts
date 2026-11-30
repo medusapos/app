@@ -1,5 +1,5 @@
 import type {
-  ListOrdersQuery, OrderFilterField, PaymentMethodKind, StoreOrder, StoreOrderCharge, StoreOrderLine, StoreOrderPage, StoreOrderPayment, StoreOrderRefundLine,
+  ListOrdersQuery, OrderFilterField, PaymentMethodKind, StoreOrder, StoreOrderCharge, StoreOrderLine, StoreOrderPage, StoreOrderPayment, StoreOrderRefund, StoreOrderRefundLine,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { MathBN } from '@medusajs/framework/utils'
 import { currencyDecimals, majorToMinor } from '../../../../workflows/tally-order-create/money'
@@ -134,8 +134,11 @@ type PaymentRow = {
 }
 // TallyUI maps the contract 7 line fields as optional.
 export type PluginStoreOrderLine = StoreOrderLine & { soldTotalMinor: number; soldTaxMinor: number; returnedQuantity: number }
+// Contract 11: the signed cash rounding the till handed back on top of `amountMinor` (#765)
+export type PluginStoreOrderRefund = StoreOrderRefund & { cashRoundingMinor?: number }
 // Contract 10 adds order cash rounding ahead of TallyUI's order type (TallyUI#1527).
-export type PluginStoreOrder = StoreOrder & { cashRoundingMinor?: number }
+// Contract 11 extends its refunds with their own cash rounding (#765).
+export type PluginStoreOrder = Omit<StoreOrder, 'refunds'> & { cashRoundingMinor?: number; refunds: PluginStoreOrderRefund[] }
 export type OrderRow = {
   id: string; display_id: number; status: string; created_at: string | Date; currency_code: string
   email?: string | null; customer_id?: string | null; metadata?: Record<string, unknown> | null
@@ -184,7 +187,18 @@ export function refundLinesById(rows: Array<{ medusa_refund_id: string; lines: u
   return byId
 }
 
-export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map()): PluginStoreOrder {
+export function refundRoundingsById(rows: Array<{ medusa_refund_id: string; cash_rounding_minor: unknown }>): Map<string, number> {
+  const byId = new Map<string, number>()
+  for (const row of rows) {
+    if (row.cash_rounding_minor == null) continue
+    const rounding = Number(row.cash_rounding_minor)
+    if (Number.isSafeInteger(rounding) && rounding !== 0) byId.set(row.medusa_refund_id, rounding)
+  }
+  return byId
+}
+
+export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map(),
+  refundRoundings: ReadonlyMap<string, number> = new Map()): PluginStoreOrder {
   const decimals = currencyDecimals(row.currency_code)
   const metadata = row.metadata ?? {}
   const cashRoundingMinor = storedCashRoundings(metadata).reduce((sum, entry) => sum + entry.minor, 0)
@@ -282,13 +296,15 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
     refunds: refunds.map(refund => {
       const reason = nonEmpty(refund.note) ?? nonEmpty(refund.refund_reason?.label)
       const lines = canAttach && refundLines.get(refund.id)
+      const rounding = refundRoundings.get(refund.id)
       return { id: refund.id, amountMinor: Math.abs(majorToMinor(refund.raw_amount.value, decimals)), ...(reason ? { reason } : {}),
-        ...(lines ? { lines } : {}) }
+        ...(lines ? { lines } : {}), ...(rounding ? { cashRoundingMinor: rounding } : {}) }
     }),
   }
 }
 
-export function orderPage(rows: OrderRow[], count: number, query: OrdersQuery, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map()): StoreOrderPage {
-  const orders = rows.map(row => toStoreOrder(row, refundLines))
+export function orderPage(rows: OrderRow[], count: number, query: OrdersQuery, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map(),
+  refundRoundings: ReadonlyMap<string, number> = new Map()): StoreOrderPage {
+  const orders = rows.map(row => toStoreOrder(row, refundLines, refundRoundings))
   return { orders, hasMore: (query.page - 1) * query.perPage + orders.length < count, total: count }
 }

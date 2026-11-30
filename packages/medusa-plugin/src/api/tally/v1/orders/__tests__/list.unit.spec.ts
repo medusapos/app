@@ -1,4 +1,4 @@
-import { orderFilters, orderPage, parseOrdersQuery, refundLinesById, toStoreOrder, type OrderRow } from '../list'
+import { orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, toStoreOrder, type OrderRow } from '../list'
 
 const raw = (value: string | number) => ({ value })
 const vat19 = { rate: 19, code: 'VAT19', description: 'VAT' }
@@ -172,6 +172,14 @@ describe('refundLinesById', () => {
   })
 })
 
+describe('refundRoundingsById', () => {
+  it('maps only non-zero safe integers by Medusa refund id', () => {
+    const rows = ['2', '-2', 3, '0', 0, null, undefined, '1.5', '9007199254740992'].map((cash_rounding_minor, index) =>
+      ({ medusa_refund_id: `refund_${index}`, cash_rounding_minor }))
+    expect(refundRoundingsById(rows)).toEqual(new Map([['refund_0', 2], ['refund_1', -2], ['refund_2', 3]]))
+  })
+})
+
 describe('toStoreOrder', () => {
   const refunded = { ...tillOrder, payment_collections: [{ payments: [{ id: 'payment', provider_id: 'cash', raw_amount: raw(10),
     refunds: ['first', 'second', 'admin'].map(id => ({ id, raw_amount: raw(1), note: id })) }] }] }
@@ -209,6 +217,17 @@ describe('toStoreOrder', () => {
     expect(toStoreOrder(refunded, lines).refunds).toStrictEqual([
       { ...bare[0], lines: [firstLine] }, { ...bare[1], lines: [] }, bare[2],
     ])
+  })
+
+  it('R5: keeps rounding on its refund even when over-claimed lines are suppressed', () => {
+    const roundings = new Map([['second', -1], ['first', 2]])
+    const lines = new Map([['first', [firstLine]], ['second', [secondLine]]])
+    const first = { ...bare[0], cashRoundingMinor: 2 }, second = { ...bare[1], cashRoundingMinor: -1 }
+    expect(toStoreOrder(refunded, lines, roundings).refunds).toStrictEqual([
+      { ...first, lines: [firstLine] }, { ...second, lines: [secondLine] }, bare[2],
+    ])
+    lines.set('second', [{ ...secondLine, orderLineId: firstLine.orderLineId }])
+    expect(toStoreOrder(refunded, lines, roundings).refunds).toStrictEqual([first, second, bare[2]])
   })
 
   it('maps a tax-exclusive till order', () => {

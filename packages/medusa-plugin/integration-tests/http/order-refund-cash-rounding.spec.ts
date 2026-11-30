@@ -258,5 +258,47 @@ medusaIntegrationTestRunner({
       expect((await medusaRefunds(till.orderId)).sort((left, right) => left - right)).toEqual([0.32, 0.32, 2.56])
       expect((await refundRows(till.orderId)).at(-1)).toEqual({ total_minor: 32, cash_rounding_minor: -20, by_method: { card: 12 } })
     })
+
+    it("CR16: GET /tally/v1/orders shows each refund's cash rounding (#765)", async () => {
+      for (const [unit, rounding] of [[124, 2], [126, -2]]) {
+        const till = await sell(unit, 2, rounding)
+        await applied([refund(till, 2, 250, rounding)])
+        const page = await api.get(`/tally/v1/orders?ids=${till.orderId}&allChannels=true`, { headers })
+        const refunds = page.data.orders[0].refunds
+        expect(refunds).toHaveLength(1)
+        expect(refunds[0]).toMatchObject({ amountMinor: unit * 2, cashRoundingMinor: rounding })
+      }
+
+      const partial = await sell(124, 2, 2)
+      await applied([refund(partial, 1, 124)])
+      await applied([refund(partial, 1, 126, 2)])
+      const rows = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund')
+        .where({ order_id: partial.orderId }).select('medusa_refund_id', 'cash_rounding_minor')
+      const page = await api.get(`/tally/v1/orders?ids=${partial.orderId}&allChannels=true`, { headers })
+      const refunds = page.data.orders[0].refunds
+      expect(refunds).toHaveLength(2)
+      for (const rounding of [0, 2]) {
+        const row = rows.find(entry => Number(entry.cash_rounding_minor) === rounding)
+        expect(row).toBeDefined()
+        const matched = refunds.find((entry: { id: string }) => entry.id === row!.medusa_refund_id)
+        if (rounding) expect(matched).toMatchObject({ amountMinor: 124, cashRoundingMinor: 2 })
+        else {
+          expect(matched).toMatchObject({ amountMinor: 124 })
+          expect(matched).not.toHaveProperty('cashRoundingMinor')
+        }
+      }
+
+      const mixed = await sell(1048, 1, 2, 500)
+      await applied([refund(mixed, 1, 1050, 2, 'original_method')])
+      const mixedPage = await api.get(`/tally/v1/orders?ids=${mixed.orderId}&allChannels=true`, { headers })
+      expect(mixedPage.data.orders[0].refunds).toHaveLength(1)
+      expect(mixedPage.data.orders[0].refunds[0]).toMatchObject({ amountMinor: 1048, cashRoundingMinor: 2 })
+
+      const old = await sell(124, 2, 2)
+      await applied([refund(old, 2, 248, undefined, 'cash', 1)])
+      const oldPage = await api.get(`/tally/v1/orders?ids=${old.orderId}&allChannels=true`, { headers })
+      expect(oldPage.data.orders[0].refunds).toHaveLength(1)
+      expect(oldPage.data.orders[0].refunds[0]).not.toHaveProperty('cashRoundingMinor')
+    })
   },
 })
