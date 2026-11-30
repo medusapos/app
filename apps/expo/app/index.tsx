@@ -336,8 +336,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const catalogueSyncing = pullState === 'syncing' || pullState === 'connecting';
   useEffect(() => {
     publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency,
-      status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, syncing: catalogueSyncing });
-  }, [session.baseUrl, sorted, traits, pricing.currency, catalogueState, error, syncNow, clearCatalogue, catalogueSyncing]);
+      status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, syncing: catalogueSyncing,
+      syncContext, productEdit: connector.productEdit });
+  }, [session.baseUrl, sorted, traits, pricing.currency, catalogueState, error, syncNow, clearCatalogue, catalogueSyncing, syncContext,
+    connector.productEdit]);
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();
   const clearScanToast = scanToast.clear;

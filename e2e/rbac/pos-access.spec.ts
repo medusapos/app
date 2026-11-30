@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, sellBySku, signIn, submitSignIn, test } from '../helpers';
+import { captureCommands, openArea, sellBySku, signIn, submitSignIn, test } from '../helpers';
 
 // ADR 0023, "Who may use the POS", on a store with RBAC on: the users come from seed-e2e-rbac and the
 // roles from the plugin's tally-pos-roles, as a store owner would create them.
@@ -40,4 +40,22 @@ test('a POS cashier signs in, opens the register and sells', async ({ page }) =>
 
 test('a super admin still signs in and sells', async ({ page }) => {
   await signInAndSell(page);
+});
+
+// Row 78: the store says a POS cashier may not edit prices, so the Regular price stays plain text.
+test('a POS cashier sees the Regular price as plain text, not an input', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const permissions = page.waitForResponse(response => new URL(response.url()).pathname === '/tally/v1/permissions'
+    && response.request().method() === 'GET');
+  await signIn(page, 'Europe', true, cashier);
+  await openArea(page, 'Products');
+  const answer = await permissions;
+  expect(answer.status()).toBe(200);
+  expect((await answer.json()).permissions).toEqual({ editProducts: false });
+  await page.getByTestId('products-settings-button').click();
+  await page.getByTestId('products-settings-column-regularPrice').click();
+  await expect(page.getByTestId('products-settings-column-regularPrice')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('products-settings-close').click();
+  await expect(page.locator('[data-testid^="product-regular-price-"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid^="product-edit-basePrice-"]')).toHaveCount(0);
 });
