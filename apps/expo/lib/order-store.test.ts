@@ -10,9 +10,10 @@ import { RxDBLocalDocumentsPlugin } from 'rxdb/plugins/local-documents';
 import {
   addPosOrderCollection, bindRegister, createOrderBuilder, ensureRegister, finalizeOrder, getBoundRegisterId, openSession, PosOrderOpenClosedError,
   orderDraftSchema, posOrderCollection, posOrderSchema, readRegister, recordMovement, restoreOrderDraft, type Order, type PosOrder,
+  posRefundSchema, type PosRefund,
 } from '@tallyui/pos';
 import {
-  carryOverOrders, closeOrderStores, draftsCollection, openOrderStore, ORDER_STORE_CLOSE_WAIT_MS, orderDatabaseName, registerCollections,
+  carryOverOrders, closeOrderStores, draftsCollection, openOrderStore, ORDER_STORE_CLOSE_WAIT_MS, orderDatabaseName, refundsCollection, registerCollections,
 } from './order-store';
 import { BUILT_IN_PRINTER, printerProfilesOf } from './printers';
 
@@ -365,6 +366,80 @@ it('reopens a version-7 order store (TallyUI 3.2.x) through openOrderStore: the 
   } finally { await store.close(); }
   // The one-way migration moved the order out of v7, including both payment records.
   expect(await olderDocuments(7, name, [pending.id])).toEqual([]);
+});
+
+describe('version-0 refund store migration', () => {
+  const schema = { ...structuredClone(posRefundSchema), version: 0 };
+  delete (schema.properties as Partial<typeof schema.properties>).tax;
+  const createdAt = '2026-11-26T10:00:00.000Z';
+  function pendingRefund(id: string): PosRefund {
+    const commandId = `cmd-${id}`;
+    const payload: PosRefund['envelope']['payload'] = { clientRefundId: id, orderId: `order-${id}`, sessionId: 'session-1', registerId: 'register-1',
+      lines: [{ orderLineId: 'line-1', quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 500,
+      destination: 'cash', reason: 'Damaged', createdAt };
+    return { id, commandId, orderId: payload.orderId, sessionId: payload.sessionId, registerId: payload.registerId,
+      envelope: { id: commandId, type: 'order.refund', version: 1, deviceId: 'device-1', attempt: 1, createdAt, payload },
+      status: 'pending', createdAt, updatedAt: createdAt };
+  }
+  const pending = pendingRefund('refund-pending');
+  const applied: PosRefund = { ...pendingRefund('refund-applied'), status: 'applied', updatedAt: '2026-11-26T10:01:00.000Z',
+    result: { totalMinor: 500, byMethod: { cash: 500 }, refunds: [{ id: 'refund-1', paymentId: 'payment-1', totalMinor: 500, state: 'applied' }] } };
+
+  async function seedRefunds(url: string, documents: PosRefund[]) {
+    const db = await createRxDatabase({ name: orderDatabaseName(url), storage: memoryStorage(), multiInstance: false });
+    try {
+      const { pos_refunds: collection } = await db.addCollections({ pos_refunds: { schema } });
+      expect(collection.schema.version).toBe(0);
+      expect((await collection.bulkInsert(structuredClone(documents))).error).toEqual([]);
+    } finally { await db.close(); }
+  }
+
+  const rawRefunds = (url: string) => getRxStorageMemory().createStorageInstance<PosRefund>({
+    databaseName: orderDatabaseName(url), collectionName: 'pos_refunds', schema: fillWithDefaultSettings(schema),
+    options: {}, multiInstance: false, devMode: false, databaseInstanceToken: 'test',
+  });
+  async function olderRefunds(url: string, ids: string[]) {
+    const raw = await rawRefunds(url);
+    try {
+      return (await raw.findDocumentsById(ids, false)).map(({ _deleted, _attachments, _meta, _rev, ...doc }) => doc).sort(byId);
+    } finally { await raw.close(); }
+  }
+
+  it('reopens at v1 with both refunds unchanged and only the pending refund in the outbox', async () => {
+    const url = 'https://v0-refunds-reopen.test';
+    await seedRefunds(url, [pending, applied]);
+    const store = await openOrderStore(url);
+    try {
+      const refunds = refundsCollection(store.orders)!;
+      expect(refunds.schema.version).toBe(1);
+      expect((await refunds.find().exec()).map((doc) => doc.toJSON()).sort(byId)).toStrictEqual([applied, pending]);
+      expect((await refunds.find({ selector: { status: 'pending' } }).exec()).map((doc) => doc.id)).toEqual([pending.id]);
+    } finally { await store.close(); }
+  });
+
+  it('moves both refunds out of v0 storage rather than copying them', async () => {
+    const url = 'https://v0-refunds-moved.test';
+    const ids = [pending.id, applied.id];
+    await seedRefunds(url, [pending, applied]);
+    expect(await olderRefunds(url, ids)).toStrictEqual([applied, pending]);
+    const store = await openOrderStore(url);
+    try {
+      expect(await olderRefunds(url, ids)).toEqual([]);
+    } finally { await store.close(); }
+  });
+
+  it('rejects with DM4 on an invalid refund and leaves both v0 refunds intact', async () => {
+    const url = 'https://v0-refunds-dm4.test';
+    await seedRefunds(url, [pending]);
+    const invalid = { ...pendingRefund('refund-invalid'), status: 'queued' as PosRefund['status'] };
+    const raw = await rawRefunds(url);
+    try {
+      const document = { ...invalid, _deleted: false, _attachments: {}, _meta: { lwt: now() }, _rev: createRevision('test') };
+      expect((await raw.bulkWrite([{ document }], 'test')).error).toEqual([]);
+    } finally { await raw.close(); }
+    await expect(openOrderStore(url)).rejects.toMatchObject({ code: 'DM4' });
+    expect(await olderRefunds(url, [pending.id, invalid.id])).toStrictEqual([invalid, pending]);
+  });
 });
 
 it('a parked draft written at 3.2.x resumes at 3.3.0', async () => {

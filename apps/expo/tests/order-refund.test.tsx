@@ -10,7 +10,7 @@ import {
   formatMoney, type OrderRefundEnvelope, type ServerCapabilities, type StoreOrder, type StoreOrderLine, type StoreOrderRefund, type SyncContext,
 } from '@tallyui/core';
 import {
-  createOrderBuilder, finalizeOrder, posRefundCollection, refundNeedsAdminLine, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
+  addPosRefundCollection, createOrderBuilder, finalizeOrder, refundNeedsAdminLine, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useRegister } from '../lib/register-context';
@@ -109,8 +109,8 @@ beforeEach(async () => {
   sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't', capabilities: REFUND_ON };
   vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(), commandTransport: () => ({ send }) });
   send.mockReset();
-  db = await createRxDatabase({ name: `refunds${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
-  ({ pos_refunds: refunds } = await db.addCollections({ pos_refunds: posRefundCollection() }));
+  db = await createRxDatabase({ name: `refunds${randomToken(8)}`, multiInstance: false, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+  refunds = await addPosRefundCollection(db);
 });
 afterEach(async () => { cleanup(); await db.remove(); vi.clearAllMocks(); });
 

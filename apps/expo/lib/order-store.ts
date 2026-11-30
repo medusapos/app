@@ -6,7 +6,7 @@ import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { RxDBLocalDocumentsPlugin } from 'rxdb/plugins/local-documents';
 import { withStorageWatchdog } from '@tallyui/database';
 import {
-  addPosOrderCollection, addPrinterProfileCollection, addRegisterSessionCollection, cashMovementSchema, closureSchema, ensureRegister, orderDraftSchema, posOrderCollection, posOrderSchema, posRefundCollection, registerCommandCollection,
+  addPosOrderCollection, addPosRefundCollection, addPrinterProfileCollection, addRegisterSessionCollection, cashMovementSchema, closureSchema, ensureRegister, orderDraftSchema, posOrderCollection, posOrderSchema, registerCommandCollection,
   type CashMovementCollection, type ClosureCollection, type PosOrder, type PosRefundCollection, type RegisterCommandCollection, type RegisterSessionCollection,
 } from '@tallyui/pos';
 import { legacyDexieName, productCacheName, productCacheStorage } from './product-cache';
@@ -210,9 +210,9 @@ export async function openOrderStore(baseUrl: string): Promise<OrderStore> {
         const { closures } = await db.addCollections({
           cash_movements: { schema: cashMovementSchema }, closures: { schema: closureSchema },
           register_commands: registerCommandCollection(), drafts: { schema: orderDraftSchema },
-          // This till's refunds (ADR 0026), device-local: refund state never goes into the replicated pos_orders.
-          pos_refunds: posRefundCollection(),
         });
+        // This till's refunds (ADR 0026), device-local: refund state never goes into the replicated pos_orders.
+        await addPosRefundCollection(db as unknown as RxDatabase);
         const register_sessions = await addRegisterSessionCollection(db as unknown as RxDatabase);
         // Device-local printers (TallyUI `printer_profiles`), never replicated. A failure here never fails the open:
         // Settings then shows the built-in printer alone.
