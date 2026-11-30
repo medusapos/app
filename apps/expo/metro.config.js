@@ -2,6 +2,7 @@ const { getDefaultConfig } = require('expo/metro-config');
 const { withUniwindConfig } = require('uniwind/metro');
 const fs = require('fs');
 const path = require('path');
+const { nativeEmptyModule } = require('./metro-native-empty');
 
 const projectRoot = __dirname;
 const monorepoRoot = path.resolve(projectRoot, '../..');
@@ -36,6 +37,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     const source = pkgJson.exports?.[`./${subpath}`]?.source;
     if (source) return { type: 'sourceFile', filePath: path.join(packageDir, source) };
   }
+  // See metro-native-empty.js for the native-only exception.
+  const empty = nativeEmptyModule(moduleName, platform);
+  if (empty) return empty;
   const resolution = context.resolveRequest(context, moduleName, platform);
   // @tallyui/primitives 3.19.0 still ships rn-primitives' web stub of useRelativePosition
   // (src/hooks/use-relative-position.web.ts returns {}, from when web overlays were positioned
