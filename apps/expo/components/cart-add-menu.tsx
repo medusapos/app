@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Circle, Line, Path } from 'react-native-svg';
 import { formatMoney } from '@tallyui/core';
 import type { useSale } from '@tallyui/pos';
@@ -47,9 +47,12 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
   const coupons = couponsEnabled(sale.capabilities);
   const [listed, setListed] = useState<StoreCoupon[] | null>(null);
   const opening = useRef(0);
+  // Alt+D (web) puts the cursor in the amount; a menu open does not, so a touch tablet keeps its keyboard down.
+  const focusAmount = useRef(false);
   const close = () => { opening.current++; setKind(null); };
-  const openDiscount = () => {
+  const openDiscount = (fromShortcut = false) => {
     const current = ++opening.current;
+    focusAmount.current = fromShortcut;
     setListed(null);
     setKind('discount');
     if (coupons && readCoupons) void readCoupons().catch(() => null).then(result => {
@@ -57,7 +60,31 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
     });
   };
   const title = kind === 'fee' ? 'Add fee' : kind === 'shipping' ? 'Add shipping' : 'Add custom item';
-  useShortcut('discount.open', discountShortcut ? openDiscount : null);
+  useShortcut('discount.open', discountShortcut ? () => openDiscount(true) : null);
+  // Rerun when the coupon list lands, as its tabs may remount the input. Stopgap: TU's DiscountForm has no autofocus
+  // prop yet, so reach its amount input by testID; a short bounded wait covers the sheet mounting and the Dialog's own focus.
+  useEffect(() => {
+    if (kind !== 'discount' || !focusAmount.current || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const input = document.querySelector<HTMLElement>('[data-testid="cart-add-discount-sheet"] [data-testid="discount-amount-input"]');
+      input?.focus();
+      if (input || ++tries >= 10) clearInterval(timer);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [kind, listed]);
+  // Stopgap until TallyUI's Dialog closes on an Escape typed in its fields: a window capture listener, as useEscapeBack.
+  useEffect(() => {
+    if (kind === null || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !(target instanceof HTMLElement)) return;
+      if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) && !target.isContentEditable) return;
+      if (target.closest('[data-testid="cart-add-discount-sheet"], [data-testid="cart-add-dialog"]')) close();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [kind]);
   return <>
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -84,7 +111,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           <View className="text-foreground"><BoxIcon size={16} /></View><Text>Add Miscellaneous Product</Text></DropdownMenuItem>}
         {chargesOffered && <DropdownMenuItem className="gap-2" onPress={() => setKind('fee')}>
           <View className="text-foreground"><ReceiptIcon size={16} /></View><Text>Add Fee</Text></DropdownMenuItem>}
-        <DropdownMenuItem className="gap-2" onPress={openDiscount}>
+        <DropdownMenuItem className="gap-2" onPress={() => openDiscount()}>
           <View className="text-foreground"><TagIcon size={16} /></View><Text>Add Discount</Text></DropdownMenuItem>
         {/* Greyed when the till does not offer coupons: the rule that hides the inline coupon field. */}
         <DropdownMenuItem testID="cart-add-coupon" disabled={!coupons} className={coupons ? 'gap-2' : 'gap-2 opacity-50'}
