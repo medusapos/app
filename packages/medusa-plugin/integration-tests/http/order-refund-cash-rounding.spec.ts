@@ -300,5 +300,34 @@ medusaIntegrationTestRunner({
       expect(oldPage.data.orders[0].refunds).toHaveLength(1)
       expect(oldPage.data.orders[0].refunds[0]).not.toHaveProperty('cashRoundingMinor')
     })
+
+    it('CR17: tally-refunds list prints the cash rounding of a parked v2 refund', async () => {
+      const built = '../../.medusa/server/src'
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      const { listParkedRefunds } = require(`${built}/workflows/tally-order-refund/admin`) as typeof import('../../src/workflows/tally-order-refund/admin')
+      const refundsScript = require(`${built}/scripts/tally-refunds`).default as typeof import('../../src/scripts/tally-refunds').default
+      const till = await sell(124, 2, 2)
+      const submission = refund(till, 2, 250, 2)
+      const money = jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+      const logger = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
+      try {
+        const response = await api.post('/tally/v1/commands', { commands: [submission] }, { headers, validateStatus: () => true })
+        expect(response.status).toBe(409)
+        expect(response.data).toMatchObject({ code: 'needs_admin', id: submission.id, reason: 'money_unconfirmed' })
+
+        const { parked } = await listParkedRefunds(container)
+        expect(parked).toHaveLength(1)
+        expect(parked[0].command_id).toBe(submission.id)
+        expect(Number(parked[0].cash_rounding_minor)).toBe(2)
+        expect(Number(parked[0].total_minor)).toBe(248)
+
+        logger.mockClear()
+        await refundsScript({ container, args: ['list'] } as never)
+        expect(logger).toHaveBeenCalledWith(expect.stringContaining('2.48 eur, cash rounding 0.02 eur, step refund, reason money_unconfirmed'))
+      } finally {
+        logger.mockRestore()
+        money.mockRestore()
+      }
+    })
   },
 })
