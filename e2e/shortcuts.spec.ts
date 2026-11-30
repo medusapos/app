@@ -90,6 +90,21 @@ test.describe('at 1280 × 800', () => {
     await search(page).blur();
     await page.keyboard.press('Alt+KeyD');
     await expect(page.getByTestId('cart-add-discount-sheet')).toBeVisible();
+    // Alt+D puts the cursor in the amount, so the cashier types at once.
+    const amount = page.getByTestId('discount-amount-input');
+    await expect(amount).toBeFocused();
+    await page.keyboard.type('5');
+    await expect(amount).toHaveValue('5');
+    // The ✕, not Escape: TallyUI's sheet does not close on an Escape typed inside its amount input (either open path).
+    await page.getByTestId('cart-add-discount-sheet-close').click();
+    await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
+    // The + menu's Add Discount leaves focus alone, so a touch tablet keeps its keyboard down.
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
+    await expect(page.getByTestId('cart-add-discount-sheet')).toBeVisible();
+    await expect(amount).toBeVisible();
+    await page.waitForTimeout(600); // past the Alt+D path's 500 ms focus wait, so "not focused" means something
+    await expect(amount).not.toBeFocused();
   });
 
   test('with one product added, Alt+P opens the tender; not under the Void confirm', async ({ page }) => {

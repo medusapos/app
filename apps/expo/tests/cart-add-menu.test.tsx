@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
 import { cartLine } from './tender-pane';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
 import { fetchStoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
+import { runShortcut } from '../lib/shortcuts';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
@@ -202,6 +204,21 @@ it('Add Discount opens v2\'s left sheet: its title and ✕, the value field then
   expect(sheet.queryByText('Coupon')).toBeNull();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
   expect(discountSheet()).toBeNull();
+});
+// v2's Alt+D lands in the discount entry. The + menu's open leaves focus alone, so a touch tablet keeps its keyboard down.
+it('discount.open (Alt+D) focuses the sheet\'s amount input on the web; the menu\'s Add Discount does not', async () => {
+  expect(Platform.OS).toBe('web');
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  const amount = () => within(discountSheet()!).getByTestId('discount-amount-input');
+  await act(async () => { expect(runShortcut('discount.open')).toBe(true); });
+  await waitFor(() => expect(document.activeElement).toBe(amount()));
+  fireEvent.click(within(discountSheet()!).getByRole('button', { name: 'Close' }));
+  expect(discountSheet()).toBeNull();
+  openMenu('Add Discount');
+  // Past the shortcut path's bounded 500 ms wait, so "not focused" means something.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+  expect(document.activeElement).not.toBe(amount());
 });
 it('applies a 10% order discount and closes the sheet', async () => {
   await start();
