@@ -77,6 +77,12 @@ describe('placeRounding', () => {
       .toEqual({ ok: true, refunds: [card250], byMethod: { card: 250 } })
   })
 
+  it('in the fallback, a rounding its own leg can take still goes on that leg', () => {
+    const roundings = [{ paymentId: 'cash1', minor: -2 }, { paymentId: 'cash2', minor: -2 }]
+    expect(placeRounding({ orderId: 'o', refunds: [cash(2), card, cash(1, 'cash2')], roundings, roundingMinor: -4 }))
+      .toEqual({ ok: true, refunds: [{ ...card, totalMinor: 498 }, cash(1, 'cash2')], byMethod: { card: 498, cash: 1 } })
+  })
+
   it('places each stored rounding on its own tender', () => {
     const roundings = [{ paymentId: 'cash1', minor: 2 }, { paymentId: 'cash2', minor: -1 }]
     expect(placeRounding({ orderId: 'o', refunds: [cash(248), cash(101, 'cash2')], roundings, roundingMinor: 1 }))
