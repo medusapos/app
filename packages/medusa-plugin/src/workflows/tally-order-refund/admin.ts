@@ -82,7 +82,7 @@ export async function listParkedRefunds(container: MedusaContainer) {
     .leftJoin('tally_command as c', 'c.id', 'r.command_id').leftJoin('tally_register_session as s', 's.id', 'r.session_id')
     .where('r.status', 'needs_admin').orderBy('r.created_at', 'asc')
     .select('r.id', 'r.command_id', 'r.order_id', 'o.display_id', 'r.session_id', 's.status as session_status',
-      'r.total_minor', 'o.currency_code', 'r.updated_at', knex.raw(`
+      'r.total_minor', 'r.cash_rounding_minor', 'o.currency_code', 'r.updated_at', knex.raw(`
         exists(select 1 from tally_register_closure where session_id = s.id) as closure_filed,
         c.needs_admin_reason->>'step' as step, c.needs_admin_reason->>'reason' as reason`))
   const { rows: moved } = await knex.raw(`select m.entry->>'refundId' as id, m.entry->>'commandId' as command_id,
