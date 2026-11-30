@@ -106,6 +106,14 @@ describe('validateBatch', () => {
     } }] } })
   })
 
+  it('rejects unsupported order.refund version 3', async () => {
+    const outcome = await processBatch(container, [{ ...command, type: 'order.refund', version: 3 } as never], {})
+    expect(outcome).toEqual({ status: 200, body: { results: [{ id: command.id, status: 'rejected', error: {
+      code: 'unsupported_version', message: 'order.refund version 3 is not supported; this server supports 1, 2',
+      data: { orderRefund: 2 },
+    } }] } })
+  })
+
   it('a malformed v3 is rejected with the v1/v2 shape message and never throws', async () => {
     const payload = { clientOrderId: 'order_1', createdAt: command.createdAt, currency: 'EUR', pricesIncludeTax: true,
       lines: 'abc', payments: [], subtotalMinor: 0, taxMinor: 0, totalMinor: 0 }

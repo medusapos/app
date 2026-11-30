@@ -8,7 +8,8 @@ export const LINE_TAX = { none: false, classes: false }
 // Version 3 adds approval to the closure (ADR 0023); the other commands are unchanged at 3.
 export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3]
 // The order.refund versions this plugin accepts (TallyUI ADR-080, ADR 0026).
-export const SUPPORTED_ORDER_REFUND_VERSIONS: readonly number[] = [1]
+// Version 2 adds cashRoundingMinor (TallyUI#1530, ADR 0026 decision 9).
+export const SUPPORTED_ORDER_REFUND_VERSIONS: readonly number[] = [1, 2]
 // ADR 0023: the default when the option is unset.
 export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // The version of the contract between this plugin and the MedusaPOS app, advertised on /info as `pluginContract`.
@@ -24,7 +25,7 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 7 adds soldTotalMinor, soldTaxMinor and returnedQuantity on each GET /tally/v1/orders line (medusapos/app#636)
 // Contract 8 adds GET /tally/v1/promotions, the till's usable coupon codes (item 44 step 2)
 // Contract 9 adds openingFloatMinor on each GET /tally/v1/registers/{id}/closures row (DEMO 13b)
-// Contract 10 adds cashRoundingMinor on each GET /tally/v1/orders order and on order.refund (AUDIT 11)
+// Contract 10 adds cashRoundingMinor on each GET /tally/v1/orders order and on order.refund v2 (AUDIT 11)
 // `pluginVersion` (row 36) is informational and needs no bump.
 export const PLUGIN_CONTRACT = 10
 

@@ -198,7 +198,7 @@ Anyone else is refused `forbidden`, and the app shows TallyUI's own text for tha
 
 ### 9. A cash-rounded sale's rounding goes back on the emptying refund (AUDIT 11, front desk 2026-11-30, D2/D3)
 A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exact total in Medusa. Its refunds follow rule B:
-- **The field.** `order.refund` carries an optional signed `cashRoundingMinor`, a plugin extension proposed upstream as TallyUI#1530 (T3; the result-side note is #1531, T4). `totalMinor` is then the exact money plus the rounding.
+- **The field.** `order.refund` version 2 is version 1 plus an optional signed `cashRoundingMinor` (TallyUI#1530, T3; the result-side note is #1531, T4). `totalMinor` is then the exact money plus the rounding. The plugin advertises order.refund `[1, 2]`. A version 1 envelope carrying the field is refused `invalid_payload` as an unknown field (front desk, 30 Nov). A v2 till sends the field on every emptying refund of a rounded sale, whatever the destination.
 - **Checks**, under the order lock and before pricing:
   - it equals the sum of the stored entries;
   - it goes only on the refund that takes every line's remaining quantity;
@@ -207,7 +207,12 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
   Failures are `amount_mismatch` with `{ expectedRoundingMinor, requestedRoundingMinor }`, or `order_state` `cash_rounding_refunded`.
 - **Money.** The exact part is priced and capped as in decision 5, and Medusa refunds only that. `tally_refund.total_minor` stays the exact money, and `cash_rounding_minor` records the rounding.
 - **Split.** The rounding is placed on the stored cash leg, else the last cash entry, else a new `<orderId>:cash` entry. `by_method`, `refunds` and the result's `totalMinor` include it, so the session's cash figures move by the cash actually handed back. With `original_method` and a negative rounding, the split can cap the exact money at the cash leg first, leaving two cash entries; the cash total is the same.
-- **Old tills.** A refund without the field is an exact refund (D3).
+  - **When no cash entry can take a negative rounding** (front desk, 30 Nov), the plugin does not refuse. A v2 till cannot see the split, so a refusal would strand the refund. Examples: no cash entry after an earlier cash refund used up the leg, or a cash entry smaller than the rounding.
+    - Instead, the negative rounding comes off the last split entry that can take it whole, whatever its method.
+    - The customer gets back exactly what they paid over the order's refunds, and Medusa still refunds the exact money.
+    - That entry, a card for example, then records |rounding| less than Medusa's refund on it.
+    - Placements that work the first way are kept unchanged. `order_state` `cash_rounding_unpayable` stays only when no entry can take it.
+- **Old tills.** A refund without the field, which is every version 1 refund, is an exact refund (D3).
 - **Reading it.** `GET /tally/v1/orders` carries `cashRoundingMinor` per order, and `PLUGIN_CONTRACT` goes from 9 to 10.
 
 ## Consequences
