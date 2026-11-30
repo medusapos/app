@@ -1,22 +1,32 @@
 import { useState, type JSX } from 'react';
 import { View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Input, Label, Text, XIcon } from '@tallyui/components';
-import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
+import { CustomerServiceError } from '@tallyui/core';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
+import { retryableReceiptEmailError } from '../lib/receipt-email-queue';
 
 /** Full-width “Receipt sent to …” confirmation for the paid footer's `notice` row. */
 export function EmailReceiptSent({ email }: { email: string }) {
-  return <Text accessibilityRole="alert" className="w-full">{`Receipt sent to ${email}.`}</Text>;
+  return <Text testID="receipt-email-sent" accessibilityRole="alert" className="w-full">{`Receipt sent to ${email}.`}</Text>;
+}
+
+export function EmailReceiptQueued({ email }: { email: string }) {
+  return <Text testID="receipt-email-queued" accessibilityRole="alert" className="w-full">{`Receipt to ${email} is queued and sent when the till is online.`}</Text>;
+}
+
+export function EmailReceiptFailed({ email, reason }: { email: string; reason: string }) {
+  return <Text testID="receipt-email-failed" accessibilityRole="alert" className="w-full text-destructive">{`Couldn't send the receipt to ${email}: ${reason}`}</Text>;
 }
 
 /** Opens the paid screen's Email Receipt dialog. A successful send reports the address through `onSentChange`;
  * the caller shows it with `EmailReceiptSent`. */
-export function EmailReceipt({ orderId, online, defaultEmail, send, onUnauthorized, onSentChange }: {
+export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUnauthorized, onSentChange }: {
   orderId: string | undefined;
   online: boolean;
   defaultEmail?: string;
-  onSentChange: (email: string | null) => void;
+  onSentChange: (sent: { email: string; queued: boolean } | null) => void;
   send: (orderId: string, email: string) => Promise<void>;
+  queue: (email: string, attempted: boolean) => void;
   onUnauthorized: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -35,15 +45,28 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, onUnauthoriz
   }
   async function submit() {
     const email = text.trim();
-    if (!email || sending || !online || orderId === undefined) return;
+    if (!email || sending) return;
+    if (!online || orderId === undefined) {
+      queue(email, false);
+      onSentChange({ email, queued: true });
+      setOpen(false);
+      return;
+    }
     setSending(true);
     setMessage(null);
     try {
       await send(orderId, email);
-      onSentChange(email);
+      onSentChange({ email, queued: false });
       setOpen(false);
     } catch (error) {
-      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      const kind = retryableReceiptEmailError(error);
+      if (kind === 'retry') {
+        queue(email, true);
+        onSentChange({ email, queued: true });
+        setOpen(false);
+        return;
+      }
+      if (kind === 'unauthorized') onUnauthorized();
       setMessage(error instanceof CustomerServiceError ? error.message : RECEIPT_EMAIL_FAILED);
     } finally {
       setSending(false);
@@ -66,13 +89,13 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, onUnauthoriz
           <Input><Input.Field testID="receipt-email-field" value={text} onChangeText={setText} autoFocus
             accessibilityLabel="Email Address" accessibilityLabelledBy="receipt-email-label" keyboardType="email-address"
             autoCapitalize="none" autoComplete="email" onSubmitEditing={() => { void submit(); }} /></Input>
-          {!online ? <Text className="text-muted-foreground">Connect to the store to email this receipt.</Text>
-            : orderId === undefined ? <Text className="text-muted-foreground">You can email the receipt once this sale reaches the store.</Text> : null}
+          {!online ? <Text className="text-muted-foreground">The till is offline. The receipt is emailed when it is back online.</Text>
+            : orderId === undefined ? <Text className="text-muted-foreground">The receipt is emailed once this sale reaches the store.</Text> : null}
           {message !== null ? <Text className="text-destructive" accessibilityRole="alert">{message}</Text> : null}
         </View>
         <DialogFooter>
           <Button variant="outline" testID="receipt-email-cancel" disabled={sending} onPress={close}><Text>Cancel</Text></Button>
-          <Button testID="receipt-email-send" disabled={!text.trim() || sending || !online || orderId === undefined}
+          <Button testID="receipt-email-send" disabled={!text.trim() || sending}
             onPress={() => { void submit(); }}><Text>{sending ? 'Sending…' : 'Send'}</Text></Button>
         </DialogFooter>
       </DialogContent>
