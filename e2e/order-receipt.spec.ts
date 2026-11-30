@@ -63,9 +63,10 @@ test('a Standard reprint downloads its receipt as a PDF', async ({ page }) => {
   const reference = (await receipt.getByTestId('receipt-order').innerText()).replace(/^Order /, '').trim();
   const { picture, fileName } = await downloadedPdf(page);
   expect(fileName).toBe(`receipt-${reference.replace(/[^A-Za-z0-9_-]/g, '-')}.pdf`);
-  // The receipt's own card column, not the sheet-wide wrapper: drawn at scale 2, half the picture is the column's width.
+  // The receipt's own card column (max-w-md, 448 px), not the sheet-wide wrapper around it (about 511 px): drawn at
+  // scale 2, half the picture is the column's width, within a pixel's rounding.
   const column = (await receipt.getByTestId('receipt-order').locator('..').boundingBox())!;
-  expect(picture.width / 2).toBeLessThanOrEqual(column.width * 1.3);
+  expect(Math.abs(picture.width / 2 - column.width)).toBeLessThanOrEqual(2);
   await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
   await receipt.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(sheet.getByTestId('order-detail')).toBeVisible();
@@ -77,10 +78,12 @@ test('a thermal 80mm reprint downloads its page as a PDF', async ({ page }) => {
   await page.getByTestId('receipt-template-option-thermal-80mm').click();
   await expect(receipt.getByTestId('receipt-thermal-frame')).toBeVisible();
   const { bytes } = await downloadedPdf(page);
-  // The thermal page's own column: the page is narrower than it is tall.
+  // The thermal page's own width (about 600 here), which the 80mm template's CSS fixes; the Standard card column's
+  // picture is 896 wide. Not width against height: a one-item page is nearly square, and its height follows the fonts.
   const media = /\/MediaBox \[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(bytes.toString('latin1'));
   expect(media).not.toBeNull();
-  const [x0, y0, x1, y1] = media!.slice(1).map(Number);
-  expect(x1 - x0).toBeLessThan(y1 - y0);
+  const [x0, , x1] = media!.slice(1).map(Number);
+  expect(x1 - x0).toBeGreaterThan(400);
+  expect(x1 - x0).toBeLessThan(750);
   await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
 });
