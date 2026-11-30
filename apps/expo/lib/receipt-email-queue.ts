@@ -4,6 +4,7 @@ import { RECEIPT_EMAIL_FAILED } from './receipt-email';
 import type { SessionStorage } from './session';
 
 export type QueuedReceiptEmail = {
+  // saleId is the outbox PosOrder.id of the paid sale.
   saleId: string; email: string; queuedAt: number; attempts: number; nextAttemptAt: number;
   status: 'pending' | 'failed'; lastError?: string;
 };

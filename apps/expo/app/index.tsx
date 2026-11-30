@@ -595,7 +595,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
-  const saleId = sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined;
+  // orders.findOne resolves the outbox PosOrder.id; the builder's sale.stage.order.id is a different id.
+  const saleId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.id : undefined;
   const currentSaleId = useRef(saleId);
   currentSaleId.current = saleId;
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
