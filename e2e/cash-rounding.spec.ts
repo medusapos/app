@@ -205,12 +205,37 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     const modal = page.getByTestId('refund-modal');
     await expect(modal).toBeVisible();
     const steppers = modal.locator('[data-testid^="refund-qty-"]');
+    const formTotalText = modal.getByTestId('refund-total');
+    const cashStep = modal.getByTestId('refund-cash-step');
+    // 2a. One unit of a line whose cash total is off the €0.05 step shows the cash-step notice (#769), then goes back to 0.
+    const totalsSeen: string[] = [];
+    let offStep: { lineId: string; total: string; notice: string } | undefined;
+    for (let index = 0; index < await steppers.count() && !offStep; index++) {
+      const stepper = steppers.nth(index);
+      const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
+      await stepper.getByText('+', { exact: true }).click();
+      await expect(formTotalText).not.toHaveText(eur(0));
+      const total = (await formTotalText.textContent()) ?? '';
+      totalsSeen.push(`${lineId} ${total}`);
+      if (minorOf(total) % 5 !== 0) {
+        await expect(cashStep).toBeVisible();
+        await expect(cashStep).toContainText('The smallest cash step is €0.05.');
+        offStep = { lineId, total, notice: (await cashStep.textContent()) ?? '' };
+      } else await expect(cashStep).toHaveCount(0);
+      await stepper.getByText('−', { exact: true }).click();
+      await expect(formTotalText).toHaveText(eur(0));
+    }
+    expect(offStep, `no single line gives a refund total off the €0.05 step; totals seen: ${totalsSeen.join(', ')}`).toBeDefined();
+    console.log(`refund cash step: line ${offStep!.lineId}, form total ${offStep!.total}, notice "${offStep!.notice}"`);
+    await expect(cashStep).toHaveCount(0);
     for (let index = 0; index < await steppers.count(); index++) {
       const stepper = steppers.nth(index);
       const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
       const remaining = Number(await modal.getByTestId(`refund-remaining-${lineId}`).textContent());
       for (let press = 0; press < remaining; press++) await stepper.getByText('+', { exact: true }).click();
     }
+    // The emptying total is the rounded sale, a multiple of €0.05: no notice.
+    await expect(cashStep).toHaveCount(0);
     const row = modal.getByTestId('refund-rounding');
     // No Rounding row means the form's share is 0, read here as no remainder.
     const rowText = await row.count() ? await row.textContent() : null;

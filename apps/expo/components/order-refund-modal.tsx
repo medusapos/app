@@ -4,9 +4,12 @@ import type { OrderRefundEnvelope, StoreOrder } from '@tallyui/core';
 import {
   getDeviceId, mintUuid, RefundAnswerPendingError, submitOrderRefund, type PosOrder, type PosRefundCollection,
 } from '@tallyui/pos';
+import { refundCashIncrementMinor } from '../lib/cash-rounding';
 import { REFUND_REASON_MAX, refundRequest, type RefundFormInput } from '../lib/refund';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
+import { useSession } from '../lib/session-context';
+import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { outcomeMessage, REFUND_IN_PROGRESS } from './order-refund-dialog';
 
@@ -27,6 +30,11 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onClos
 }): JSX.Element {
   const { register, boundRegisterId, commandTransport } = useRegister();
   const online = useNetworkOnline();
+  const { session } = useSession();
+  const [held] = useState(() => ({
+    settings: session ? loadCachedSettings(defaultStorage(), session.baseUrl) : null,
+    pricing: session ? loadCachedPricing(defaultStorage(), session.baseUrl) : null,
+  }));
   const [message, setMessage] = useState('');
   const inFlight = useRef(false);
   const sessionId = register.session?.status === 'open' ? register.session.id : null;
@@ -65,6 +73,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onClos
     lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
     refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
     refundVersion={input.refundVersion} cashRoundingMinor={input.remainderShareMinor + input.saleRoundingMinor}
+    cashIncrementMinor={refundCashIncrementMinor(session?.capabilities, held.settings, held.pricing, order.currency)}
     currency={order.currency} orderReference={order.reference}
     online={online} error={error} onConfirm={confirm} />;
 }
