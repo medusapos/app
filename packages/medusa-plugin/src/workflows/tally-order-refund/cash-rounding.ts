@@ -37,7 +37,7 @@ export function refundRoundingRefusal(input: { requestedMinor: number; storedMin
   return null
 }
 
-/** Front desk, 30 Nov: a v2 till cannot see the split. Keep payable placements; otherwise take a negative rounding from the last entry that can cover it. */
+/** Front desk, 30 Nov: a v2 till cannot see the split. Prefer a single payable entry; otherwise spread a negative rounding from the end. */
 export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; roundings: CashRounding[]; roundingMinor: number }):
   { ok: true; refunds: SplitEntry[]; byMethod: Record<string, number> } | { ok: false; error: RefundRefusal } {
   let refunds = input.refunds.map(entry => ({ ...entry }))
@@ -54,7 +54,16 @@ export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; r
       if (target) target.totalMinor += minor
       else if (minor > 0 || (fallback && minor === 0)) refunds.push({ paymentId: `${input.orderId}:cash`, method: 'cash', totalMinor: minor })
       else if (minor < 0 && !fallback) continue placement
-      else if (minor < 0) return { ok: false, error }
+      else if (minor < 0) {
+        let remaining = -minor
+        for (let index = refunds.length - 1; index >= 0 && remaining > 0; index--) {
+          const entry = refunds[index]
+          const take = Math.min(entry.totalMinor, remaining)
+          entry.totalMinor -= take
+          remaining -= take
+        }
+        if (remaining > 0) return { ok: false, error }
+      }
     }
     if (refunds.some(entry => entry.totalMinor < 0)) {
       if (!fallback) continue
