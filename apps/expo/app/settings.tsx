@@ -39,6 +39,7 @@ import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-ch
 import { averageKeyMs, stripScanAffixes } from '../lib/use-wedge-scan';
 import { playScanBeep } from '../lib/scan-beep';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
+import { cashRoundingFor } from '../lib/cash-rounding';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { fetchPaymentProviders, type PaymentProvider } from '../lib/payment-providers';
 import { CARD_READERS_PLUGIN_CONTRACT, readPluginContractVersion } from '../lib/plugin-contract';
@@ -160,6 +161,10 @@ function AdminLink({ session, label, page, testID }: { session: Session; label: 
 function StoreSection({ session }: { session: Session }) {
   const [held] = useState(() => ({ settings: loadCachedSettings(defaultStorage(), session.baseUrl), pricing: loadCachedPricing(defaultStorage(), session.baseUrl) }));
   const [format] = useState(() => currencyFormat(held.pricing?.currency));
+  const region = held.settings?.regions?.find((entry) => entry.id === held.pricing?.pricingContext?.region_id);
+  const cashRounding = !region || !held.pricing ? UNKNOWN
+    : session.capabilities?.cashRounding === true && cashRoundingFor(region.cashRoundingIncrement, held.pricing.currency)
+      ? `Nearest ${region.cashRoundingIncrement}` : 'Off';
   // In the wide card's value column a two-line value reads from the left, as v2's do; a phone's keeps it at the right edge.
   const flat = useContext(SettingsFlatContext);
   return <>
@@ -199,6 +204,9 @@ function StoreSection({ session }: { session: Session }) {
     <SettingsRow label="Number of decimals" divider action={
       <Text testID="settings-currency-decimals" className="max-w-40 text-right text-sm text-foreground">{format ? String(format.decimals) : UNKNOWN}</Text>
     } />
+    <SettingsRow label="Cash rounding" divider action={
+      <Text testID="settings-currency-cash-rounding" className="max-w-40 text-right text-sm text-foreground">{cashRounding}</Text>
+    } aside={<AdminLink session={session} label="Cash rounding" page="regions" testID="settings-currency-cash-rounding-admin" />} />
     <SettingsRow label="Example" divider action={
       <Text testID="settings-currency-example" className="max-w-40 text-right text-sm text-foreground">{format ? format.example : UNKNOWN}</Text>
     } />

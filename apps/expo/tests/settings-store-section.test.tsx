@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currencySymbol, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
-import { saveSession } from '../lib/session';
+import { loadSession, saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, saveCachedPricing, type StoreSettings } from '../lib/store-settings';
 import SettingsScreen from '../app/settings';
@@ -210,9 +210,27 @@ describe('SettingsScreen Store section', () => {
     expect(screen.getByTestId('settings-currency-decimal').textContent).toBe('None');
   });
 
+  it.each([
+    ['reg_eu', '0.05', true, 'Nearest 0.05'], ['reg_eu', '0.05', undefined, 'Off'],
+    ['reg_eu', undefined, true, 'Off'], ['reg_eu', '0.07', true, 'Off'], ['reg_dk', '0.05', true, '—'],
+  ] as const)('shows cash rounding for region %s with %s and capability %s', async (id, cashRoundingIncrement, capability, expected) => {
+    saveSession(localStorage, { ...loadSession(localStorage)!, capabilities: { orderCreate: 1, cashRounding: capability } });
+    saveCachedSettings(localStorage, baseUrl, { ...held, regions: [{ id, name: 'Region', cashRoundingIncrement }] });
+    saveCachedPricing(localStorage, baseUrl, pricing);
+    await mountSection('store');
+    expect(screen.getByTestId('settings-currency-cash-rounding').textContent).toBe(expected);
+  });
+
+  it('opens regions in Medusa Admin from Cash rounding', async () => {
+    vi.stubGlobal('open', vi.fn());
+    await mountSection('store');
+    fireEvent.click(screen.getByTestId('settings-currency-cash-rounding-admin'));
+    expect(window.open).toHaveBeenCalledExactlyOnceWith(`${baseUrl}/app/settings/regions`, '_blank', 'noopener,noreferrer');
+  });
+
   it('with nothing cached, every currency-format row shows —', async () => {
     await mountSection('store');
-    for (const id of ['settings-currency-symbol', 'settings-currency-position', 'settings-currency-thousands', 'settings-currency-decimal', 'settings-currency-decimals', 'settings-currency-example']) {
+    for (const id of ['settings-currency-symbol', 'settings-currency-position', 'settings-currency-thousands', 'settings-currency-decimal', 'settings-currency-decimals', 'settings-currency-cash-rounding', 'settings-currency-example']) {
       expect(screen.getByTestId(id).textContent).toBe('—');
     }
   });

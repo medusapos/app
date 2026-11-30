@@ -52,7 +52,8 @@ import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/ti
 import { TenderOrderSummary } from '../components/tender-order-summary';
 import { UserSheet } from '../components/user-sheet';
 import { loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
-import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
+import { tillPaymentMethods } from '../lib/card-payments';
+import { cashRoundingFor } from '../lib/cash-rounding';
 import { sortCartLines, useCartSettings } from '../lib/cart-settings';
 import { changeDueMinor } from '../lib/change-due';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
@@ -136,6 +137,8 @@ export default function ProductsScreen() {
 }
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, pricing, syncContext, onRetry, onBusy, connector }: TillCatalogueLeafProps) {
+  const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
+  const methods = useMemo(() => tillPaymentMethods(cashRoundingFor(increment, pricing.currency)), [increment, pricing.currency]);
   const traits = connector.traits.product;
   const { setSaleHold } = useSession();
   const {
@@ -412,7 +415,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // The phone uses the header ✕ for Back.
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
-    : <Tender sale={sale} methods={TILL_PAYMENT_METHODS} back={!phone} backRequest={backRequest} percentSplit confirmVoid />;
+    : <Tender sale={sale} methods={methods} back={!phone} backRequest={backRequest} percentSplit confirmVoid />;
   // The register control (ADR 0017): the header state brings up the gate (on a phone, the cart view, even with an empty
   // cart), or the user sheet, the way to the panel, while the session is open.
   const [panelOpen, setPanelOpen] = useState(false);

@@ -7,7 +7,7 @@ export type StoreSettings = {
   currency: string;
   location: { id: string; name: string; addressLine?: string; countryCode: string };
   salesChannel?: { id: string; name: string };
-  regions?: { id: string; name: string }[];
+  regions?: { id: string; name: string; cashRoundingIncrement?: string }[];
   // Display only (Settings › Tax); the cart never reads it.
   taxRates?: { name: string; rate?: number; isDefault: boolean }[];
 };
@@ -67,11 +67,14 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   const addressLine = [address.address_1, address.city].filter((part) => typeof part === 'string' && part).join(', ') || undefined;
   const salesChannel = channel.sales_channel;
   let regions: StoreSettings['regions'];
-  // Region names are for display (Settings), so a failed read never blocks the till.
+  // A failed regions read never blocks the till; an unknown region has no cash rounding.
   try {
-    const body = await request('/admin/regions?limit=1000&fields=id,name');
-    if (Array.isArray(body.regions)) regions = body.regions.flatMap((entry) =>
-      isRecord(entry) && typeof entry.id === 'string' && typeof entry.name === 'string' ? [{ id: entry.id, name: entry.name }] : []);
+    const body = await request('/admin/regions?limit=1000&fields=id,name,metadata');
+    if (Array.isArray(body.regions)) regions = body.regions.flatMap((entry) => {
+      if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string') return [];
+      const increment = isRecord(entry.metadata) ? entry.metadata.tally_cash_rounding_increment : undefined;
+      return [{ id: entry.id, name: entry.name, ...(typeof increment === 'string' && { cashRoundingIncrement: increment }) }];
+    });
   } catch {}
   let taxRates: StoreSettings['taxRates'];
   // Tax rate names for the country, likewise display only and never blocking.
@@ -108,7 +111,8 @@ export function loadCachedSettings(storage: SessionStorage | null, baseUrl: stri
     const salesChannel = value.salesChannel;
     const regions = Array.isArray(value.regions) && value.regions.every((entry) =>
       isRecord(entry) && typeof entry.id === 'string' && typeof entry.name === 'string')
-      ? value.regions.map(({ id, name }) => ({ id, name })) : undefined;
+      ? value.regions.map(({ id, name, cashRoundingIncrement }) => ({ id, name,
+        ...(typeof cashRoundingIncrement === 'string' && { cashRoundingIncrement }) })) : undefined;
     const taxRates = Array.isArray(value.taxRates) && value.taxRates.every((entry) =>
       isRecord(entry) && typeof entry.name === 'string' && typeof entry.isDefault === 'boolean'
       && (entry.rate === undefined || Number.isFinite(entry.rate)))

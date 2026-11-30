@@ -113,7 +113,7 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
     expect(screen.queryAllByTestId(/-admin-source$/)).toHaveLength(0);
     const card = within(screen.getByTestId('settings-section-card'));
     expect(card.getAllByRole('link', { name: /in Medusa Admin$/ }).map((link) => link.textContent))
-      .toEqual(['Open', 'Open', 'Open', 'Open']);
+      .toEqual(['Open', 'Open', 'Open', 'Open', 'Open']);
   });
 
   it('a phone shows no source notes and no group dividers', async () => {

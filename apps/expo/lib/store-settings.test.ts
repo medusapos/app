@@ -69,7 +69,7 @@ describe('fetchStoreSettings', () => {
     expect(fetchImpl.mock.calls).toEqual([
       '/admin/stores?fields=id,name,default_sales_channel_id,supported_currencies.currency_code,supported_currencies.is_default',
       '/admin/sales-channels/sc_1?fields=id,name,stock_locations.id,stock_locations.name,stock_locations.address.*',
-      '/admin/regions?limit=1000&fields=id,name',
+      '/admin/regions?limit=1000&fields=id,name,metadata',
       '/admin/tax-regions?country_code=dk&limit=1000&fields=id,country_code,province_code,*tax_rates',
     ].map((path) => [`${session.baseUrl}${path}`, { headers: { Authorization: 'Bearer jwt' } }]));
   });
@@ -160,6 +160,24 @@ describe('fetchStoreSettings', () => {
 });
 
 describe('settings cache', () => {
+  it('reads and caches only string region increments', async () => {
+    const bodies = resources();
+    bodies[2] = { regions: [
+      { id: 'reg_de', name: 'Germany', metadata: { tally_cash_rounding_increment: '0.05' } },
+      { id: 'reg_eu', name: 'Europe', metadata: { tally_cash_rounding_increment: 0.05 } },
+    ] };
+    const result = await fetchStoreSettings(session, fetcher(bodies));
+    expect(result.regions).toStrictEqual([{ id: 'reg_de', name: 'Germany', cashRoundingIncrement: '0.05' }, { id: 'reg_eu', name: 'Europe' }]);
+    const storage = memoryStorage();
+    saveCachedSettings(storage, session.baseUrl, result);
+    expect(loadCachedSettings(storage, session.baseUrl)?.regions).toStrictEqual(result.regions);
+  });
+  it('drops a malformed cached increment but keeps the region', () => {
+    const storage = memoryStorage();
+    storage.setItem(`medusapos.settings.${session.baseUrl}`, JSON.stringify({ ...settings,
+      regions: [{ id: 'reg_de', name: 'Germany', cashRoundingIncrement: 5 }] }));
+    expect(loadCachedSettings(storage, session.baseUrl)?.regions).toStrictEqual([{ id: 'reg_de', name: 'Germany' }]);
+  });
   it('loads an older entry without the sales channel and region names', () => {
     const storage = memoryStorage();
     const { salesChannel: _, regions: __, ...older } = settings;

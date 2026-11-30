@@ -85,6 +85,31 @@ describe('login', () => {
       .mockRejectedValueOnce(new TypeError('offline'));
     await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...signedIn, name: 'Alex' });
   });
+  it.each([
+    ['{"cashRounding":true}', { orderCreate: 1, cashRounding: true }],
+    ['{"cashRounding":"yes"}', { orderCreate: 1 }], ['not json', { orderCreate: 1 }],
+  ] as const)('adds only a boolean true from the info probe: %s', async (body, capabilities) => {
+    const fetchImpl = response({ user: { first_name: 'Alex' } })
+      .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
+      .mockResolvedValueOnce(infoNotFound()).mockResolvedValueOnce(new Response(body));
+    await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...session, name: 'Alex', capabilities });
+  });
+  it('bounds the info body read by the same three seconds as its headers', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = response({ user: { first_name: 'Alex' } })
+        .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
+        .mockResolvedValueOnce(infoNotFound()).mockImplementationOnce(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          return new Response(new ReadableStream());
+        });
+      const result = login(session.baseUrl, session.email, 'secret', fetchImpl);
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual({ ...signedIn, name: 'Alex' });
+    } finally { vi.useRealTimers(); }
+  });
   it('still reads the profile after the info probe times out at three seconds', async () => {
     vi.useFakeTimers();
     try {
@@ -355,13 +380,13 @@ describe('session storage', () => {
   });
   it('a saved session keeps every restorable capability across a reload', () => {
     const storage = memoryStorage();
-    const saved = { ...session, capabilities: { orderCreate: 6, register: 3, coupons: true, multiplePayments: false,
+    const saved = { ...session, capabilities: { orderCreate: 6, register: 3, coupons: true, multiplePayments: false, cashRounding: true,
       lineTax: { none: true, classes: false }, orderRefund: 1, orderReopen: 1, orderUpdate: 1, receiptEmail: 1, pluginContract: 5 } };
     saveSession(storage, saved);
     expect(loadSession(storage)).toEqual(saved);
   });
   it.each([
-    { coupons: 'true' }, { coupons: 1 }, { multiplePayments: null },
+    { coupons: 'true' }, { coupons: 1 }, { multiplePayments: null }, { cashRounding: 'true' },
     { orderRefund: 0 }, { orderRefund: 1.5 }, { orderRefund: '1' }, { pluginContract: Number.MAX_SAFE_INTEGER + 1 },
     { lineTax: { none: true } }, { lineTax: { none: 'yes', classes: false } }, { lineTax: [true, false] }, { lineTax: null },
   ])('a malformed capability is dropped (%j)', (malformed) => {
