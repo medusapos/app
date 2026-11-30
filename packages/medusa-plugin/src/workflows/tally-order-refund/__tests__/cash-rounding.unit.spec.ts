@@ -56,15 +56,25 @@ describe('placeRounding', () => {
     { refunds: [card, cash(300, 'o:cash')], minor: 2, expected: [card, cash(302, 'o:cash')], byMethod: { card: 500, cash: 302 } },
     { refunds: [card], minor: 2, expected: [card, cash(2, 'o:cash')], byMethod: { card: 500, cash: 2 } },
     { refunds: [cash(2), card], minor: -2, expected: [card], byMethod: { card: 500 } },
+    { refunds: [card], minor: -2, expected: [{ ...card, totalMinor: 498 }], byMethod: { card: 498 } },
+    { refunds: [card, cash(1, 'o:cash')], minor: -2, expected: [{ ...card, totalMinor: 498 }, cash(1, 'o:cash')], byMethod: { card: 498, cash: 1 } },
+    { refunds: [card, cash(4, 'other'), cash(1)], minor: -2, expected: [card, cash(2, 'other'), cash(1)], byMethod: { card: 500, cash: 3 } },
   ])('places $minor on $refunds without changing the input', ({ refunds, minor, expected, byMethod }) => {
     const before = refunds.map(entry => ({ ...entry }))
     expect(place(refunds, minor)).toEqual({ ok: true, refunds: expected, byMethod })
     expect(refunds).toEqual(before)
   })
 
-  it.each([{ refunds: [card], minor: -2 }, { refunds: [cash(2)], minor: -3 }])('refuses unpayable $minor on $refunds', ({ refunds, minor }) => {
+  it.each([{ refunds: [], minor: -2 }, { refunds: [cash(2)], minor: -3 }])('refuses unpayable $minor on $refunds', ({ refunds, minor }) => {
     expect(place(refunds, minor)).toEqual({ ok: false, error: { code: 'order_state',
-      message: "The sale's cash rounding cannot come off this refund's cash.", data: { reason: 'cash_rounding_unpayable' } } })
+      message: "The sale's cash rounding cannot come off this refund.", data: { reason: 'cash_rounding_unpayable' } } })
+  })
+
+  it('keeps the original placement when a later rounding covers the earlier shortfall', () => {
+    const roundings = [{ paymentId: 'cash1', minor: -2 }, { paymentId: 'missing', minor: 1 }]
+    const card250 = { ...card, totalMinor: 250 }
+    expect(placeRounding({ orderId: 'o', refunds: [card250, cash(1)], roundings, roundingMinor: -1 }))
+      .toEqual({ ok: true, refunds: [card250], byMethod: { card: 250 } })
   })
 
   it('places each stored rounding on its own tender', () => {

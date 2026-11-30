@@ -85,11 +85,12 @@ medusaIntegrationTestRunner({
     }
 
     type Till = Awaited<ReturnType<typeof sell>>
-    function refund(till: Till, quantity: number, totalMinor: number, cashRoundingMinor?: number, destination = 'cash') {
+    function refund(till: Till, quantity: number, totalMinor: number, cashRoundingMinor?: number, destination = 'cash',
+      version = cashRoundingMinor === undefined ? 1 : 2) {
       return command('order.refund', { clientRefundId: randomUUID(), orderId: till.orderId, registerId: till.registerId,
         sessionId: till.sessionId, lines: [{ orderLineId: till.lineId, quantity, restock: true }], shippingMinor: 0,
         adjustmentMinor: 0, totalMinor, destination, reason: 'Wrong size', createdAt: openedAt,
-        ...(cashRoundingMinor === undefined ? {} : { cashRoundingMinor }) })
+        ...(cashRoundingMinor === undefined ? {} : { cashRoundingMinor }) }, version)
     }
     async function medusaRefunds(orderId: string) {
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId },
@@ -210,6 +211,37 @@ medusaIntegrationTestRunner({
       expect(await medusaRefunds(till.orderId)).toEqual([])
       const [result] = await applied([refund(till, 2, 250, 2)])
       expect(result.refund).toEqual(cashResult(till, 250))
+    })
+
+    it.each([
+      { name: 'CR11: no cash entry can take the negative rounding', unit: 251, rounding: -2, cardPaid: 255, card: 249, cash: 0 },
+      { name: 'CR12: the cash entry cannot take the whole negative rounding', unit: 251, rounding: -2, cardPaid: 250, card: 248, cash: 1 },
+      { name: 'CR13: a positive rounding adds a cash entry', unit: 249, rounding: 2, cardPaid: 250, card: 249, cash: 2 },
+    ])('$name', async ({ unit, rounding, cardPaid, card, cash }) => {
+      const till = await sell(unit, 2, rounding, cardPaid)
+      const [first] = await applied([refund(till, 1, unit)])
+      expect(first.refund).toEqual(cashResult(till, unit))
+
+      const [last] = await applied([refund(till, 1, unit + rounding, rounding, 'original_method')])
+      const byMethod = cash ? { card, cash } : { card }
+      const refunds = [entry(till.cardId, card)]
+      if (cash) refunds.push(entry(`${till.orderId}:cash`, cash))
+      expect(last.refund).toEqual({ totalMinor: card + cash, byMethod, refunds })
+      expect(first.refund!.totalMinor + last.refund!.totalMinor).toBe(500)
+      expect(await medusaRefunds(till.orderId)).toEqual([unit / 100, unit / 100])
+      expect(await refundRows(till.orderId)).toEqual([
+        { total_minor: unit, cash_rounding_minor: 0, by_method: { cash: unit } },
+        { total_minor: unit, cash_rounding_minor: rounding, by_method: byMethod },
+      ])
+    })
+
+    it('CR14: version 1 refuses cashRoundingMinor before recording or issuing a refund', async () => {
+      const till = await sell(124, 2, 2)
+      const [result] = await post([refund(till, 2, 250, 2, 'cash', 1)])
+      expect(result).toMatchObject({ status: 'rejected', error: { code: 'invalid_payload',
+        message: expect.stringContaining('cashRoundingMinor: unknown field for order.refund version 1') } })
+      expect(await refundRows(till.orderId)).toEqual([])
+      expect(await medusaRefunds(till.orderId)).toEqual([])
     })
   },
 })

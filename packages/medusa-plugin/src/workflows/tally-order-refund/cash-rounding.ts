@@ -37,21 +37,31 @@ export function refundRoundingRefusal(input: { requestedMinor: number; storedMin
   return null
 }
 
-/** Places each sale rounding on the refund split so the per-method totals match the money handed back. */
+/** Front desk, 30 Nov: a v2 till cannot see the split. Keep payable placements; otherwise take a negative rounding from the last entry that can cover it. */
 export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; roundings: CashRounding[]; roundingMinor: number }):
   { ok: true; refunds: SplitEntry[]; byMethod: Record<string, number> } | { ok: false; error: RefundRefusal } {
   let refunds = input.refunds.map(entry => ({ ...entry }))
-  if (input.roundingMinor !== 0) {
-    const error: RefundRefusal = { code: 'order_state', message: "The sale's cash rounding cannot come off this refund's cash.",
+  placement: for (const fallback of [false, true]) {
+    if (input.roundingMinor === 0) break
+    if (fallback) refunds = input.refunds.map(entry => ({ ...entry }))
+    const error: RefundRefusal = { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
       data: { reason: 'cash_rounding_unpayable' } }
     for (const { paymentId, minor } of input.roundings) {
-      const target = refunds.find(entry => entry.paymentId === paymentId) ?? [...refunds].reverse().find(entry => entry.method === 'cash')
+      let target = refunds.find(entry => entry.paymentId === paymentId) ?? [...refunds].reverse().find(entry => entry.method === 'cash')
+      if (fallback && minor < 0 && (!target || target.totalMinor + minor < 0)) {
+        target = [...refunds].reverse().find(entry => entry.totalMinor + minor >= 0)
+      }
       if (target) target.totalMinor += minor
-      else if (minor > 0) refunds.push({ paymentId: `${input.orderId}:cash`, method: 'cash', totalMinor: minor })
+      else if (minor > 0 || (fallback && minor === 0)) refunds.push({ paymentId: `${input.orderId}:cash`, method: 'cash', totalMinor: minor })
+      else if (minor < 0 && !fallback) continue placement
       else if (minor < 0) return { ok: false, error }
     }
-    if (refunds.some(entry => entry.totalMinor < 0)) return { ok: false, error }
+    if (refunds.some(entry => entry.totalMinor < 0)) {
+      if (!fallback) continue
+      return { ok: false, error }
+    }
     refunds = refunds.filter(entry => entry.totalMinor !== 0)
+    break
   }
   const byMethod: Record<string, number> = Object.create(null)
   for (const entry of refunds) byMethod[entry.method] = (byMethod[entry.method] ?? 0) + entry.totalMinor

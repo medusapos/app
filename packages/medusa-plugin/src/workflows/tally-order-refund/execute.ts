@@ -343,7 +343,7 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
   actorId?: string): Promise<ExecuteOutcome> {
   const { id } = command
   const payload = command.payload as RefundPayloadWithRounding
-  const errors = [...envelopeErrors(command), ...refundPayloadErrors(payload)].slice(0, MAX_PAYLOAD_ERRORS)
+  const errors = [...envelopeErrors(command), ...refundPayloadErrors(payload, command.version)].slice(0, MAX_PAYLOAD_ERRORS)
   if (errors.length) return rejected(id, 'invalid_payload', errors.join('; '))
   const timeErrors = clientTimeStageErrors(command, upperBound)
   if (timeErrors.length) return rejected(id, 'invalid_payload', timeErrors.join('; '))

@@ -5,9 +5,10 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 
 const FIELDS = ['clientRefundId', 'orderId', 'registerId', 'sessionId', 'clientOrderId', 'cashierRef', 'lines', 'shippingMinor',
   'totalMinor', 'adjustmentMinor', 'cashRoundingMinor', 'destination', 'reason', 'createdAt']
+const V1_FIELDS = FIELDS.filter(field => field !== 'cashRoundingMinor')
 
-/** order.refund v1 shape errors, at most 10, before the claim. */
-export function refundPayloadErrors(payload: unknown): string[] {
+/** Versioned order.refund shape errors, at most 10, before the claim. */
+export function refundPayloadErrors(payload: unknown, version: number): string[] {
   const errors: string[] = []
   const check = (valid: boolean, field: string, expected: string) => {
     if (!valid && errors.length < 10) errors.push(`${field}: expected ${expected}`)
@@ -17,8 +18,8 @@ export function refundPayloadErrors(payload: unknown): string[] {
   }
   if (!isPlainObject(payload)) return ['payload: expected an object']
   for (const key of Object.keys(payload)) {
-    if (!FIELDS.includes(key) && errors.length < 10) {
-      errors.push(`${key.includes('\0') ? JSON.stringify(key) : key}: unknown field for order.refund version 1`)
+    if (!(version === 1 ? V1_FIELDS : FIELDS).includes(key) && errors.length < 10) {
+      errors.push(`${key.includes('\0') ? JSON.stringify(key) : key}: unknown field for order.refund version ${version}`)
     }
   }
   for (const field of ['clientRefundId', 'orderId', 'registerId', 'sessionId', 'clientOrderId', 'cashierRef']) {
@@ -37,7 +38,7 @@ export function refundPayloadErrors(payload: unknown): string[] {
     }
     for (const key of Object.keys(line)) {
       if (!['orderLineId', 'quantity', 'restock'].includes(key) && errors.length < 10) {
-        errors.push(`${path}.${key.includes('\0') ? JSON.stringify(key) : key}: unknown field for order.refund version 1`)
+        errors.push(`${path}.${key.includes('\0') ? JSON.stringify(key) : key}: unknown field for order.refund version ${version}`)
       }
     }
     check(typeof line.orderLineId === 'string' && line.orderLineId.length > 0 && line.orderLineId.length <= 64,
@@ -55,7 +56,7 @@ export function refundPayloadErrors(payload: unknown): string[] {
   }
   check(Number.isSafeInteger(payload.adjustmentMinor), 'adjustmentMinor', 'a safe integer')
   // Plugin extension proposed upstream in TallyUI#1530.
-  if (payload.cashRoundingMinor !== undefined) check(Number.isSafeInteger(payload.cashRoundingMinor), 'cashRoundingMinor', 'a safe integer')
+  if (version !== 1 && payload.cashRoundingMinor !== undefined) check(Number.isSafeInteger(payload.cashRoundingMinor), 'cashRoundingMinor', 'a safe integer')
   check(payload.destination === 'original_method' || payload.destination === 'cash', 'destination', 'original_method or cash')
   noNul(payload.destination, 'destination')
   check(typeof payload.reason === 'string' && payload.reason.trim().length > 0 && payload.reason.length <= 500,
