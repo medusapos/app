@@ -13,7 +13,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { COUNTING_DRAWER, PRICE_CHECK_ONLY } from '../components/price-check-banner';
-import { GETTING_READY, OPEN_TO_PAY } from '../components/register';
+import { OPEN_TO_PAY } from '../components/register';
 import { APPROVE_OFFLINE, closureContext } from '../components/register-close';
 import { rememberApprover } from '../lib/approval';
 import { PRINT_FAILED, PRINT_FRAME_ID, printXReport } from '../lib/closure-print';
@@ -1097,20 +1097,23 @@ describe('the tender gate', () => {
     expect(record.mock.calls[0][0]).not.toHaveProperty('sessionId');
   });
 
-  it('refuses while the order store is still opening, and records nothing once it opens', async () => {
+  it('offers no sale controls while the order store is still opening, and records nothing once it opens', async () => {
     await openTestRegister(store.orders, baseUrl);
     vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: null });
     const tree = (orders: typeof store.orders | null) =>
       <SessionProvider><RegisterProvider orders={orders} deviceId="test-device"><ProductsScreen /></RegisterProvider><PortalHost /></SessionProvider>;
     let view!: ReturnType<typeof render>;
     await act(async () => { view = render(tree(null)); });
-    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
-    await act(async () => { fireEvent.click(checkoutButton()); });
-    expect(screen.getByRole('alert').textContent).toBe(GETTING_READY);
+    // #786: the register state is unknown while the store opens, so the Sale screen holds both columns (no tile, no
+    // Checkout to tap) rather than drawing controls its banner and picker would then shift.
+    expect(await screen.findByTestId('catalogue-settling')).toBeTruthy();
+    expect(screen.getByTestId('cart-settling')).toBeTruthy();
+    expect(screen.queryByTestId('product-tile-Shirt')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Complete sale' })).toBeNull();
     vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: store.orders });
     await act(async () => { view.rerender(tree(store.orders)); });
     await screen.findByRole('button', { name: 'Open register panel' });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     expect(screen.queryByRole('button', { name: 'Complete sale' })).toBeNull();
     expect(checkoutButton()).toBeTruthy();
     expect(record).not.toHaveBeenCalled();

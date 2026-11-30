@@ -31,7 +31,7 @@ export function openRegisterFixture({ enabled = true }: { enabled?: boolean } = 
       recordMovement: vi.fn(), voidMovement: vi.fn(),
     },
   } as unknown as RegisterContextValue['register'];
-  return { register, boundRegisterId: 'register-1', registerName: 'Register 1', registers: DEFAULT_REGISTERS,
+  return { register, registerPending: false, boundRegisterId: 'register-1', registerName: 'Register 1', registers: DEFAULT_REGISTERS,
     registerOutbox: { state: { pending: 0, sending: false }, flush: vi.fn(async () => {}), requeue: vi.fn(async () => 0) },
     bind: vi.fn(async () => {}), unbind: vi.fn(async () => {}), setTenderInProgress: vi.fn(), setLiveSale: vi.fn(() => () => {}), commandTransport: vi.fn(),
     close: { run: vi.fn(), shown: null, dismiss: vi.fn(), error: '' } };
