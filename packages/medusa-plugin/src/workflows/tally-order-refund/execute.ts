@@ -191,7 +191,12 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         refundableMoneyMinor: current.payment ? current.payment.amountMinor - current.payment.refundedMinor
           - earlier.filter(entry => entry.medusa_refund_id === null).reduce((sum, entry) => sum + Number(entry.total_minor), 0) : null,
         request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
-      if (price.ok === false) return { outcome: rejected(id, price.error.code, price.error.message, price.error.data), keepClaim: false }
+      if (price.ok === false) {
+        const { code, message, data } = price.error
+        // The till's totals include the rounding that pricing excludes.
+        return { outcome: rejected(id, code, message, code === 'amount_mismatch' && roundingMinor !== 0
+          ? { ...data, expectedMinor: Number(data!.expectedMinor) + roundingMinor, serverMinor: Number(data!.serverMinor) + roundingMinor } : data), keepClaim: false }
+      }
       const split = splitRefund({ orderId: order.id, tenders: order.tenders, earlier: earlier.flatMap(entry => entry.refunds),
         totalMinor: price.totalMinor, destination: payload.destination })
       const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor })

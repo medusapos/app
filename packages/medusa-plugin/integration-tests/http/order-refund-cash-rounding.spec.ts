@@ -200,5 +200,16 @@ medusaIntegrationTestRunner({
       expect(sale.data.orders[0]).not.toHaveProperty('cashRoundingMinor')
       await expectMismatch(till, refund(till, 2, 252, 2), 0, 2)
     })
+
+    it("CR10: a pricing mismatch on a rounded refund reports the till's totals", async () => {
+      const till = await sell(124, 2, 2)
+      const [refused] = await post([refund(till, 2, 251, 2)])
+      expect(refused.status).toBe('rejected')
+      expect(refused.error).toEqual({ code: 'amount_mismatch', message: expect.any(String), data: { expectedMinor: 251, serverMinor: 250 } })
+      expect(await refundRows(till.orderId)).toEqual([])
+      expect(await medusaRefunds(till.orderId)).toEqual([])
+      const [result] = await applied([refund(till, 2, 250, 2)])
+      expect(result.refund).toEqual(cashResult(till, 250))
+    })
   },
 })
