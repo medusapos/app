@@ -1,0 +1,59 @@
+// Front desk ruling of 30 Nov (D2, D3): return the sale's rounding on the emptying refund only when requested.
+import type { OrderRefundPayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { RefundRefusal } from './price'
+import type { SplitEntry } from './split'
+
+export type CashRounding = { paymentId: string; minor: number }
+// Local payload type until TallyUI#1530 adds the field.
+export type RefundPayloadWithRounding = OrderRefundPayload & { cashRoundingMinor?: number }
+
+/** Reads a complete list of sale roundings so malformed metadata cannot authorize a partial handback. */
+export function storedCashRoundings(metadata: unknown): CashRounding[] {
+  try {
+    const entries = (metadata as { tally_cash_roundings?: unknown } | null)?.tally_cash_roundings
+    if (!Array.isArray(entries)) return []
+    const roundings: CashRounding[] = []
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(entry))) return []
+      const { paymentId, minor } = entry
+      if (typeof paymentId !== 'string' || !paymentId.length || !Number.isSafeInteger(minor)) return []
+      roundings.push({ paymentId, minor })
+    }
+    return roundings
+  } catch { return [] }
+}
+
+/** Checks the requested rounding against the sale and refund history to prevent an incorrect handback. */
+export function refundRoundingRefusal(input: { requestedMinor: number; storedMinor: number; emptiesLines: boolean; earlierRoundingMinor: number }): RefundRefusal | null {
+  const { requestedMinor: requestedRoundingMinor, storedMinor } = input
+  if (requestedRoundingMinor === 0) return null
+  const mismatch = (expectedRoundingMinor: number, message: string): RefundRefusal => ({ code: 'amount_mismatch', message,
+    data: { expectedRoundingMinor, requestedRoundingMinor } })
+  if (storedMinor === 0) return mismatch(0, 'This sale took no cash rounding to hand back.')
+  if (requestedRoundingMinor !== storedMinor) return mismatch(storedMinor, "The cash rounding differs from the sale's.")
+  if (input.earlierRoundingMinor !== 0) return { code: 'order_state', message: "This sale's cash rounding was already handed back.",
+    data: { reason: 'cash_rounding_refunded' } }
+  if (!input.emptiesLines) return mismatch(0, "The cash rounding goes back only on the refund that takes every line's remaining quantity.")
+  return null
+}
+
+/** Places each sale rounding on the refund split so the per-method totals match the money handed back. */
+export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; roundings: CashRounding[]; roundingMinor: number }):
+  { ok: true; refunds: SplitEntry[]; byMethod: Record<string, number> } | { ok: false; error: RefundRefusal } {
+  let refunds = input.refunds.map(entry => ({ ...entry }))
+  if (input.roundingMinor !== 0) {
+    const error: RefundRefusal = { code: 'order_state', message: "The sale's cash rounding cannot come off this refund's cash.",
+      data: { reason: 'cash_rounding_unpayable' } }
+    for (const { paymentId, minor } of input.roundings) {
+      const target = refunds.find(entry => entry.paymentId === paymentId) ?? [...refunds].reverse().find(entry => entry.method === 'cash')
+      if (target) target.totalMinor += minor
+      else if (minor > 0) refunds.push({ paymentId: `${input.orderId}:cash`, method: 'cash', totalMinor: minor })
+      else if (minor < 0) return { ok: false, error }
+    }
+    if (refunds.some(entry => entry.totalMinor < 0)) return { ok: false, error }
+    refunds = refunds.filter(entry => entry.totalMinor !== 0)
+  }
+  const byMethod: Record<string, number> = Object.create(null)
+  for (const entry of refunds) byMethod[entry.method] = (byMethod[entry.method] ?? 0) + entry.totalMinor
+  return { ok: true, refunds, byMethod: { ...byMethod } }
+}

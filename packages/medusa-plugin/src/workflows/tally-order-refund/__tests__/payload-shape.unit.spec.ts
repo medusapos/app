@@ -13,6 +13,14 @@ describe('order.refund v1 payload shape (core 4.1.0 refundPayloadErrors)', () =>
     expect(refundPayloadErrors({ ...bare, lines: [], destination: 'cash', adjustmentMinor: -5 })).toEqual([])
   })
 
+  it.each([2, -2, 0])('accepts cashRoundingMinor %p', cashRoundingMinor => {
+    expect(refundPayloadErrors({ ...valid, cashRoundingMinor })).toEqual([])
+  })
+
+  it.each([1.5, '2', null, 2 ** 53])('refuses cashRoundingMinor %p', cashRoundingMinor => {
+    expect(refundPayloadErrors({ ...valid, cashRoundingMinor })).toEqual(['cashRoundingMinor: expected a safe integer'])
+  })
+
   it('refuses a non-object', () => {
     for (const payload of [null, [], 'x', 1, new Date()]) expect(refundPayloadErrors(payload)).toEqual(['payload: expected an object'])
   })

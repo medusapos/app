@@ -1,10 +1,28 @@
-import { connectorSplit, medusaSumMinor, priceRefund, refundMoneyMinor, type PriceRefundInput } from '../price'
+import { connectorSplit, medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PriceRefundInput } from '../price'
 
 const request = (overrides: Partial<PriceRefundInput['request']>): PriceRefundInput['request'] =>
   ({ lines: [], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 0, ...overrides })
 const line = { id: 'ordli_1', quantity: 3, returnedQuantity: 0, netMinor: 1000, taxMinor: 190 }
 // The order's payment: the line's 1190 gross and 500 shipping.
 const base: Omit<PriceRefundInput, 'request'> = { lines: [line], linesMoneyMinor: 1190, shippingMinor: 500, earlier: [], paidMinor: 1690, outsideRefundsMinor: 0, unrecorded: [], refundableMoneyMinor: 1690 }
+
+describe('takesEveryLine', () => {
+  const lines = [line, { ...line, id: 'other', quantity: 1 }]
+  const unit = { orderLineId: line.id, quantity: 1, restock: false, netMinor: 10, taxMinor: 0 }
+  const earlier = [{ lines: [unit] }, { lines: [unit, { ...unit, orderLineId: 'other' }] }]
+
+  it('counts units across earlier rows as well as the request', () => {
+    expect(takesEveryLine(lines, earlier, [unit])).toBe(true)
+  })
+
+  it('is false when even one line is short by one', () => {
+    expect(takesEveryLine(lines, [{ lines: [unit, unit] }], [unit])).toBe(false)
+  })
+
+  it('is false for an empty request even if earlier rows cover all units', () => {
+    expect(takesEveryLine(lines, [...earlier, { lines: [unit] }], [])).toBe(false)
+  })
+})
 
 describe('priceRefund (pos priceRefund on the connector split, ADR 0026 decision 5)', () => {
   it("P1: prices from the connector's round(gross − tax), not round(gross) − round(tax)", () => {

@@ -79,6 +79,14 @@ export interface PriceRefundInput {
   request: Pick<OrderRefundPayload, 'lines' | 'shippingMinor' | 'adjustmentMinor' | 'totalMinor'>
 }
 
+/** Counts earlier and requested quantities to identify the refund that takes the last units. */
+export function takesEveryLine(lines: RefundableLine[], earlier: { lines: PricedLine[] }[], requestLines: { orderLineId: string; quantity: number }[]): boolean {
+  if (!requestLines.length) return false
+  const taken = new Map(requestLines.map(line => [line.orderLineId, line.quantity]))
+  for (const row of earlier) for (const line of row.lines) taken.set(line.orderLineId, (taken.get(line.orderLineId) ?? 0) + line.quantity)
+  return lines.every(line => (taken.get(line.id) ?? 0) >= line.quantity)
+}
+
 /** Prices an order.refund the store's way (ADR 0026 decision 5) and refuses what ADR-080 refuses. Pure. */
 export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedLine[]; totalMinor: number } | { ok: false; error: RefundRefusal } {
   const { request } = input
@@ -126,8 +134,7 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
   }
   // Desk rulings A/B (2026-11-23): the last units take payment less gross shipping, fees and earlier line money only.
   // B/N1: the last covering net, else the largest net for a positive difference or covering largest gross's tax for a negative one.
-  const taken = new Map(request.lines.map(line => [line.orderLineId, line.quantity]))
-  if (priced.length && input.lines.every(line => (refunded.get(line.id) ?? 0) + (taken.get(line.id) ?? 0) >= line.quantity)) {
+  if (takesEveryLine(input.lines, input.earlier, request.lines)) {
     const remainderMinor = input.linesMoneyMinor - input.earlier.reduce((sum, earlier) =>
       sum + earlier.lines.reduce((total, line) => total + line.netMinor + line.taxMinor, 0), 0)
     const difference = remainderMinor - linesMinor
