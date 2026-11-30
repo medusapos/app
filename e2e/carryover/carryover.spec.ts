@@ -544,9 +544,9 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 5.9.0 with pos_
       // TallyUI 3.13.0's identity migrations 9-11, 3.19.0's 12, 4.0.0's 13-19, 4.2.0's 20, 5.0.0's 21, 5.1.0's 22, 5.2.0's 23, 5.5.0's 24 and 5.9.0's 25 move pos_orders to v25; 4.0.0's
       // register_sessions migration 2 moves it to v2 and sets count_note to null on every row. Nothing else changes.
       // The app's printer_profiles collection (#472, Settings › Printing) is new to the current build, stored at v0.
-      // #559's pos_refunds is new since the released build, stored at v0.
+      // #559's pos_refunds is new since the released build, stored at v1 (TallyUI 6.0.0's addPosRefundCollection).
       expect(NEW.stored).toStrictEqual([...OLD.stored.map(entry => entry.name === 'pos_orders' ? { ...entry, version: 25 }
-        : entry.name === 'register_sessions' ? { ...entry, version: 2 } : entry), { name: 'pos_refunds', version: 0 }, { name: 'printer_profiles', version: 0 }]
+        : entry.name === 'register_sessions' ? { ...entry, version: 2 } : entry), { name: 'pos_refunds', version: 1 }, { name: 'printer_profiles', version: 0 }]
         .sort((a, b) => a.name.localeCompare(b.name)));
       expect(OLD.docs.register_sessions.filter(session => 'count_note' in session)).toStrictEqual([]);
       expect(NEW.docs).toStrictEqual({ ...OLD.docs,

@@ -86,23 +86,23 @@ describe('login', () => {
     await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...signedIn, name: 'Alex' });
   });
   it.each([
-    ['{"cashRounding":true}', { orderCreate: 1, cashRounding: true }],
-    ['{"cashRounding":"yes"}', { orderCreate: 1 }], ['not json', { orderCreate: 1 }],
-  ] as const)('adds only a boolean true from the info probe: %s', async (body, capabilities) => {
+    [new Response('{"cashRounding":true}'), 'not json', { orderCreate: 1, cashRounding: true }],
+    [new Response('{"cashRounding":"yes"}'), '{}', { orderCreate: 1 }],
+    [infoNotFound(), '{"cashRounding":true}', { orderCreate: 1 }],
+  ] as const)('takes cashRounding only from signIn and ignores the probe body: %j, %s', async (info, body, capabilities) => {
+    const probe = new Response(body);
     const fetchImpl = response({ user: { first_name: 'Alex' } })
       .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
-      .mockResolvedValueOnce(infoNotFound()).mockResolvedValueOnce(new Response(body));
+      .mockResolvedValueOnce(info).mockResolvedValueOnce(probe);
     await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...session, name: 'Alex', capabilities });
+    expect(probe.bodyUsed).toBe(false);
   });
-  it('bounds the info body read by the same three seconds as its headers', async () => {
+  it('finishes login after three seconds when the info probe never responds', async () => {
     vi.useFakeTimers();
     try {
       const fetchImpl = response({ user: { first_name: 'Alex' } })
         .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })))
-        .mockResolvedValueOnce(infoNotFound()).mockImplementationOnce(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-          return new Response(new ReadableStream());
-        });
+        .mockResolvedValueOnce(infoNotFound()).mockReturnValueOnce(new Promise<Response>(() => {}));
       const result = login(session.baseUrl, session.email, 'secret', fetchImpl);
       await vi.advanceTimersByTimeAsync(2999);
       expect(fetchImpl).toHaveBeenCalledTimes(3);
