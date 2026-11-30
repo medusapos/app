@@ -95,8 +95,8 @@ test.describe('at 1280 × 800', () => {
     await expect(amount).toBeFocused();
     await page.keyboard.type('5');
     await expect(amount).toHaveValue('5');
-    // The ✕, not Escape: TallyUI's sheet does not close on an Escape typed inside its amount input (either open path).
-    await page.getByTestId('cart-add-discount-sheet-close').click();
+    // Escape typed in the amount closes the sheet (the + menu's own listener; TallyUI's Dialog does not see it there).
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
     // The + menu's Add Discount leaves focus alone, so a touch tablet keeps its keyboard down.
     await page.getByTestId('cart-add-menu').click();

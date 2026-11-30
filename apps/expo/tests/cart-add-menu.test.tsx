@@ -220,6 +220,28 @@ it('discount.open (Alt+D) focuses the sheet\'s amount input on the web; the menu
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
   expect(document.activeElement).not.toBe(amount());
 });
+// TU's Dialog does not close on an Escape typed in its fields; the menu's own capture listener does (web).
+it('Escape typed in the Alt+D sheet\'s focused amount input closes the sheet', async () => {
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  await act(async () => { expect(runShortcut('discount.open')).toBe(true); });
+  const amount = within(discountSheet()!).getByTestId('discount-amount-input');
+  await waitFor(() => expect(document.activeElement).toBe(amount));
+  fireEvent.keyDown(amount, { key: 'Escape' });
+  expect(discountSheet()).toBeNull();
+});
+it.each(['Name', 'Amount'])('Escape typed in the Add Fee dialog\'s %s input closes it', async (label) => {
+  await start();
+  openMenu('Add Fee');
+  fireEvent.keyDown(within(screen.getByTestId('cart-add-dialog')).getByLabelText(label), { key: 'Escape' });
+  expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
+});
+it('Escape typed in the catalogue search, outside the dialogs, leaves an open dialog to TU', async () => {
+  await start();
+  openMenu('Add Fee');
+  fireEvent.keyDown(screen.getByRole('searchbox', { hidden: true }), { key: 'Escape' });
+  expect(screen.getByTestId('cart-add-dialog')).toBeTruthy();
+});
 it('applies a 10% order discount and closes the sheet', async () => {
   await start();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));

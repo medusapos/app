@@ -73,6 +73,18 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
     }, 50);
     return () => clearInterval(timer);
   }, [kind, listed]);
+  // Stopgap until TallyUI's Dialog closes on an Escape typed in its fields: a window capture listener, as useEscapeBack.
+  useEffect(() => {
+    if (kind === null || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !(target instanceof HTMLElement)) return;
+      if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) && !target.isContentEditable) return;
+      if (target.closest('[data-testid="cart-add-discount-sheet"], [data-testid="cart-add-dialog"]')) close();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [kind]);
   return <>
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
