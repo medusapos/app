@@ -23,7 +23,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
     iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 });
   expect(await capabilities(page)).toEqual({ orderCreate: 7, register: 3, pluginContract: 9, orderRefund: 1,
     customerDisplay: { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: true },
-    coupons: true,
+    coupons: true, cashRounding: true,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, lineTax: { none: false, classes: false },
     registerApproval: { thresholdMinor: 500 } });
   await addE2E1(page);

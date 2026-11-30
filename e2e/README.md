@@ -191,6 +191,18 @@ closure, as a restart mid-close does. It then checks that TallyUI's "Finish
 closing" card completes the close with the stored count. Each state is
 attached as a screenshot (also saved to `REGISTER_SHOTS_DIR` when set).
 
+`cash-rounding.spec.ts` (AUDIT 11, ADR-094), at 1280 × 800, sets the Europe
+region's `tally_cash_rounding_increment` to "0.05" through the admin API
+before signing in, and restores it (and `E2E-1`'s stock) in `finally`, so
+every other spec still sees no increment. Settings › Store reads "Nearest
+0.05" and its Admin link opens `/app/settings/regions`. `E2E-1` with €0.02
+off is €2.48: the cash tender shows €2.50 "Rounded from €2.48", Exact takes
+a €2.50 leg, and the posted `order.create` carries `totalMinor` 250 and one
+`cashRoundings` entry of +2 on the cash payment. The receipt shows the
+Rounding row; Medusa's order and capture are the exact €2.48, with the
+rounding in its metadata. The Z report prints "Cash rounding" after Sales,
+and Reports' Taxes card shows the Rounding and a €2.50 gross.
+
 CI runs all tests on every PR in **End-to-end (web)** with Postgres 17 and
 Chromium. Failures upload `test-results` and the HTML `playwright-report`.
 Global teardown force-drops only `medusapos_e2e` after the run; a failed drop logs a warning without failing the run.

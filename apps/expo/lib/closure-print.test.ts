@@ -33,7 +33,7 @@ function row(overrides: Partial<Closure> = {}): Closure {
 const context: ClosureContext = {
   currency: 'EUR', exponent: 2, timezone: 'UTC', locale: 'en-GB',
   store: { name: 'Test shop', address: '1 High Street' }, printedAt: '2026-09-11T17:05:00Z',
-  i18n: { over: 'Over', short: 'Short', exact: 'Exact', paid_in: 'Paid in', paid_out: 'Paid out', no_sale: 'No sale', void: 'Void' },
+  i18n: { over: 'Over', short: 'Short', exact: 'Exact', paid_in: 'Paid in', paid_out: 'Paid out', no_sale: 'No sale', void: 'Void', cash_rounding: 'Cash rounding' },
   formatMoney: (v) => `€${v}`,
 };
 const makeDocument = (overrides: Partial<Closure> = {}, ctx = context) => buildClosureDocument(row(overrides), ctx);
@@ -71,6 +71,15 @@ describe('closureReportHtml', () => {
     expect(row(tenders[1], 'Expected')).toBe('€120.00');
     expect(row(tenders[1], 'Counted')).toBe('€120.00');
     expect(row(tenders[1], 'Variance')).toBe('Exact');
+  });
+
+  it('prints the formatted cash rounding after Sales only when the closure carries it', () => {
+    const rounded = makeDocument({ breakdowns: { ...breakdowns, cash_rounding_minor: 2 } });
+    const totals = parse(closureReportHtml(rounded)).querySelector('main > table.rows')!;
+    expect(row(totals, 'Cash rounding')).toBe('€0.02');
+    const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
+    expect(labels[labels.indexOf('Sales') + 1]).toBe('Cash rounding');
+    expect(row(parse(closureReportHtml(makeDocument())), 'Cash rounding')).toBeUndefined();
   });
 
   it('prints paid in / out, the unsynced warning and the approver', () => {

@@ -62,11 +62,17 @@ export async function login(baseUrl: string, email: string, password: string, fe
   }
   let probeTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await Promise.race([
-      fetchImpl(`${baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(result.token) }),
+    // TallyUI#1526: remove the raw flag read at the bump that ships the fix in signIn.
+    const body: unknown = await Promise.race([
+      fetchImpl(`${baseUrl}/tally/v1/info`, { method: 'GET', headers: authHeaders(result.token) }).then((response) => {
+        if (response.status === 403) throw new LoginError('no_pos_access', NO_POS_ACCESS_MESSAGE);
+        return response.ok ? response.json() : null;
+      }),
       new Promise<null>((resolve) => { probeTimer = setTimeout(() => resolve(null), 3000); }),
     ]);
-    if (response?.status === 403) throw new LoginError('no_pos_access', NO_POS_ACCESS_MESSAGE);
+    if (result.capabilities && isRecord(body) && body.cashRounding === true) {
+      result.capabilities = { ...result.capabilities, cashRounding: true };
+    }
   } catch (error) {
     if (error instanceof LoginError && error.code === 'no_pos_access') throw error;
   } finally { clearTimeout(probeTimer); }
@@ -151,7 +157,7 @@ export function loadSession(storage: SessionStorage | null): Session | null {
     const stored = isRecord(value.capabilities) ? value.capabilities : {};
     const versions = (['register', 'orderRefund', 'orderReopen', 'orderUpdate', 'receiptEmail', 'pluginContract'] as const)
       .flatMap((key) => positiveVersion(stored[key]) === undefined ? [] : [[key, stored[key]]]);
-    const flags = (['coupons', 'multiplePayments'] as const).flatMap((key) => typeof stored[key] === 'boolean' ? [[key, stored[key]]] : []);
+    const flags = (['coupons', 'multiplePayments', 'cashRounding'] as const).flatMap((key) => typeof stored[key] === 'boolean' ? [[key, stored[key]]] : []);
     // Use core's wire parser so restore and a fresh read share one validation and return the same shape.
     const display = stored.customerDisplay;
     const customerDisplay = isRecord(display) && !Array.isArray(display)

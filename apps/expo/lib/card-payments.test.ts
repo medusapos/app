@@ -1,6 +1,14 @@
 import { defaultPaymentMethods, paymentMethodOf, type PaymentMethodDescriptor } from '@tallyui/core';
 import { describe, expect, it } from 'vitest';
-import { cardPaymentMode, TILL_PAYMENT_METHODS } from './card-payments';
+import { cardPaymentMode, tillPaymentMethods, TILL_PAYMENT_METHODS } from './card-payments';
+
+it('applies rounding only to the checkout cash method without changing the defaults', () => {
+  const [cash, card] = defaultPaymentMethods();
+  const rounding = { incrementMinor: 5, mode: 'nearest' } as const;
+  expect(tillPaymentMethods(rounding)).toEqual([{ ...cash, defaults: { ...cash.defaults, rounding } }, card]);
+  expect(tillPaymentMethods(null)).toEqual(defaultPaymentMethods());
+  expect(TILL_PAYMENT_METHODS[0].defaults.rounding).toBeNull();
+});
 
 describe('cardPaymentMode', () => {
   it("describes the till's own card method as a separate terminal with nothing paired", () => {

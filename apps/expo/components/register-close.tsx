@@ -146,7 +146,7 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
   </Dialog>;
 }
 
-const I18N = { over: 'Over', short: 'Short', exact: 'Exact', paid_in: 'Paid in', paid_out: 'Paid out', no_sale: 'No sale', void: 'Void' };
+const I18N = { over: 'Over', short: 'Short', exact: 'Exact', paid_in: 'Paid in', paid_out: 'Paid out', no_sale: 'No sale', void: 'Void', cash_rounding: 'Cash rounding' };
 
 export function closureContext(currency: string, store: { name: string; address?: string }): ClosureContext {
   const locale = getLocales()[0]?.languageTag ?? 'en';

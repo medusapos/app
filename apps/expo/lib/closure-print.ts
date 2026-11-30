@@ -42,7 +42,9 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${register.name ? row('Register', register.name) : ''}
     ${row('Opened', z.opened_at.datetime)}${row('Closed', z.closed_at.datetime)}
     ${z.breakdowns.labels.closed_by_name ? row('Closed by', z.breakdowns.labels.closed_by_name) : ''}
-    ${row('Sales', z.period_sales_total_display)}${row('Opening float', z.breakdowns.opening_float.counted_display)}
+    ${row('Sales', z.period_sales_total_display)}
+    ${z.has_cash_rounding && z.cash_rounding ? row(z.cash_rounding.name, z.cash_rounding.amount_display) : ''}
+    ${row('Opening float', z.breakdowns.opening_float.counted_display)}
   </tbody></table>
   ${z.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
     ${row('Expected', tender.expected_display)}${row('Counted', tender.counted_display)}
