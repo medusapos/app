@@ -229,8 +229,8 @@ export default function ProductsAreaScreen() {
   const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
-  // Row 78: the Regular price edit, for a user the store allows (GET /tally/v1/permissions). The explicit empty
-  // permission list is the guard: TallyUI's `can` lets a missing cashier through.
+  // Row 78: the Regular price edit, for a user the store allows (GET /tally/v1/permissions). editProducts is opt-in
+  // in TallyUI, so the cashier carries it only on the store's yes; any other answer is an empty permission list.
   const editProducts = useEditProducts(session);
   const cashier = useMemo<Cashier>(() => ({ id: session?.email ?? '', name: session?.name ?? session?.email ?? '',
     permissions: editProducts ? ['editProducts'] : [] }), [session?.email, session?.name, editProducts]);
