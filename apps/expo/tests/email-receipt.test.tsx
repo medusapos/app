@@ -4,15 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { EmailReceipt, EmailReceiptSent } from '../components/email-receipt';
+import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
 
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 
 const send = vi.fn<(orderId: string, email: string) => Promise<void>>();
+const queue = vi.fn();
+const onSentChange = vi.fn();
 const onUnauthorized = vi.fn();
-const props = { orderId: 'store-order', online: true, defaultEmail: 'buyer@example.com', send, onUnauthorized };
-beforeEach(() => { send.mockReset().mockResolvedValue(undefined); onUnauthorized.mockReset(); });
+const props = { orderId: 'store-order', online: true, defaultEmail: 'buyer@example.com', send, queue, onUnauthorized };
+beforeEach(() => { send.mockReset().mockResolvedValue(undefined); onUnauthorized.mockReset(); queue.mockClear(); onSentChange.mockClear(); });
 afterEach(cleanup);
 
 // The dialog renders into a portal in document.body (the app mounts its PortalHost at the root), so it is read through
@@ -22,9 +24,9 @@ const field = () => screen.getByLabelText('Email Address') as HTMLInputElement;
 const sendButton = () => screen.getByTestId('receipt-email-send');
 
 function Harness(props: Omit<ComponentProps<typeof EmailReceipt>, 'onSentChange'>) {
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  return <><EmailReceipt {...props} onSentChange={setSentTo} />
-    {sentTo ? <EmailReceiptSent email={sentTo} /> : null}</>;
+  const [sent, setSent] = useState<{ email: string; queued: boolean } | null>(null);
+  return <><EmailReceipt {...props} onSentChange={value => { setSent(value); onSentChange(value); }} />
+    {sent?.queued ? <EmailReceiptQueued email={sent.email} /> : sent ? <EmailReceiptSent email={sent.email} /> : null}</>;
 }
 
 describe('EmailReceipt', () => {
@@ -70,6 +72,8 @@ describe('EmailReceipt', () => {
     await act(async () => { resolve(); });
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe('Receipt sent to other@example.com.');
+    expect(screen.getByTestId('receipt-email-sent')).toBe(screen.getByRole('alert'));
+    expect(onSentChange).toHaveBeenLastCalledWith({ email: 'other@example.com', queued: false });
     expect(screen.getByTestId('receipt-email-open')).toBeTruthy();
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     expect(field().value).toBe('buyer@example.com');
@@ -79,7 +83,7 @@ describe('EmailReceipt', () => {
 
   it('keeps the dialog, address and store error, retrying only on another press', async () => {
     const message = "This store has no email provider set up, so it can't email receipts.";
-    send.mockRejectedValueOnce(new CustomerServiceError('server', message, { status: 503 }));
+    send.mockRejectedValueOnce(new CustomerServiceError('server', message, { status: 422 }));
     render(<Harness {...props} />, { wrapper: Host });
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     // act, not findBy: findBy resumes on the DOM change, but react-native-web's Pressable re-reads
@@ -91,6 +95,7 @@ describe('EmailReceipt', () => {
     expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
     expect(send).toHaveBeenCalledTimes(1);
     expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(sendButton()); });
     expect(send).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
@@ -129,27 +134,40 @@ describe('EmailReceipt', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('waits for the store id in the dialog and enables after rerender without sending', () => {
-    const { rerender } = render(<Harness {...props} orderId={undefined} />, { wrapper: Host });
+  it.each([
+    [true, undefined, 'The receipt is emailed once this sale reaches the store.'],
+    [false, undefined, 'The till is offline. The receipt is emailed when it is back online.'],
+    [false, 'store-order', 'The till is offline. The receipt is emailed when it is back online.'],
+  ] as const)('queues without sending when online=%s and orderId=%s', (online, orderId, hint) => {
+    const { rerender } = render(<Harness {...props} online={online} orderId={orderId} />, { wrapper: Host });
     fireEvent.click(screen.getByTestId('receipt-email-open'));
-    expect(screen.getByText('You can email the receipt once this sale reaches the store.')).toBeTruthy();
-    expect(sendButton().getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(sendButton());
-    rerender(<Harness {...props} />);
+    expect(screen.getByText(hint)).toBeTruthy();
+    if (!online) expect(screen.queryByText('The receipt is emailed once this sale reaches the store.')).toBeNull();
     expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
-    expect(screen.queryByText('You can email the receipt once this sale reaches the store.')).toBeNull();
+    fireEvent.click(sendButton());
+    expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, false);
+    expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
+    expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
+    expect(screen.getByTestId('receipt-email-queued').textContent).toBe('Receipt to buyer@example.com is queued and sent when the till is online.');
+    rerender(<Harness {...props} />);
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('prioritizes the offline hint in the dialog and never sends on reconnect', () => {
-    const { rerender } = render(<Harness {...props} online={false} orderId={undefined} />, { wrapper: Host });
-    fireEvent.click(screen.getByTestId('receipt-email-open'));
-    expect(screen.getByText('Connect to the store to email this receipt.')).toBeTruthy();
-    expect(screen.queryByText('You can email the receipt once this sale reaches the store.')).toBeNull();
-    expect(sendButton().getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(sendButton());
-    rerender(<Harness {...props} />);
-    expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
-    expect(send).not.toHaveBeenCalled();
+  it.each([new CustomerServiceError('network', 'Offline'), new CustomerServiceError('server', 'Busy', { status: 503 })])(
+    'queues the attempted address and closes on $code failure', async (error) => {
+      send.mockRejectedValueOnce(error);
+      render(<Harness {...props} />, { wrapper: Host });
+      fireEvent.click(screen.getByTestId('receipt-email-open'));
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(send).toHaveBeenCalledExactlyOnceWith(props.orderId, props.defaultEmail);
+      expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, true);
+      expect(onSentChange).toHaveBeenLastCalledWith({ email: props.defaultEmail, queued: true });
+      expect(screen.queryByTestId('receipt-email-dialog')).toBeNull();
+    });
+
+  it('shows the refused address and reason in the failed alert', () => {
+    render(<EmailReceiptFailed email={props.defaultEmail} reason="Invalid email address." />);
+    expect(screen.getByTestId('receipt-email-failed')).toBe(screen.getByRole('alert'));
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't send the receipt to buyer@example.com: Invalid email address.");
   });
 });

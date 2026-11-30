@@ -33,7 +33,9 @@ import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
-import { EmailReceipt, EmailReceiptSent } from '../components/email-receipt';
+import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
+import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
+import { drainReceiptEmailQueue, enqueueReceiptEmail, useReceiptEmailQueue } from '../lib/receipt-email-queue';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
@@ -134,6 +136,19 @@ export default function ProductsScreen() {
   lastEmail.current = session.email;
   return <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
     onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={SignedInProducts} />;
+}
+
+function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pending: boolean, args: Parameters<typeof drainReceiptEmailQueue>[0]) {
+  const latest = useRef(args);
+  latest.current = args;
+  const drain = useCallback(() => { if (enabled) void drainReceiptEmailQueue(latest.current); }, [enabled]);
+  useEffect(() => { drain(); }, [drain, resolvedCount]);
+  useEffect(() => {
+    if (!enabled || !pending) return;
+    const timer = setInterval(drain, 60_000);
+    return () => clearInterval(timer);
+  }, [enabled, pending, drain]);
+  return drain;
 }
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, pricing, syncContext, onRetry, onBusy, connector }: TillCatalogueLeafProps) {
@@ -580,11 +595,31 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Settings shows printers only in a browser, so the paid screen's pickers are there alone (and a thermal choice with them).
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
-  const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string } | null>(null);
+  const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; queued: boolean } | null>(null);
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined;
-  const sentTo = sentReceipt && sentReceipt.saleId === saleId ? sentReceipt.email : null;
-  const emailReceipt = connector.emailReceipt ? <EmailReceipt
-    onSentChange={(email) => setSentReceipt(email !== null && saleId !== undefined ? { saleId, email } : null)}
+  const currentSaleId = useRef(saleId);
+  currentSaleId.current = saleId;
+  const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
+  const drainEmails = useReceiptEmailQueueDrain(online && !!connector.emailReceipt,
+    recent.filter(order => order.serverRefs?.orderId).length, emailQueue.some(row => row.status === 'pending'), {
+      storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized,
+      resolveOrderId: async (id) => (await orders?.findOne(id).exec())?.serverRefs?.orderId,
+      send: (orderId, email) => connector.emailReceipt!(syncContext, orderId, email),
+      onSent: (row) => {
+        if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, queued: false });
+      },
+    });
+  const newest = emailQueue.filter(row => row.saleId === saleId).reduce<(typeof emailQueue)[number] | undefined>(
+    (latest, row) => !latest || row.queuedAt >= latest.queuedAt ? row : latest, undefined);
+  const notice = newest?.status === 'failed' ? <EmailReceiptFailed email={newest.email} reason={newest.lastError ?? RECEIPT_EMAIL_FAILED} />
+    : newest ? <EmailReceiptQueued email={newest.email} />
+    : sentReceipt && sentReceipt.saleId === saleId && !sentReceipt.queued ? <EmailReceiptSent email={sentReceipt.email} /> : undefined;
+  const emailReceipt = connector.emailReceipt && saleId !== undefined ? <EmailReceipt
+    onSentChange={(sent) => setSentReceipt(sent ? { saleId, ...sent } : null)}
+    queue={(email, attempted) => {
+      enqueueReceiptEmail(defaultStorage(), session.baseUrl, saleId, email, Date.now(), attempted);
+      drainEmails();
+    }}
     orderId={paidLive?.serverRefs?.orderId}
     online={online} defaultEmail={paid?.customer?.email
       ?? (paid?.customer && paid.customer.id === defaultCustomer?.id ? defaultCustomer?.email : undefined)}
@@ -631,7 +666,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </ScrollView>
     {/* A pending or failed print belongs to this template and printer only. */}
     <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale} downloadPdf={downloadPdf}
-      notice={sentTo ? <EmailReceiptSent email={sentTo} /> : undefined}
+      notice={notice}
       print={printPaidReceipt} printedLabel={paidPrintedLabel(networkPrinter, Platform.OS)} />
     <View dataSet={{ print: 'hide' }} className="absolute right-2" style={{ top: topInset + 8 }}>
       <IconButton testID="paid-close" accessibilityLabel="Close" className="h-11 w-11" onPress={sale.newSale}>

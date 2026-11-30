@@ -1,0 +1,198 @@
+import { expect, it, vi } from 'vitest';
+import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
+import { RECEIPT_EMAIL_FAILED } from './receipt-email';
+import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, receiptEmailQueueKey,
+  RECEIPT_EMAIL_QUEUE_LIMIT, retryableReceiptEmailError } from './receipt-email-queue';
+
+const baseUrl = 'https://store.test';
+const address = 'buyer@example.com';
+function fixture() {
+  const values = new Map<string, string>();
+  const storage = { getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
+  const now = vi.fn(() => 1000);
+  const send = vi.fn<(id: string, email: string) => Promise<void>>().mockResolvedValue(undefined);
+  const resolveOrderId = vi.fn<(id: string) => Promise<string | undefined>>(async id => `store-${id}`);
+  const onSent = vi.fn();
+  const onUnauthorized = vi.fn();
+  return { storage, now, send, resolveOrderId, onSent, onUnauthorized,
+    enqueue: (id = 'one', email = address, attempted = false) => enqueueReceiptEmail(storage, baseUrl, id, email, now(), attempted),
+    load: () => loadReceiptEmailQueue(storage, baseUrl),
+    drain: () => drainReceiptEmailQueue({ baseUrl, storage, now, send, resolveOrderId, onSent, onUnauthorized }) };
+}
+
+it('Q1: writes a trimmed pending row under the store key and loads it after reload', () => {
+  const { enqueue, storage } = fixture();
+  const expected = [{ saleId: 'one', email: address, queuedAt: 1000, attempts: 0, nextAttemptAt: 0, status: 'pending' }];
+  expect(enqueue('one', ` ${address} `)).toEqual(expected);
+  expect(JSON.parse(storage.getItem(`medusapos.receipt-email-queue.${baseUrl}`)!)).toEqual(expected);
+  expect(loadReceiptEmailQueue(storage, baseUrl)).toEqual(expected);
+});
+
+it('Q2: joins the same pending sale and address unchanged but appends a different address', () => {
+  const { enqueue, now } = fixture();
+  const original = enqueue();
+  now.mockReturnValue(2000);
+  expect(enqueue('one', address, true)).toEqual(original);
+  expect(enqueue('one', 'other@example.com').map(row => row.email)).toEqual([address, 'other@example.com']);
+});
+
+it('Q3: a failed immediate send starts at one attempt with 30 seconds of backoff', () => {
+  expect(fixture().enqueue('one', address, true)[0]).toMatchObject({ attempts: 1, nextAttemptAt: 31_000 });
+});
+
+it('Q4: keeps each store’s queue separate', () => {
+  const { enqueue, storage } = fixture();
+  enqueue();
+  expect(loadReceiptEmailQueue(storage, 'https://another.store')).toEqual([]);
+});
+
+it('Q5: bad JSON, non-arrays and unavailable storage read as empty; malformed rows are dropped', () => {
+  const { load, storage, enqueue } = fixture();
+  const key = receiptEmailQueueKey(baseUrl);
+  for (const raw of ['broken', '{}']) {
+    storage.setItem(key, raw);
+    expect(load()).toEqual([]);
+  }
+  const rows = enqueue();
+  storage.setItem(key, JSON.stringify([null, ...rows, { ...rows[0], attempts: '0' }]));
+  expect(load()).toEqual(rows);
+  vi.spyOn(storage, 'getItem').mockImplementation(() => { throw new Error('Unavailable'); });
+  vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
+  expect(load()).toEqual([]);
+  expect(() => enqueue()).not.toThrow();
+});
+
+it('Q6: evicts the oldest failed rows over the limit and never drops a pending row', () => {
+  const { storage, enqueue } = fixture();
+  const [pending] = enqueue();
+  const rows = Array.from({ length: RECEIPT_EMAIL_QUEUE_LIMIT - 1 }, (_, index) => ({ ...pending, saleId: String(index) }));
+  storage.setItem(receiptEmailQueueKey(baseUrl), JSON.stringify([...rows,
+    { ...pending, status: 'failed', queuedAt: 4000 }, { ...pending, status: 'failed', queuedAt: 2000 }]));
+  const first = enqueue('0');
+  expect(first).toHaveLength(RECEIPT_EMAIL_QUEUE_LIMIT);
+  expect(first.filter(row => row.status === 'failed').map(row => row.queuedAt)).toEqual([4000]);
+  expect(enqueue('extra').filter(row => row.status === 'failed')).toEqual([]);
+  expect(enqueue('another').map(row => row.saleId)).toEqual([...rows.map(row => row.saleId), 'extra', 'another']);
+});
+
+it('D1: sends resolved rows oldest first, removes them and reports each sent row', async () => {
+  const { enqueue, load, now, drain, send, onSent } = fixture();
+  const [later] = enqueue('later');
+  now.mockReturnValue(500);
+  const [, earlier] = enqueue('earlier');
+  await drain();
+  expect(send.mock.calls).toEqual([['store-earlier', address], ['store-later', address]]);
+  expect(load()).toEqual([]);
+  expect(onSent.mock.calls).toEqual([[earlier], [later]]);
+});
+
+it('D2: skips an unresolved sale without spending an attempt and sends the next one', async () => {
+  const { enqueue, load, resolveOrderId, drain, send } = fixture();
+  const unresolved = enqueue();
+  enqueue('two');
+  resolveOrderId.mockResolvedValueOnce(undefined);
+  await drain();
+  expect(send).toHaveBeenCalledExactlyOnceWith('store-two', address);
+  expect(load()).toEqual(unresolved);
+});
+
+it('D3: a network failure spends one attempt, defers even a requested extra pass and waits for backoff', async () => {
+  const { enqueue, load, now, drain, send } = fixture();
+  enqueue();
+  enqueue('two');
+  send.mockRejectedValueOnce(new CustomerServiceError('network', 'Offline'));
+  await Promise.all([drain(), drain()]);
+  expect(send).toHaveBeenCalledExactlyOnceWith('store-one', address);
+  expect(load()[0]).toMatchObject({ status: 'pending', attempts: 1, nextAttemptAt: 31_000 });
+  now.mockReturnValue(30_999);
+  await drain();
+  expect(send.mock.calls).toEqual([['store-one', address], ['store-two', address]]);
+  now.mockReturnValue(31_000);
+  await drain();
+  expect(send).toHaveBeenNthCalledWith(3, 'store-one', address);
+  expect(load()).toEqual([]);
+});
+
+it('D4: doubles backoff and keeps the store reason when the sixth retry fails', async () => {
+  const { enqueue, load, now, drain, send } = fixture();
+  enqueue();
+  send.mockRejectedValue(new CustomerServiceError('server', 'Mail unavailable', { status: 503 }));
+  for (const delay of [30_000, 60_000, 120_000, 240_000, 480_000]) {
+    await drain();
+    expect(load()[0].nextAttemptAt).toBe(now() + delay);
+    now.mockReturnValue(now() + delay);
+  }
+  await drain();
+  expect(load()[0]).toMatchObject({ status: 'failed', attempts: 6, lastError: 'Mail unavailable (gave up after 6 tries)' });
+  await drain();
+  expect(send).toHaveBeenCalledTimes(6);
+});
+
+it('D5: keeps a refused row with the store message and continues to the next sale', async () => {
+  const { enqueue, load, drain, send } = fixture();
+  enqueue();
+  enqueue('two');
+  send.mockRejectedValueOnce(new CustomerServiceError('invalid', 'Invalid email address.', { status: 400 }));
+  await drain();
+  expect(load()).toMatchObject([{ saleId: 'one', status: 'failed', lastError: 'Invalid email address.' }]);
+  expect(send).toHaveBeenNthCalledWith(2, 'store-two', address);
+});
+
+it('D6: a 401 signals unauthorized and ends the pass without changing the queue', async () => {
+  const { enqueue, load, drain, send, onUnauthorized } = fixture();
+  enqueue();
+  const original = enqueue('two');
+  send.mockRejectedValueOnce(new ConnectorUnauthorizedError('Expired', 401));
+  await drain();
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(load()).toEqual(original);
+});
+
+it('D7: concurrent drains share their promise and coalesce into one extra pass', async () => {
+  const { enqueue, drain, send, resolveOrderId } = fixture();
+  enqueue('unresolved');
+  enqueue();
+  enqueue('two');
+  resolveOrderId.mockImplementation(async id => id === 'unresolved' ? undefined : `store-${id}`);
+  const joined: Promise<void>[] = [];
+  send.mockImplementationOnce(async () => {
+    enqueue('three');
+    joined.push(drain(), drain());
+  });
+  const running = drain();
+  await running;
+  expect(joined).toHaveLength(2);
+  for (const promise of joined) expect(promise).toBe(running);
+  expect(send.mock.calls).toEqual([['store-one', address], ['store-two', address], ['store-three', address]]);
+  expect(resolveOrderId.mock.calls.filter(([id]) => id === 'unresolved')).toHaveLength(2);
+});
+
+it.each(['success', 'retry', 'surface'])('D8: a row enqueued during a %s send survives its write', async (result) => {
+  const { enqueue, load, drain, send } = fixture();
+  enqueue();
+  send.mockImplementationOnce(async () => {
+    enqueue('two');
+    if (result === 'retry') throw new CustomerServiceError('network', 'Offline');
+    if (result === 'surface') throw new Error('Unexpected');
+  });
+  await drain();
+  expect(load()).toContainEqual({ saleId: 'two', email: address, queuedAt: 1000, nextAttemptAt: 0, attempts: 0, status: 'pending' });
+  if (result === 'surface') expect(load()[0].lastError).toBe(RECEIPT_EMAIL_FAILED);
+});
+
+it('C1: classifies authentication, network, abort, transient HTTP, invalid and unknown errors', () => {
+  expect(retryableReceiptEmailError(new ConnectorUnauthorizedError('Expired', 401))).toBe('unauthorized');
+  expect(retryableReceiptEmailError(new ConnectorUnauthorizedError('Forbidden', 403))).toBe('surface');
+  for (const status of [408, 423, 425, 429, 500, 503]) {
+    expect(retryableReceiptEmailError(new CustomerServiceError('server', 'Busy', { status }))).toBe('retry');
+  }
+  expect(retryableReceiptEmailError(new CustomerServiceError('network', 'Offline'))).toBe('retry');
+  expect(retryableReceiptEmailError(Object.assign(new Error(), { name: 'AbortError' }))).toBe('retry');
+  for (const status of [400, 404]) {
+    expect(retryableReceiptEmailError(new CustomerServiceError('invalid', 'Invalid', { status }))).toBe('surface');
+  }
+  for (const error of [new CustomerServiceError('server', 'Invalid', { status: 422 }), new CustomerServiceError('server', 'Unknown'),
+    new Error('Unexpected'), null, { name: 'AbortError' }]) expect(retryableReceiptEmailError(error)).toBe('surface');
+});
