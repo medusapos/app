@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthSection } from '../components/health-section';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
+import { resetPluginSummary } from '../lib/plugin-summary';
 import { version as appVersion } from '../package.json';
 
 // The outbox and register hooks give the two outboxes' states; each test sets them.
@@ -29,6 +30,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   installLogSinks();
   clearRecentLogs();
+  resetPluginSummary();
   outboxes.sales = { pending: 0, sending: false };
   outboxes.till = { pending: 0, sending: false };
   vi.stubGlobal('fetch', info({ pluginContract: 5, pluginVersion: '0.3.0', contracts: {} }));
@@ -113,7 +115,7 @@ describe('Settings › Health', () => {
 
   it('logs: empty text and a disabled Copy, then live lines newest first, copied with their data', async () => {
     await mount();
-    expect(text('settings-health-logs-empty')).toBe('No warnings or errors since the app started.');
+    expect(text('settings-health-logs-empty')).toBe('No warnings or errors kept on this device.');
     const copy = screen.getByTestId('settings-health-copy');
     expect(copy.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(copy);

@@ -1,4 +1,4 @@
-import { expect, type Locator } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { openArea, signIn, test } from './helpers';
 
 // The app frame: the rail beside every signed-in area at 1440 x 900, the drawer behind the header's Menu at 390 x 844.
@@ -80,3 +80,57 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     });
   });
 }
+
+// v2's Health rail entry (row 82, AUDIT 27): the heartbeat above Settings, its own /health area, and an amber dot while
+// the till is not Ready to sell.
+test.describe('Health in the rail at 1280 × 800', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  const rail = (page: Page) => page.getByRole('navigation', { name: 'Main' });
+
+  test('sits before Settings, opens /health with the readiness banner, and Back returns to the sale', async ({ page }) => {
+    await signIn(page);
+    const ids = await rail(page).locator('[data-testid^="nav-item-"]').evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute('data-testid')).filter((id) => !/-(badge|warning)$/.test(id!)));
+    expect(ids.slice(-2)).toEqual(['nav-item-health', 'nav-item-settings']);
+    await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
+    await expect(page).toHaveURL(/\/health$/);
+    await expect(page.getByRole('main', { name: 'Health' })).toBeVisible();
+    await expect(page.getByTestId('health-area')).toBeVisible();
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText(/^(Ready to sell|Needs a look)$/);
+    await expect(page.getByTestId('nav-item-health')).toHaveAttribute('aria-current', 'page');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: / · Register 1$/ })).toBeVisible();
+    await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveCount(1);
+  });
+
+  test('no dot once the banner reads Ready to sell; a dot when /info fails', async ({ page }) => {
+    await signIn(page);
+    await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
+    await expect(page.getByTestId('nav-item-health-warning')).toHaveCount(0);
+
+    await page.route('**/tally/v1/info', (route) => route.fulfill({ status: 503 }));
+    await page.reload();
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Needs a look');
+    const dot = page.getByTestId('nav-item-health-warning');
+    await expect(dot).toBeVisible();
+    await expect(dot).toHaveAttribute('aria-label', 'Needs a look');
+    // The app's amber, not TallyUI's red count pill.
+    const colours = await page.evaluate(() => {
+      const probe = (cls: string) => {
+        const node = Object.assign(document.createElement('div'), { className: cls });
+        document.body.append(node);
+        const colour = getComputedStyle(node).backgroundColor;
+        node.remove();
+        return colour;
+      };
+      return { dot: getComputedStyle(document.querySelector('[data-testid="nav-item-health-warning"]')!).backgroundColor,
+        destructive: probe('bg-destructive') };
+    });
+    expect(colours.dot).not.toBe(colours.destructive);
+    expect(colours.dot).not.toBe('rgba(0, 0, 0, 0)');
+    await openArea(page, 'Orders');
+    await expect(dot).toBeVisible();
+  });
+});

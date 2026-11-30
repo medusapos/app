@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
-import { createSvgIcon, IconButton, NavDrawer, NavRail, Text, type ShellNavItem } from '@tallyui/components';
+import { ActivityHeartbeatIcon, createSvgIcon, IconButton, NavDrawer, NavRail, Text, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
 import { AccountButton } from './account-button';
@@ -43,12 +43,14 @@ export const FRAME_AREAS = [
   { id: 'orders', label: 'Orders', href: '/orders', Icon: ReceiptIcon },
   { id: 'customers', label: 'Customers', href: '/customers', Icon: UsersIcon },
   { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartIcon },
+  // v2's heartbeat entry, above Settings in the bottom group (AUDIT 27).
+  { id: 'health', label: 'Health', href: '/health', Icon: ActivityHeartbeatIcon, group: 'bottom' },
   { id: 'settings', label: 'Settings', href: '/settings', Icon: GearIcon, group: 'bottom' },
 ] as const;
 export type FrameAreaId = (typeof FRAME_AREAS)[number]['id'];
 const hrefOf = (id: FrameAreaId) => FRAME_AREAS.find((area) => area.id === id)!.href;
 
-/** The area a pathname is, or null off the six areas (/login, /demo). */
+/** The area a pathname is, or null off the seven areas (/login, /demo). */
 export function frameAreaFor(pathname: string): FrameAreaId | null {
   return FRAME_AREAS.find((area) => area.href === pathname)?.id ?? null;
 }
@@ -73,8 +75,9 @@ type FrameState = {
   openRequest?: { current: boolean };
   openMenu?: () => void; setBadge: (id: FrameAreaId, count: number) => void;
   account: FrameAccount | null; setAccount: (account: FrameAccount | null) => void;
+  setHealthWarning: (warning: boolean) => void;
 };
-const FrameContext = createContext<FrameState>({ setBadge: () => {}, account: null, setAccount: () => {} });
+const FrameContext = createContext<FrameState>({ setBadge: () => {}, account: null, setAccount: () => {}, setHealthWarning: () => {} });
 
 /** Opens the phone's drawer; undefined on a wide window and off the frame. */
 export function useFrameMenu(): (() => void) | undefined {
@@ -86,6 +89,13 @@ export function useFrameBadge(id: FrameAreaId, count: number) {
   const { setBadge } = useContext(FrameContext);
   useEffect(() => setBadge(id, count), [setBadge, id, count]);
   useEffect(() => () => setBadge(id, 0), [setBadge, id]);
+}
+
+/** Publishes whether the Health entry shows its amber dot (cleared on unmount). */
+export function useFrameHealthWarning(warning: boolean) {
+  const { setHealthWarning } = useContext(FrameContext);
+  useEffect(() => setHealthWarning(warning), [setHealthWarning, warning]);
+  useEffect(() => () => setHealthWarning(false), [setHealthWarning]);
 }
 
 /** The Sale publishes its account to the frame (cleared on unmount); `open` is read through a ref, so it may change. */
@@ -145,14 +155,19 @@ export function AppFrame({ signedIn, fallbackAccount, children }: { signedIn: bo
   const [badges, setBadges] = useState<Partial<Record<FrameAreaId, number>>>({});
   const setBadge = useCallback((id: FrameAreaId, count: number) =>
     setBadges((prev) => (prev[id] ?? 0) === count ? prev : { ...prev, [id]: count }), []);
+  const [healthWarning, setHealthWarning] = useState(false);
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const [account, setAccount] = useState<FrameAccount | null>(null);
   const openRequest = useRef(false);
   const state = useMemo(() => ({ setBadge, openMenu: active && !wide ? openMenu : undefined,
     account: signedIn ? account ?? (fallbackAccount ? { ...fallbackAccount, open: () => { openRequest.current = true; router.dismissTo('/'); } } : null) : null,
-    setAccount, openRequest }), [setBadge, openMenu, active, wide, signedIn, account, fallbackAccount]);
+    setAccount, openRequest, setHealthWarning }), [setBadge, openMenu, active, wide, signedIn, account, fallbackAccount]);
+  // TallyUI's badge is a red count; Health's "needs a look" is an amber dot drawn in the icon node, on the same shoulder.
+  const healthDot = <View testID="nav-item-health-warning" role="img" accessibilityLabel="Needs a look"
+    className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />;
   const items: ShellNavItem[] = FRAME_AREAS.map(({ id, label, Icon, ...area }) => ({
-    id, label, icon: <Icon size={24} />, badge: badges[id] || undefined, group: 'group' in area ? area.group : 'top',
+    id, label, icon: <><Icon size={24} />{id === 'health' && healthWarning ? healthDot : null}</>,
+    badge: badges[id] || undefined, group: 'group' in area ? area.group : 'top',
   }));
   const navigate = (to: string) => {
     const step = active && frameStep(active, to as FrameAreaId);
