@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, cartTotalRow, discount, addE2E1, inventoryLevel, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
+import { adminToken, backend, captureCommands, cartTotalRow, discount, addE2E1, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
 
 // AUDIT 11 (ADR-094): with the Europe region's tally_cash_rounding_increment at "0.05", a cash sale whose exact total
 // is not a multiple of €0.05 is tendered at the nearest multiple; the till posts the rounded total and the signed
@@ -140,6 +140,118 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     await adminFetch(token, `/admin/regions/${region.id}`, { metadata: { tally_cash_rounding_increment: restoreIncrement } });
     await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
     // Soft, so a failed restore is reported without hiding the test's own failure.
+    const { region: restored } = await adminFetch(token, `/admin/regions/${region.id}?fields=metadata`);
+    expect.soft(restored.metadata?.tally_cash_rounding_increment, 'region metadata restored').toBe(before);
+  }
+});
+
+async function openNewestSale(page: Page) {
+  await openArea(page, 'Orders');
+  await page.getByRole('button', { name: /^Open order / }).first().click();
+  const sheet = page.getByTestId('order-detail-sheet');
+  await expect(sheet.getByTestId('order-detail')).toBeVisible();
+  return sheet;
+}
+
+type RefundPayload = { totalMinor: number; adjustmentMinor: number; cashRoundingMinor?: number };
+
+test('a v2 emptying refund of a rounded cash sale with a line remainder hands back the rounding and Medusa refunds the exact money', async ({ page }) => {
+  const token = await adminToken();
+  const { regions } = await adminFetch(token, '/admin/regions?limit=100&fields=id,name,metadata');
+  const region = (regions as { id: string; name: string; metadata: Record<string, unknown> | null }[]).find(({ name }) => name === 'Europe')!;
+  const before = region.metadata?.tally_cash_rounding_increment;
+  const restoreIncrement = typeof before === 'string' ? before : '';
+  // E2E-2 (€3.50) and 3 × E2E-3 (3 × €4.25) ex 25% VAT: the lines' tax is €0.875 and €3.1875, so the per-line sold
+  // figures (€4.38 + €15.94) exceed the paid €20.3125 by a cent (the line remainder), and €20.31 rounds to €20.30.
+  const cart = ['E2E-2', 'E2E-3', 'E2E-3', 'E2E-3'];
+  const levels = await Promise.all(['E2E-2', 'E2E-3'].map(sku => inventoryLevel(token, sku)));
+  try {
+    await adminFetch(token, `/admin/regions/${region.id}`, { metadata: { tally_cash_rounding_increment: '0.05' } });
+    const sales = captureCommands<CashSale>(page);
+    const refunds = captureCommands<RefundPayload>(page, 'order.refund');
+    await signIn(page);
+    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    for (const sku of cart) {
+      await search.fill(sku);
+      await search.press('Enter');
+      await expect(search).toHaveValue('');
+    }
+    await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout €\d+\.\d{2}$/);
+    const exact = minorOf(await page.getByTestId('cart-checkout').textContent());
+    const rounded = Math.round(exact / 5) * 5;
+    await startTender(page, 'cash');
+    const pane = page.getByTestId('tender-pane');
+    await expect(pane.getByTestId('tender-quick-exact')).toHaveText(`Exact ${eur(rounded)}`);
+    await pane.getByTestId('tender-quick-exact').click();
+    await pane.getByTestId('tender-take').click();
+    await expect(page.getByTestId('tender-complete')).toBeEnabled();
+    await page.getByTestId('tender-complete').click();
+
+    // 1. The sale: one signed rounding R ≠ 0 on the cash payment.
+    await expect.poll(() => sales.map(({ status }) => status)).toEqual(['applied']);
+    const { payload } = sales[0];
+    const sale = `cart ${cart.join(', ')}; exact ${exact}, rounded ${rounded}, R ${payload.cashRoundings?.[0]?.minor}`;
+    expect(payload.cashRoundings, sale).toHaveLength(1);
+    const R = payload.cashRoundings![0].minor;
+    expect(R, sale).toBe(rounded - exact);
+    expect(R, sale).not.toBe(0);
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+
+    // 2. The form, every line at its remaining quantity: its Rounding row is the line remainder plus R.
+    let sheet = await openNewestSale(page);
+    await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+    await sheet.getByTestId('order-detail-refund').click();
+    const modal = page.getByTestId('refund-modal');
+    await expect(modal).toBeVisible();
+    const steppers = modal.locator('[data-testid^="refund-qty-"]');
+    for (let index = 0; index < await steppers.count(); index++) {
+      const stepper = steppers.nth(index);
+      const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
+      const remaining = Number(await modal.getByTestId(`refund-remaining-${lineId}`).textContent());
+      for (let press = 0; press < remaining; press++) await stepper.getByText('+', { exact: true }).click();
+    }
+    const row = modal.getByTestId('refund-rounding');
+    // No Rounding row means the form's share is 0, read here as no remainder.
+    const rowText = await row.count() ? await row.textContent() : null;
+    const rowMinor = rowText === null ? R : (/[-−]/.test(rowText) ? -1 : 1) * minorOf(rowText);
+    const remainder = rowMinor - R;
+    expect(remainder, `${sale}; Rounding row ${rowText}`).not.toBe(0);
+    const formTotal = await refundInModal(page, { units: 0, reason: 'e2e v2 emptying refund with a remainder' });
+
+    // 3. The captured order.refund: v2, R as cashRoundingMinor, no goodwill, the form's total, applied.
+    await expect.poll(() => refunds.length > 0 && refunds.every(({ status }) => status !== undefined)).toBe(true);
+    expect(refunds, `${sale}; remainder ${remainder}`).toHaveLength(1);
+    const [refund] = refunds;
+    expect(refund.version).toBe(2);
+    expect(refund.payload.cashRoundingMinor).toBe(R);
+    expect(refund.payload.adjustmentMinor).toBe(0);
+    expect(refund.payload.totalMinor).toBe(formTotal);
+    expect(refund.status, `code ${refund.code}; ${JSON.stringify(refund.payload)}`).toBe('applied');
+
+    // 4. Medusa refunds the exact money: the refund total less the sale's rounding.
+    const order = (await ordersByClientId(token)).find(({ metadata }) => metadata.tally_client_id === payload.clientOrderId)!;
+    const { order: detail } = await adminFetch(token, `/admin/orders/${order.id}?fields=payment_collections.payments.refunds.amount`);
+    const refunded = (detail.payment_collections as { payments: { refunds: { amount: number }[] }[] }[])
+      .flatMap(({ payments }) => payments.flatMap(({ refunds: entries }) => entries.map(({ amount }) => Math.round(Number(amount) * 100))));
+    expect(refunded.reduce((total, amount) => total + amount, 0)).toBe(refund.payload.totalMinor - R);
+
+    // 5. Nothing is left to refund.
+    await sheet.getByTestId('order-detail-close').click();
+    await expect(sheet).toHaveCount(0);
+    sheet = await openNewestSale(page);
+    await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible({ timeout: 15_000 });
+    await expect(sheet.getByTestId('order-detail-refund')).toHaveCount(0);
+    await sheet.getByTestId('order-detail-close').click();
+
+    // 6. The drawer: the float, the rounded sale, less the refund's cash (its total, R included).
+    await openArea(page, 'POS');
+    await openRegisterPanel(page);
+    await expect(page.getByTestId('register-panel').getByTestId('register-panel-expected').getByText(/\d/))
+      .toHaveText(eur(10000 + rounded - refund.payload.totalMinor));
+  } finally {
+    await adminFetch(token, `/admin/regions/${region.id}`, { metadata: { tally_cash_rounding_increment: restoreIncrement } });
+    for (const level of levels) await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
     const { region: restored } = await adminFetch(token, `/admin/regions/${region.id}?fields=metadata`);
     expect.soft(restored.metadata?.tally_cash_rounding_increment, 'region metadata restored').toBe(before);
   }
