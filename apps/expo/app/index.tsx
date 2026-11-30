@@ -194,7 +194,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // `session`: complete() stamps the sale with the register session (ADR 0017). The Cart's tender start
   // (useGatedSale) refuses until one is open; useSale pins the session in force at tender start (TallyUI #170), so a
   // close during the tender still reaches the stamp, which then makes the sale late.
-  const { register, registerOutbox, boundRegisterId, registerName } = useRegister();
+  const { register, registerPending, registerOutbox, boundRegisterId, registerName } = useRegister();
   // v2 dims the product side during the count (row 09e).
   const counting = register.session?.status === 'counting' || register.closing;
   const drafts = draftsCollection(orders);
@@ -478,7 +478,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone} />;
   // v2's sync arrow sits right after the count; its product settings end the search row, after the view icon.
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
-  const catalogue = <View className="flex-1">
+  // The register state arrives after the catalogue; its banner and picker would shift controls under a pointer (#786).
+  const settling = registerPending && sale.stage.kind === 'cart';
+  const catalogue = settling ? <View testID="catalogue-settling" className="flex-1" /> : <View className="flex-1">
     <PriceCheckBanner />
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
@@ -526,7 +528,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const noteRow = <CartNoteRow note={sale.order.note ?? ''} onPress={() => setNoteOpen(true)} />;
   const couponField = couponsEnabled(session.capabilities) ? <CouponField key={sale.order.id} sale={cartSale} /> : null;
   // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
-  const cart = <RegisterGate currency={pricing.currency} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}>
+  const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}>
     {cartSettings.settings.openOrders === 'top' && openOrdersRow}
     {/* v2's Open orders list takes the cart's place beside the strip. */}
     {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}

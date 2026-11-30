@@ -15,6 +15,7 @@ import { refusedForPosAccess } from './pos-access';
 import { authHeaders } from './pos-connector';
 import { defaultStorage } from './session';
 import { useSession } from './session-context';
+import { orderStoreOpenFailed$ } from './storage-health';
 import { useTillName } from './till-name';
 
 /**
@@ -36,6 +37,8 @@ export function getDeviceName(os: typeof Platform.OS = Platform.OS): string {
 export type RegisterContextValue = {
   /** The one `useRegisterSession` for the signed-in backend: the sale screen and Job B's count screen share it. */
   register: ReturnType<typeof useRegisterSession>;
+  /** While the current store's register state is unknown, the Sale screen holds its controls. */
+  registerPending: boolean;
   /** The one register outbox for the signed-in backend, including pending till updates. */
   registerOutbox: UseRegisterOutboxResult;
   /** The signed-in backend's command transport, with the session's current token: Refund sends through it (ADR 0026). */
@@ -74,6 +77,10 @@ type Bound = { collections: RegisterCollections; storeKey: string; id: string | 
 
 const RegisterContext = createContext<RegisterContextValue | null>(null);
 
+export function isRegisterPending(input: { bindingRead: boolean; sessionLoading: boolean; storeOpenFailed: boolean }): boolean {
+  return !input.storeOpenFailed && (!input.bindingRead || input.sessionLoading);
+}
+
 /** Under OutboxProvider, over its open order store, whose database holds the register collections. */
 export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, children }: {
   orders: RxCollection<PosOrder> | null; deviceId: string; demo?: boolean; children: ReactNode;
@@ -95,6 +102,11 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     deviceId,
   });
   const [bound, setBound] = useState<Bound | null>(null);
+  const [storeOpenFailed, setStoreOpenFailed] = useState(false);
+  useEffect(() => {
+    const subscription = orderStoreOpenFailed$.subscribe((failure) => setStoreOpenFailed(failure !== null));
+    return () => subscription.unsubscribe();
+  }, []);
   const noPosAccess = refusedForPosAccess(registerOutbox.state);
   useEffect(() => { if (noPosAccess) reportNoPosAccess(); }, [noPosAccess, reportNoPosAccess]);
   useEffect(() => {
@@ -178,6 +190,7 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     error: closeError.storeKey === storeKey ? closeError.message : '',
   };
   const value: RegisterContextValue = {
+    registerPending: isRegisterPending({ bindingRead: read !== null, sessionLoading: register.loading, storeOpenFailed }),
     register, registerOutbox, commandTransport, boundRegisterId: current ? current.id : undefined, registerName: current?.name ?? null, registers,
     async bind(id) {
       const choice = registers.find((entry) => entry.id === id);
