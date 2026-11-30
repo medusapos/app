@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
+import { createProductsWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import tallyPosRoles, { POS_CASHIER_POLICIES, POS_MANAGER_POLICIES } from '../../src/scripts/tally-pos-roles'
 
@@ -48,7 +49,7 @@ medusaIntegrationTestRunner({
       for (const url of [
         '/tally/v1/info', '/tally/v1/registers/reg_x', '/tally/v1/changes', '/tally/v1/changes/tick',
         '/tally/v1/registers/reg_x/closures', '/tally/v1/payment-providers', '/tally/v1/display-pairings', '/tally/v1/displays',
-        '/tally/v1/promotions',
+        '/tally/v1/promotions', '/tally/v1/permissions',
       ]) {
         const response = await api.get(url, { headers, validateStatus: () => true })
         expect(response.status).toBe(403)
@@ -95,9 +96,9 @@ medusaIntegrationTestRunner({
         await tallyPosRoles({ container, args: [] })
         await tallyPosRoles({ container, args: [] })
         const rbac = container.resolve(Modules.RBAC)
-        for (const { name, keys, clearsDevice } of [
-          { name: 'POS cashier', keys: POS_CASHIER_POLICIES, clearsDevice: false },
-          { name: 'POS manager', keys: POS_MANAGER_POLICIES, clearsDevice: true },
+        for (const { name, keys, clearsDevice, editsProducts } of [
+          { name: 'POS cashier', keys: POS_CASHIER_POLICIES, clearsDevice: false, editsProducts: false },
+          { name: 'POS manager', keys: POS_MANAGER_POLICIES, clearsDevice: true, editsProducts: true },
         ]) {
           const roles = await rbac.listRbacRoles({ name })
           expect(roles).toHaveLength(1)
@@ -106,6 +107,7 @@ medusaIntegrationTestRunner({
           expect(new Set(policies.map(policy => policy.key))).toEqual(new Set(keys))
           expect(links).toHaveLength(keys.length)
           expect(policies.map(policy => policy.key).includes('tally_pos:clear_device')).toBe(clearsDevice)
+          expect(policies.map(policy => policy.key).includes('tally_pos:edit_products')).toBe(editsProducts)
           expect(keys).toContain('tally_pos:pair_display')
         }
         expect(process.exitCode).not.toBe(1)
@@ -138,6 +140,34 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
+    })
+
+    it.each([
+      ['POS manager', true], ['POS cashier', false], ['role_super_admin', true],
+    ] as const)('%s gets editProducts: %s', async (roleName, editProducts) => {
+      await tallyPosRoles({ container, args: [] })
+      const roleId = roleName === 'role_super_admin' ? roleName : (await container.resolve(Modules.RBAC).listRbacRoles({ name: roleName }))[0].id
+      const headers = await loginWithRoles([roleId])
+      const response = await api.get('/tally/v1/permissions', { headers })
+      expect(response.status).toBe(200)
+      expect(response.data).toEqual({ permissions: { editProducts } })
+    })
+
+    it('a POS manager may update a variant price through the admin API', async () => {
+      await tallyPosRoles({ container, args: [] })
+      const [role] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS manager' })
+      const headers = await loginWithRoles([role.id])
+      const { result: [product] } = await createProductsWorkflow(container).run({ input: { products: [{
+        title: 'Price edit test', options: [{ title: 'Size', values: ['Small'] }],
+        variants: [{ title: 'Small', options: { Size: 'Small' }, manage_inventory: false, prices: [{ currency_code: 'eur', amount: 10 }] }],
+      }] } })
+      const url = `/admin/products/${product.id}/variants/${product.variants[0].id}`
+      const before = await api.get(url, { headers })
+      const [{ id, currency_code }] = before.data.variant.prices
+      const response = await api.post(url, { prices: [{ id, currency_code, amount: 15 }] }, { headers })
+      expect(response.status).toBe(200)
+      const after = await api.get(url, { headers })
+      expect(after.data.variant.prices).toEqual([expect.objectContaining({ id, currency_code, amount: 15 })])
     })
 
     it('a role without tally_pos:use is refused 403 with the policy named', async () => {

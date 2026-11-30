@@ -17,6 +17,10 @@ export const TallyPosPolicies = definePolicies([
     name: 'PairTallyPosDisplay', resource: 'tally_pos', operation: 'pair_display',
     description: 'Pair customer displays with a POS till and drive them (customer_display.pair)',
   },
+  {
+    name: 'EditTallyPosProducts', resource: 'tally_pos', operation: 'edit_products',
+    description: 'Edit product prices from the POS products area',
+  },
 ])
 
 export const TALLY_POS_USE = { resource: 'tally_pos', operation: 'use' }
