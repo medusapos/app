@@ -24,9 +24,9 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
   const { session } = useSession();
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const tillSale = order?.clientOrderId && refundOrder?.id === order.id ? refundOrder : null;
-  // Another till's rounding is in its own pos_orders: unless the store's copy carries it, a store that rounds cash refuses.
+  // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
-  const roundingUnknown = session?.capabilities?.cashRounding === true && !!settings?.regions?.some((region) => region.cashRoundingIncrement);
+  const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, refusal, overlays } = useOrderRefundFlow({ storeOrder: tillSale, refunds,
     tenders: tillSale ? storeOrderTenders(tillSale) : undefined, resetKey: order?.id, roundingUnknown });
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null : !order.clientOrderId ? 'Refund it in Medusa Admin.'

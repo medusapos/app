@@ -168,6 +168,16 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(sheet.queryByTestId('order-detail-refund')).toBeNull();
   });
 
+  it('a store that rounds cash with no cached settings: refused, not refunded at R = 0', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: ROUNDING_V2 };
+    const sheet = await openStoreSheet(sale);
+    await waitFor(() => expect(getOrders).toHaveBeenCalled());
+    await settled();
+    expect((await sheet.findByTestId('store-order-refund-admin')).textContent)
+      .toBe("This sale's cash rounding isn't known on this till. Refund it in Medusa Admin.");
+    expect(sheet.queryByTestId('order-detail-refund')).toBeNull();
+  });
+
   it('with the sale\'s rounding known, the last units hand it back', async () => {
     sessionState.session = { ...sessionState.session!, capabilities: ROUNDING_V2 };
     roundsCash('0.05');
