@@ -25,6 +25,12 @@ it.each([50000, 70000, 77000, 190000, 200000, 210000, 250000])('bounds tax round
   }
 })
 
+it('rounds inclusive tax to the nearest micro symmetrically for negative amounts', () => {
+  expect(tillTaxMicros(1, 200_000, true)).toBe(166_667n) // 1_000_000 / 6 = 166_666 + 4/6, rounds up
+  expect(tillTaxMicros(2, 200_000, true)).toBe(333_333n) // 2_000_000 / 6 = 333_333 + 2/6, rounds down
+  expect(tillTaxMicros(-1, 200_000, true)).toBe(-166_667n) // -1_000_000 / 6 = -(166_666 + 4/6), rounds away from zero
+})
+
 it('recovers both gross discounts for a net of 3 at 19%', () => {
   expect(tillNetDiscountMinor(1190, 3, 190000)).toBe(3)
   expect(tillNetDiscountMinor(1190, 4, 190000)).toBe(3)
