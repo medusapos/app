@@ -405,13 +405,13 @@ describe('version-0 refund store migration', () => {
     } finally { await raw.close(); }
   }
 
-  it('reopens at v1 with both refunds unchanged and only the pending refund in the outbox', async () => {
+  it('reopens at v2 with both refunds unchanged and only the pending refund in the outbox', async () => {
     const url = 'https://v0-refunds-reopen.test';
     await seedRefunds(url, [pending, applied]);
     const store = await openOrderStore(url);
     try {
       const refunds = refundsCollection(store.orders)!;
-      expect(refunds.schema.version).toBe(1);
+      expect(refunds.schema.version).toBe(2);
       expect((await refunds.find().exec()).map((doc) => doc.toJSON()).sort(byId)).toStrictEqual([applied, pending]);
       expect((await refunds.find({ selector: { status: 'pending' } }).exec()).map((doc) => doc.id)).toEqual([pending.id]);
     } finally { await store.close(); }

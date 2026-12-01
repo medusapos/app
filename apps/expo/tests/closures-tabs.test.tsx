@@ -70,6 +70,7 @@ function openRegister(live: typeof session | null = session) {
     registers: [{ id: 'register-1', name: 'Register 1' }], registerName: 'Register 1',
     register: { session: live && { ...live, store_key: baseUrl }, expected: { cash: 4000 }, salesCount: 2, movements: [],
       terms: { floatMinor: 1000, cashSales: { amountMinor: 3000, count: 2 }, cashRefunds: { amountMinor: 0, count: 0 },
+        lateCashRefunds: { amountMinor: 0, count: 0 },
         paidIn: { amountMinor: 0, count: 0 }, paidOut: { amountMinor: 0, count: 0 }, noSales: 0, otherTenders: {},
         sessionSalesMinor: 3000, expected: { cash: 4000 } }, blind: false, lastClosure: null },
   } as unknown as ReturnType<typeof useRegister>);
