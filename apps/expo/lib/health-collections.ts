@@ -56,7 +56,7 @@ export function useHealthCollections({ baseUrl, token }: Session) {
     setCatalog(null);
     const cache = openProductCacheFor(POS_CONNECTOR_ID, baseUrl) as TallyDatabase | undefined;
     const subscription = cache?.products?.find().$.subscribe((products) => {
-      setCatalog({ products: products.length, variants: products.reduce((sum, product) => sum + product.variants.length, 0) });
+      setCatalog({ products: products.length, variants: products.reduce((sum, product) => sum + (product.variants?.length ?? 0), 0) });
     });
     return () => subscription?.unsubscribe();
   }, [baseUrl]);

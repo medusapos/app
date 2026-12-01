@@ -8,7 +8,7 @@ import { authHeaders } from '../lib/pos-connector';
 
 const orders = new BehaviorSubject(7);
 const refunds = new BehaviorSubject(2);
-const products = new BehaviorSubject([{ variants: [1, 2, 3] }, { variants: [4] }]);
+const products = new BehaviorSubject<{ variants?: number[] }[]>([]);
 const salesCollection = { count: () => ({ $: orders }) };
 const refundCollection = { count: () => ({ $: refunds }) };
 const cache = { products: { find: () => ({ $: products }) } };
@@ -24,6 +24,7 @@ let productsStatus: number;
 
 beforeEach(() => {
   orders.next(7);
+  products.next([{ variants: [1, 2, 3] }, { variants: [4] }]);
   productsStatus = 200;
   openProductCacheFor.mockReturnValue(cache);
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -79,6 +80,13 @@ it('shows device, server and coverage per row', async () => {
   expect(cell('customers-device').textContent).toBe('—');
   expect(cell('customers-server').textContent).toBe('5,146');
   expect(cell('customers-coverage').textContent).toBe('Searched live');
+});
+
+it('a product without variants counts none', async () => {
+  products.next([{ variants: [1, 2] }, {}]);
+  await mount();
+  expect(cell('products-device').textContent).toBe('2');
+  expect(cell('variants-device').textContent).toBe('2');
 });
 
 it('device counts follow the collections live', async () => {
