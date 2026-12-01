@@ -211,7 +211,7 @@ A rounded cash sale (ADR-094) stores `tally_cash_roundings` and captures the exa
     - The negative rounding comes off the last split entry that can take it whole, whatever its method. If none can, it comes off the entries from last to first, taking each down to zero at most.
     - The customer gets back exactly what they paid over the order's refunds, and Medusa still refunds the exact money.
     - The affected entries together record |rounding| less than Medusa's exact refund.
-    - Placements that work the first way are kept unchanged. Stored roundings are placed one at a time, in stored order. A negative one is refused `order_state` `cash_rounding_unpayable` only when the split as it stands at that point is smaller than |rounding| (#772).
+    - Placements that work the first way are kept unchanged. Roundings are placed one at a time in stored order when that works. Otherwise, non-negative roundings are placed first, and the refund is refused `order_state` `cash_rounding_unpayable` only when the whole split is smaller than the magnitude of the net negative rounding (#772).
 - **Old tills.** A refund without the field, which is every version 1 refund, is an exact refund (D3).
 - **Reading it.** `GET /tally/v1/orders` carries `cashRoundingMinor` per order, and `PLUGIN_CONTRACT` goes from 9 to 10. From contract 11, each refund on `GET /tally/v1/orders` also carries its own `cashRoundingMinor` (#765). A rounding handed back on a refund whose exact money is 0 has no Medusa refund, so it shows only in the order-level figure; #780 tracks it.
 
