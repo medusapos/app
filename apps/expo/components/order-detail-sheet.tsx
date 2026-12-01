@@ -3,26 +3,23 @@ import { Platform, ScrollView, View } from 'react-native';
 import {
   Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt, Text, XIcon,
 } from '@tallyui/components';
-import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, mintUuid, refundDueOf, type PosOrder, type PosRefund, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
+import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { buildReceiptDataFromPosOrder, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import {
   canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, receiptTaxLabel, syncOrder,
 } from '../lib/order-detail';
 import { formatReceiptDate } from '../lib/format-date';
 import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
-import { refundFormInput, refundVersion } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { printReceiptToNetwork } from '../lib/thermal-printing';
-import { OrderRefundDialog, useRefundRecords } from './order-refund-dialog';
-import { OrderRefundModal } from './order-refund-modal';
+import { useOrderRefundFlow } from './order-refund-flow';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 
@@ -40,31 +37,6 @@ export function injectReceiptPrintStyle() {
   style.id = 'order-receipt-print-style';
   style.textContent = RECEIPT_PRINT_CSS;
   document.head.appendChild(style);
-}
-
-const refundAmount = (record: PosRefund) => record.result?.totalMinor ?? record.envelope.payload.totalMinor;
-// A refund's lines as a multiset of orderLineId × quantity, in a fixed order; restock and net/tax play no part.
-const lineKey = (lines: readonly { orderLineId: string; quantity: number }[]) =>
-  JSON.stringify(lines.filter((line) => line.quantity > 0).map((line) => [line.orderLineId, line.quantity]).sort());
-
-/**
- * This till's applied refunds the store's copy does not carry yet. The applied result ids are the plugin's own
- * (`<tally refund id>:<n>`), never the store's refund ids, so a refund is matched by what it refunded: equal line
- * multisets, or, for a refund without lines, a store refund without lines of the same amount. Each store refund
- * matches one record at most, in the records' creation order. A zero refund (stock only) creates no store refund.
- */
-export function unlandedRefunds(records: readonly PosRefund[], storeRefunds: readonly StoreOrderRefund[]): PosRefund[] {
-  const free = storeRefunds.map((refund) => ({ key: lineKey(refund.lines ?? []), amountMinor: refund.amountMinor }));
-  return [...records].filter((record) => record.status === 'applied')
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .filter((record) => {
-      if (refundAmount(record) === 0) return false;
-      const key = lineKey(record.envelope.payload.lines);
-      const match = free.findIndex((refund) => refund.key === key && (key !== '[]' || refund.amountMinor === refundAmount(record)));
-      if (match < 0) return true;
-      free.splice(match, 1);
-      return false;
-    });
 }
 
 // One stored sale, read-only, in a right-hand sheet as WCPOS v2 opens an order.
@@ -89,29 +61,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const { session } = useSession();
   const [reprint, setReprint] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  // What is open over the sheet: the refund form, or the dialog that resends a refund sent without a final answer.
-  const [refunding, setRefunding] = useState<null | string | PosRefund>(null);
-  // Why the form handed its refund to the resume dialog.
-  const [handoff, setHandoff] = useState('');
   // Each sale opens on its detail; keyed on the id, so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(false); setRefunding(null); setHandoff(''); }, [order?.id]);
-  const records = useRefundRecords(refunds, storeOrder?.id ?? undefined);
-  const resume = records?.find((record) => record.status === 'pending' || record.status === 'unsent') ?? null;
-  const capabilities = session?.capabilities;
-  const gate = !!order && !!storeOrder && records !== null && (capabilities?.orderRefund ?? 0) >= 1
-    && (capabilities?.pluginContract ?? 0) >= PARTIAL_REFUND_PLUGIN_CONTRACT;
-  const input = gate && order && storeOrder ? refundFormInput(storeOrder, order.payments,
-    { refundVersion: refundVersion(capabilities), cashRoundings: order.cashRoundings }) : null;
-  // Until the store's copy carries each applied refund, the form would read stale remaining quantities: no new refund starts.
-  const unlanded = unlandedRefunds(records ?? [], storeOrder?.refunds ?? []);
-  const canRefund = gate && !resume && unlanded.length === 0 && !!input?.offered;
-  const canResume = gate && !!resume;
-  // A refund sent without a final answer opens again on its own envelope when its sale does; never over the open form,
-  // whose own send is pending until it answers.
-  useEffect(() => { if (canResume && resume) setRefunding((open) => open ?? resume); }, [order?.id, resume?.id, canResume]);
-  const refundedParts = [...(storeOrder?.refunds.map((refund) => refund.amountMinor) ?? []),
-    ...unlanded.map(refundAmount)];
-  const refundedMinor = refundedParts.length ? refundedParts.reduce((total, amount) => total + amount, 0) : null;
+  useEffect(() => { setReprint(false); }, [order?.id]);
+  const { onRefund, refundedMinor, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
+    cashRoundings: order?.cashRoundings, resetKey: order?.id });
   useEffect(() => { if (reprint) injectReceiptPrintStyle(); }, [reprint]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
@@ -186,7 +139,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           </View> : null}
           {refundedMinor !== null ? <Text testID="order-detail-refunded" className="text-sm text-foreground">{`Refunded ${money(refundedMinor)}`}</Text> : null}
         </View>}
-        onRefund={canRefund ? () => setRefunding(mintUuid()) : undefined}
+        onRefund={onRefund}
         footerSlot={<View className="flex-row gap-2">
           {canSyncOrder(order) ? <Button variant="outline" className="flex-1" testID="order-detail-sync" disabled={syncing}
             onPress={() => {
@@ -199,12 +152,6 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>} />}
     </DialogContent> : null}
   </Dialog>
-    {/* Over the sheet as user-sheet's SwitchConfirm: a sibling, since a dialog inside DialogContent never shows on web. */}
-    {typeof refunding === 'string' && order && storeOrder && refunds && input?.offered ? <OrderRefundModal order={storeOrder} clientRefundId={refunding}
-      tenders={order.payments} refunds={refunds} input={input} onClose={() => setRefunding(null)}
-      onUnanswered={(message, record) => { setHandoff(message); setRefunding(record); }} /> : null}
-    {refunding && typeof refunding === 'object' && order && storeOrder && refunds && records !== null ? <OrderRefundDialog key={refunding.id} order={storeOrder}
-      tenders={order.payments} refunds={refunds} resume={refunding} notice={handoff || undefined}
-      onClose={() => { setRefunding(null); setHandoff(''); }} /> : null}
+    {overlays}
   </>;
 }
