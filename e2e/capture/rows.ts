@@ -311,6 +311,13 @@ export const rows: CaptureRow[] = [
     await (await price.isVisible() ? price : page.getByTestId('quantity-popover-trigger').first()).click();
     await expect(page.getByTestId('price-popover-action-discount').first().or(page.getByTestId('quantity-popover'))).toBeVisible();
   } },
+  // v2's swipe on a line (TU CartLineStrip): a tap on the line's Total slides it off Edit and Remove (e2e/cart-line-strip.spec.ts).
+  { id: '03d', title: 'Line strip', state: 'Edit and Remove revealed on a line', reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-line-total').first().click();
+    await expect(page.getByTestId('cart-line-strip').first()).not.toHaveAttribute('aria-hidden', 'true');
+  } },
   { id: '04a', title: 'Customer picker', state: 'Customer picker searching for Ada Lovelace', reach: async (page, size) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
