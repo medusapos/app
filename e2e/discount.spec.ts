@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { addE2E1, adminToken, backend, captureCommands, cartLineRow, cartTaxRow, cartTotalRow, discount, ordersByClientId, sellBySku, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
-// Discounts in the cart: the plugin reports order.create [1, 2, 3, 4, 5, 6, 7, 8] at GET /tally/v1/info,
+// Discounts in the cart: the plugin reports order.create [1, 2, 3, 4, 5, 6, 7, 8, 9] at GET /tally/v1/info,
 // and a discounted sale without charges or custom lines goes out as version 4, with one net "POS discount" adjustment per line.
 const UNSUPPORTED = 'finalize: discounts are not supported by the server yet (order.create v2)';
 type Sale = { clientOrderId: string; lines: { discountMinor?: number }[] };
@@ -13,7 +13,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   const commands = captureCommands<Sale>(page);
   const info = page.waitForResponse(response => new URL(response.url()).pathname === '/tally/v1/info' && response.request().method() === 'GET');
   await signIn(page);
-  // The plugin advertises order.create [1, 2, 3, 4, 5, 6, 7, 8] (ADR 0021), register 1, 2 and 3 (ADR 0022, ADR 0023) and its tax rounding (TallyUI #322); the till stores the plugin's lineTax (TallyUI 3.3.0)
+  // The plugin advertises order.create [1, 2, 3, 4, 5, 6, 7, 8, 9] (ADR 0021), register 1, 2 and 3 (ADR 0022, ADR 0023) and its tax rounding (TallyUI #322); the till stores the plugin's lineTax (TallyUI 3.3.0)
   // and its registerApproval, the plugin's default approvalThresholdMinor of 500 (ADR 0023; parsed since TallyUI 3.13.0, ADR-082).
   // TallyUI ADR-075 sends v5 only for charges or custom lines; discounts without them go out at version 4.
   // The plugin's contract 5 (#540) adds order.refund v1; order.refund v2 (cashRoundingMinor, #766) makes the parsed max 2.
@@ -22,7 +22,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // The session keeps the parsed advertisement (item 8a); the plugin advertises it at /info with its default STUN servers (PR #538).
   expect((await (await info).json()).customerDisplay).toEqual({ v: 1,
     iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 });
-  expect(await capabilities(page)).toEqual({ orderCreate: 8, register: 3, pluginContract: 15, orderRefund: 2,
+  expect(await capabilities(page)).toEqual({ orderCreate: 9, register: 3, pluginContract: 15, orderRefund: 2,
     customerDisplay: { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: true },
     coupons: true, cashRounding: true,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, lineTax: { none: false, classes: false },

@@ -12,7 +12,7 @@ describe('TAX_ROUNDING', () => {
 })
 
 it('order.create versions include 8 and lineTax is { none: false, classes: false }', () => {
-  expect(SUPPORTED_ORDER_CREATE_VERSIONS).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  expect(SUPPORTED_ORDER_CREATE_VERSIONS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
   expect(LINE_TAX).toEqual({ none: false, classes: false })
 })
 

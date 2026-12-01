@@ -1,4 +1,4 @@
-import type { CommandEnvelope, OrderCreateLine, OrderCreatePayment } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { CommandEnvelope, OrderCreateCouponLine, OrderCreateLine, OrderCreatePayment } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import type { OrderCreatePayloadV3 } from './fiscal-figures'
 import type { OrderCreateFee, OrderCreateShipping, OrderCreateCustomLine } from './v5'
 
@@ -12,7 +12,7 @@ export const MAX_PAYLOAD_ERRORS = 10
 const since = <T>(fields: Record<keyof T, number>) => new Map<string, number>(Object.entries(fields))
 // Versions 6 and 7 (@tallyui/core 3.17.0, ADR 0024): coupons and the recorded line fields at 6, the note at 7.
 // Version 8 (@tallyui/core 3.19.0, TallyUI #722) is accepted, but taxAddress and the customer's addresses are refused until rung 11 (#781, desk ruling 2026-12-01).
-// Versions 10 and 12 (@tallyui/core 4.0.0) add the payment's methodId (10) and the line's sku, the customer's taxIds and meta (12), above the advertised version 8.
+// Versions 10 and 12 (@tallyui/core 4.0.0) add the payment's methodId (10) and the line's sku, the customer's taxIds and meta (12), above the advertised version 9.
 const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipping?: OrderCreateShipping[] }>({ clientOrderId: 1, createdAt: 1, currency: 1, pricesIncludeTax: 1, lines: 1,
   subtotalMinor: 1, taxMinor: 1, totalMinor: 1, payments: 1, customer: 1, registerId: 1, cashierRef: 1, locationId: 1,
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
@@ -21,6 +21,7 @@ const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipp
   // ADR-094 gates cash roundings on the cashRounding capability, not the order.create version.
   cashRoundings: 1 })
 const ROUNDING_FIELDS = since<NonNullable<OrderCreatePayloadV3['cashRoundings']>[number]>({ paymentId: 1, minor: 1 })
+const COUPON_LINE_FIELDS = since<OrderCreateCouponLine>({ clientLineId: 9, discountMinor: 9, discountTaxMinor: 9 })
 const LINE_FIELDS = since<OrderCreateLine & { custom?: OrderCreateCustomLine }>({ clientLineId: 1, variantId: 1, title: 1, quantity: 1, unitPriceMinor: 1,
   taxInclusive: 1, discountMinor: 2, custom: 5, regularUnitPriceMinor: 6, attributes: 6, anyAttributes: 6, sku: 12 })
 // @tallyui/core's ORDER_NOTE_MAX (TallyUI ADR-083), in UTF-16 units; kept here because the plugin imports core as types only.
@@ -177,6 +178,45 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
     if (payload[field] !== undefined) check(typeof payload[field] === 'string', field, 'a string')
   }
   if (payload.coupons !== undefined) check(Array.isArray(payload.coupons), 'coupons', 'an array')
+  if (Array.isArray(payload.coupons)) for (const [index, coupon] of payload.coupons.entries()) {
+    if (errors.length === MAX_PAYLOAD_ERRORS) break
+    const path = `coupons[${index}]`
+    if (version < 9) {
+      if (object(coupon) && Object.prototype.hasOwnProperty.call(coupon, 'lines')) errors.push(`payload.${path}.lines: requires version 9`)
+      continue
+    }
+    check(object(coupon), path, 'an object')
+    if (!object(coupon)) continue
+    check(Array.isArray(coupon.lines), `${path}.lines`, 'an array')
+    if (!Array.isArray(coupon.lines)) continue
+    const firstShare = new Map<string, number>()
+    const sums = { discountMinor: 0, discountTaxMinor: 0 }
+    let validAmounts = true
+    for (const [at, share] of coupon.lines.entries()) {
+      if (errors.length === MAX_PAYLOAD_ERRORS) break
+      const prefix = `${path}.lines[${at}]`
+      check(object(share), prefix, 'an object')
+      if (!object(share)) { validAmounts = false; continue }
+      known(share, COUPON_LINE_FIELDS, `${prefix}.`)
+      const id = share.clientLineId
+      check(typeof id === 'string' && firstLine.has(id), `${prefix}.clientLineId`, 'a clientLineId of payload.lines')
+      if (typeof id === 'string') {
+        const first = firstShare.get(id)
+        if (first !== undefined && first >= 0) check(false, `${prefix}.clientLineId`, `no duplicate of payload.${path}.lines[${first}].clientLineId`)
+        firstShare.set(id, first === undefined ? at : -1)
+      }
+      for (const key of ['discountMinor', 'discountTaxMinor'] as const) {
+        const amount = share[key]
+        const valid = typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
+        check(valid, `${prefix}.${key}`, 'a non-negative safe integer')
+        if (valid) sums[key] += amount
+        else validAmounts = false
+      }
+    }
+    if (validAmounts && Number.isSafeInteger(coupon.discountMinor) && Number.isSafeInteger(coupon.discountTaxMinor))
+      check(sums.discountMinor === coupon.discountMinor && sums.discountTaxMinor === coupon.discountTaxMinor,
+        `${path}.lines`, "shares summing to the coupon's discountMinor and discountTaxMinor")
+  }
   if (payload.cashRoundings !== undefined) {
     const entries = payload.cashRoundings
     const valid = Array.isArray(entries) && entries.length <= MAX_CASH_ROUNDINGS

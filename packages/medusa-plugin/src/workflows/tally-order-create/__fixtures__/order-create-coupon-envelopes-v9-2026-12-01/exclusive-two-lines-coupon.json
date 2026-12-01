@@ -1,0 +1,106 @@
+{
+  "id": "01a23309-f937-7c69-aad2-1b617b53e7bf",
+  "type": "order.create",
+  "version": 9,
+  "createdAt": "2026-12-01T19:17:01.367Z",
+  "deviceId": "dev",
+  "attempt": 1,
+  "payload": {
+    "clientOrderId": "01a23309-f930-7c2b-9cea-e16dfbd65c8d",
+    "createdAt": "2026-12-01T19:17:01.367Z",
+    "currency": "EUR",
+    "pricesIncludeTax": false,
+    "lines": [
+      {
+        "clientLineId": "01a23309-f931-705f-b5ef-992e45b8bb18",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 1,
+        "unitPriceMinor": 1000,
+        "discountMinor": 100
+      },
+      {
+        "clientLineId": "01a23309-f931-705f-b5ef-992e45b8bb19",
+        "variantId": "VARIANT2",
+        "title": "Other",
+        "quantity": 1,
+        "unitPriceMinor": 500
+      }
+    ],
+    "coupons": [
+      {
+        "code": "c",
+        "couponId": "PROMO",
+        "discountMinor": 200,
+        "discountTaxMinor": 38,
+        "lines": [
+          {
+            "clientLineId": "01a23309-f931-705f-b5ef-992e45b8bb18",
+            "discountMinor": 100,
+            "discountTaxMinor": 19
+          },
+          {
+            "clientLineId": "01a23309-f931-705f-b5ef-992e45b8bb19",
+            "discountMinor": 100,
+            "discountTaxMinor": 19
+          }
+        ]
+      }
+    ],
+    "payments": [
+      {
+        "clientPaymentId": "01a23309-f931-705f-b5ef-992e45b8bb1a",
+        "method": "cash",
+        "amountMinor": 1428,
+        "tenderedMinor": 1428,
+        "changeMinor": 0
+      }
+    ],
+    "subtotalMinor": 1200,
+    "discountMinor": 100,
+    "taxMinor": 228,
+    "totalMinor": 1428,
+    "display": {
+      "currency": "EUR",
+      "exponent": 2,
+      "taxInclusive": false,
+      "subtotalMinor": 1500,
+      "discountMinor": 300,
+      "taxMinor": 228,
+      "totalMinor": 1428,
+      "lines": [
+        {
+          "clientLineId": "01a23309-f931-705f-b5ef-992e45b8bb18",
+          "amountMinor": 1000,
+          "discounts": [
+            {
+              "discountId": "1796152621359-4",
+              "amountMinor": 100
+            }
+          ]
+        },
+        {
+          "clientLineId": "01a23309-f931-705f-b5ef-992e45b8bb19",
+          "amountMinor": 500,
+          "discounts": []
+        }
+      ],
+      "orderDiscountMinor": 0,
+      "coupons": [
+        {
+          "code": "c",
+          "amountMinor": 200
+        }
+      ]
+    },
+    "taxByRate": [
+      {
+        "ratePpm": 190000,
+        "netMinor": 1200,
+        "taxMinor": 228,
+        "grossMinor": 1428
+      }
+    ],
+    "customer": null
+  }
+}

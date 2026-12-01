@@ -446,6 +446,39 @@ describe('versions 6 and 7 (ADR 0024)', () => {
   })
 })
 
+describe('version 9 (#781 rung 9a)', () => {
+  const share = { clientLineId: payload.lines[0].clientLineId, discountMinor: 100, discountTaxMinor: 19 }
+  const coupon = { code: 'c', couponId: 'PROMO', discountMinor: 100, discountTaxMinor: 19 }
+  const prefix = 'payload.coupons[0].lines'
+
+  it('accepts a coupon with matching shares and an empty coupon list', () => {
+    expect(payloadShapeErrors({ ...payload, coupons: [{ ...coupon, lines: [share] }] }, 9)).toEqual([])
+    expect(payloadShapeErrors({ ...payload, coupons: [] }, 9)).toEqual([])
+  })
+
+  it('refuses coupon lines at version 8', () => {
+    expect(payloadShapeErrors({ ...payload, coupons: [{ ...coupon, lines: [share] }] }, 8)).toEqual([`${prefix}: requires version 9`])
+  })
+
+  it('requires an object with a lines array at version 9', () => {
+    expect(payloadShapeErrors({ ...payload, coupons: [null] }, 9)).toEqual(['payload.coupons[0]: expected an object'])
+    expect(payloadShapeErrors({ ...payload, coupons: [coupon] }, 9)).toEqual([`${prefix}: expected an array`])
+  })
+
+  it.each([
+    [[null], '[0]: expected an object'],
+    [[{ ...share, clientLineId: 'unknown' }], '[0].clientLineId: expected a clientLineId of payload.lines'],
+    [[share, { ...share, discountMinor: 0, discountTaxMinor: 0 }], `[1].clientLineId: expected no duplicate of ${prefix}[0].clientLineId`],
+    [[{ ...share, discountMinor: -1 }], '[0].discountMinor: expected a non-negative safe integer'],
+    [[{ ...share, discountTaxMinor: 0.5 }], '[0].discountTaxMinor: expected a non-negative safe integer'],
+    [[{ ...share, other: 1 }], '[0].other: unknown field for order.create version 9'],
+    [[{ ...share, discountMinor: 99 }], ": expected shares summing to the coupon's discountMinor and discountTaxMinor"],
+    [[{ ...share, discountTaxMinor: 18 }], ": expected shares summing to the coupon's discountMinor and discountTaxMinor"],
+  ])('refuses invalid shares %j with %s', (lines, error) => {
+    expect(payloadShapeErrors({ ...payload, coupons: [{ ...coupon, lines }] }, 9)).toEqual([`${prefix}${error}`])
+  })
+})
+
 describe('version 8 (#781, desk ruling R)', () => {
   it('accepts a version 8 payload without taxAddress or addresses as at version 7', () => {
     expect(payloadShapeErrors(payload, 8)).toEqual([])

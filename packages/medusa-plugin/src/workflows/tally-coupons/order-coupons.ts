@@ -16,8 +16,8 @@ export type CouponWrite = {
 
 /** Pure. The coupon sale the payload describes, or the ruling's refusal. */
 export function orderCouponSale(payload: OrderCreatePayload): { ok: true; sale: CouponSale } | { ok: false; error: OrderCouponError } {
-  // Front desk ruling, 2026-11-12, TallyUI #787: lift this guard when a payload version
-  // carries per-line coupon amounts (order.create v9).
+  // Desk ruling 2026-12-01, medusapos/app#781: keep the guard at v9 until rung 9b.
+  // TallyUI#1605 asks for the gross till discount on inclusive lines.
   if (payload.coupons?.length && payload.lines.some(line =>
     (line.taxInclusive ?? payload.pricesIncludeTax) === true && (line.discountMinor ?? 0) > 0)) {
     return { ok: false, error: {
@@ -55,8 +55,17 @@ export function couponAmountError(coupon: OrderCreateCoupon, pricing: CouponPric
     data: { couponCode: coupon.code, storeCode: 'not_applicable' },
   }
   const expected = coupon.discountMinor + (modes.every(mode => mode) ? coupon.discountTaxMinor : 0)
+  let sharesDiffer = false
+  if (coupon.lines && modes.every(mode => !mode)) {
+    const shares = new Map(coupon.lines.map(share => [share.clientLineId, share.discountMinor]))
+    for (const priced of pricing.lines) {
+      if (priced.amountMinor !== (shares.get(priced.lineId) ?? 0)) sharesDiffer = true
+      shares.delete(priced.lineId)
+    }
+    if ([...shares.values()].some(amount => amount !== 0)) sharesDiffer = true
+  }
   // Integer minor units: ADR 0025's half-minor-unit tolerance requires equality.
-  if (pricing.lines.reduce((sum, line) => sum + line.amountMinor, 0) !== expected) return {
+  if (sharesDiffer || pricing.lines.reduce((sum, line) => sum + line.amountMinor, 0) !== expected) return {
     code: 'coupon_invalid', message: "This coupon's amount has changed since it was applied.",
     data: { couponCode: coupon.code, storeCode: 'amount_mismatch' },
   }

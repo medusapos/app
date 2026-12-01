@@ -1,14 +1,20 @@
 import type { OrderCreateCoupon, OrderCreatePayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import inclusive from '../../tally-order-create/__fixtures__/order-create-coupon-envelopes-2026-11-12/inclusive-coupon.json'
 import repro from '../../tally-order-create/__fixtures__/order-create-coupon-envelopes-2026-11-12/inclusive-line-discount-coupon.json'
+import v9Repro from '../../tally-order-create/__fixtures__/order-create-coupon-envelopes-v9-2026-12-01/inclusive-line-discount-coupon.json'
 import type { CouponLine } from '../coupon-context'
 import type { CouponPriced, CouponPricing } from '../price-coupons'
 import { couponAmountError, orderCouponSale, type OrderCouponError } from '../order-coupons'
 
 it('refuses the 3.19.0 repro, a coupon beside a tax-inclusive line discount (990 vs 971)', () => {
-  // When the plugin accepts the version with per-line coupon amounts, this case's recording
-  // at that version joins this test and is expected to pass at 971.
   expect(orderCouponSale(repro.payload as OrderCreatePayload)).toEqual({ ok: false, error: {
+    code: 'coupon_invalid', message: "This coupon can't be combined with a discount on a tax-inclusive item yet.",
+    data: { couponCode: 'c', storeCode: 'not_applicable' },
+  } })
+})
+
+it('still refuses a v9 coupon beside a discount on a tax-inclusive line', () => {
+  expect(orderCouponSale(v9Repro.payload as OrderCreatePayload)).toEqual({ ok: false, error: {
     code: 'coupon_invalid', message: "This coupon can't be combined with a discount on a tax-inclusive item yet.",
     data: { couponCode: 'c', storeCode: 'not_applicable' },
   } })
@@ -82,4 +88,20 @@ it("couponAmountError compares in the lines' own mode", () => {
         data: { couponCode: 'c', storeCode: 'limit_reached' } } },
   ]
   for (const test of cases) expect(couponAmountError(test.coupon, test.pricing, test.lines)).toEqual(test.error)
+})
+
+it('couponAmountError compares v9 shares exactly on exclusive coupons only', () => {
+  const lines = ['line-1', 'line-2'].map(lineId => ({ lineId, quantity: 1, taxInclusive: false, netMinor: 1000 }))
+  const shares = lines.map(line => ({ clientLineId: line.lineId, discountMinor: 100, discountTaxMinor: 19 }))
+  const coupon = { code: 'c', couponId: 'PROMO', discountMinor: 200, discountTaxMinor: 38, lines: shares }
+  const pricing: CouponPriced = { code: 'c', ok: true, couponId: 'PROMO', promotionCode: 'c', actions: [],
+    lines: lines.map(line => ({ lineId: line.lineId, amountMinor: 100 })) }
+  const moved = [{ ...shares[0], discountMinor: 101 }, { ...shares[1], discountMinor: 99 }]
+  const mismatch = { code: 'coupon_invalid', message: "This coupon's amount has changed since it was applied.",
+    data: { couponCode: 'c', storeCode: 'amount_mismatch' } }
+  expect(couponAmountError(coupon, pricing, lines)).toBeNull()
+  expect(couponAmountError({ ...coupon, lines: moved }, pricing, lines)).toEqual(mismatch)
+  expect(couponAmountError({ ...coupon, lines: [{ ...shares[0], discountMinor: 200, discountTaxMinor: 38 }] }, pricing, lines)).toEqual(mismatch)
+  const gross = { ...pricing, lines: lines.map(line => ({ lineId: line.lineId, amountMinor: 119 })) }
+  expect(couponAmountError({ ...coupon, lines: moved }, gross, lines.map(line => ({ ...line, taxInclusive: true })))).toBeNull()
 })
