@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { orderReference } from '@tallyui/components';
 import { createOrderBuilder, finalizeOrder, type PosOrder, type PrinterProfile } from '@tallyui/pos';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fittedFrameWidth, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FittedReceiptFrame, fittedFrameWidth, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 
 afterEach(cleanup);
@@ -159,5 +159,75 @@ describe('fittedFrameWidth', () => {
   it('takes the page width under an overlay scrollbar, and counts the scrollbar before the box is laid out', () => {
     expect(fittedFrameWidth({ right, bar: 0, height: 590 }, { width: 356, height: 520 })).toBe(right);
     expect(fittedFrameWidth({ right, bar, height: 590 }, { width: 0, height: 0 })).toBe(right + bar);
+  });
+});
+
+// #678: a new box (a rotation, a window resize) measures the loaded page again once its frame is resized for that box.
+// jsdom lays nothing out, so the box's size comes from a stubbed offsetWidth/Height and react-native-web's onLayout from
+// a stubbed ResizeObserver; the frame's document answers as Chromium's does with a classic 15px scrollbar: the bar shows
+// only while the 420px page is taller than the frame's own (layout) height.
+describe('FittedReceiptFrame', () => {
+  const observer: { callback?: ResizeObserverCallback } = {};
+  class FakeResizeObserver {
+    constructor(callback: ResizeObserverCallback) { observer.callback = callback; }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  beforeEach(() => vi.stubGlobal('ResizeObserver', FakeResizeObserver));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const mount = () => {
+    render(<FittedReceiptFrame page="<div>Receipt</div>" title="Receipt" testID="frame" />);
+    const frame = screen.getByTestId('frame') as HTMLIFrameElement;
+    const box = frame.parentElement!;
+    const size = { width: 0, height: 0 };
+    Object.defineProperty(box, 'offsetWidth', { get: () => size.width });
+    Object.defineProperty(box, 'offsetHeight', { get: () => size.height });
+    // jsdom fires a load of its own (about:blank) when the frame mounts: the page answers only from the test's own load.
+    const reads = { count: 0, loaded: false };
+    const scrolls = () => 420 > parseFloat(frame.style.height);
+    Object.defineProperty(frame, 'contentWindow', { get: () => ({ innerWidth: 500 }) });
+    Object.defineProperty(frame, 'contentDocument', { get: () => {
+      reads.count++;
+      return !reads.loaded ? null : { body: { children: [{ getBoundingClientRect: () => ({ right: 398.4 }) }] },
+        documentElement: { clientWidth: 500 - (scrolls() ? 15 : 0), getBoundingClientRect: () => ({ height: 420 }) } };
+    } });
+    // react-native-web measures the box a tick after the observer reports it.
+    const layout = async (width: number, height: number) => {
+      Object.assign(size, { width, height });
+      await act(async () => {
+        observer.callback!([{ target: box } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+        await new Promise((done) => setTimeout(done, 0));
+      });
+    };
+    const load = () => { reads.loaded = true; fireEvent.load(frame); };
+    return { frame, layout, load, reads, scrolls };
+  };
+
+  it('counts the scrollbar once a frame that did not scroll at load scrolls in a shorter box, measuring once', async () => {
+    const { frame, layout, load, reads, scrolls } = mount();
+    await layout(389, 700);
+    load();
+    // The page's own width, scaled to 389: 718px tall, so the 420px page does not scroll.
+    expect(frame.style.width).toBe('399px');
+    expect(scrolls()).toBe(false);
+    const before = reads.count;
+    await layout(389, 345.5);
+    // Unmeasured it would stay 399px wide, scrolling with its scrollbar over the page's right edge.
+    expect(frame.style.width).toBe('414px');
+    expect(reads.count - before).toBe(1);
+  });
+
+  it('keeps the scrollbar it saw at load when a taller box fits the frame not to scroll', async () => {
+    const { frame, layout, load, scrolls } = mount();
+    await layout(389, 345.5);
+    load();
+    expect(frame.style.width).toBe('414px');
+    // The band: 405px wide is just tall enough (405 x 405 / 389, about 421.7px) not to scroll; forgetting the scrollbar
+    // there would narrow it to 399px, which scrolls again with no room for the scrollbar.
+    await layout(389, 405);
+    expect(frame.style.width).toBe('405px');
+    expect(scrolls()).toBe(false);
   });
 });

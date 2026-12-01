@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, downloadedPdf, inventoryLevel, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, classic, downloadedPdf, inventoryLevel, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
 
 // v2's paid screen: one footer bar along the bottom of the left pane (Email receipt, Download PDF, Print receipt,
 // New sale) and a ✕ at the pane's top right that starts the next sale.
@@ -275,16 +275,8 @@ test('the 58mm thermal page fits a phone frame unscaled', async ({ page }) => {
 });
 
 // #667 items 2-3: with a classic scrollbar (Windows, desktop Linux) the frame counts the scrollbar's width only while
-// the frame, at its final size, still scrolls. Headless Chromium hides scrollbars, so a test without one proves nothing.
-// A launch option cannot be set for one describe group, so these tests take their context from a browser launched
-// without --hide-scrollbars (headless Chromium's default), which draws classic 15px scrollbars on macOS and Linux alike.
-const classic = test.extend({
-  context: async ({ playwright, launchOptions, baseURL, viewport, userAgent, deviceScaleFactor }, use) => {
-    const browser = await playwright.chromium.launch({ ...launchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] });
-    await use(await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor }));
-    await browser.close();
-  },
-});
+// the frame, at its final size, still scrolls. Headless Chromium hides scrollbars, so a test without one proves nothing:
+// these take the `classic` context from helpers.ts.
 classic.describe('with a classic scrollbar', () => {
   // This sale sells E2E-2 to E2E-5 too (and E2E-4B for six lines): give them back as well.
   const more = ['E2E-2', 'E2E-3', 'E2E-4', 'E2E-5'];
@@ -343,5 +335,8 @@ classic.describe('with a classic scrollbar', () => {
     expect(fit.bar).toBe(0);
     expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
     expect(fit.pageRight * fit.scale).toBeLessThanOrEqual(fit.visible + 0.5);
+    // The strip right of the page is the band's widening and no more: about 3.3px expected (#678); counting the scrollbar
+    // here as well leaves about 13px.
+    expect(fit.visible - fit.pageRight * fit.scale).toBeLessThanOrEqual(4);
   });
 });

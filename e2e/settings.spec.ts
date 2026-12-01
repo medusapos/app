@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test } from './helpers';
+import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test } from './helpers';
 
 // Settings → Scanner (ADR 0016): minChars gates the phone-cart wedge listener, and the test-scan
 // field judges a scan the same way, against the currently saved settings.
@@ -565,15 +565,7 @@ test('Printing: the 58mm preview fits a phone unscaled', async ({ page }) => {
 
 // #667 item 2: with a classic scrollbar (see paid-footer.spec.ts) a page that still scrolls at the frame's final size
 // gets the scrollbar's width on top of its own, so nothing of the amount column lies under the scrollbar.
-// A launch option cannot be set for one describe group, so these tests take their context from a browser launched
-// without --hide-scrollbars (headless Chromium's default), which draws classic 15px scrollbars on macOS and Linux alike.
-const classic = test.extend({
-  context: async ({ playwright, launchOptions, baseURL, viewport, userAgent, deviceScaleFactor }, use) => {
-    const browser = await playwright.chromium.launch({ ...launchOptions, ignoreDefaultArgs: ['--hide-scrollbars'] });
-    await use(await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor }));
-    await browser.close();
-  },
-});
+// These take the `classic` context from helpers.ts.
 classic.describe('with a classic scrollbar', () => {
   classic('Printing: scrollbar: an 80mm preview that scrolls on a short phone shows its whole width beside the scrollbar', async ({ page }) => {
     // At 390 x 520 the preview area is about 345px tall: the sample receipt (about 420px) scrolls even in the frame
