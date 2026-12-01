@@ -446,6 +446,39 @@ describe('versions 6 and 7 (ADR 0024)', () => {
   })
 })
 
+describe('version 8 (#781, desk ruling R)', () => {
+  it('accepts a version 8 payload without taxAddress or addresses as at version 7', () => {
+    expect(payloadShapeErrors(payload, 8)).toEqual([])
+    expect(payloadShapeErrors({ ...payload, note: 'Gift wrap, please' }, 8)).toEqual([])
+  })
+
+  it('refuses taxAddress at version 8 whatever its value', () => {
+    for (const kind of ['billing', 'shipping']) {
+      expect(payloadShapeErrors({ ...payload, taxAddress: kind, customer: { [kind]: { country: 'DE' } } }, 8)).toEqual([
+        "payload.taxAddress: this store does not tax by the customer's address",
+        `payload.customer.${kind}: this store does not take the customer's address`,
+      ])
+    }
+    expect(payloadShapeErrors({ ...payload, taxAddress: null, customer: { shipping: false, billing: null } }, 8)).toEqual([
+      "payload.taxAddress: this store does not tax by the customer's address",
+      "payload.customer.billing: this store does not take the customer's address",
+      "payload.customer.shipping: this store does not take the customer's address",
+    ])
+  })
+
+  it("refuses the customer's addresses at version 8 without taxAddress", () => {
+    for (const kind of ['billing', 'shipping']) {
+      expect(payloadShapeErrors({ ...payload, customer: { email: 'buyer@example.com', [kind]: { country: 'DE' } } }, 8))
+        .toEqual([`payload.customer.${kind}: this store does not take the customer's address`])
+    }
+  })
+
+  it("still names version 8 for the customer's addresses at version 7", () => {
+    expect(payloadShapeErrors({ ...payload, customer: { billing: { country: 'DE' } } }, 7))
+      .toEqual(['payload.customer.billing: requires version 8'])
+  })
+})
+
 describe('version 3 receipt strings (#292)', () => {
   type Set = (value: any, text: string) => void
   const receipt: [string, number, Set][] = [

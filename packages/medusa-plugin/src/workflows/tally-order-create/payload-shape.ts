@@ -10,7 +10,9 @@ export const MAX_PAYLOAD_ERRORS = 10
 // fiscal-figures.ts). Each value is
 // the version that added the field; Record<keyof T, number> makes tsc refuse a missing or an extra field.
 const since = <T>(fields: Record<keyof T, number>) => new Map<string, number>(Object.entries(fields))
-// Versions 6 and 7 (@tallyui/core 3.17.0, ADR 0024): coupons and the recorded line fields at 6, the note at 7; version 8 (@tallyui/core 3.19.0, TallyUI #722) adds taxAddress and the customer's addresses, refused because this plugin advertises only up to 7. Versions 10 and 12 (@tallyui/core 4.0.0) add the payment's methodId (10) and the line's sku, the customer's taxIds and meta (12), refused because this plugin advertises only up to 7.
+// Versions 6 and 7 (@tallyui/core 3.17.0, ADR 0024): coupons and the recorded line fields at 6, the note at 7.
+// Version 8 (@tallyui/core 3.19.0, TallyUI #722) is accepted, but taxAddress and the customer's addresses are refused until rung 11 (#781, desk ruling 2026-12-01).
+// Versions 10 and 12 (@tallyui/core 4.0.0) add the payment's methodId (10) and the line's sku, the customer's taxIds and meta (12), above the advertised version 8.
 const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipping?: OrderCreateShipping[] }>({ clientOrderId: 1, createdAt: 1, currency: 1, pricesIncludeTax: 1, lines: 1,
   subtotalMinor: 1, taxMinor: 1, totalMinor: 1, payments: 1, customer: 1, registerId: 1, cashierRef: 1, locationId: 1,
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
@@ -57,6 +59,14 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
       const added = fields.get(key) ?? Infinity
       if (added > version && errors.length < MAX_PAYLOAD_ERRORS) errors.push(`payload.${prefix}${key}: ${added === Infinity
         ? `unknown field for order.create version ${version}` : `requires version ${added}`}`)
+      if (version >= 8 && fields === TOP_FIELDS && key === 'taxAddress' && errors.length < MAX_PAYLOAD_ERRORS) {
+        errors.push("payload.taxAddress: this store does not tax by the customer's address")
+      }
+    }
+    if (version >= 8 && fields === CUSTOMER_FIELDS) {
+      for (const key of ['billing', 'shipping']) {
+        if (Object.prototype.hasOwnProperty.call(value, key) && errors.length < MAX_PAYLOAD_ERRORS) errors.push(`payload.customer.${key}: this store does not take the customer's address`)
+      }
     }
   }
   const number = (value: unknown, path: string) =>
