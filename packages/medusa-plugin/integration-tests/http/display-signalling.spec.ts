@@ -270,9 +270,9 @@ medusaIntegrationTestRunner({
     it('H10: over-limit claims are refused without waiting for the lock', async () => {
       await makeHarness()
       const opened_at = new Date(service().now()), request = { code: 'made-up', displayName: 'Counter' }
-      await knex()('tally_display_claim_failure').insert({ id: 'source:192.0.2.9', opened_at, failures: 10 })
+      await knex()('tally_display_claim_failure').insert({ id: 'source:192.0.2.9', opened_at, failures: 5 })
       await withDisplayLock(() => expectPromptRefusal(service().claim('192.0.2.9', request), 'claim_refused'))
-      await knex()('tally_display_claim_failure').insert({ id: 'store', opened_at: new Date(service().now() - 5 * 60_000), failures: 100 })
+      await knex()('tally_display_claim_failure').insert({ id: 'store', opened_at: new Date(service().now() - 30_000), failures: 20 })
       await withDisplayLock(() => expectPromptRefusal(service().claim('192.0.2.10', request), 'claim_refused'))
     })
 
@@ -281,9 +281,9 @@ medusaIntegrationTestRunner({
       service().advanceClock(0)
       const now = new Date(service().now()), sources = ['192.0.2.11', '192.0.2.12', '192.0.2.13']
       await knex()('tally_display_claim_failure').insert([
-        { id: `source:${sources[0]}`, opened_at: now, failures: 9 },
-        { id: `source:${sources[1]}`, opened_at: new Date(now.getTime() - 60_000), failures: 10 },
-        { id: 'store', opened_at: new Date(now.getTime() - 600_000), failures: 100 },
+        { id: `source:${sources[0]}`, opened_at: now, failures: 4 },
+        { id: `source:${sources[1]}`, opened_at: new Date(now.getTime() - 60_000), failures: 5 },
+        { id: 'store', opened_at: new Date(now.getTime() - 60_000), failures: 20 },
       ])
       const calls = await withDisplayLock(async () => {
         const claims = sources.map(source => service().claim(source, { code: 'made-up', displayName: 'Counter' }))
