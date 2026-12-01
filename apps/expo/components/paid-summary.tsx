@@ -34,6 +34,8 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, formatDate, 
     {totals.taxLines.map((line, index) => <OrderSummaryLine key={index}
       label={`${totals.taxInclusive ? 'incl. ' : ''}${taxLabel(line.ratePpm)}`}
       amount={formatMoney({ amount: line.amountMinor, currency: order.currency })!} />)}
+    {receipt.rounding && <OrderSummaryLine testID="paid-summary-rounding" label={receipt.rounding.name}
+      amount={formatMoney({ amount: receipt.rounding.amountMinor, currency: order.currency })!} />}
     <SummaryPayments currency={order.currency} totalMinor={totals.totalMinor} paidMinor={paidMinor}
       payments={posOrder.payments.map((payment) => ({ id: payment.id, label: payment.method === 'cash' ? 'Cash' : 'Card terminal',
         amountMinor: payment.amountMinor, tenderedMinor: payment.tenderedMinor, changeMinor: payment.changeMinor,
