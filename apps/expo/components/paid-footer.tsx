@@ -31,9 +31,11 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
   doneLabel?: string;
   downloadPdf?: () => Promise<void>;
 }) {
-  const [status, setStatus] = useState<PrintStatus>('idle');
-  const [printed, setPrinted] = useState(false);
-  const job = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
+  const existing = autoPrint ? autoPrintJobs.get(autoPrint) : undefined;
+  const [status, setStatus] = useState<PrintStatus>(existing?.status ?? 'idle');
+  const [printed, setPrinted] = useState(existing?.printed ?? false);
+  const ownJob = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
+  const job = useRef(existing ?? ownJob.current);
   const [pdf, setPdf] = useState<'idle' | 'making' | 'failed'>('idle');
   const makePdf = (make: () => Promise<void>) => {
     setPdf('making');
@@ -55,14 +57,15 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
   };
   useEffect(() => {
     const previous = autoPrint && autoPrintJobs.get(autoPrint);
-    const current: PrintJob = previous || { status: 'idle', printed: false, sequence: 0 };
+    const current: PrintJob = previous || (autoPrint ? { status: 'idle', printed: false, sequence: 0 } : ownJob.current);
     job.current = current;
-    current.notify = () => { setStatus(current.status); setPrinted(current.printed); };
+    const notify = () => { setStatus(current.status); setPrinted(current.printed); };
+    current.notify = notify;
     if (autoPrint && !previous) {
       autoPrintJobs.set(autoPrint, current);
       trackPrint(autoPrint);
     } else current.notify();
-    return () => { current.notify = undefined; };
+    return () => { if (current.notify === notify) current.notify = undefined; };
   }, [autoPrint]);
   return <View testID="paid-footer" dataSet={{ print: 'hide' }}
     className="flex-row flex-wrap items-start gap-3 border-t border-border bg-card p-4">
