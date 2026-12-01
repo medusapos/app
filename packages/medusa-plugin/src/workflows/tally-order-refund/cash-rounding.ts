@@ -41,12 +41,16 @@ export function refundRoundingRefusal(input: { requestedMinor: number; storedMin
 export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; roundings: CashRounding[]; roundingMinor: number }):
   { ok: true; refunds: SplitEntry[]; byMethod: Record<string, number> } | { ok: false; error: RefundRefusal } {
   let refunds = input.refunds.map(entry => ({ ...entry }))
-  placement: for (const fallback of [false, true]) {
+  placement: for (const attempt of ['preferred', 'stored', 'nonnegative-first']) {
     if (input.roundingMinor === 0) break
+    const fallback = attempt !== 'preferred'
     if (fallback) refunds = input.refunds.map(entry => ({ ...entry }))
     const error: RefundRefusal = { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
       data: { reason: 'cash_rounding_unpayable' } }
-    for (const { paymentId, minor } of input.roundings) {
+    const roundings = attempt === 'nonnegative-first'
+      ? [...input.roundings.filter(entry => entry.minor >= 0), ...input.roundings.filter(entry => entry.minor < 0)]
+      : input.roundings
+    for (const { paymentId, minor } of roundings) {
       let target = refunds.find(entry => entry.paymentId === paymentId) ?? [...refunds].reverse().find(entry => entry.method === 'cash')
       if (fallback && minor < 0 && (!target || target.totalMinor + minor < 0)) {
         target = [...refunds].reverse().find(entry => entry.totalMinor + minor >= 0)
@@ -58,15 +62,18 @@ export function placeRounding(input: { orderId: string; refunds: SplitEntry[]; r
         let remaining = -minor
         for (let index = refunds.length - 1; index >= 0 && remaining > 0; index--) {
           const entry = refunds[index]
-          const take = Math.min(entry.totalMinor, remaining)
+          const take = Math.min(Math.max(0, entry.totalMinor), remaining)
           entry.totalMinor -= take
           remaining -= take
         }
-        if (remaining > 0) return { ok: false, error }
+        if (remaining > 0) {
+          if (attempt !== 'nonnegative-first') continue placement
+          return { ok: false, error }
+        }
       }
     }
     if (refunds.some(entry => entry.totalMinor < 0)) {
-      if (!fallback) continue
+      if (attempt !== 'nonnegative-first') continue
       return { ok: false, error }
     }
     refunds = refunds.filter(entry => entry.totalMinor !== 0)

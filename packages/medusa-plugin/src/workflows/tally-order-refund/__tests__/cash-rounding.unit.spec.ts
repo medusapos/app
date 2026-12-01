@@ -106,6 +106,42 @@ describe('placeRounding', () => {
       .toEqual({ ok: true, refunds: [cash(10), cash(22, 'cash2'), card], byMethod: { cash: 32, card: 500 } })
   })
 
+  const negative = { paymentId: 'c1', minor: -10 }
+  const positive = { paymentId: 'c2', minor: 3 }
+  it.each([
+    { roundings: [negative, positive], cashMinor: 4, expected: 2 },
+    { roundings: [positive, negative], cashMinor: 4, expected: 2 },
+    { roundings: [negative, positive], cashMinor: 3, expected: 1 },
+  ])('places mixed-sign roundings whenever the net fits, whatever their stored order (#772)', ({ roundings, cashMinor, expected }) => {
+    const refunds = [{ ...card, totalMinor: 5 }, cash(cashMinor, 'o:cash')]
+    const before = refunds.map(entry => ({ ...entry }))
+    expect(placeRounding({ orderId: 'o', refunds, roundings, roundingMinor: -7 }))
+      .toEqual({ ok: true, refunds: [{ ...card, totalMinor: expected }], byMethod: { card: expected } })
+    expect(refunds).toEqual(before)
+  })
+
+  it('refuses mixed-sign roundings when the whole split is smaller than the net (#772)', () => {
+    const refunds = [{ ...card, totalMinor: 3 }, cash(3, 'o:cash')]
+    expect(placeRounding({ orderId: 'o', refunds, roundings: [negative, positive], roundingMinor: -7 }))
+      .toEqual({ ok: false, error: { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
+        data: { reason: 'cash_rounding_unpayable' } } })
+  })
+
+  it('the spread takes nothing from an entry at or below zero (#773)', () => {
+    const refunds = [{ ...card, totalMinor: 3 }, { paymentId: 'gift1', method: 'gift', totalMinor: 3 }, cash(-1, 'x')]
+    expect(placeRounding({ orderId: 'o', refunds, roundings: [{ paymentId: 'missing', minor: -4 }], roundingMinor: -4 }))
+      .toEqual({ ok: false, error: { code: 'order_state', message: "The sale's cash rounding cannot come off this refund.",
+        data: { reason: 'cash_rounding_unpayable' } } })
+  })
+
+  it("keeps the stored-order fallback's placement when it is accepted (#772)", () => {
+    const card10 = { ...card, totalMinor: 10 }
+    const gift = { paymentId: 'gift1', method: 'gift', totalMinor: 10 }
+    const roundings = [{ paymentId: 'missing', minor: -2 }, { paymentId: 'missing', minor: 5 }]
+    expect(placeRounding({ orderId: 'o', refunds: [card10, gift], roundings, roundingMinor: 3 }))
+      .toEqual({ ok: true, refunds: [card10, { ...gift, totalMinor: 8 }, cash(5, 'o:cash')], byMethod: { card: 10, gift: 8, cash: 5 } })
+  })
+
   it('places zero by copying every entry unchanged and summing the methods', () => {
     const refunds = [cash(248), cash(3, 'cash2'), { ...card, totalMinor: 0 }]
     const result = placeRounding({ orderId: 'o', refunds, roundings: [{ paymentId: 'cash1', minor: 2 }], roundingMinor: 0 })
