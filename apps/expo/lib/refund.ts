@@ -18,13 +18,20 @@ export type RefundFormInput =
   | { offered: true; lines: StoreOrderLine[]; refunds: EarlierRefund[]; tillRefunded: Map<string, number>; orderTotalMinor: number; refundedMinor: number;
       refundVersion: 1 | 2; saleRoundingMinor: number;
       refundableShippingMinor: number; remainderShareMinor: number; originalMethod?: { title: string; available: true } }
-  | { offered: false; reason: 'canceled' | 'refunded' | 'no_payment' | 'money_drift' | 'lines_unknown' | 'sold_unknown' };
+  | { offered: false; reason: 'canceled' | 'refunded' | 'no_payment' | 'money_drift' | 'lines_unknown' | 'sold_unknown' | 'rounding_unknown' };
+
+// Another till's sale (row 84): one tender per store payment, cash only when the plugin says the till took cash. Feeds labels only.
+export function storeOrderTenders(order: StoreOrder): PosOrder['payments'] {
+  return order.payments.map((payment, index) => ({ id: payment.id ?? String(index), method: payment.kind ?? 'external', amountMinor: payment.amountMinor }));
+}
 
 export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments'],
-  options?: { refundVersion: 1 | 2; cashRoundings?: PosOrder['cashRoundings'] }): RefundFormInput {
+  options?: { refundVersion: 1 | 2; cashRoundings?: PosOrder['cashRoundings']; roundingUnknown?: boolean }): RefundFormInput {
   if (order.status === 'canceled') return { offered: false, reason: 'canceled' };
   const paidMinor = sum(order.payments.map((payment) => payment.amountMinor));
   if (order.paymentRecordUnreadable || paidMinor === 0) return { offered: false, reason: 'no_payment' };
+  // The plugin takes R = 0 on a rounded sale, so a guessed R would refund the wrong money without a refusal.
+  if (options?.roundingUnknown && !Number.isSafeInteger(order.cashRoundingMinor)) return { offered: false, reason: 'rounding_unknown' };
   if (order.refunds.some((refund) => refund.lines === undefined)) return { offered: false, reason: 'lines_unknown' };
   const refundedMinor = sum(order.refunds.map((refund) => refund.amountMinor));
   if (paidMinor - refundedMinor <= 0) return { offered: false, reason: 'refunded' };

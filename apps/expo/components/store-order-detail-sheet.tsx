@@ -1,20 +1,37 @@
 import { View } from 'react-native';
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
+import type { PosRefundCollection } from '@tallyui/pos';
+import { storeOrderTenders } from '../lib/refund';
+import { defaultStorage } from '../lib/session';
+import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
+import { loadCachedSettings } from '../lib/store-settings';
 import { DetailLine } from './order-detail-sheet';
+import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 
-// An order only the store has, read-only, in the same right-hand sheet as the till's own sales. It has no Receipt,
-// Sync or Refund: the till didn't ring it up, so there is nothing of its own to print, send or refund.
+// An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
+// didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onReopen }: {
+export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
   onReopen?: (order: StoreOrder) => void;
+  /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
+  refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
 }) {
+  const { session } = useSession();
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
-  return <Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+  const tillSale = order?.clientOrderId && refundOrder?.id === order.id ? refundOrder : null;
+  // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
+  const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
+  const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
+  const { onRefund, refundedMinor, refusal, overlays } = useOrderRefundFlow({ storeOrder: tillSale, refunds,
+    tenders: tillSale ? storeOrderTenders(tillSale) : undefined, resetKey: order?.id, roundingUnknown });
+  const adminNotice = !refundsOffered(session?.capabilities) || !order ? null : !order.clientOrderId ? 'Refund it in Medusa Admin.'
+    : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
+  return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
@@ -38,10 +55,15 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
             <Text className="text-sm text-foreground">{payment.method}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
+          {refundedMinor !== null ? <Text testID="store-order-detail-refunded" className="text-sm text-foreground">{`Refunded ${money(refundedMinor)}`}</Text> : null}
+          {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
         </View>}
+        onRefund={onRefund}
         footerSlot={<View className="flex-row gap-2">
           <Button variant="outline" className="flex-1" testID="store-order-close" onPress={onClose}><Text>Close</Text></Button>
         </View>} />
     </DialogContent> : null}
-  </Dialog>;
+  </Dialog>
+    {overlays}
+  </>;
 }
