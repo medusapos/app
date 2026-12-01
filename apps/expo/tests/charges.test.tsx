@@ -117,3 +117,58 @@ it('a fee added at the till shows in the cart and raises the total', async () =>
   expect(screen.queryByTestId('cart-fee-0')).toBeNull();
   expect(await totalMinor()).toBe(before);
 }, 15000);
+
+it('a 10% fee on an inclusive store adds 10% of the cart', async () => {
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  const before = await totalMinor();
+  openMenu('Add Fee');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.click(form.getByTestId('charge-form-unit-percent'));
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Service' } });
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '10' } });
+  fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
+  expect(screen.getByTestId('cart-fee-0').textContent).toContain('Service');
+  expect(screen.getByTestId('cart-fee-0').textContent).toContain('1.92');
+  expect(await totalMinor()).toBe(before + 192);
+}, 15000);
+
+it('a 10% fee on an exclusive store is 10% of the net cart, taxed', async () => {
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1' } });
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  expect(await totalMinor()).toBe(2400);
+  openMenu('Add Fee');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.click(form.getByTestId('charge-form-unit-percent'));
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Service' } });
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '10' } });
+  fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
+  expect(await totalMinor()).toBe(2640);
+}, 15000);
+
+it('a percent fee follows the cart when a line changes', async () => {
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  openMenu('Add Fee');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.click(form.getByTestId('charge-form-unit-percent'));
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Service' } });
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '10' } });
+  fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  expect(screen.getByTestId('cart-fee-0').textContent).toContain('3.84');
+  expect(await totalMinor()).toBe(2 * 1920 + 384);
+}, 15000);
+
+it('only Add Fee offers %, and no charge offers Amount includes tax', async () => {
+  await start();
+  for (const kind of ['Add Fee', 'Add Shipping', 'Add Miscellaneous Product']) {
+    openMenu(kind);
+    const form = within(screen.getByTestId('charge-form'));
+    expect(form.queryByTestId('charge-form-unit-percent') !== null).toBe(kind === 'Add Fee');
+    expect(screen.queryByText(/includes tax/i)).toBeNull();
+    fireEvent.keyDown(form.getByLabelText('Amount'), { key: 'Escape' });
+  }
+});
