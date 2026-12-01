@@ -261,7 +261,8 @@ medusaIntegrationTestRunner({
         lineTax: { none: false, classes: false },
         coupons: true,
         cashRounding: true,
-        pluginContract: 14,
+        chargeTaxMode: true,
+        pluginContract: 15,
         pluginVersion: require('../../package.json').version,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
       })

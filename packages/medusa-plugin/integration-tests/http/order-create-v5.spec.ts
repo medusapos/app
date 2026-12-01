@@ -224,6 +224,57 @@ medusaIntegrationTestRunner({
       expect(await ordersFor(sale)).toHaveLength(1)
     })
 
+    it('row 315 T1: an exclusive order takes an inclusive fee at its gross amount', async () => {
+      const sale = command()
+      const payload = sale.payload
+      Object.assign(payload.fees![0], { amountMinor: 119, amountIncludesTax: true, taxMinor: 19 })
+      Object.assign(payload, { subtotalMinor: 1000, taxMinor: 209, totalMinor: 1309 })
+      payload.payments[0].amountMinor = 1309
+      Object.assign(payload.display, { taxInclusive: false, subtotalMinor: 1000, taxMinor: 209, totalMinor: 1309 })
+      payload.display.fees![0].amountMinor = 100
+      payload.taxByRate = [{ ratePpm: 190000, netMinor: 1100, taxMinor: 209, grossMinor: 1309 }]
+      const order = await readOrder(await post(sale), sale)
+      expect(Number(order.total)).toBe(13.09)
+      const fee = order.items.find(item => item.metadata?.tally_fee_uuid === payload.fees![0].clientFeeId)!
+      expect(fee.is_tax_inclusive).toBe(true)
+      expect(Number(fee.unit_price)).toBe(1.19)
+      expect(order.items.find(item => item.variant_id === data.variantA)!.is_tax_inclusive).toBe(false)
+    })
+
+    it('row 315 T2: an inclusive order takes an exclusive shipping charge at its net amount', async () => {
+      const sale = command()
+      const payload = sale.payload
+      payload.pricesIncludeTax = true
+      payload.lines[0].unitPriceMinor = 1190
+      Object.assign(payload.fees![0], { amountMinor: 119, taxMinor: 19 })
+      payload.shipping = [{ clientShippingId: randomUUID(), name: 'Local delivery', methodId: 'flat_rate',
+        amountMinor: 500, amountIncludesTax: false, taxStatus: 'taxable', taxMinor: 95 }]
+      Object.assign(payload, { subtotalMinor: 1000, taxMinor: 304, totalMinor: 1904 })
+      payload.payments[0].amountMinor = 1904
+      Object.assign(payload.display, { taxInclusive: true, subtotalMinor: 1190, taxMinor: 304, totalMinor: 1904,
+        lines: [{ clientLineId: payload.lines[0].clientLineId, amountMinor: 1190, discounts: [] }],
+        fees: [{ clientFeeId: payload.fees![0].clientFeeId, amountMinor: 119 }],
+        shipping: [{ clientShippingId: payload.shipping[0].clientShippingId, amountMinor: 595 }],
+      })
+      payload.taxByRate = [{ ratePpm: 190000, netMinor: 1600, taxMinor: 304, grossMinor: 1904 }]
+      const result = await post(sale)
+      const order = await readOrder(result, sale)
+      expect(result.warnings ?? []).toEqual([])
+      expect(Number(order.total)).toBe(19.04)
+      expect(order.shipping_methods[0].is_tax_inclusive).toBe(false)
+      expect(Number(order.shipping_methods[0].amount)).toBe(5)
+      expect(order.items.find(item => item.metadata?.tally_fee_uuid === payload.fees![0].clientFeeId)!.is_tax_inclusive).toBe(true)
+      expect(order.items.find(item => item.variant_id === data.variantA)!.is_tax_inclusive).toBe(true)
+    })
+
+    it('row 315 T3: a non-boolean amountIncludesTax is invalid_payload and nothing is stored', async () => {
+      const sale = command()
+      Object.assign(sale.payload.fees![0], { amountIncludesTax: 'yes' })
+      expect(await post(sale)).toEqual({ id: sale.id, status: 'rejected', error: { code: 'invalid_payload',
+        message: expect.stringContaining('payload.fees[0].amountIncludesTax: expected a boolean') } })
+      await nothingStored(sale)
+    })
+
     it('v5 display validation precedes the claim', async () => {
       const sale = command()
       sale.payload.display.fees![0].clientFeeId = randomUUID()

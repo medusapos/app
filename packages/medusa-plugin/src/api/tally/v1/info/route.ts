@@ -18,7 +18,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   // TallyUI reads capabilities.coupons to enable store-priced coupons at the till.
   coupons: true,
   // TallyUI reads cashRounding to round cash legs using the increment set on the region (ADR-094).
-  cashRounding: true, pluginContract: PLUGIN_CONTRACT, pluginVersion: PLUGIN_VERSION,
+  cashRounding: true,
+  // TallyUI reads chargeTaxMode to send a fee's or shipping charge's own tax mode as amountIncludesTax (vendurepos 2.10b).
+  chargeTaxMode: true, pluginContract: PLUGIN_CONTRACT, pluginVersion: PLUGIN_VERSION,
   // TallyUI reads customerDisplay to offer a second-device customer display (ADR-085 d2, d7).
   customerDisplay: req.scope.resolve<TallyDisplayModuleService>(TALLY_DISPLAY_MODULE).customerDisplay() })
 }

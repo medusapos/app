@@ -1,5 +1,6 @@
 export type OrderCreateFee = {
   clientFeeId: string; name: string; amountMinor: number; taxStatus: 'taxable' | 'none'; taxClass?: string; taxMinor: number
+  amountIncludesTax?: boolean
 }
 export type OrderCreateShipping = Omit<OrderCreateFee, 'clientFeeId'> & { clientShippingId: string; methodId?: string }
 export type OrderCreateCustomLine = { name: string; sku?: string; taxClass?: string; taxStatus: 'taxable' | 'none' }

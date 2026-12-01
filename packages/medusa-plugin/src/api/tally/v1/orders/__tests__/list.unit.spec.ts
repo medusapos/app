@@ -349,6 +349,16 @@ describe('toStoreOrder', () => {
     payment_collections: [{ payments: [{ id: 'pay_2', provider_id: 'pp_system_default', raw_amount: raw('32.7') }] }],
   }
 
+  it('row 315 U3: pricesIncludeTax reads the lines, not a fee in the other mode', () => {
+    const fee = tillOrder.items!.find(item => item?.metadata?.tally_fee_uuid === 'fee-1')!
+    const inclusive = toStoreOrder({ ...inclusiveOrder, items: [...inclusiveOrder.items!, fee] })
+    expect(inclusive.pricesIncludeTax).toBe(true)
+    expect(inclusive.fees[0].totalMinor).toBe(100)
+    const exclusive = toStoreOrder({ ...tillOrder, items: tillOrder.items!.map(item =>
+      item === fee ? { ...fee, is_tax_inclusive: true } : item) })
+    expect(exclusive.pricesIncludeTax).toBe(false)
+  })
+
   it('maps a tax-inclusive order', () => {
     const mapped = toStoreOrder(inclusiveOrder)
     expect(mapped).toMatchObject({
