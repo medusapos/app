@@ -1,6 +1,6 @@
 import { ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
-import { CartColumnHeads, CartLine, CartTotal } from '@tallyui/components';
+import { CartColumnHeads, CartLine, CartTotal, OrderSummaryLine } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptData, legStatus, type useSale } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
@@ -11,7 +11,7 @@ export function TenderOrderSummary({ order, taxLabel }: {
   order: ReturnType<typeof useSale>['order']; taxLabel: (ratePpm: number) => string;
 }) {
   const money = (amount: number) => ({ amount, currency: order.currency });
-  const { totals } = buildReceiptData(order, { storeName: '' });
+  const { totals, rounding } = buildReceiptData(order, { storeName: '' });
   const taxRows = totals.taxLines.map((line) => ({ label: taxLabel(line.ratePpm), amount: money(line.amountMinor) }));
   // Once a part payment is taken, v2's summary lists it under Payments with Total, Paid and Remaining (voided legs left out).
   const legs = order.payments.filter((payment) => legStatus(payment) !== 'voided');
@@ -37,7 +37,11 @@ export function TenderOrderSummary({ order, taxLabel }: {
     </ScrollView>
     <View testID="tender-summary-totals">
       <CartTotal subtotal={money(totals.subtotalMinor)} total={money(totals.totalMinor)}
-        discount={money(totals.discountMinor)} taxLines={taxRows} taxInclusive={totals.taxInclusive} showTotal={legs.length === 0} />
+        discount={money(totals.discountMinor)} taxLines={taxRows} taxInclusive={totals.taxInclusive} showTotal={legs.length === 0 && !rounding} />
+      {rounding && <View className="gap-3 px-3 pb-3">
+        <OrderSummaryLine testID="tender-summary-rounding" label={rounding.name} amount={formatMoney(money(rounding.amountMinor))!} />
+        {legs.length === 0 && <OrderSummaryLine testID="summary-total" label="Total" bold amount={formatMoney(money(totals.totalMinor))!} />}
+      </View>}
       {legs.length > 0 && <View className="px-3 pb-3">
         <SummaryPayments testID="tender-summary-payments" currency={order.currency} totalMinor={totals.totalMinor}
           paidMinor={order.paidMinor} remainingMinor={order.balanceDueMinor}
