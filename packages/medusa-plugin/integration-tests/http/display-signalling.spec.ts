@@ -10,9 +10,9 @@ import type { SyncContext } from '@tallyui/core' with { 'resolution-mode': 'impo
 import { TALLY_DISPLAY_MODULE } from '../../src/modules/tally-display'
 import { DEFAULT_ICE_SERVERS, displayAdvertisement } from '../../src/modules/tally-display/ice-servers'
 import type TallyDisplayModuleService from '../../src/modules/tally-display/service'
-import { DISPLAY_REFUSAL_SOURCES_MAX, RETIRED_TOKENS_MAX, sha256Hex } from '../../src/modules/tally-display/service'
+import { DISPLAY_REFUSAL_SOURCES_MAX, RETIRED_TOKENS_MAX, sha256Hex, TOKEN_OVERLAP_MS } from '../../src/modules/tally-display/service'
 import tallyDisplayReset from '../../src/scripts/tally-display-reset'
-import { createHttpDisplaySignalling } from './display-signalling-client'
+import { createHttpDisplaySignalling, readDisplayInfo } from './display-signalling-client'
 
 jest.setTimeout(180000)
 
@@ -157,6 +157,7 @@ medusaIntegrationTestRunner({
         ['/tally/v1/display/signals', 'POST', 'x-tally-display-token'],
         ['/tally/v1/display/renew', 'POST', 'x-tally-display-token'],
         ['/tally/v1/display/snapshot', 'GET', 'x-tally-display-token'],
+        ['/tally/v1/display/info', 'GET', 'x-tally-display-token'],
       ]) {
         const response = await fetch(`${baseUrl()}${url}`, { method: 'OPTIONS', headers: {
           Origin: 'http://localhost', 'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': headers,
@@ -242,6 +243,7 @@ medusaIntegrationTestRunner({
         for (const token of ['x'.repeat(22), '']) {
           await Promise.all([
             expectPromptRefusal(service().readSnapshot(token, source), 'token_refused'),
+            expectPromptRefusal(service().readAdvertisement(token, source), 'token_refused'),
             expectPromptRefusal(service().renew(token, source), 'token_refused'),
             expectPromptRefusal(service().displayReceiveSignals(token, source), 'token_refused'),
             expectPromptRefusal(service().displaySendSignal(token, { type: 'ice', payload: 'test' }, source), 'token_refused'),
@@ -424,6 +426,52 @@ medusaIntegrationTestRunner({
       await expect(s.readSnapshot(d, token)).rejects.toMatchObject({ code: 'token_refused' })
       await expect(s.renew!(d, token)).rejects.toMatchObject({ code: 'token_refused' })
       expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+    })
+
+    it('H20: a paired display reads the same advertisement as a logged-in till', async () => {
+      const { ctx, d, token } = await pairedDisplay(await makeHarness())
+      const info = await api.get('/tally/v1/info', { headers: ctx.headers })
+      const response = await raw('GET', '/tally/v1/display/info', { 'X-Tally-Display-Token': token })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ customerDisplay: info.data.customerDisplay })
+      const customerDisplay = await readDisplayInfo(d, token)
+      expect(coreParse(customerDisplay)).toEqual({ iceServers: info.data.customerDisplay.iceServers, snapshot: true })
+    })
+
+    it('H21: missing, unknown, and forgotten tokens get no ICE servers', async () => {
+      const { s, ctx, device, displayId, token } = await pairedDisplay(await makeHarness())
+      const expectRefusal = async (headers: Record<string, string>) => {
+        const response = await raw('GET', '/tally/v1/display/info', headers)
+        const body = await response.json()
+        expect([response.status, body.code]).toEqual([403, 'token_refused'])
+        expect(JSON.stringify(body)).not.toContain('iceServers')
+      }
+      await expectRefusal({})
+      await expectRefusal({ 'X-Tally-Display-Token': 'x'.repeat(22) })
+      await s.forget(ctx, device, displayId)
+      await expectRefusal({ 'X-Tally-Display-Token': token })
+    })
+
+    it('H22: a superseded token cannot read the advertisement after its overlap', async () => {
+      const { token } = await pairedDisplay(await makeHarness())
+      const source = '192.0.2.1'
+      service().advanceClock(0)
+      await service().renew(token, source)
+      service().advanceClock(TOKEN_OVERLAP_MS + 1)
+      await expect(service().readAdvertisement(token, source)).rejects.toMatchObject({ code: 'token_refused' })
+    })
+
+    it('H23: 20 refused advertisement reads cap only their source until the window ends', async () => {
+      const { token } = await pairedDisplay(await makeHarness())
+      const source = '198.51.100.7', unknown = 'x'.repeat(22)
+      service().advanceClock(0)
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await expect(service().readAdvertisement(unknown, source)).rejects.toMatchObject({ code: 'token_refused' })
+      }
+      await expect(service().readAdvertisement(token, source)).rejects.toMatchObject({ code: 'rate_limited' })
+      await expect(service().readAdvertisement(token, '198.51.100.8')).resolves.toEqual(service().customerDisplay())
+      service().advanceClock(60_000)
+      await expect(service().readAdvertisement(token, source)).resolves.toEqual(service().customerDisplay())
     })
   },
 })

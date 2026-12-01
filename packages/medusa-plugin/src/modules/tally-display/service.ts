@@ -425,6 +425,16 @@ export default class TallyDisplayModuleService extends MedusaService({
     })
   }
 
+  readAdvertisement(token: string, source: string) { return this.displayAttempt(source, () => this.advertisementByToken(token)) }
+  private async advertisementByToken(token: string): Promise<DisplayAdvertisementWire> {
+    await this.checkToken(token)
+    return this.locked(async (em, now) => {
+      const display = await this.byToken(em, token, now)
+      if (display instanceof DisplayRefusal) return display
+      return this.customerDisplay()
+    })
+  }
+
   /** Prunes and does nothing else. */
   async prune(): Promise<void> {
     return this.locked(async () => undefined)

@@ -29,8 +29,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 11 adds cashRoundingMinor on each GET /tally/v1/orders refund that handed back cash rounding (#765)
 // Contract 12 adds GET /tally/v1/permissions (editProducts; row 78)
 // Contract 13 adds a refund entry on GET /tally/v1/orders for each till refund that handed back only cash rounding (#780)
+// Contract 14 adds GET /tally/v1/display/info, the display advertisement for a paired display (#684)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 13
+export const PLUGIN_CONTRACT = 14
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {
