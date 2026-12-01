@@ -110,7 +110,7 @@ medusaIntegrationTestRunner({
       })
     }
 
-    it('refuses inclusive-line-discount-coupon.json until the guard flips at order.create v9', async () => {
+    it('refuses inclusive-line-discount-coupon.json until the guard is lifted at rung 9b (#781)', async () => {
       const promotion = await container.resolve(Modules.PROMOTION).createPromotions({
         code: `coupon-invariant-guard-${randomUUID()}`, type: 'standard', status: 'active', is_tax_inclusive: true,
         application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
