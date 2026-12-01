@@ -4,7 +4,8 @@ import { registerStripEquation } from './register-strip';
 
 const terms: DrawerTerms = {
   floatMinor: 10000, cashSales: { amountMinor: 4500, count: 3 },
-  cashRefunds: { amountMinor: 0, count: 0 }, paidIn: { amountMinor: 0, count: 0 },
+  cashRefunds: { amountMinor: 0, count: 0 }, lateCashRefunds: { amountMinor: 0, count: 0 },
+  paidIn: { amountMinor: 0, count: 0 },
   paidOut: { amountMinor: 0, count: 0 }, noSales: 0, otherTenders: {}, sessionSalesMinor: 4500,
   expected: { cash: 14500 },
 };
@@ -22,7 +23,8 @@ describe('registerStripEquation', () => {
 
   it('includes refunds, paid in and paid out in equation order with their counts', () => {
     const result = registerStripEquation({ ...terms,
-      cashRefunds: { amountMinor: 1250, count: 1 }, paidIn: { amountMinor: 500, count: 1 },
+      cashRefunds: { amountMinor: 1250, count: 1 }, lateCashRefunds: { amountMinor: 0, count: 0 },
+      paidIn: { amountMinor: 500, count: 1 },
       paidOut: { amountMinor: 200, count: 2 }, expected: { cash: 13550 },
     });
     expect(result.chips).toEqual([
