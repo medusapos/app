@@ -2429,7 +2429,8 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
       request: () => reject(new SignInError('invalid_credentials', 'Token expired', 401)),
     },
     'the store-settings fetch': {
-      arm: () => { vi.mocked(fetchStoreSettings).mockImplementation(held); },
+      // Only the mount-time read is held; the Checkout re-read (#762) resolves normally.
+      arm: () => { vi.mocked(fetchStoreSettings).mockImplementationOnce(held); },
       request: () => reject(new StoreSettingsError('unauthorized', 'Please sign in again.')),
     },
     'a refresh refused with invalid_credentials': {

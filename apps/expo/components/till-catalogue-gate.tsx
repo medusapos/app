@@ -25,7 +25,7 @@ const TILL_SETUP_TITLE = 'Set up this till';
 type SignedInProps = { session: Session; signOut: () => void; onUnauthorized: () => void; onNoPosAccess: () => void;
   onCapabilities: (fresh: ServerCapabilities | undefined) => void };
 
-type PricingProps = SignedInProps & { connector: TallyConnector; settings: StoreSettings; settingsStatus: string | null };
+type PricingProps = SignedInProps & { connector: TallyConnector; settings: StoreSettings; settingsStatus: string | null; refreshRegions: () => void };
 
 /** What the gate renders inside the store's TaxProvider: the Sale, or the Products area's own catalogue read. */
 export type TillCatalogueLeafProps = PricingProps & {
@@ -46,6 +46,22 @@ export function StoreSettingsGate(props: GateProps) {
     return () => { active = false; };
   }, [session.baseUrl, onCapabilities, onUnauthorized]);
   const [settings, setSettings] = useState(() => loadCachedSettings(defaultStorage(), session.baseUrl));
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  function refreshRegions() {
+    void fetchStoreSettings(session).then(({ regions }) => {
+      if (!mounted.current) return;
+      setSettings((current) => {
+        if (!current) return current;
+        const next = { ...current, regions };
+        saveCachedSettings(defaultStorage(), session.baseUrl, next);
+        return next;
+      });
+    }).catch(() => {});
+  }
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -73,7 +89,7 @@ export function StoreSettingsGate(props: GateProps) {
   if (plugin.latched) return <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
     onCheckAgain={plugin.checkAgain} onSignOut={props.signOut} />;
   if (!settings) return <SettingsMessage text={error ?? 'Loading store settings…'} actions={error ? { Retry: () => setAttempt(attempt + 1) } : {}} />;
-  return <PricingScreen {...props} connector={connector} settings={settings} settingsStatus={offline ? 'Offline' : error} />;
+  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? 'Offline' : error} />;
 }
 
 function SettingsMessage({ text, actions }: { text: string; actions: Record<string, () => void> }) {
