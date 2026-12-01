@@ -1,6 +1,7 @@
 import type {
   DisplaySignalling, DisplaySignallingContext, DisplaySignallingErrorCode, SyncContext, TillDevice,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { DisplayAdvertisementWire } from '../../src/modules/tally-display/ice-servers'
 
 /**
  * The plugin's `DisplaySignalling` over HTTP: the reference for the connector-medusa client. Till calls send the
@@ -47,6 +48,10 @@ async function call<T>(ctx: Context, method: string, path: string, headers: Reco
 const device = (d: TillDevice) => ({ 'X-Tally-Device-Id': d.deviceId, 'X-Tally-Device-Key': d.deviceKey })
 const token = (t: string) => ({ 'X-Tally-Display-Token': t })
 const at = encodeURIComponent
+
+export async function readDisplayInfo(ctx: DisplaySignallingContext, displayToken: string) {
+  return (await call<{ customerDisplay: DisplayAdvertisementWire }>(ctx, 'GET', '/tally/v1/display/info', token(displayToken))).customerDisplay
+}
 
 export function createHttpDisplaySignalling(): DisplaySignalling {
   const till = <T>(ctx: SyncContext, d: TillDevice, method: string, path: string, body?: unknown) =>

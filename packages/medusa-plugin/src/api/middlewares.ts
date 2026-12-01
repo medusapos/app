@@ -115,5 +115,6 @@ export default defineMiddlewares({
     displaySideRoute('/tally/v1/display/signals', 'POST'),
     displaySideRoute('/tally/v1/display/signals/drain', 'POST'),
     displaySideRoute('/tally/v1/display/snapshot', 'GET'),
+    displaySideRoute('/tally/v1/display/info', 'GET'),
   ],
 })
