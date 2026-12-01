@@ -466,6 +466,17 @@ describe('version 9 (#781 rung 9a)', () => {
   })
 
   it.each([
+    [{ ...coupon, discountMinor: 1.5 }, 'discountMinor'],
+    [{ code: coupon.code, couponId: coupon.couponId, discountTaxMinor: coupon.discountTaxMinor }, 'discountMinor'],
+    [{ ...coupon, discountMinor: '84' }, 'discountMinor'],
+    [{ ...coupon, discountMinor: -1 }, 'discountMinor'],
+    [{ ...coupon, discountTaxMinor: 16.5 }, 'discountTaxMinor'],
+  ] as const)('refuses coupon %j with invalid %s', (invalidCoupon, field) => {
+    expect(payloadShapeErrors({ ...payload, coupons: [{ ...invalidCoupon, lines: [share] }] }, 9))
+      .toEqual([`payload.coupons[0].${field}: expected a non-negative safe integer`])
+  })
+
+  it.each([
     [[null], '[0]: expected an object'],
     [[{ ...share, clientLineId: 'unknown' }], '[0].clientLineId: expected a clientLineId of payload.lines'],
     [[share, { ...share, discountMinor: 0, discountTaxMinor: 0 }], `[1].clientLineId: expected no duplicate of ${prefix}[0].clientLineId`],
