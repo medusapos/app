@@ -95,6 +95,7 @@ Widening this is a later decision, made per type.
 
 ### 4. Refusals
 - The code is `coupon_invalid`, with data `{ couponCode, storeCode }`.
+  - From `order.create` v9, a refusal about one line also carries `clientLineId`, naming that line (#781 rung 9b).
 - `storeCode` is one of: `not_found` (no such code, or a `couponId` mismatch), `not_active` (draft, expired or outside its campaign), `not_applicable` (rules, currency or customer don't match, or decision 3), `limit_reached`, `budget_exceeded`, `amount_mismatch`.
 - `computeActions` drops inactive and non-matching codes silently, so `priceCoupons` looks the code up itself to tell `not_found`, `not_active` and `not_applicable` apart.
 - Each message is a cashier sentence.
@@ -137,6 +138,14 @@ Where the code differs from, or adds to, the decisions above:
     - A line counts as tax-inclusive by its own mode.
     - The guard lifts when `order.create` v9 brings per-line coupon amounts (TallyUI `docs/contract/order-create-v9.md`).
     - The display data is never used to rebuild the money.
+  - From v9 (#781 rung 9b, desk ruling option D), the guard is gone, and the plugin recovers the coupon base instead.
+    - An inclusive line's wire `discountMinor` is net, so the plugin lists every gross till discount whose net under pos's `taxMicros` rounding equals it.
+    - It prices the coupons on each combination of candidate bases, at most 16; over that it refuses `not_applicable`.
+    - It accepts only when the till's per-line shares, rebuilt the way pos apportions them, equal the shares sent exactly.
+    - When several combinations match, they must write the same amounts; otherwise it refuses `amount_mismatch`.
+    - Exclusive lines, and lines with no till discount, are priced on their known base with no search.
+    - Known gap: the coupon's own net/tax split is taken from the till, so a one-line coupon sent as 85/15 in place of 84/16 applies with a `figures_mismatch` warning.
+    - When TallyUI#1605 ships the gross field, the contract version that carries it uses the field, and the search stays only for v9 up to that version.
 - **Error detection.** Workflow errors reach `execute.ts` serialised, so the usage error is recognised by its `name` and `code`, not by `instanceof`. Each step undoes its own partial work before rethrowing, because a failing step's compensation receives no data.
 - **Invariant test.** `order-create-coupon-invariant.spec.ts` replays recorded 3.19.0 envelopes across inclusive and exclusive × line discount × coupon. For each, the stored order total must equal the amount the till charged.
 - **The interim refusal** ("this store does not apply till coupons yet") now covers only display-only coupons, which carry nothing to write.
