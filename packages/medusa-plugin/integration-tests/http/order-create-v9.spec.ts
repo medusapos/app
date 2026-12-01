@@ -141,12 +141,12 @@ medusaIntegrationTestRunner({
       expect((await container.resolve(Modules.PROMOTION).retrievePromotion(promotion.id)).used).toBe(0)
     })
 
-    it('case 3b: inclusive shares that move net against tax are refused naming the line', async () => {
-      const promotion = await promotionFor(inclusiveAmbiguous)
-      const sale = command(inclusiveAmbiguous, promotion)
-      const coupon = sale.payload.coupons![0]
-      coupon.discountMinor = coupon.lines![0].discountMinor = 85
-      coupon.discountTaxMinor = coupon.lines![0].discountTaxMinor = 15
+    it('case 3b: inclusive shares moved between lines are refused naming the first line', async () => {
+      const promotion = await promotionFor(inclusiveAcross, 'across')
+      const sale = command(inclusiveAcross, promotion)
+      const shares = sale.payload.coupons![0].lines!
+      shares[0].discountMinor += 1
+      shares[1].discountMinor -= 1
       expect(await post(sale)).toEqual({ id: sale.id, status: 'rejected', error: {
         code: 'coupon_invalid', message: "This coupon's amount has changed since it was applied.",
         data: { couponCode: promotion.code, storeCode: 'amount_mismatch', clientLineId: sale.payload.lines[0].clientLineId },
