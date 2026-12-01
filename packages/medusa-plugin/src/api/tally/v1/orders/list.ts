@@ -135,6 +135,7 @@ type PaymentRow = {
 // TallyUI maps the contract 7 line fields as optional.
 export type PluginStoreOrderLine = StoreOrderLine & { soldTotalMinor: number; soldTaxMinor: number; returnedQuantity: number }
 // Contract 11: the signed cash rounding the till handed back on top of `amountMinor` (#765)
+// Contract 13 adds a separate refund with the tally_refund id when only cash rounding was handed back (#780).
 export type PluginStoreOrderRefund = StoreOrderRefund & { cashRoundingMinor?: number }
 // Contract 10 adds order cash rounding ahead of TallyUI's order type (TallyUI#1527).
 // Contract 11 extends its refunds with their own cash rounding (#765).
@@ -197,8 +198,23 @@ export function refundRoundingsById(rows: Array<{ medusa_refund_id: string; cash
   return byId
 }
 
+export function roundingOnlyByOrder(rows: Array<{ id: string; order_id: string; medusa_refund_id: string | null; status: string;
+  lines: unknown; cash_rounding_minor: string | number | null; created_at: Date | string }>) {
+  const byOrder = new Map<string, PluginStoreOrderRefund[]>()
+  for (const row of [...rows].sort((left, right) => +new Date(left.created_at) - +new Date(right.created_at) || left.id.localeCompare(right.id))) {
+    const cashRoundingMinor = Number(row.cash_rounding_minor)
+    if (row.status !== 'applied' || row.medusa_refund_id !== null || !Number.isSafeInteger(cashRoundingMinor) || !cashRoundingMinor) continue
+    const lines = refundLinesById([{ medusa_refund_id: row.id, lines: row.lines }]).get(row.id)
+    if (!lines) continue
+    const entries = byOrder.get(row.order_id) ?? []
+    entries.push({ id: row.id, amountMinor: 0, lines, cashRoundingMinor })
+    byOrder.set(row.order_id, entries)
+  }
+  return byOrder
+}
+
 export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map(),
-  refundRoundings: ReadonlyMap<string, number> = new Map()): PluginStoreOrder {
+  refundRoundings: ReadonlyMap<string, number> = new Map(), roundingOnly: ReadonlyMap<string, PluginStoreOrderRefund[]> = new Map()): PluginStoreOrder {
   const decimals = currencyDecimals(row.currency_code)
   const metadata = row.metadata ?? {}
   const cashRoundingMinor = storedCashRoundings(metadata).reduce((sum, entry) => sum + entry.minor, 0)
@@ -244,10 +260,11 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
     .filter(payment => payment.canceled_at == null)
   const kind = payments.length === 1 ? tillKind(metadata) : undefined
   const refunds = payments.flatMap(payment => present(payment.refunds))
+  const extra = roundingOnly.get(row.id) ?? []
   const ordered = new Map(items.filter(item => !isFee(item)).map(item => [item.id, Number(item.raw_quantity.value)]))
   const claimed = new Map<string, number>()
-  for (const refund of refunds) {
-    for (const { orderLineId, quantity } of refundLines.get(refund.id) ?? []) {
+  for (const lines of [...refunds.map(refund => refundLines.get(refund.id)), ...extra.map(entry => entry.lines)]) {
+    for (const { orderLineId, quantity } of lines ?? []) {
       claimed.set(orderLineId, (claimed.get(orderLineId) ?? 0) + quantity)
     }
   }
@@ -299,12 +316,12 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
       const rounding = refundRoundings.get(refund.id)
       return { id: refund.id, amountMinor: Math.abs(majorToMinor(refund.raw_amount.value, decimals)), ...(reason ? { reason } : {}),
         ...(lines ? { lines } : {}), ...(rounding ? { cashRoundingMinor: rounding } : {}) }
-    }),
+    }).concat(extra.map(({ lines, ...entry }) => canAttach ? { ...entry, lines } : entry)),
   }
 }
 
 export function orderPage(rows: OrderRow[], count: number, query: OrdersQuery, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map(),
-  refundRoundings: ReadonlyMap<string, number> = new Map()): StoreOrderPage {
-  const orders = rows.map(row => toStoreOrder(row, refundLines, refundRoundings))
+  refundRoundings: ReadonlyMap<string, number> = new Map(), roundingOnly: ReadonlyMap<string, PluginStoreOrderRefund[]> = new Map()): StoreOrderPage {
+  const orders = rows.map(row => toStoreOrder(row, refundLines, refundRoundings, roundingOnly))
   return { orders, hasMore: (query.page - 1) * query.perPage + orders.length < count, total: count }
 }

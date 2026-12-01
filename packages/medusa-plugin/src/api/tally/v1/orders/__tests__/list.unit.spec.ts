@@ -1,4 +1,4 @@
-import { orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, toStoreOrder, type OrderRow } from '../list'
+import { orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, type OrderRow } from '../list'
 
 const raw = (value: string | number) => ({ value })
 const vat19 = { rate: 19, code: 'VAT19', description: 'VAT' }
@@ -180,6 +180,42 @@ describe('refundRoundingsById', () => {
   })
 })
 
+const roundingRow = { id: 'tref_1', order_id: tillOrder.id, status: 'applied', medusa_refund_id: null,
+  lines: [], cash_rounding_minor: '2', created_at: '2026-11-19T13:00:00Z' }
+
+describe('roundingOnlyByOrder', () => {
+  it('keeps an applied rounding-only refund with no lines', () => {
+    expect(roundingOnlyByOrder([roundingRow])).toStrictEqual(new Map([[tillOrder.id, [
+      { id: roundingRow.id, amountMinor: 0, lines: [], cashRoundingMinor: 2 },
+    ]]]))
+  })
+
+  it('omits a stock-only return with no cash rounding', () => {
+    expect(roundingOnlyByOrder([{ ...roundingRow, cash_rounding_minor: 0,
+      lines: [{ orderLineId: 'item_a', quantity: 1, netMinor: 0, taxMinor: 0 }] }])).toEqual(new Map())
+  })
+
+  it.each(['in_progress', 'needs_admin'])('omits a %s row', status => {
+    expect(roundingOnlyByOrder([{ ...roundingRow, status }])).toEqual(new Map())
+  })
+
+  it('omits a refund already linked to a Medusa refund', () => {
+    expect(roundingOnlyByOrder([{ ...roundingRow, medusa_refund_id: 'ref_1' }])).toEqual(new Map())
+  })
+
+  it.each([null, '0', 1.5, '9007199254740992'])('omits a row with cash_rounding_minor %p', cash_rounding_minor => {
+    expect(roundingOnlyByOrder([{ ...roundingRow, cash_rounding_minor }])).toEqual(new Map())
+  })
+
+  it('groups entries by order, sorted by creation time then id, dropping non-array lines', () => {
+    const grouped = roundingOnlyByOrder([{ ...roundingRow, id: 'tref_2' }, { ...roundingRow, id: 'invalid', lines: {} },
+      { ...roundingRow, id: 'other', order_id: 'order_2' }, roundingRow,
+      { ...roundingRow, id: 'tref_3', created_at: '2026-11-18T13:00:00Z' }])
+    expect(grouped.get(tillOrder.id)?.map(entry => entry.id)).toEqual(['tref_3', 'tref_1', 'tref_2'])
+    expect(grouped.get('order_2')?.map(entry => entry.id)).toEqual(['other'])
+  })
+})
+
 describe('toStoreOrder', () => {
   const refunded = { ...tillOrder, payment_collections: [{ payments: [{ id: 'payment', provider_id: 'cash', raw_amount: raw(10),
     refunds: ['first', 'second', 'admin'].map(id => ({ id, raw_amount: raw(1), note: id })) }] }] }
@@ -228,6 +264,22 @@ describe('toStoreOrder', () => {
     ])
     lines.set('second', [{ ...secondLine, orderLineId: firstLine.orderLineId }])
     expect(toStoreOrder(refunded, lines, roundings).refunds).toStrictEqual([first, second, bare[2]])
+  })
+
+  it('puts each rounding and its lines on just one refund', () => {
+    const extra = roundingOnlyByOrder([{ ...roundingRow, lines: [{ ...secondLine, restock: true }] }])
+    const lines = new Map([['ref_1', [firstLine]]]), roundings = new Map([['ref_1', -1]])
+    expect(toStoreOrder(tillOrder, lines, roundings, extra).refunds).toStrictEqual([
+      { id: 'ref_1', amountMinor: 119, reason: 'Damaged', cashRoundingMinor: -1, lines: [firstLine] },
+      { id: roundingRow.id, amountMinor: 0, cashRoundingMinor: 2, lines: [secondLine] },
+    ])
+  })
+
+  it('omits lines on both kinds of refund when their combined quantity exceeds the order', () => {
+    const extra = roundingOnlyByOrder([{ ...roundingRow, lines: [firstLine] }])
+    expect(toStoreOrder(tillOrder, new Map([['ref_1', [firstLine]]]), undefined, extra).refunds).toStrictEqual([
+      { id: 'ref_1', amountMinor: 119, reason: 'Damaged' }, { id: roundingRow.id, amountMinor: 0, cashRoundingMinor: 2 },
+    ])
   })
 
   it('maps a tax-exclusive till order', () => {
