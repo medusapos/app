@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createOrderBuilder } from '@tallyui/pos';
+import { Activity, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
 import { thermalPaidPage } from '../components/receipt-pickers';
@@ -193,6 +194,28 @@ describe('PaidFooter', () => {
     const footer = <PaidFooter autoPrint={autoPrint} print={vi.fn()} newSale={vi.fn()} />;
     render(footer).unmount();
     render(footer);
+    expect(printButton().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fail(new Error('no dialog')); });
+    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
+  });
+
+  it('a remount while the auto-print is pending paints Print held from its first frame', async () => {
+    const { renderToStaticMarkup } = await vi.importActual<{ renderToStaticMarkup(node: ReactNode): string }>('react-dom/server');
+    const autoPrint = new Promise<void>(() => {});
+    const footer = <PaidFooter autoPrint={autoPrint} print={vi.fn()} newSale={vi.fn()} />;
+    render(footer).unmount();
+    const markup = new DOMParser().parseFromString(renderToStaticMarkup(footer), 'text/html');
+    expect(markup.querySelector('[data-testid="paid-print"]')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('an effect re-run without autoPrint keeps a pending press and shows its failure', async () => {
+    let fail!: (error: Error) => void;
+    const print = () => new Promise<void>((_resolve, reject) => { fail = reject; });
+    const footer = <PaidFooter print={print} newSale={vi.fn()} />;
+    const view = render(<Activity mode="visible">{footer}</Activity>);
+    fireEvent.click(printButton());
+    view.rerender(<Activity mode="hidden">{footer}</Activity>);
+    view.rerender(<Activity mode="visible">{footer}</Activity>);
     expect(printButton().getAttribute('aria-disabled')).toBe('true');
     await act(async () => { fail(new Error('no dialog')); });
     expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
