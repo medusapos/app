@@ -104,7 +104,7 @@ medusaIntegrationTestRunner({
         application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
       })
       const sale = command(inclusive, promotion)
-      const coupons = await orderCoupons(container, {}, sale.payload)
+      const coupons = await orderCoupons(container, {}, sale.payload, sale.version)
       if (!coupons.ok) throw new Error('Expected coupon writes')
       const planned = planOrderCreate(sale.payload, { customer: null, commandId: sale.id, salesChannelId: data.channelId,
         region: { id: data.regionId, currency_code: 'eur', country_codes: ['de', 'dk'] },

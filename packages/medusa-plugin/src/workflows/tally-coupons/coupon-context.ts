@@ -13,6 +13,19 @@ export type CouponLine = {
 export type CouponSale = { currency: string; locationId?: string; customerId?: string; lines: CouponLine[] }
 export type CouponContext = { currency: string; decimals: number; lines: Array<CouponLine & { taxRatePpm: number }>; compute: ComputeActionContext }
 
+function itemAmounts(line: CouponContext['lines'][number], decimals: number) {
+  const amount = minorToMajor(line.netMinor, decimals)
+  const ratio = MathBN.add(1, MathBN.div(line.taxRatePpm, 1000000))
+  return { subtotal: line.taxInclusive ? MathBN.div(amount, ratio) : amount,
+    original_total: line.taxInclusive ? amount : MathBN.mult(amount, ratio) }
+}
+
+export function withLineNets(context: CouponContext, nets: Map<string, number>): CouponContext {
+  const lines = context.lines.map(line => nets.has(line.lineId) ? { ...line, netMinor: nets.get(line.lineId)! } : line)
+  return { ...context, lines, compute: { ...context.compute, items: context.compute.items?.map(item =>
+    nets.has(item.id) ? { ...item, ...itemAmounts(lines.find(line => line.lineId === item.id)!, context.decimals) } : item) } }
+}
+
 export async function buildCouponContext(
   container: MedusaContainer, options: TallyPluginOptions, sale: CouponSale,
 ): Promise<CouponContext> {
@@ -66,8 +79,6 @@ export async function buildCouponContext(
       ...(customer.email ? { email: customer.email } : {}) } : {}),
     items: lines.map(line => {
       const product = variants.find(variant => variant.id === line.variantId)?.product
-      const amount = minorToMajor(line.netMinor, decimals)
-      const ratio = MathBN.add(1, MathBN.div(line.taxRatePpm, 1000000))
       return {
         id: line.lineId, quantity: line.quantity, is_discountable: product?.discountable ?? true,
         ...(product ? { product: {
@@ -76,8 +87,7 @@ export async function buildCouponContext(
           categories: product.categories?.map(category => ({ id: category.id })) ?? [],
         } } : {}),
         adjustments: [],
-        subtotal: line.taxInclusive ? MathBN.div(amount, ratio) : amount,
-        original_total: line.taxInclusive ? amount : MathBN.mult(amount, ratio),
+        ...itemAmounts(line, decimals),
       }
     }),
   }

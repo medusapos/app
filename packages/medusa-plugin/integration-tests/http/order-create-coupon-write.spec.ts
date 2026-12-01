@@ -59,7 +59,7 @@ medusaIntegrationTestRunner({
     }
 
     async function price(sale: CommandEnvelope<Payload>) {
-      const priced = await orderCoupons(container, {}, sale.payload)
+      const priced = await orderCoupons(container, {}, sale.payload, sale.version)
       expect(priced.ok).toBe(true)
       if (!priced.ok) throw new Error(JSON.stringify(priced.error))
       return priced.writes

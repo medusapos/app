@@ -149,7 +149,7 @@ export async function processBatch(
     }
     let writes: CouponWrite[] | undefined
     if (Array.isArray(payload.coupons) && payload.coupons.length > 0 && !await liveOrderFor(container, payload.clientOrderId)) {
-      const coupons = await orderCoupons(container, options, payload)
+      const coupons = await orderCoupons(container, options, payload, command.version)
       if (coupons.ok === false) {
         results.push({ id: command.id, status: 'rejected', error: coupons.error as CommandErrorWithData })
         continue
