@@ -150,7 +150,7 @@ function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pend
   return drain;
 }
 
-function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, pricing, syncContext, onRetry, onBusy, connector }: TillCatalogueLeafProps) {
+function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onRetry, onBusy, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
   const traits = connector.traits.product;
@@ -257,7 +257,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [backRequest, setBackRequest] = useState(0);
   const voidOffered = sale.order.lineItems.length > 0 && sale.order.payments.length === 0;
   const checkout = {
-    onCheckout: () => cartSale.startTender('cash'),
+    onCheckout: () => {
+      if (online) refreshRegions();
+      return cartSale.startTender('cash');
+    },
     note: { text: sale.order.note ?? '', onPress: () => setNoteOpen(true) },
     actions: [{ label: 'Order details', onPress: () => setNoteOpen(true) },
       ...voidOffered ? [{ label: 'Void', destructive: true, onPress: () => setVoidOpen(true) }] : []],
