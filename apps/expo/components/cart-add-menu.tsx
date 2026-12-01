@@ -128,10 +128,10 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           <DialogFooter><Button variant="outline" onPress={close}><Text>Cancel</Text></Button></DialogFooter>
         </> : <DialogTitle className="sr-only">{title}</DialogTitle>}
         {kind !== null && kind !== 'coupon' && kind !== 'discount' && <ChargeForm kind={kind} currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
-            shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
-            onApply={({ kind, name, amountMinor, taxStatus, taxClass }) => {
+            allowPercent shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
+            onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass }) => {
               const result = kind === 'custom' ? sale.addCustomLine({ name, priceMinor: amountMinor, taxStatus, taxClass })
-                : kind === 'fee' ? sale.addFee({ name, amountMinor, taxStatus, taxClass })
+                : kind === 'fee' ? sale.addFee({ name, amountMinor, taxStatus, taxClass, ...(percent !== undefined ? { percent } : {}) })
                   : sale.addShipping({ name, amountMinor, taxStatus, taxClass });
               return typeof result === 'string' ? result : null;
             }} />}
