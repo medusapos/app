@@ -21,7 +21,8 @@ export const TOKEN_OVERLAP_MS = 5 * MINUTE
 export const RETIRED_TOKENS_MAX = 300
 // Bound the storage used by an inbox that is never drained.
 export const SIGNAL_INBOX_MAX = 100
-const SOURCE_WINDOW_MS = MINUTE, SOURCE_MAX = 10, STORE_WINDOW_MS = 10 * MINUTE, STORE_MAX = 100
+// WCPOS v2's pairing limits (woocommerce-pos-pro#866, #684).
+const SOURCE_WINDOW_MS = MINUTE, SOURCE_MAX = 5, STORE_WINDOW_MS = MINUTE, STORE_MAX = 20
 const DISPLAY_REFUSAL_MAX = 20 // Stop repeated refused credentials from consuming database connections.
 export const DISPLAY_REFUSAL_SOURCES_MAX = 10_000 // Bound per-process memory even when source addresses churn.
 const CONNECTED_MS = 30_000, ROW_TTL_MS = 30 * DAY
