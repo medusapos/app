@@ -27,8 +27,9 @@ const ORDER_NOTE_MAX = 1000
 const MAX_CASH_ROUNDINGS = 16
 // In u mode a valid surrogate pair is one code point, so only an unpaired surrogate matches.
 const LONE_SURROGATE = /\p{Cs}/u
-const FEE_FIELDS = since<OrderCreateFee>({ clientFeeId: 5, name: 5, amountMinor: 5, taxStatus: 5, taxClass: 5, taxMinor: 5 })
-const SHIPPING_FIELDS = since<OrderCreateShipping>({ clientShippingId: 5, name: 5, amountMinor: 5, taxStatus: 5, taxClass: 5, taxMinor: 5, methodId: 5 })
+// Like cashRoundings, TallyUI gates amountIncludesTax on a capability (chargeTaxMode), not the order.create version.
+const FEE_FIELDS = since<OrderCreateFee>({ clientFeeId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5 })
+const SHIPPING_FIELDS = since<OrderCreateShipping>({ clientShippingId: 5, name: 5, amountMinor: 5, amountIncludesTax: 5, taxStatus: 5, taxClass: 5, taxMinor: 5, methodId: 5 })
 const CUSTOM_FIELDS = since<OrderCreateCustomLine>({ name: 5, sku: 5, taxClass: 5, taxStatus: 5 })
 const PAYMENT_FIELDS = since<OrderCreatePayment>({ clientPaymentId: 1, method: 1, amountMinor: 1, tenderedMinor: 1,
   changeMinor: 1, reference: 1, methodId: 10 })
@@ -126,6 +127,7 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
       }
       check(value.taxStatus === 'taxable' || value.taxStatus === 'none', `${path}.taxStatus`, "'taxable' or 'none'")
       if (custom) continue
+      if (value.amountIncludesTax !== undefined) check(typeof value.amountIncludesTax === 'boolean', `${path}.amountIncludesTax`, 'a boolean')
       for (const key of ['amountMinor', 'taxMinor']) check(Number.isSafeInteger(value[key]) && (value[key] as number) >= 0, `${path}.${key}`, 'a non-negative safe integer')
       if (typeof value[id] !== 'string') continue
       const first = firstIds.get(value[id] as string)

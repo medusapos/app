@@ -30,8 +30,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 12 adds GET /tally/v1/permissions (editProducts; row 78)
 // Contract 13 adds a refund entry on GET /tally/v1/orders for each till refund that handed back only cash rounding (#780)
 // Contract 14 adds GET /tally/v1/display/info, the display advertisement for a paired display (#684)
+// Contract 15 adds chargeTaxMode on /info: order.create fees[] and shipping[] take their own amountIncludesTax (row 315)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 14
+export const PLUGIN_CONTRACT = 15
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

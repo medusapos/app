@@ -205,11 +205,12 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
             description: 'POS discount' as const, is_tax_inclusive: orderCreateVersion >= 4 ? false : line.taxInclusive ?? payload.pricesIncludeTax }] } : {}),
         })), ...fees.map(fee => ({
           title: fee.name, quantity: 1, unit_price: minorToMajor(fee.amountMinor, decimals),
-          is_tax_inclusive: payload.pricesIncludeTax, requires_shipping: false, is_discountable: false,
+          // A charge's own tax mode wins; absent means the order's (row 315).
+          is_tax_inclusive: fee.amountIncludesTax ?? payload.pricesIncludeTax, requires_shipping: false, is_discountable: false,
           metadata: { tally_fee_uuid: fee.clientFeeId },
         }))],
         ...(shipping.length ? { shipping_methods: shipping.map(charge => ({
-          name: charge.name, amount: minorToMajor(charge.amountMinor, decimals), is_tax_inclusive: payload.pricesIncludeTax,
+          name: charge.name, amount: minorToMajor(charge.amountMinor, decimals), is_tax_inclusive: charge.amountIncludesTax ?? payload.pricesIncludeTax,
           metadata: { tally_shipping_uuid: charge.clientShippingId,
             ...(charge.methodId !== undefined ? { tally_method_id: charge.methodId } : {}) },
         })) } : {}),

@@ -640,6 +640,23 @@ it('v5: a fee becomes a non-discountable, non-shipping variant-less item and shi
   expect(totals.charges).toEqual({ fees: before.fees, shipping: before.shipping })
 })
 
+it("row 315 U1: a charge's own amountIncludesTax sets its is_tax_inclusive; absent or equal keeps the order's", () => {
+  const charge = { name: 'Bag', amountMinor: 119, taxStatus: 'taxable' as const, taxMinor: 19 }
+  const sale = { ...payload, pricesIncludeTax: false, fees: [
+    { ...charge, clientFeeId: 'A', amountIncludesTax: true },
+    { ...charge, clientFeeId: 'B', amountIncludesTax: false },
+    { ...charge, clientFeeId: 'C' },
+  ], shipping: [{ ...charge, clientShippingId: 'delivery', name: 'Delivery', amountIncludesTax: true }] }
+  const exclusive = planOrderCreate(sale, ctx, 5)
+  if (!exclusive.ok) throw new Error('Expected a plan')
+  expect(exclusive.plan.draftOrder.items.slice(sale.lines.length).map(item => item.is_tax_inclusive)).toEqual([true, false, false])
+  expect(exclusive.plan.draftOrder.shipping_methods).toEqual([expect.objectContaining({ is_tax_inclusive: true })])
+  const inclusiveSale = { ...sale, pricesIncludeTax: true, shipping: [{ ...sale.shipping[0], amountIncludesTax: false }] }
+  const inclusive = planOrderCreate(inclusiveSale, ctx, 5)
+  if (!inclusive.ok) throw new Error('Expected a plan')
+  expect(inclusive.plan.draftOrder.shipping_methods).toEqual([expect.objectContaining({ is_tax_inclusive: false })])
+})
+
 it('v5: a custom line becomes a variant-less item titled custom.name, with its discount adjustment, and is not an unknown variant', () => {
   const sale = { ...payload, discountMinor: 50, lines: [{
     clientLineId: 'custom_1', title: 'Ignored title', quantity: 2, unitPriceMinor: 300, discountMinor: 50,

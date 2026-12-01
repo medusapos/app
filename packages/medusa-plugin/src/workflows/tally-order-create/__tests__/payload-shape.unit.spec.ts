@@ -262,6 +262,17 @@ it('version 5: the fee and shipping+custom golden pairs have no shape errors', (
   for (const fixture of [feeGolden, shippingGolden]) expect(payloadShapeErrors(fixture.payload, fixture.version)).toEqual([])
 })
 
+it('row 315 U2: amountIncludesTax is a known v5 field and must be a boolean', () => {
+  const fee = { ...feeGolden.payload.fees[0], amountIncludesTax: true }
+  const shipping = { ...shippingGolden.payload.shipping[0], amountIncludesTax: false }
+  const value = { ...feeGolden.payload, fees: [fee], shipping: [shipping] }
+  expect(payloadShapeErrors(value, 5)).toEqual([])
+  expect(payloadShapeErrors({ ...value, fees: [{ ...fee, amountIncludesTax: 'yes' }] }, 5))
+    .toEqual(['payload.fees[0].amountIncludesTax: expected a boolean'])
+  expect(payloadShapeErrors({ ...value, shipping: [{ ...shipping, amountIncludesTax: 1 }] }, 5))
+    .toEqual(['payload.shipping[0].amountIncludesTax: expected a boolean'])
+})
+
 it('below version 5, fees, shipping and lines[].custom are named "requires version 5"', () => {
   const value = { ...payload, fees: feeGolden.payload.fees, shipping: shippingGolden.payload.shipping, lines: shippingGolden.payload.lines }
   for (const version of [1, 2, 3, 4]) expect(payloadShapeErrors(value, version)).toEqual(expect.arrayContaining([

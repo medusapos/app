@@ -221,6 +221,7 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
   const items = present(row.items)
   const shippingMethods = present(row.shipping_methods)
   const isFee = (item: ItemRow) => item.metadata?.tally_fee_uuid !== undefined
+  const nonFeeItems = items.filter(item => !isFee(item))
 
   const customerId = nonEmpty(row.customer_id) ?? nonEmpty(row.customer?.id)
   const name = [row.customer?.first_name, row.customer?.last_name].filter(part => nonEmpty(part)).join(' ').trim()
@@ -278,7 +279,7 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
     status: row.status,
     placedAt: new Date(tillCreatedAt ?? row.created_at).toISOString(),
     currency: row.currency_code,
-    pricesIncludeTax: items.length > 0 && items.every(item => item.is_tax_inclusive === true),
+    pricesIncludeTax: nonFeeItems.length > 0 && nonFeeItems.every(item => item.is_tax_inclusive === true),
     customer: customerId || name || email
       ? { ...(customerId ? { id: customerId } : {}), ...(name ? { name } : {}), ...(email ? { email } : {}) } : null,
     lines: items.filter(item => !isFee(item)).map((item): PluginStoreOrderLine => {
