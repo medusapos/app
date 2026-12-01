@@ -3,8 +3,15 @@ import { addE2E1, adminToken, backend, captureCommands, cartTaxRow, cartTotalRow
 import { appliedResponse, saleResults } from './helpers';
 
 // Till coupons (ADR 0025, parity row 7): the till prices a Medusa promotion code through POST /tally/v1/promotions/preview
-// and a coupon sale goes out as order.create v6; the plugin writes the coupon as an item adjustment carrying the promotion.
-type Sale = { clientOrderId: string; coupons?: { code: string; couponId: string; discountMinor: number; discountTaxMinor: number }[] };
+// and a coupon sale goes out as order.create v9 (v6 before #781 rung 9a); the plugin writes the coupon as an item adjustment carrying the promotion.
+type Sale = {
+  clientOrderId: string;
+  lines: { clientLineId: string }[];
+  coupons?: {
+    code: string; couponId: string; discountMinor: number; discountTaxMinor: number;
+    lines?: { clientLineId: string; discountMinor: number; discountTaxMinor: number }[];
+  }[];
+};
 type Adjustment = { amount: number; promotion_id: string | null; code: string | null };
 
 // A manual, fixed promotion of `amount` EUR across the items, as an admin creates it; the code is stored upper case.
@@ -90,8 +97,13 @@ test('a €1.00 coupon typed in lower case prices the cart at €3.75, and Medus
     expect(results[0].warnings).toBeUndefined();
     expect(commands).toHaveLength(1);
     const [{ version, payload }] = commands;
-    expect(version).toBe(6);
+    // The plugin advertises version 9 (#781), so a coupon sale carries per-line shares.
+    expect(version).toBe(9);
     expect(payload.coupons).toEqual([expect.objectContaining({ couponId: promotion.id, discountMinor: 100 })]);
+    const shares = payload.coupons![0].lines;
+    expect(shares?.map(share => share.clientLineId).sort()).toEqual(payload.lines.map(line => line.clientLineId).sort());
+    expect(shares?.reduce((sum, share) => sum + share.discountMinor, 0)).toBe(100);
+    expect(shares?.reduce((sum, share) => sum + share.discountTaxMinor, 0)).toBe(25);
     expect(results[0].serverRefs.totalMinor).toBe(375);
     const [order] = (await ordersByClientId(token)).filter((entry) => entry.metadata.tally_client_id === payload.clientOrderId);
     expect(Math.round(order.total * 100)).toBe(375);
