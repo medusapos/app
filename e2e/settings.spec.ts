@@ -456,7 +456,14 @@ test('Printing: each receipt template\'s printer select and Preview fit their ro
       const [badgeBox, selectBox] = [(await row.getByText(tag, { exact: true }).boundingBox())!,
         (await page.getByTestId(`settings-receipt-template-${id}-printer`).boundingBox())!];
       if (width >= 768) expect.soft(badgeBox.x - nameBox.x, `${width} px: ${id}'s actions sit beside its name`).toBeLessThanOrEqual(320);
+      // ...and the select follows the Badge rather than being pushed off to the right. Measured from the Badge text's right
+      // edge: 23 px on the Badge's line at 1024 and 1440 (the Badge's padding and border, then gap-3); at 768-900 the select
+      // wraps under the Badge and starts left of it (negative). 23 px plus a 4 px margin.
+      if (width >= 768) expect.soft(selectBox.x - (badgeBox.x + badgeBox.width), `${width} px: ${id}'s select starts just after its Badge`).toBeLessThanOrEqual(27);
       if (width >= 900) expect.soft(Math.abs(selectBox.width - 224), `${width} px: ${id}'s select keeps 224 px`).toBeLessThanOrEqual(1);
+      // Boxed rows (600, 700) wrap the actions in a 224 px column (max-w-56), and the select measures exactly 224 px there,
+      // so the check is the stricter equality: never wider than its column, and never squeezed below it either.
+      if (width < 768) expect.soft(Math.abs(selectBox.width - 224), `${width} px: ${id}'s boxed select is 224 px`).toBeLessThanOrEqual(1);
       for (const part of id === 'standard' ? ['printer'] : ['printer', 'preview']) {
         const box = (await page.getByTestId(`settings-receipt-template-${id}-${part}`).boundingBox())!;
         expect.soft(inside(box, rowBox), `${width} px: ${id} ${part} lies inside its row`).toBe(true);
@@ -465,6 +472,14 @@ test('Printing: each receipt template\'s printer select and Preview fit their ro
       }
     }
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} px: no horizontal scroll`).toBe(true);
+    // A box inside the page that clips or scrolls sideways leaves the document's width alone: check every element that
+    // clips (overflow-x not visible) in the card and on its way up to body. Lists the ones that overflow.
+    expect.soft(await card.evaluate((el) => {
+      const ancestors: Element[] = [];
+      for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) ancestors.push(up);
+      return [el, ...el.querySelectorAll('*'), ...ancestors].filter((e) => getComputedStyle(e).overflowX !== 'visible'
+        && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.tagName} ${e.scrollWidth}/${e.clientWidth}`);
+    }), `${width} px: nothing in or around the card clips or scrolls sideways`).toEqual([]);
   }
 });
 
