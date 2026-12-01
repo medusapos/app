@@ -14,7 +14,13 @@ type CspViolation = { violatedDirective: string; blockedURI: string; sourceFile:
 type CspWindow = Window & { __cspViolations?: CspViolation[] };
 const cspConsole = new Map<BrowserContext, string[]>();
 let cspArmedFor: string | undefined;
+let lastStockResetFile: string | undefined;
 export const test = base.extend<{ cspGate: void }>({ cspGate: [async ({ page }, use, testInfo) => {
+  // Reset per file, not per test: a test may rely on stock an earlier test in the same file left.
+  if (process.env.E2E_APP_URL === undefined && lastStockResetFile !== testInfo.file) {
+    await resetSeedStock(await adminToken());
+    lastStockResetFile = testInfo.file;
+  }
   cspArmedFor = testInfo.testId;
   await watchCsp(page.context());
   await use();
@@ -491,6 +497,17 @@ export async function setInventoryLevel(token: string, inventoryItemId: string, 
     body: JSON.stringify({ stocked_quantity: stockedQuantity }),
   });
   expect(response.ok, await response.clone().text()).toBeTruthy();
+}
+
+// Seed levels from seed-e2e.ts at the e2e store's single stock location.
+const seedStock = { 'E2E-1': 50, 'E2E-2': 50, 'E2E-3': 50, 'E2E-4': 50, 'E2E-4B': 50, 'E2E-5': 2, 'E2E-U': 50 };
+
+export async function resetSeedStock(token: string): Promise<void> {
+  if (process.env.E2E_APP_URL !== undefined) return;
+  for (const [sku, quantity] of Object.entries(seedStock)) {
+    const { inventoryItemId, locationId } = await inventoryLevel(token, sku);
+    await setInventoryLevel(token, inventoryItemId, locationId, quantity);
+  }
 }
 
 export async function variantIdBySku(token: string, sku: string): Promise<string> {

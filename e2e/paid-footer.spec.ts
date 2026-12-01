@@ -285,12 +285,10 @@ classic.describe('with a classic scrollbar', () => {
     levels = undefined;
     levels = await Promise.all([...more, 'E2E-4B'].map((sku) => inventoryLevel(token, sku)));
   });
-  // A level that failed to read leaves nothing to give back; the read's own error is the one to see. A level read below
-  // 0 (earlier specs sell these with backorders and never give them back) is left alone: the API refuses a negative
-  // stocked_quantity, and clamping to 0 would add stock nobody gave back.
+  // A level that failed to read leaves nothing to give back; the read's own error is the one to see.
   classic.afterEach(async () => {
     for (const l of levels ?? []) {
-      if (l.stockedQuantity >= 0) await setInventoryLevel(token, l.inventoryItemId, l.locationId, l.stockedQuantity);
+      await setInventoryLevel(token, l.inventoryItemId, l.locationId, l.stockedQuantity);
     }
   });
 
