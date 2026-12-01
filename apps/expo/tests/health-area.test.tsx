@@ -133,7 +133,7 @@ describe('the /health area', () => {
     cleanup();
     await act(async () => { render(<AppFrame signedIn><HealthRailBadge /><HealthScreen /></AppFrame>); });
     await waitFor(() => expect(screen.getByTestId('settings-health-ready-title').textContent).toBe('Needs a look'));
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/tally/v1/info'))).toHaveLength(2);
     expect(dot()).toBeTruthy();
   });
 

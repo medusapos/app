@@ -4,6 +4,7 @@ import { Path } from 'react-native-svg';
 import { summarizeOutboxHealth, type LogEntry } from '@tallyui/pos';
 import { Button, Text as TallyText, createSvgIcon } from '@tallyui/components';
 import { AppText as Text } from './app-text';
+import { HealthCollections } from './health-collections';
 import { WarningIcon } from './warning-icon';
 import { version as appVersion } from '../package.json';
 import { healthReadiness } from '../lib/health-readiness';
@@ -94,6 +95,9 @@ export function HealthSection({ session }: { session: Session }) {
       <SettingsRow label="Till updates waiting to send" divider
         action={<Value testID="settings-health-till-pending">{health.tillUpdates.pending}</Value>} />
       <SettingsRow label="Need attention" divider action={<Value testID="settings-health-attention">{health.attention}</Value>} />
+    </SettingsGroup>
+    <SettingsGroup divider title="Database" description="What this till keeps on this device, beside what the store holds.">
+      <HealthCollections session={session} salesStuck={health.sales.rejected + health.sales.stuck} />
     </SettingsGroup>
     <SettingsGroup divider title="Logs" description="The last 200 warnings and errors, kept on this device across reloads.">
       <View className="gap-3 px-4 py-3">

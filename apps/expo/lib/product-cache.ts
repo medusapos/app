@@ -53,6 +53,11 @@ export function productCacheName(connectorId: string, baseUrl: string): string {
   return `medusapos_sqlite_${connectorId}_${encodeBaseUrl(baseUrl)}`;
 }
 
+export function openProductCacheFor(connectorId: string, baseUrl: string): CachedDb | undefined {
+  const prefix = `${productCacheName(connectorId, baseUrl)}_`;
+  return [...openCaches].reverse().find(([name]) => name.startsWith(prefix))?.[1];
+}
+
 // 32-bit FNV-1a as 8 hex digits: stable and synchronous.
 function fnv1a(text: string): string {
   let hash = 0x811c9dc5;

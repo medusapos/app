@@ -388,6 +388,16 @@ test('Health shows the store URL, plugin contract, storage used, waiting sales a
   await expect(page.getByTestId('settings-health-plugin-version')).toHaveText(/^\d+\.\d+\.\d+/);
   // Chromium has navigator.storage.estimate.
   await expect(page.getByTestId('settings-health-storage')).toHaveText(/^\d+(\.\d)? (B|KB|MB|GB)$/);
+  const productsDevice = page.getByTestId('health-collection-products-device');
+  const productsServer = page.getByTestId('health-collection-products-server');
+  const count = /^\d{1,3}(,\d{3})*$/;
+  await expect(productsDevice).toHaveText(count);
+  await expect(productsServer).toHaveText(count);
+  await expect(productsDevice).toHaveText((await productsServer.textContent())!);
+  await expect(page.getByTestId('health-collection-products-coverage')).toHaveAttribute('aria-label', '100% on this device');
+  await expect(page.getByTestId('health-collection-orders-server')).toHaveText('—');
+  await expect(page.getByTestId('health-collection-customers-device')).toHaveText('—');
+  await expect(page.getByTestId('health-collection-customers-server')).toHaveText(count);
   await expect(page.getByTestId('settings-health-sales-pending')).toHaveText('0');
   await expect(page.getByTestId('settings-health-logs-empty').or(page.getByTestId('settings-health-log-line').first())).toBeVisible();
   await expect(page.getByTestId('settings-health-copy')).toBeVisible();
