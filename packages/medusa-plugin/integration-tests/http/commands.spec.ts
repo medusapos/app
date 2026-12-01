@@ -146,7 +146,7 @@ medusaIntegrationTestRunner({
           coupons: true,
           cashRounding: true,
           registerApproval: { thresholdMinor: 500 },
-          pluginContract: 12,
+          pluginContract: 13,
           pluginVersion: require('../../package.json').version,
           customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
         }])
@@ -172,7 +172,7 @@ medusaIntegrationTestRunner({
         coupons: true,
         cashRounding: true,
         registerApproval: { thresholdMinor: 500 },
-        pluginContract: 12,
+        pluginContract: 13,
         pluginVersion: require('../../package.json').version,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
       })

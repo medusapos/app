@@ -92,6 +92,11 @@ medusaIntegrationTestRunner({
         adjustmentMinor: 0, totalMinor, destination, reason: 'Wrong size', createdAt: openedAt,
         ...(cashRoundingMinor === undefined ? {} : { cashRoundingMinor }) }, version)
     }
+    function goodwill(till: Till) {
+      return command('order.refund', { clientRefundId: randomUUID(), orderId: till.orderId, registerId: till.registerId,
+        sessionId: till.sessionId, lines: [], shippingMinor: 0, adjustmentMinor: 248, totalMinor: 248,
+        destination: 'cash', reason: 'Goodwill', createdAt: openedAt }, 2)
+    }
     async function medusaRefunds(orderId: string) {
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order', filters: { id: orderId },
         fields: ['payment_collections.payments.id', 'payment_collections.payments.refunds.id', 'payment_collections.payments.refunds.amount'] })
@@ -299,6 +304,32 @@ medusaIntegrationTestRunner({
       const oldPage = await api.get(`/tally/v1/orders?ids=${old.orderId}&allChannels=true`, { headers })
       expect(oldPage.data.orders[0].refunds).toHaveLength(1)
       expect(oldPage.data.orders[0].refunds[0]).not.toHaveProperty('cashRoundingMinor')
+    })
+
+    it('CR18: GET /tally/v1/orders shows a rounding-only refund as its own entry (#780)', async () => {
+      const till = await sell(124, 2, 2)
+      const first = goodwill(till), second = refund(till, 2, 2, 2)
+      await applied([first])
+      await applied([second])
+      const rows = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund')
+        .where({ order_id: till.orderId }).select('command_id', 'id', 'medusa_refund_id')
+      const paid = rows.find(row => row.command_id === first.id), roundingOnly = rows.find(row => row.command_id === second.id)
+      expect(paid?.medusa_refund_id).toEqual(expect.any(String))
+      expect(roundingOnly?.medusa_refund_id).toBeNull()
+      const page = await api.get(`/tally/v1/orders?ids=${till.orderId}&allChannels=true`, { headers })
+      const [order] = page.data.orders
+      expect(order.refunds).toHaveLength(2)
+      expect(order.refunds[0]).toMatchObject({ id: paid!.medusa_refund_id, amountMinor: 248, lines: [] })
+      expect(order.refunds[0]).not.toHaveProperty('cashRoundingMinor')
+      expect(order.refunds[1]).toEqual({ id: roundingOnly!.id, amountMinor: 0, cashRoundingMinor: 2,
+        lines: [{ orderLineId: till.lineId, quantity: 2, netMinor: expect.any(Number), taxMinor: expect.any(Number) }] })
+      expect(order.refunds.reduce((sum: number, entry: { cashRoundingMinor?: number }) => sum + (entry.cashRoundingMinor ?? 0), 0))
+        .toBe(order.cashRoundingMinor)
+
+      const full = await sell(124, 2, 2)
+      await applied([refund(full, 2, 250, 2)])
+      const fullPage = await api.get(`/tally/v1/orders?ids=${full.orderId}&allChannels=true`, { headers })
+      expect(fullPage.data.orders[0].refunds).toEqual([expect.objectContaining({ amountMinor: 248, cashRoundingMinor: 2 })])
     })
 
     it('CR17: tally-refunds list prints the cash rounding of a parked v2 refund', async () => {

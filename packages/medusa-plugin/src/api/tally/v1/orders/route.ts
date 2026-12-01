@@ -4,7 +4,7 @@ import type { StoreOrderPage } from '@tallyui/core' with { 'resolution-mode': 'i
 import { TALLY_LEDGER_MODULE } from '../../../../modules/tally-ledger'
 import type TallyLedgerModuleService from '../../../../modules/tally-ledger/service'
 import { saleChannelId } from '../../../../workflows/tally-order-create/sale-region'
-import { ORDER_FIELDS, orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, type OrderRow } from './list'
+import { ORDER_FIELDS, orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, type OrderRow } from './list'
 
 /** The till's channel orders (allChannels=true lists every channel), newest first, as TallyUI's StoreOrderPage (read-only). */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -30,5 +30,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     payment?.refunds?.flatMap(refund => refund ? [refund.id] : []) ?? []) ?? []) ?? [])
   const rows = ids.length ? await req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund')
     .whereIn('medusa_refund_id', ids).whereNull('deleted_at').select('medusa_refund_id', 'lines', 'cash_rounding_minor') : []
-  return res.json(orderPage(orders, metadata?.count ?? 0, parsed.query, refundLinesById(rows), refundRoundingsById(rows)) satisfies StoreOrderPage)
+  const unlinked = orders.length ? await req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund')
+    .whereIn('order_id', orders.map(order => order.id)).whereNull('medusa_refund_id').whereNull('deleted_at')
+    .select('id', 'order_id', 'status', 'lines', 'cash_rounding_minor', 'created_at', 'medusa_refund_id') : []
+  return res.json(orderPage(orders, metadata?.count ?? 0, parsed.query,
+    refundLinesById(rows), refundRoundingsById(rows), roundingOnlyByOrder(unlinked)) satisfies StoreOrderPage)
 }
