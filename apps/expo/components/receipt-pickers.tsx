@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { orderReference, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text } from '@tallyui/components';
 import { buildReceiptData, networkSinkFor, type PosOrder, type PrinterProfile, type ReceiptData, type ReceiptPaper, type SentOrder } from '@tallyui/pos';
@@ -89,23 +89,29 @@ export function fittedFrameWidth({ right, bar, height }: { right: number; bar: n
 // width and is scaled down to the box, never up, its layout height grown by 1/scale so the drawn height fills the box.
 // allow-same-origin (never allow-scripts, so nothing runs in the frame) lets onLoad measure the loaded page's right edge,
 // its height and its scrollbar (0 when it does not scroll, or the scrollbar overlays); srcDoc stays the printed page untouched.
+// A new box (a rotation, a window resize) measures the loaded page again, once its frame is resized for that box, since a
+// frame that did not scroll at load may scroll now (#678). The scrollbar's width, once seen, is kept: a frame fitted not
+// to scroll shows none. Only the box triggers a measure, and a measure never changes the box, so it cannot loop.
 export function FittedReceiptFrame({ page, title, testID }: { page: string; title: string; testID: string }) {
   const [measured, setMeasured] = useState({ right: 0, bar: 0, height: 0 });
   const [box, setBox] = useState({ width: 0, height: 0 });
+  const loaded = useRef<HTMLIFrameElement | null>(null);
   const natural = fittedFrameWidth(measured, box);
   const scale = natural && box.width ? Math.min(1, box.width / natural) : 1;
   const measure = (frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument;
     if (!doc?.body || !frame.contentWindow) return;
     const edge = Math.max(0, ...Array.from(doc.body.children, (el) => el.getBoundingClientRect().right));
-    setMeasured({ right: Math.ceil(edge), bar: frame.contentWindow.innerWidth - doc.documentElement.clientWidth,
-      height: doc.documentElement.getBoundingClientRect().height });
+    const bar = frame.contentWindow.innerWidth - doc.documentElement.clientWidth;
+    setMeasured((was) => ({ right: Math.ceil(edge), bar: Math.max(was.bar, bar), height: doc.documentElement.getBoundingClientRect().height }));
   };
+  useLayoutEffect(() => { loaded.current = null; }, [page]);
+  useLayoutEffect(() => { if (loaded.current) measure(loaded.current); }, [box.width, box.height]);
   // The scaled frame's taller layout box is clipped, not grown into.
   return <View className="flex-1 overflow-hidden"
     onLayout={(event) => setBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
     <iframe srcDoc={page} sandbox="allow-same-origin" title={title} data-testid={testID}
-      onLoad={(event) => measure(event.currentTarget)}
+      onLoad={(event) => measure(loaded.current = event.currentTarget)}
       style={{ width: scale < 1 ? natural : '100%', height: box.height ? box.height / scale : '100%', flexShrink: 0, border: 0,
         background: '#fff', transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: '0 0' }} />
   </View>;

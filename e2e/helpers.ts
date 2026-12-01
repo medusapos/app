@@ -23,6 +23,22 @@ export const test = base.extend<{ cspGate: void }>({ cspGate: [async ({ page }, 
   expect(violations, 'Content-Security-Policy violations').toEqual([]);
 }, { auto: true }] });
 
+// #667: a classic (15px) scrollbar, as on Windows and desktop Linux. Headless Chromium hides scrollbars and a launch option
+// cannot be set for one describe group, so `classic` tests take their context from a browser launched without
+// --hide-scrollbars. That draws classic scrollbars on Linux (CI); macOS overlays them unless its scroll bars are set to
+// always show, and there these tests fail on a classic bar of 0. The launch keeps the runner's own options (headless, so
+// --headed, and the traces dir); the runner traces every context made and saves the trace as the context closes, so the
+// context closes before its browser.
+export const classic = test.extend({
+  context: async ({ playwright, launchOptions, headless, baseURL, viewport, userAgent, deviceScaleFactor }, use) => {
+    const browser = await playwright.chromium.launch({ ...launchOptions, headless, ignoreDefaultArgs: ['--hide-scrollbars'] });
+    const context = await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor });
+    await use(context);
+    await context.close();
+    await browser.close();
+  },
+});
+
 async function watchCsp(context: BrowserContext) {
   if (cspConsole.has(context)) return;
   const reports = cspConsole.set(context, []).get(context)!;
