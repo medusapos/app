@@ -1,0 +1,89 @@
+{
+  "id": "01a23309-f632-7a32-ba5f-c1dc8bfea792",
+  "type": "order.create",
+  "version": 9,
+  "createdAt": "2026-12-01T19:17:00.594Z",
+  "deviceId": "dev",
+  "attempt": 1,
+  "payload": {
+    "clientOrderId": "01a23309-f62b-7c7f-83c6-1487b3adba21",
+    "createdAt": "2026-12-01T19:17:00.594Z",
+    "currency": "EUR",
+    "pricesIncludeTax": true,
+    "lines": [
+      {
+        "clientLineId": "01a23309-f62b-7c7f-83c6-1487b3adba22",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 1,
+        "unitPriceMinor": 1190,
+        "discountMinor": 100
+      }
+    ],
+    "coupons": [
+      {
+        "code": "c",
+        "couponId": "PROMO",
+        "discountMinor": 84,
+        "discountTaxMinor": 16,
+        "lines": [
+          {
+            "clientLineId": "01a23309-f62b-7c7f-83c6-1487b3adba22",
+            "discountMinor": 84,
+            "discountTaxMinor": 16
+          }
+        ]
+      }
+    ],
+    "payments": [
+      {
+        "clientPaymentId": "01a23309-f62b-7c7f-83c6-1487b3adba23",
+        "method": "cash",
+        "amountMinor": 971,
+        "tenderedMinor": 971,
+        "changeMinor": 0
+      }
+    ],
+    "subtotalMinor": 816,
+    "discountMinor": 100,
+    "taxMinor": 155,
+    "totalMinor": 971,
+    "display": {
+      "currency": "EUR",
+      "exponent": 2,
+      "taxInclusive": true,
+      "subtotalMinor": 1190,
+      "discountMinor": 219,
+      "taxMinor": 155,
+      "totalMinor": 971,
+      "lines": [
+        {
+          "clientLineId": "01a23309-f62b-7c7f-83c6-1487b3adba22",
+          "amountMinor": 1190,
+          "discounts": [
+            {
+              "discountId": "1796152620586-3",
+              "amountMinor": 119
+            }
+          ]
+        }
+      ],
+      "orderDiscountMinor": 0,
+      "coupons": [
+        {
+          "code": "c",
+          "amountMinor": 100
+        }
+      ]
+    },
+    "taxByRate": [
+      {
+        "ratePpm": 190000,
+        "netMinor": 816,
+        "taxMinor": 155,
+        "grossMinor": 971
+      }
+    ],
+    "customer": null
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "id": "01a23309-f576-7b53-9735-37e536e6a23c",
+  "type": "order.create",
+  "version": 9,
+  "createdAt": "2026-12-01T19:17:00.406Z",
+  "deviceId": "dev",
+  "attempt": 1,
+  "payload": {
+    "clientOrderId": "01a23309-f56f-7921-8a92-91a39f686f92",
+    "createdAt": "2026-12-01T19:17:00.406Z",
+    "currency": "EUR",
+    "pricesIncludeTax": true,
+    "lines": [
+      {
+        "clientLineId": "01a23309-f570-716e-9038-39e86dade224",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 1,
+        "unitPriceMinor": 1190
+      }
+    ],
+    "coupons": [
+      {
+        "code": "c",
+        "couponId": "PROMO",
+        "discountMinor": 84,
+        "discountTaxMinor": 16,
+        "lines": [
+          {
+            "clientLineId": "01a23309-f570-716e-9038-39e86dade224",
+            "discountMinor": 84,
+            "discountTaxMinor": 16
+          }
+        ]
+      }
+    ],
+    "payments": [
+      {
+        "clientPaymentId": "01a23309-f570-716e-9038-39e86dade225",
+        "method": "cash",
+        "amountMinor": 1090,
+        "tenderedMinor": 1090,
+        "changeMinor": 0
+      }
+    ],
+    "subtotalMinor": 916,
+    "taxMinor": 174,
+    "totalMinor": 1090,
+    "display": {
+      "currency": "EUR",
+      "exponent": 2,
+      "taxInclusive": true,
+      "subtotalMinor": 1190,
+      "discountMinor": 100,
+      "taxMinor": 174,
+      "totalMinor": 1090,
+      "lines": [
+        {
+          "clientLineId": "01a23309-f570-716e-9038-39e86dade224",
+          "amountMinor": 1190,
+          "discounts": []
+        }
+      ],
+      "orderDiscountMinor": 0,
+      "coupons": [
+        {
+          "code": "c",
+          "amountMinor": 100
+        }
+      ]
+    },
+    "taxByRate": [
+      {
+        "ratePpm": 190000,
+        "netMinor": 916,
+        "taxMinor": 174,
+        "grossMinor": 1090
+      }
+    ],
+    "customer": null
+  }
+}
