@@ -15,7 +15,11 @@ const cache = { products: { find: () => ({ $: products }) } };
 const { openProductCacheFor } = vi.hoisted(() => ({ openProductCacheFor: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => salesCollection }));
 vi.mock('../lib/order-store', () => ({ refundsCollection: () => refundCollection }));
-vi.mock('../lib/product-cache', () => ({ openProductCacheFor }));
+let cacheListener: (() => void) | undefined;
+vi.mock('../lib/product-cache', () => ({ openProductCacheFor, onOpenCachesChange(listener: () => void) {
+  cacheListener = listener;
+  return () => { cacheListener = undefined; };
+} }));
 
 const session = { baseUrl: 'https://store.test', token: 'token', email: 'admin@store.test' };
 const serverCounts: Record<string, number> = { '/admin/products': 4, '/admin/product-variants': 4, '/admin/customers': 5146 };
@@ -67,6 +71,8 @@ it('shows device, server and coverage per row', async () => {
   await mount();
   expect(cell('products-device').textContent).toBe('2');
   expect(cell('products-server').textContent).toBe('4');
+  expect(cell('products-coverage').getAttribute('role')).toBe('progressbar');
+  expect(cell('products-coverage').getAttribute('aria-valuenow')).toBe('50');
   expect(cell('products-coverage').getAttribute('aria-label')).toBe('50% on this device');
   expect(cell('variants-device').textContent).toBe('4');
   expect(cell('variants-server').textContent).toBe('4');
@@ -100,6 +106,7 @@ it('a failed server read shows a dash', async () => {
   await mount();
   expect(cell('products-server').textContent).toBe('—');
   expect(cell('products-coverage').getAttribute('aria-label')).toBe('Unknown');
+  expect(cell('products-coverage').getAttribute('aria-valuenow')).toBeNull();
 });
 
 it('no open product cache: dashes and the Sale note', async () => {
@@ -108,6 +115,28 @@ it('no open product cache: dashes and the Sale note', async () => {
   expect(cell('products-device').textContent).toBe('—');
   expect(cell('variants-device').textContent).toBe('—');
   expect(screen.getByTestId('health-collections-products-closed').textContent).toBe('Product counts show while the Sale is open.');
+});
+
+it("the product rows fill when the Sale's cache opens after Health", async () => {
+  openProductCacheFor.mockReturnValue(undefined);
+  await mount();
+  expect(cell('products-device').textContent).toBe('—');
+  expect(cell('variants-device').textContent).toBe('—');
+  expect(screen.getByTestId('health-collections-products-closed')).toBeTruthy();
+  openProductCacheFor.mockReturnValue(cache);
+  act(() => cacheListener!());
+  expect(cell('products-device').textContent).toBe('2');
+  expect(cell('variants-device').textContent).toBe('4');
+  expect(screen.queryByTestId('health-collections-products-closed')).toBeNull();
+});
+
+it('the product rows drop to a dash when the cache closes', async () => {
+  await mount();
+  expect(cell('products-device').textContent).toBe('2');
+  openProductCacheFor.mockReturnValue(undefined);
+  act(() => cacheListener!());
+  expect(cell('products-device').textContent).toBe('—');
+  expect(products.observers).toHaveLength(0);
 });
 
 it('stuck sales show a badge on Orders', async () => {
@@ -121,5 +150,6 @@ it('unmount unsubscribes', async () => {
   const view = await mount();
   for (const subject of [orders, refunds, products]) expect(subject.observers).toHaveLength(1);
   view.unmount();
+  expect(cacheListener).toBeUndefined();
   for (const subject of [orders, refunds, products]) expect(subject.observers).toHaveLength(0);
 });

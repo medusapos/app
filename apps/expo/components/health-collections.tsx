@@ -26,7 +26,8 @@ export function HealthCollections({ session, salesStuck }: { session: Session; s
       const { device, server } = counts[key];
       const id = `health-collection-${key}`;
       const ratio = coverage(device, server);
-      const label = ratio === null ? 'Unknown' : `${Math.round(ratio * 100)}% on this device`;
+      const percent = ratio === null ? undefined : Math.round(ratio * 100);
+      const label = percent === undefined ? 'Unknown' : `${percent}% on this device`;
       return <View key={key} testID={id} className="flex-row items-center border-t border-border py-2">
         <View className={`min-w-0 flex-1 ${key === 'variants' ? 'pl-2' : ''}`}>
           <View className="flex-row flex-wrap items-center gap-1">
@@ -40,7 +41,8 @@ export function HealthCollections({ session, salesStuck }: { session: Session; s
         <Text testID={`${id}-device`} className={`${figure} text-foreground`}>{device === null ? '—' : numberFormat.format(device)}</Text>
         <Text testID={`${id}-server`} className={`${figure} text-foreground`}>{server === null ? '—' : numberFormat.format(server)}</Text>
         {coverageText ? <Text testID={`${id}-coverage`} className="w-20 text-right text-xs text-muted-foreground">{coverageText}</Text>
-          : <View testID={`${id}-coverage`} accessible accessibilityLabel={label} aria-label={label} className="w-20 items-end">
+          : <View testID={`${id}-coverage`} accessible accessibilityRole="progressbar" role="progressbar" accessibilityLabel={label} aria-label={label}
+            accessibilityValue={{ min: 0, max: 100, now: percent }} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="w-20 items-end">
             <View className="h-2 w-16 overflow-hidden rounded-full bg-muted">
               {ratio !== null && <View className={`h-full ${ratio === 1 ? 'bg-success' : 'bg-primary'}`} style={{ width: `${ratio * 100}%` }} />}
             </View>

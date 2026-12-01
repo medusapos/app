@@ -3,7 +3,7 @@ import type { TallyDatabase } from '@tallyui/database';
 import { refundsCollection } from './order-store';
 import { useOutboxOrders } from './outbox-context';
 import { authHeaders, POS_CONNECTOR_ID } from './pos-connector';
-import { openProductCacheFor } from './product-cache';
+import { onOpenCachesChange, openProductCacheFor } from './product-cache';
 import type { Session } from './session';
 
 const paths = { products: '/admin/products', variants: '/admin/product-variants', customers: '/admin/customers' } as const;
@@ -53,12 +53,22 @@ export function useHealthCollections({ baseUrl, token }: Session) {
   }, [orders]);
 
   useEffect(() => {
-    setCatalog(null);
-    const cache = openProductCacheFor(POS_CONNECTOR_ID, baseUrl) as TallyDatabase | undefined;
-    const subscription = cache?.products?.find().$.subscribe((products) => {
+    let current: TallyDatabase | null | undefined = null;
+    const subscribe = (cache: TallyDatabase | undefined) => cache?.products?.find().$.subscribe((products) => {
       setCatalog({ products: products.length, variants: products.reduce((sum, product) => sum + (product.variants?.length ?? 0), 0) });
     });
-    return () => subscription?.unsubscribe();
+    let subscription: ReturnType<typeof subscribe>;
+    const resolve = () => {
+      const cache = openProductCacheFor(POS_CONNECTOR_ID, baseUrl) as TallyDatabase | undefined;
+      if (cache === current) return;
+      subscription?.unsubscribe();
+      current = cache;
+      setCatalog(null);
+      subscription = subscribe(cache);
+    };
+    const unsubscribe = onOpenCachesChange(resolve);
+    resolve();
+    return () => { unsubscribe(); subscription?.unsubscribe(); };
   }, [baseUrl]);
 
   return {
