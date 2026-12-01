@@ -75,7 +75,8 @@ describe('Settings › Health', () => {
     expect(text('settings-health-store-url')).toBe('https://store.test');
     await waitFor(() => expect(text('settings-health-plugin-contract')).toBe('5'));
     expect(text('settings-health-plugin-version')).toBe('0.3.0');
-    expect(vi.mocked(fetch)).toHaveBeenCalledExactlyOnceWith('https://store.test/tally/v1/info', expect.anything());
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/tally/v1/info')))
+      .toEqual([['https://store.test/tally/v1/info', expect.anything()]]);
     expect(text('settings-health-app-version')).toBe(appVersion);
     expect(text('settings-health-storage')).toBe('24 MB');
   });
@@ -97,7 +98,7 @@ describe('Settings › Health', () => {
   it('shows Unknown when /info fails', async () => {
     vi.stubGlobal('fetch', info({}, 500));
     await mount();
-    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledOnce());
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/tally/v1/info'))).toHaveLength(1));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(text('settings-health-plugin-contract')).toBe('Unknown');
     expect(text('settings-health-plugin-version')).toBe('Unknown');

@@ -8,6 +8,11 @@ import { getWebStorage, UnsupportedStorageError, usingMemoryStorageForTests, web
 type CachedDb = { remove(): Promise<unknown>; close(): Promise<unknown> };
 
 const openCaches = new Map<string, CachedDb>();
+const listeners = new Set<() => void>();
+export function onOpenCachesChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 // The once-close functions `registerOpenCache` returns, kept so `closeProductCaches`
 // can call the very same once-close instead of starting a second `db.close()`.
 const closers = new Map<string, () => Promise<void>>();
@@ -51,6 +56,11 @@ function encodeBaseUrl(baseUrl: string): string {
 /** Names one backend using an injective encoding of its exact UTF-16 base URL. */
 export function productCacheName(connectorId: string, baseUrl: string): string {
   return `medusapos_sqlite_${connectorId}_${encodeBaseUrl(baseUrl)}`;
+}
+
+export function openProductCacheFor(connectorId: string, baseUrl: string): CachedDb | undefined {
+  const prefix = `${productCacheName(connectorId, baseUrl)}_`;
+  return [...openCaches].reverse().find(([name]) => name.startsWith(prefix) && /^[0-9a-f]{8}$/.test(name.slice(prefix.length)))?.[1];
 }
 
 // 32-bit FNV-1a as 8 hex digits: stable and synchronous.
@@ -137,7 +147,7 @@ export async function deleteLegacyProductCache(connectorId: string, baseUrl: str
 }
 
 function startClose(name: string, db: CachedDb): Promise<void> {
-  if (openCaches.get(name) === db) openCaches.delete(name);
+  if (openCaches.get(name) === db && openCaches.delete(name)) listeners.forEach((listener) => listener());
   const closing = Promise.resolve(db.close()).then(() => undefined);
   pendingCloses.add(closing);
   void closing.finally(() => pendingCloses.delete(closing)).catch(() => {}); // the caller sees the rejection
@@ -154,6 +164,7 @@ export function registerOpenCache(name: string, db: CachedDb): () => Promise<voi
   let closing: Promise<void> | undefined;
   const close = () => (closing ??= startClose(name, db));
   closers.set(name, close);
+  listeners.forEach((listener) => listener());
   return close;
 }
 
@@ -194,7 +205,7 @@ export function openProductCache<T extends CachedDb>(
     };
     const remove = () => {
       if (!removing) {
-        if (openCaches.get(name) === db) openCaches.delete(name);
+        if (openCaches.get(name) === db && openCaches.delete(name)) listeners.forEach((listener) => listener());
         removing = Promise.resolve(db.remove()).then(() => undefined);
         const settled = removing;
         pendingCloses.add(settled);

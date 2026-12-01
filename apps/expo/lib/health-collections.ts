@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import type { TallyDatabase } from '@tallyui/database';
+import { refundsCollection } from './order-store';
+import { useOutboxOrders } from './outbox-context';
+import { authHeaders, POS_CONNECTOR_ID } from './pos-connector';
+import { onOpenCachesChange, openProductCacheFor } from './product-cache';
+import type { Session } from './session';
+
+const paths = { products: '/admin/products', variants: '/admin/product-variants', customers: '/admin/customers' } as const;
+type ServerKey = keyof typeof paths;
+
+export async function fetchServerCount(baseUrl: string, token: string, path: (typeof paths)[ServerKey], fetchImpl = globalThis.fetch): Promise<number | null> {
+  try {
+    const response = await fetchImpl(`${baseUrl}${path}?limit=1&fields=id`, { method: 'GET', headers: authHeaders(token) });
+    if (!response.ok) return null;
+    const { count } = await response.json();
+    return typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+export function coverage(device: number | null, server: number | null): number | null {
+  if (device === null || server === null) return null;
+  if (server === 0) return device === 0 ? 1 : 0;
+  return Math.min(device / server, 1);
+}
+
+export function useHealthCollections({ baseUrl, token }: Session) {
+  const orders = useOutboxOrders();
+  const [orderCount, setOrderCount] = useState<number | null>(null);
+  const [refundCount, setRefundCount] = useState<number | null>(null);
+  const [catalog, setCatalog] = useState<{ products: number; variants: number } | null>(null);
+  const [server, setServer] = useState<Partial<Record<ServerKey, number | null>>>({});
+
+  useEffect(() => {
+    let live = true;
+    setServer({});
+    for (const key of Object.keys(paths) as ServerKey[]) {
+      void fetchServerCount(baseUrl, token, paths[key]).then((count) => {
+        if (live) setServer((previous) => ({ ...previous, [key]: count }));
+      });
+    }
+    return () => { live = false; };
+  }, [baseUrl, token]);
+
+  useEffect(() => {
+    setOrderCount(null);
+    setRefundCount(null);
+    const sales = orders?.count().$.subscribe(setOrderCount);
+    const refunds = refundsCollection(orders)?.count().$.subscribe(setRefundCount);
+    return () => { sales?.unsubscribe(); refunds?.unsubscribe(); };
+  }, [orders]);
+
+  useEffect(() => {
+    let current: TallyDatabase | null | undefined = null;
+    const subscribe = (cache: TallyDatabase | undefined) => cache?.products?.find().$.subscribe((products) => {
+      setCatalog({ products: products.length, variants: products.reduce((sum, product) => sum + (product.variants?.length ?? 0), 0) });
+    });
+    let subscription: ReturnType<typeof subscribe>;
+    const resolve = () => {
+      const cache = openProductCacheFor(POS_CONNECTOR_ID, baseUrl) as TallyDatabase | undefined;
+      if (cache === current) return;
+      subscription?.unsubscribe();
+      current = cache;
+      setCatalog(null);
+      subscription = subscribe(cache);
+    };
+    const unsubscribe = onOpenCachesChange(resolve);
+    resolve();
+    return () => { unsubscribe(); subscription?.unsubscribe(); };
+  }, [baseUrl]);
+
+  return {
+    products: { device: catalog?.products ?? null, server: server.products ?? null },
+    variants: { device: catalog?.variants ?? null, server: server.variants ?? null },
+    orders: { device: orderCount, server: null }, refunds: { device: refundCount, server: null },
+    customers: { device: null, server: server.customers ?? null },
+  };
+}

@@ -593,6 +593,11 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('settings-health-plugin-contract')).toHaveText(/^\d+$/);
     await expect(page.getByTestId('settings-health-plugin-version')).toHaveText(/^\d+\.\d+\.\d+/);
   } },
+  { id: '15h.1', title: 'Settings, health: database', state: 'Settings › Health, scrolled to the Database table', only: ['desktop'], reach: async (page, size) => {
+    await settings(page, size, 'health');
+    await expect(page.getByTestId('health-collection-products-server')).toHaveText(/^\d{1,3}(,\d{3})*$/);
+    await page.getByTestId('health-collection-customers').scrollIntoViewIfNeeded();
+  } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
     await addE2E1(page);
