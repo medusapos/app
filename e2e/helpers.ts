@@ -17,7 +17,9 @@ let cspArmedFor: string | undefined;
 let lastStockResetFile: string | undefined;
 export const test = base.extend<{ cspGate: void }>({ cspGate: [async ({ page }, use, testInfo) => {
   // Reset per file, not per test: a test may rely on stock an earlier test in the same file left.
-  if (process.env.E2E_APP_URL === undefined && lastStockResetFile !== testInfo.file) {
+  // After a failure, Playwright starts a new worker for the rest of the file, so the reset can run mid-file;
+  // each test restores any stock it sells or sets.
+  if (process.env.E2E_BACKEND_URL === undefined && lastStockResetFile !== testInfo.file) {
     await resetSeedStock(await adminToken());
     lastStockResetFile = testInfo.file;
   }
@@ -503,7 +505,8 @@ export async function setInventoryLevel(token: string, inventoryItemId: string, 
 const seedStock = { 'E2E-1': 50, 'E2E-2': 50, 'E2E-3': 50, 'E2E-4': 50, 'E2E-4B': 50, 'E2E-5': 2, 'E2E-U': 50 };
 
 export async function resetSeedStock(token: string): Promise<void> {
-  if (process.env.E2E_APP_URL !== undefined) return;
+  // E2E_APP_URL requires E2E_BACKEND_URL, so this also skips hosted app runs.
+  if (process.env.E2E_BACKEND_URL !== undefined) return;
   for (const [sku, quantity] of Object.entries(seedStock)) {
     const { inventoryItemId, locationId } = await inventoryLevel(token, sku);
     await setInventoryLevel(token, inventoryItemId, locationId, quantity);
