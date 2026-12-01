@@ -14,6 +14,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 03a | Cart with items | Three lines in the cart | [desktop](03a-desktop.jpg) | [tablet](03a-tablet.jpg) | [phone](03a-phone.jpg) |
 | 03b | Line qty / price edit | Quantity keypad open on a line | [desktop](03b-desktop.jpg) | [tablet](03b-tablet.jpg) | [phone](03b-phone.jpg) |
 | 03c | Line discount | Price keypad with quick-discount keys (a phone: the quantity popover, it has no price column) | [desktop](03c-desktop.jpg) | [tablet](03c-tablet.jpg) | [phone](03c-phone.jpg) |
+| 03d | Line strip | Edit and Remove revealed on a line | [desktop](03d-desktop.jpg) | [tablet](03d-tablet.jpg) | [phone](03d-phone.jpg) |
 | 04a | Customer picker | Customer picker searching for Ada Lovelace | [desktop](04a-desktop.jpg) | [tablet](04a-tablet.jpg) | [phone](04a-phone.jpg) |
 | 04b | New customer | New-customer form | [desktop](04b-desktop.jpg) | [tablet](04b-tablet.jpg) | [phone](04b-phone.jpg) |
 | 04c | Order note | ⋮ Order details sheet with its Form \| JSON tabs (#511) | [desktop](04c-desktop.jpg) | [tablet](04c-tablet.jpg) | [phone](04c-phone.jpg) |
