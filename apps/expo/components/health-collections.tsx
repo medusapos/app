@@ -1,6 +1,15 @@
+import { useState } from 'react';
 import { View } from 'react-native';
+import { Circle, Line, Path } from 'react-native-svg';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle, Button, createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
+  DropdownMenuTrigger, IconButton, Text as ButtonText,
+} from '@tallyui/components';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { coverage, useHealthCollections } from '../lib/health-collections';
 import type { Session } from '../lib/session';
+import { formatBytes } from '../lib/storage-usage';
 import { AppText as Text } from './app-text';
 
 const rows = [
@@ -12,18 +21,27 @@ const rows = [
 ] as const;
 const numberFormat = new Intl.NumberFormat();
 const figure = 'w-16 text-right text-xs';
+const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
+  <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
+const TrashIcon = createSvgIcon('TrashIcon', () => <><Path d="M3 6h18" /><Path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+  <Path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><Line x1={10} y1={11} x2={10} y2={17} /><Line x1={14} y1={11} x2={14} y2={17} /></>);
 
 export function HealthCollections({ session, salesStuck }: { session: Session; salesStuck: number }) {
   const counts = useHealthCollections(session);
+  const snapshot = useCatalogueSnapshot();
+  const actions = snapshot?.baseUrl === session.baseUrl && snapshot.sync && snapshot.clearAndRefresh ? snapshot : null;
+  const [confirming, setConfirming] = useState(false);
   return <View className="px-3 py-2">
     <View className="flex-row items-center py-1">
       <Text className="flex-1 text-xs text-muted-foreground">Collection</Text>
       <Text className={`${figure} text-muted-foreground`}>On device</Text>
       <Text className={`${figure} text-muted-foreground`}>On server</Text>
       <Text className="w-20 text-right text-xs text-muted-foreground">Coverage</Text>
+      <Text className={`${figure} text-muted-foreground`}>Size</Text>
+      <View className="w-9" />
     </View>
     {rows.map(([key, name, caption, coverageText]) => {
-      const { device, server } = counts[key];
+      const { device, server, size } = counts[key];
       const id = `health-collection-${key}`;
       const ratio = coverage(device, server);
       const percent = ratio === null ? undefined : Math.round(ratio * 100);
@@ -47,10 +65,40 @@ export function HealthCollections({ session, salesStuck }: { session: Session; s
               {ratio !== null && <View className={`h-full ${ratio === 1 ? 'bg-success' : 'bg-primary'}`} style={{ width: `${ratio * 100}%` }} />}
             </View>
           </View>}
+        <Text testID={`${id}-size`} className={`${figure} text-foreground`}>{size ? `≈ ${formatBytes(size)}` : '—'}</Text>
+        <View className="w-9">{key === 'products' && actions && <DropdownMenu>
+          <DropdownMenuTrigger asChild disabled={actions.syncing}>
+            <IconButton size="sm" testID={`${id}-menu`} accessibilityLabel="More actions">
+              <View className="text-muted-foreground"><MoreVerticalIcon size={16} /></View>
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem testID={`${id}-sync-now`} onPress={actions.sync}><ButtonText>Check for changes now</ButtonText></DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem testID={`${id}-clear`} className="gap-2" onPress={() => setConfirming(true)}>
+              <View className="text-destructive"><TrashIcon size={16} /></View><ButtonText className="text-destructive">Clear &amp; re-download…</ButtonText>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}</View>
       </View>;
     })}
     {counts.products.device === null && <Text testID="health-collections-products-closed" className="py-1 text-xs text-muted-foreground">
       Product counts show while the Sale is open.
     </Text>}
+    {confirming && actions && <AlertDialog open onOpenChange={setConfirming}>
+      <AlertDialogContent>
+        <AlertDialogHeader><AlertDialogTitle>Clear Products from this device?</AlertDialogTitle>
+          <AlertDialogDescription>{`${counts.products.device === null ? '—' : numberFormat.format(counts.products.device)} products${counts.products.size ? ` (${formatBytes(counts.products.size)})` : ''} will be removed from this device. Nothing on the server changes. Products re-download from your store right away.`}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel asChild onPress={() => setConfirming(false)}>
+            <Button variant="outline" testID="health-collection-products-clear-cancel"><ButtonText>Cancel</ButtonText></Button>
+          </AlertDialogCancel>
+          <AlertDialogAction asChild onPress={() => { setConfirming(false); actions.clearAndRefresh?.(); }}>
+            <Button variant="destructive" testID="health-collection-products-clear-confirm"><ButtonText>Clear &amp; re-download</ButtonText></Button>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>}
   </View>;
 }
