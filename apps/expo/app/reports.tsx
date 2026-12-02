@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { createSvgIcon, SalesCards, SalesFiltersBar, SalesHero, type SalesCardId, type SalesFilters } from '@tallyui/components';
+import { createSvgIcon, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -13,12 +13,12 @@ import { closureContext, printClosure } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
-import { reportCashierOptions } from '../lib/cashiers';
+import { loadCashierNames, loadCashierSignIns, reportCashierOptions } from '../lib/cashiers';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printSalesSummary, printXReport, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { reportPanel, reportPanelCsv, reportPanelHtml } from '../lib/report-panels';
+import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
 import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
@@ -62,7 +62,7 @@ export default function ReportsScreen() {
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
-  const [openCard, setOpenCard] = useState<SalesCardId | null>(null);
+  const [openCard, setOpenCard] = useState<PanelCardId | null>(null);
   const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
@@ -94,7 +94,6 @@ export default function ReportsScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
-  const cashierOptions = reportCashierOptions(sales, session, filters.cashierId);
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
   let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join) : null;
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
@@ -103,8 +102,11 @@ export default function ReportsScreen() {
   if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id);
   const scope = ctx ? reportScope(filters, registers, today, ctx.locale) : null;
   const covers = scope ? `${scope.period} · ${scope.registerLabel}` : '';
+  const cashierOptions = reportCashierOptions({ sales, signIns: loadCashierSignIns(defaultStorage(), session.baseUrl),
+    range: filters.range, today, session, selectedId: filters.cashierId, names: loadCashierNames(defaultStorage(), session.baseUrl) });
+  const cashierName = (id: string) => cashierOptions.find((option) => option.value === id)?.label;
   const panel = openCard && ctx && summary
-    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
+    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, cashierName, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
@@ -171,7 +173,8 @@ export default function ReportsScreen() {
             <View className="flex-row flex-wrap items-start gap-2">
               <View className="flex-1">
                 <SalesFiltersBar filters={filters} onFiltersChange={setFilters} timezone="device" statusOptions={STATUS_OPTIONS}
-                  cashierOptions={cashierOptions} registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
+                  cashierOptions={cashierOptions}
+                  registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
               {Platform.OS === 'web' ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
                 className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
@@ -200,8 +203,8 @@ export default function ReportsScreen() {
               <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
-            <SalesCards figures={summary.figures} currency={currency} onOpenCard={setOpenCard}
-              hide={refundsRead.state === 'off' ? ['refunds'] : undefined} />
+            <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName} onOpenCard={(card) => { if (isPanelCard(card)) setOpenCard(card); }}
+              hide={refundsRead.state === 'off' ? [...UNADOPTED_CARDS, 'refunds'] : [...UNADOPTED_CARDS]} />
             {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
               Refunds couldn't be read from the store, so the Refunds card may be short.
             </Text> : null}

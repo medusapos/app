@@ -2,9 +2,17 @@ import { orderReference, type SalesCardId } from '@tallyui/components';
 import { csvFromCells, formatClosureDate, minorToDecimal, type ClosureContext, type GroupRow, type PosOrder, type SalesFigures } from '@tallyui/pos';
 import { closureDayLabel, localDay, paymentMethodLabel } from './reports';
 
+// Where sold and Brands stay hidden until MedusaPOS adopts their panels.
+export const UNADOPTED_CARDS = ['where-sold', 'brands'] as const satisfies readonly SalesCardId[];
+export type PanelCardId = Exclude<SalesCardId, (typeof UNADOPTED_CARDS)[number]>;
+
+export function isPanelCard(card: SalesCardId): card is PanelCardId {
+  return !UNADOPTED_CARDS.some((id) => id === card);
+}
+
 export type ReportColumn = { label: string; align: 'left' | 'right' };
 export type ReportPanel = {
-  card: SalesCardId;
+  card: PanelCardId;
   title: string;
   columns: ReportColumn[];
   rows: string[][];
@@ -29,8 +37,9 @@ export const REFUNDS_PANEL_READING = 'Refunds are still being read from the stor
 const left = (label: string): ReportColumn => ({ label, align: 'left' });
 const right = (label: string): ReportColumn => ({ label, align: 'right' });
 
-export function reportPanel(card: SalesCardId, input: {
+export function reportPanel(card: PanelCardId, input: {
   figures: SalesFigures; orders: readonly PosOrder[];
+  cashierName?: (id: string) => string | undefined;
   category?: { id: string; name: string };
   leftOut?: ReadonlySet<string>;
   ctx: Pick<ClosureContext, 'formatMoney' | 'exponent' | 'locale'>; today: string;
@@ -92,6 +101,10 @@ export function reportPanel(card: SalesCardId, input: {
       costStatus();
       return panel('Sales by category', 'categories', [left('Category'), right('Qty'), right('Amount'), ...costColumns],
         figures.categories.map((row) => group(row, row.key === '' ? 'Uncategorised' : row.name)));
+    case 'cashiers':
+      return panel('Sales by cashier', 'cashiers', [left('Cashier'), right('Orders'), right('Avg order'), right('Amount')],
+        figures.cashiers.map((row) => [(row.key && input.cashierName?.(row.key)) || 'Unknown', String(row.orders),
+          row.orders === 0 ? UNKNOWN : money(Math.round(row.amountMinor / row.orders)), money(row.amountMinor)]));
     case 'taxes':
       return panel('Taxes collected', 'taxes', [left('Rate'), right('Net'), right('Tax'), right('Gross')],
         figures.taxes.map((row) => [row.label || 'Tax', row.netMinor === null ? UNKNOWN : money(row.netMinor),
