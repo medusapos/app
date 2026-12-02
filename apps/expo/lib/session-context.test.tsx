@@ -82,6 +82,17 @@ describe('SessionProvider', () => {
     expect(context.session).toEqual(stored);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+  it.each([
+    ['a named', { first_name: 'Ann', last_name: 'Archer' }, { [stored.email]: 'Ann Archer' }],
+    ['an unnamed', {}, null],
+  ] as const)('records a cashier name only when available: %s user signs in', async (_label, user, expected) => {
+    fetchImpl.mockImplementation(async (url) => new Response(JSON.stringify(String(url).endsWith('/admin/users/me')
+      ? { user } : String(url).endsWith('/auth/user/emailpass') ? { token: stored.token } : {})));
+    await mount(null);
+    await act(async () => { await context.signIn(stored.baseUrl, stored.email, 'secret'); });
+    expect(context.session?.email).toBe(stored.email);
+    expect(storage.getItem('medusapos.cashiers.' + stored.baseUrl)).toBe(expected ? JSON.stringify(expected) : null);
+  });
   it('refreshes a near-expiry token on mount and saves the replacement', async () => {
     const near = { ...stored, token: token(now + 1000) };
     fetchImpl.mockResolvedValue(new Response(JSON.stringify({ token: stored.token })));

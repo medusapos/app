@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { POS_CONNECTOR_ID } from './pos-connector';
 import { resolveCapabilities, type ServerCapabilities } from '@tallyui/core';
 import { exposeE2eHook } from './e2e-debug';
+import { rememberCashierName } from './cashiers';
 import { clearProductCache } from './product-cache';
 import {
   clearSession, defaultStorage, loadSession, login, LoginError, NO_POS_ACCESS_MESSAGE, refreshSession,
@@ -99,6 +100,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   async function signIn(baseUrl: string, email: string, password: string) {
     const next = await login(baseUrl, email, password);
     saveSession(defaultStorage(), next);
+    if (next.name) rememberCashierName(defaultStorage(), next.baseUrl, next.email, next.name);
     currentSession.current = next;
     setSession(next);
     setSignOutNotice(null);

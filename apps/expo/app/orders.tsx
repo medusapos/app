@@ -12,6 +12,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useSession } from '../lib/session-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
+import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
 import { formatDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
@@ -39,6 +40,8 @@ export default function OrdersScreen() {
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const { recent, requeue, flush, state, orders: localOrders } = useOutboxContext();
+  const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
+    ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
   const [search, setSearch] = useState('');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box".
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
@@ -103,6 +106,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
+          cashierNames={cashierNames}
           formatDate={formatDate} onOpen={setOpenId} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
@@ -113,6 +117,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       {rows.length > 0
         ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatDate} onOpen={setOpenId}
+          cashierNames={cashierNames}
           onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />
         : firstLoad ? null : <Text testID="orders-empty" className="text-muted-foreground">
           {narrowed ? ORDERS_NO_MATCH_TEXT : ORDERS_EMPTY_TEXT}</Text>}
@@ -127,6 +132,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
     <OrderDetailSheet order={openSale} onClose={() => setOpenId(null)}
+      cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
       formatDate={formatDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />

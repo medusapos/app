@@ -24,9 +24,11 @@ const PHONE_BREAKPOINT = 600;
 // `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` holds the
 // store orders' addresses by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
+  cashierNames,
   billing = NO_BILLING, days }: {
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; days?: boolean;
+  cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
 }) {
@@ -60,7 +62,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const line = (item: OrdersRow) => ({
     row: `${rowTestID}-${item.key}`,
     cells: item.kind === 'local'
-      ? { ...ordersTableCells(item.order), status: orderStatusBadge(item.order), number: orderReference(item.order),
+      ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order),
         date: item.order.createdAt }
       : { ...storeOrderTableCells(item.order), retryable: false },
     notices: onRetry && item.kind === 'local' ? item.order : null,

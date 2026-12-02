@@ -343,6 +343,16 @@ describe('orders table (row 10.1)', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('shows the remembered cashier in the row and its open sheet', async () => {
+    localStorage.setItem('medusapos.cashiers.https://store.test', JSON.stringify({ 'ann@store.test': 'Ann Archer' }));
+    const order = sold();
+    withSales(order);
+    await mount();
+    expect(screen.getByTestId(`orders-row-${order.id}-cashier`).textContent).toBe('Ann Archer');
+    fireEvent.click(openButton('orders', order));
+    expect((await screen.findByTestId('order-detail-cashier')).textContent).toBe('CashierAnn Archer');
+  });
+
   it('pressing a row opens the sale\'s detail sheet', async () => {
     const order = sold();
     withSales(order);
