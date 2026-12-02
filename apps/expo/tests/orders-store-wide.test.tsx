@@ -437,6 +437,27 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(cell('order_1', 'billing')).toBe('—');
   });
 
+  it('another till\'s sale names its tender kind from the row read; a read with no single kind reads as the sheet does', async () => {
+    const reads = holdBilling();
+    listOrders.mockResolvedValue(page([
+      storeOrder(2, { clientOrderId: 'other-till-2', payments: [{ id: 'p2', method: 'pp_system_default', amountMinor: 1500 }] }),
+      storeOrder(1, { clientOrderId: 'other-till-1', payments: [{ id: 'p1', method: 'pp_system_default', amountMinor: 1500 }] }),
+    ]));
+    await mount();
+    expect(cell('order_2', 'payment')).toBe('');
+    expect(cell('order_1', 'payment')).toBe('');
+
+    await act(async () => { reads[0]!(billingAnswer([
+      { id: 'order_2', metadata: { tally_payments: [{ method: 'cash' }] },
+        payment_collections: [{ payments: [{ id: 'p2', canceled_at: null }] }] },
+      { id: 'order_1', metadata: { tally_payments: [{ method: 'cash' }, { method: 'external' }] },
+        payment_collections: [{ payments: [{ id: 'p1', canceled_at: null }, { id: 'p3', canceled_at: null }] }] },
+    ])); });
+    await settle();
+    expect(cell('order_2', 'payment')).toBe('Cash');
+    expect(cell('order_1', 'payment')).toBe('Manual payment');
+  });
+
   it('a till\'s sale with its own stored address shows it; one without shows its store order\'s', async () => {
     const own = { ...sale('Red hat', 'applied'), customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
     const plain = sale('Blue shirt', 'applied');
