@@ -162,8 +162,14 @@ describe('Date created column', () => {
   ];
   const columns = { ...DEFAULT_CUSTOMER_COLUMNS, createdAt: true };
 
-  it('is hidden by default', () => {
+  it('shows by default', () => {
     render(<CustomersTable customers={customers} />);
+    expect(screen.getByText('Date created')).toBeTruthy();
+    expect(screen.getByTestId('customers-sort-createdAt')).toBeTruthy();
+  });
+
+  it('hides the header and sort button when switched off', () => {
+    render(<CustomersTable customers={customers} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, createdAt: false }} />);
     expect(screen.getByTestId('customers-table').textContent).not.toContain('Date created');
     expect(screen.queryByTestId('customers-sort-createdAt')).toBeNull();
   });

@@ -60,7 +60,7 @@ it('hides the Email column when its switch goes off, and saves the choice for th
 
 it('keeps the last column on', async () => {
   await showAda();
-  for (const id of ['avatar', 'firstName', 'lastName', 'billing']) fireEvent.click(column(id));
+  for (const id of ['avatar', 'firstName', 'lastName', 'billing', 'createdAt']) fireEvent.click(column(id));
   expect(column('email').getAttribute('aria-checked')).toBe('true');
   expect(column('email').hasAttribute('disabled') || column('email').getAttribute('aria-disabled') === 'true').toBe(true);
   fireEvent.click(column('email'));
