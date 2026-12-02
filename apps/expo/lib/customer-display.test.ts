@@ -100,7 +100,8 @@ it('F-1: the receipt contains the customer’s own bill and only public metadata
   expect(receipt.header.cashier).toBeUndefined();
   expect(receipt.header.register).toBeUndefined();
   expect(receipt.footer.note).toBeUndefined();
-  expect(receipt.software).toEqual({ name: 'WCPOS', plugin_version: '', app_version: '', app_build: '', platform: '' });
+  // TallyUI 6.7.0 defaults software.name to 'TallyUI'; no shipped template prints it.
+  expect(receipt.software).toEqual({ name: 'TallyUI', plugin_version: '', app_version: '', app_build: '', platform: '' });
   expect(receipt.register).toEqual({ id: '', name: '' });
   expect(receipt.fiscal).toEqual({ document_type: 'sale', is_reprint: false, reprint_count: 0, qr_payload: '' });
   const discounts = [...receipt.discounts, ...receipt.lineItems.flatMap((line) => line.displayDiscounts ?? [])];

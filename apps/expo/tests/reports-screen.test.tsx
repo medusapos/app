@@ -320,6 +320,15 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('reports-not-sent').textContent).toBe('1 sale not sent yet');
     expect(screen.getByTestId('reports-left-out').textContent).toBe('1 order in another currency left out');
   });
+  it('Reports does not show the Where sold, Brands or Cashiers cards', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    expect(screen.getByTestId('card-orders')).toBeTruthy();
+    expect(screen.queryByTestId('card-where-sold')).toBeNull();
+    expect(screen.queryByTestId('card-brands')).toBeNull();
+    expect(screen.queryByTestId('card-cashiers')).toBeNull();
+  });
   it('shows empty states when there are no sales or closures today', async () => {
     mount();
     expect(await screen.findByTestId('sales-room')).toBeTruthy();
