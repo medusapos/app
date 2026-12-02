@@ -146,7 +146,7 @@ test('the Customers table shows a billing address until hidden in settings', asy
   await close.click();
 });
 
-test('the Customers settings sheet shows a Date created column that sorts', async ({ page }) => {
+test('the Customers settings sheet starts with a Date created column that sorts and can be hidden', async ({ page }) => {
   const token = await adminToken();
   const email = `created-${crypto.randomUUID()}@example.com`;
   const id = await createAdminCustomer(token, email, 'Ada', 'Lovelace');
@@ -155,21 +155,25 @@ test('the Customers settings sheet shows a Date created column that sorts', asyn
   await page.getByTestId('customers-search').fill(email);
   await expect(page.getByTestId(`customer-cell-${id}-email`)).toBeVisible();
   const cell = page.getByTestId(`customer-cell-${id}-created`);
-  await expect(cell).toHaveCount(0);
+  const sort = page.getByTestId('customers-sort-createdAt');
+  await expect(cell).toBeVisible();
+  await expect(cell).toHaveText('Today');
+  await expect(sort).toBeVisible();
   const settings = page.getByTestId('customers-settings-button');
   const toggle = page.getByTestId('customers-settings-column-createdAt');
   const close = page.getByTestId('customers-settings-close');
+  await settings.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await close.click();
+  await expect(cell).toHaveCount(0);
+  await expect(sort).toHaveCount(0);
   await settings.click();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await close.click();
   await expect(cell).toBeVisible();
-  await expect(cell).toHaveText('Today');
-  await expect(page.getByTestId('customers-sort-createdAt')).toBeVisible();
-  await settings.click();
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await close.click();
 });
 
 test('the Customers table opens by Last name ascending, a header tap reverses and a second restores', async ({ page }) => {

@@ -20,8 +20,13 @@ describe('customer-columns', () => {
     expect(loadCustomerColumns(storage, 'https://a.test')).toEqual(settings);
   });
 
-  it('starts with Date created hidden and every other column shown', () => {
-    expect(DEFAULT_CUSTOMER_COLUMNS).toEqual({ avatar: true, firstName: true, lastName: true, email: true, billing: true, createdAt: false });
+  it('starts with every column shown', () => {
+    expect(DEFAULT_CUSTOMER_COLUMNS).toEqual({ avatar: true, firstName: true, lastName: true, email: true, billing: true, createdAt: true });
+  });
+
+  it.each([true, false])('keeps the stored Date created choice of %s', (createdAt) => {
+    const storage = fakeStorage({ [KEY]: JSON.stringify({ createdAt }) });
+    expect(loadCustomerColumns(storage, 'https://a.test').createdAt).toBe(createdAt);
   });
 
   it('loads a value saved before Date created existed with Date created hidden', () => {
@@ -61,7 +66,7 @@ describe('customer-columns', () => {
 
   it('keeps the other defaults for a partial stored value', () => {
     expect(loadCustomerColumns(fakeStorage({ [KEY]: JSON.stringify({ email: false }) }), 'https://a.test'))
-      .toEqual({ ...DEFAULT_CUSTOMER_COLUMNS, email: false });
+      .toEqual({ ...DEFAULT_CUSTOMER_COLUMNS, email: false, createdAt: false });
   });
 
   it('keeps each store its own choice', () => {
