@@ -1119,9 +1119,9 @@ describe('ProductsScreen cart settings', () => {
   const lineOrder = () => screen.getAllByRole('button', { name: /^Edit quantity of / })
     .map((button) => button.getAttribute('aria-label')!.replace('Edit quantity of ', ''));
 
-  it('shows the cart lines in the order added by default', async () => {
+  it('shows the cart lines newest first by default', async () => {
     await addFruit();
-    expect(lineOrder()).toEqual(['Zebra', 'Apple', 'Mango']);
+    expect(lineOrder()).toEqual(['Mango', 'Apple', 'Zebra']);
   });
 
   it('shows the cart lines in name order when Sort items is Name', async () => {
@@ -1130,10 +1130,25 @@ describe('ProductsScreen cart settings', () => {
     expect(lineOrder()).toEqual(['Apple', 'Mango', 'Zebra']);
   });
 
-  it('shows Sort items with the saved choice, Newest at bottom by default', async () => {
+  it.each(['newest-top', 'name'] as const)('keeps the discount on Zebra when sorted by %s', async (sortItems) => {
+    capabilities.mockResolvedValue({ orderCreate: 2 });
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, sortItems });
+    await addFruit();
+    fireEvent.click(within(cartLine('Zebra')).getByTestId('price-popover-trigger'));
+    fireEvent.click(screen.getByTestId('price-popover-action-discount'));
+    const form = within(screen.getByRole('group', { name: 'Discount on Zebra' }));
+    fireEvent.click(form.getByRole('button', { name: 'Amount' }));
+    fireEvent.change(form.getByLabelText('Discount value'), { target: { value: '0.10' } });
+    fireEvent.click(form.getByRole('button', { name: 'Apply' }));
+    expect(lineOrder()).toEqual(sortItems === 'name' ? ['Apple', 'Mango', 'Zebra'] : ['Mango', 'Apple', 'Zebra']);
+    const zebra = cartLine('Zebra').closest<HTMLElement>('[data-testid^="cart-row-"]')!;
+    expect(within(zebra).getByRole('button', { name: 'Remove discount −€0.10' })).toBeTruthy();
+  });
+
+  it('shows Sort items with the saved choice, Newest at top by default', async () => {
     await mount();
     fireEvent.click(screen.getByTestId('cart-settings-button'));
-    expect(screen.getByTestId('cart-settings-sort-items').textContent).toBe('Newest at bottom');
+    expect(screen.getByTestId('cart-settings-sort-items').textContent).toBe('Newest at top');
     cleanup();
     saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, sortItems: 'name' });
     await mount();
@@ -1153,13 +1168,13 @@ describe('ProductsScreen cart settings', () => {
     expect(lineOrder()).toEqual(['Apple', 'Mango', 'Zebra']);
   });
 
-  it('restores Sort items to Newest at bottom', async () => {
+  it('restores Sort items to Newest at top', async () => {
     saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, sortItems: 'name' });
     await mount();
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-restore'));
-    expect(loadCartSettings(localStorage, 'https://store.test').sortItems).toBe('newest-bottom');
-    expect(screen.getByTestId('cart-settings-sort-items').textContent).toBe('Newest at bottom');
+    expect(loadCartSettings(localStorage, 'https://store.test').sortItems).toBe('newest-top');
+    expect(screen.getByTestId('cart-settings-sort-items').textContent).toBe('Newest at top');
   });
 });
 

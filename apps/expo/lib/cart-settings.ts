@@ -16,8 +16,8 @@ export const DEFAULT_CART_SETTINGS: CartSettings = {
     sku: { show: false }, price: { show: true }, total: { show: true } },
   // v2's "Automatically show receipt after checkout": on by default.
   autoShowReceipt: true,
-  // v2's "Sort items" choices; ours defaults to the order added, today's cart.
-  sortItems: 'newest-bottom',
+  // v2's "Sort items" default since 2026-10-12: newest line first.
+  sortItems: 'newest-top',
 };
 
 const PREFIX = 'medusapos.cart.';
@@ -67,6 +67,18 @@ export function sortCartLines<T extends { name: string; unitPriceMinor: number }
   if (order === 'name') return [...lines].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
   if (order === 'price') return [...lines].sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
   return lines;
+}
+
+export function sortCartOrder<T extends {
+  lineItems: readonly { id: string; name: string; unitPriceMinor: number }[];
+  display: { lines: readonly { lineId: string }[] };
+}>(order: T, sortItems: CartSortItems): T {
+  const lineItems = sortCartLines(order.lineItems, sortItems);
+  if (lineItems === order.lineItems) return order;
+  const rank = new Map(lineItems.map((line, index) => [line.id, index]));
+  const lines = [...order.display.lines].sort((left, right) =>
+    (rank.get(left.lineId) ?? lineItems.length) - (rank.get(right.lineId) ?? lineItems.length));
+  return { ...order, lineItems, display: { ...order.display, lines } };
 }
 
 const listeners = new Set<() => void>();
