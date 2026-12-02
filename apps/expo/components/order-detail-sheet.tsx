@@ -72,15 +72,16 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   useEffect(() => { if (reprint) injectReceiptPrintStyle(); }, [reprint]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
+  const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
   const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '');
   const printers = usePrinterProfiles(useOutboxOrders());
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
-  // The reprint names the cashier as the sheet's Cashier line does.
+  // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
     storeName: settings?.storeName ?? '', storeAddress: settings?.location.addressLine,
-    ...(order.cashierRef ? { cashier: ordersTableCells(order, cashierNames).cashier } : {}),
+    ...(order.cashierRef ? { cashier } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
   const page = paper && reprintReceipt ? receiptTemplatePage(paper, reprintReceipt) : null;
@@ -121,11 +122,12 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       </ScrollView> : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
         {...orderDetailFigures(order)}
+        meta={[formatDate(order.createdAt), settings?.storeName ?? '', cashier === '—' ? '' : cashier]}
+        couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
+        shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         customerSlot={<View className="gap-1">
-          <Text className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</Text>
           <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>
           <DetailLine testID="order-detail-billing" label="Billing address" value={billing} />
-          <DetailLine testID="order-detail-cashier" label="Cashier" value={ordersTableCells(order, cashierNames).cashier} />
           {order.note ? <Text testID="order-detail-note" className="text-sm text-muted-foreground">{`Customer note: ${order.note}`}</Text> : null}
           {/* The notices OrdersList showed under each sale. */}
           <View testID="order-detail-notices" className="gap-1"><OrderSyncNotices order={order} stuck={stuck} /></View>

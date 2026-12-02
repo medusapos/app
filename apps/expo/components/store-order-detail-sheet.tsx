@@ -56,9 +56,11 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
       <TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
         {...storeOrderDetailFigures(order)}
+        meta={[formatDate(order.placedAt), settings?.storeName ?? '']}
+        couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
+        shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         onReopen={onReopen ? () => onReopen(order) : undefined}
         customerSlot={<View className="gap-1">
-          <Text className="text-sm text-muted-foreground">{formatDate(order.placedAt)}</Text>
           <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>
           <DetailLine testID="store-order-detail-billing" label="Billing address" value={billing} />
         </View>}

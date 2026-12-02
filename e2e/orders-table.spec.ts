@@ -85,7 +85,7 @@ test('the Cashier cell names the signed-in cashier, not their email', async ({ p
     const cashier = page.getByTestId(/^orders-row-.*-cashier$/).first();
     await expect(cashier).toHaveText('Erin Example');
     await cashier.click();
-    await expect(page.getByTestId('order-detail-cashier')).toContainText('Erin Example');
+    await expect(page.getByTestId('order-detail-meta')).toContainText('Erin Example');
   } finally {
     const restored = await fetch(url, { method: 'POST', headers,
       body: JSON.stringify({ first_name: first_name ?? '', last_name: last_name ?? '' }) });
