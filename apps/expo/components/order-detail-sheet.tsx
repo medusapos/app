@@ -123,7 +123,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
         {...orderDetailFigures(order)}
         meta={[formatDate(order.createdAt), settings?.storeName ?? '', cashier === '—' ? '' : cashier]}
-        couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
+        couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name))].join(', ') || undefined}
         customerSlot={<View className="gap-1">
           <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>

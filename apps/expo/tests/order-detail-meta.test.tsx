@@ -66,7 +66,7 @@ it('shows only the date and store for a till sale without a cashier', async () =
     [formatDate(order.createdAt), settings.storeName].join(' · '));
 });
 
-it('shows both stored coupon codes on the till discount row', async () => {
+it('shows the till coupon codes upper case on the discount row, as the cart does', async () => {
   const builder = saleBuilder();
   builder.applyOrderDiscount({ type: 'percentage', value: 10 });
   const snapshot = builder.getSnapshot();
@@ -74,7 +74,7 @@ it('shows both stored coupon codes on the till discount row', async () => {
   builder.setCoupons(['CODE1', 'CODE2'], { kind: 'store-priced', basis: couponPricingBasis(snapshot),
     priced: new Map(['code1', 'code2'].map((code) => [code, { couponId: code, lines: [{ lineId, amountMinor: 100 }] }])) });
   renderTill(paidSale(builder));
-  expect((await screen.findByTestId('order-detail-discount')).textContent).toContain('code1, code2');
+  expect((await screen.findByTestId('order-detail-discount')).textContent).toContain('CODE1, CODE2');
 });
 
 it('names the shipping method on the till shipping row', async () => {
