@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Pressable, View, useWindowDimensions } from 'react-native';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import {
-  Button, Card, CategoryNav, ChevronDownIcon, Loader, ProductList, ProductTable, SearchInput, Text, type ProductTableColumn,
+  Button, Card, CategoryNav, ChevronDownIcon, Loader, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { Cashier, ProductEdit } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
@@ -21,10 +21,10 @@ import {
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
-  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NO_MATCH,
-  PRODUCTS_NONE_IN_STOCK, PRODUCTS_NONE_ON_SALE, PRODUCTS_NONE_ON_SALE_IN_STOCK, PRODUCTS_NONE_TAGGED, PRODUCTS_ON_SALE_LABEL,
+  productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
+  PRODUCTS_ON_SALE_LABEL,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
-  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, PRODUCTS_NONE_IN_COLLECTION,
+  filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
   type ProductAreaItem, type ProductAreaRow,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns, type ProductsAreaColumn } from '../lib/products-area-columns';
@@ -302,11 +302,21 @@ export default function ProductsAreaScreen() {
     setInStockOnly(false);
     setOnSaleOnly(false);
   };
-  const emptyState = <Text className="text-center text-muted-foreground">{search.trim() ? PRODUCTS_NO_MATCH(search)
-    : optionsEmptiedPlace ? PRODUCTS_NONE_WITH_OPTIONS
-    : activeTag ? PRODUCTS_NONE_TAGGED(activeTag.value) : activeCollection ? PRODUCTS_NONE_IN_COLLECTION(activeCollection.value)
-      : onSaleOnly ? (inStockOnly ? PRODUCTS_NONE_ON_SALE_IN_STOCK : PRODUCTS_NONE_ON_SALE)
-      : inStockOnly ? PRODUCTS_NONE_IN_STOCK : PRODUCTS_EMPTY}</Text>;
+  const query = search.trim();
+  const parts = [query && `“${query}”`, inStockOnly && PRODUCTS_IN_STOCK_LABEL, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
+    activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
+  const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
+    <SearchIcon size={32} className="text-muted-foreground" />
+    <Text className="text-center text-muted-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
+    <Button variant="ghost" size="sm" testID="products-clear-filters" onPress={() => {
+      setSearch('');
+      setInStockOnly(false);
+      setOnSaleOnly(false);
+      setCollectionId(null);
+      setTagId(null);
+      saveProductsAreaTag(defaultStorage(), session.baseUrl, null);
+    }}><Text>Clear filters</Text></Button>
+  </View> : <Text className="text-center text-muted-foreground">{optionsEmptiedPlace ? PRODUCTS_NONE_WITH_OPTIONS : PRODUCTS_EMPTY}</Text>;
   // v2's option filters in place sit above the rows, including when no variant matches.
   const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
     {place.optionFilters.map((filter) => <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={placeOptions[filter.id] ?? null}
