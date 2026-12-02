@@ -178,8 +178,10 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   }, [focus.key, focus.handled]);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online);
   const session = register.session;
+  const [cancelFailed, setCancelFailed] = useState(false);
+  useEffect(() => { setCancelFailed(false); }, [session?.id]);
   let description: string | undefined;
-  if (session?.status === 'counting') {
+  if (session && (session.status === 'counting' || register.closing)) {
     const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
     description = [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, Date.now()),
       signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email)].filter(Boolean).join(' · ');
@@ -214,8 +216,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
           <WarningIcon size={16} />
           <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
         </View> : null}
+        {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
         <RegisterCount register={counting} currency={currency} approve={approveCount} registerName={registerName ?? undefined}
-          description={description} onCancel={() => { register.actions.backToSelling().catch((error: unknown) => console.warn('Could not return to selling:', error)); }} />
+          description={description} onCancel={() => {
+            setCancelFailed(false);
+            register.actions.backToSelling().catch(() => setCancelFailed(true));
+          }} />
       </View>}>
       {children}
     </RegisterColumn> : children}

@@ -292,6 +292,8 @@ describe('the register on the sale screen', () => {
 
   it('shows the store, opening time, shift duration and cashier in the count description', async () => {
     const session = await openTestRegister(store.orders, baseUrl);
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', name: 'Ann Archer',
+      token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature` });
     await mount();
     const count = await startCount();
     const description = count.getByTestId('count-description').textContent!;
@@ -299,6 +301,7 @@ describe('the register on the sale screen', () => {
     expect(duration).toMatch(/^\d+ m$|^\d+ h \d+ m$/);
     const since = formatClosureDate(session.opened_at_gmt, closureContext(pricing.currency, { name: settings.storeName })).time;
     const cashier = signedIn.session!;
+    expect(description.split(' · ').pop()).toBe('Ann Archer');
     expect(description).toBe([settings.storeName, `open since ${since}`, duration, cashier.name || cashier.email].join(' · '));
   });
 
@@ -787,6 +790,38 @@ describe('closing the register', () => {
       expect(card.seen()).toBe(false);
     } finally { card.stop(); }
     expect(await closures()).toHaveLength(1);
+  });
+
+  it('at 1280, the count description stays visible while the closure is being written', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const count = await startCount();
+    const hold = holdClosureWrites();
+    await closeWith(count, '100.00');
+    await waitFor(() => expect(hold.waiting()).toBe(1));
+    await waitFor(async () => expect(await stored(session.id)).toMatchObject({ status: 'closed' }));
+    expect(count.getByTestId('count-description').textContent?.trim()).toBeTruthy();
+    await act(async () => { hold.release(); });
+    await screen.findByTestId('closure-sheet');
+  });
+
+  it('at 360, Cancel shows its failure after returning to the cart during a close', async () => {
+    setWindowWidth(360);
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const count = await startCount(true);
+    const hold = holdClosureWrites();
+    await closeWith(count, '100.00');
+    await waitFor(() => expect(hold.waiting()).toBe(1));
+    await waitFor(async () => expect(await stored(session.id)).toMatchObject({ status: 'closed' }));
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Products' })); });
+    expect(screen.queryByTestId('register-count')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /^Cart/ })); });
+    const remounted = within(await screen.findByTestId('register-count'));
+    await act(async () => { fireEvent.click(remounted.getByTestId('count-cancel')); });
+    expect((await screen.findByTestId('count-cancel-error')).textContent).toBe("Couldn't go back to selling. Try again.");
+    await act(async () => { hold.release(); });
+    await screen.findByTestId('closure-sheet');
   });
 
   // #89 review, MINOR 5: the close's state lives in RegisterProvider, not in the cart view.
