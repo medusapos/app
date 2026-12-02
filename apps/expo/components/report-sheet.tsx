@@ -19,6 +19,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
   categories?: { id: string; name: string }[]; categoryId?: string | null; onCategoryChange?: (id: string | null) => void;
 }) {
   const tickIds = onToggleRow && onToggleAll ? panel?.rowIds : undefined;
+  const leftOutCount = panel?.leftOutCount ?? 0;
   const cellClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'items-end' : undefined;
   const textClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'text-right tabular-nums' : undefined;
   return <Dialog open={panel !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -46,14 +47,16 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
         </DialogClose>
       </View>
       <ScrollView className="flex-1" contentContainerClassName="px-4">
+        {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border px-4 py-3">
+          <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders" checked={leftOutCount === 0}
+            indeterminate={leftOutCount > 0 && leftOutCount < tickIds.length} onCheckedChange={onToggleAll} />
+          <Text className="flex-1 font-semibold">All orders</Text>
+          {leftOutCount > 0 && <Text testID="report-sheet-left-out" className="text-muted-foreground">{leftOutCount} left out</Text>}
+        </View>}
         {panel.rows.length === 0 ? <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
           : <Table>
             <TableHeader><TableRow>
-              {tickIds && <TableHead className="w-12 flex-none">
-                {/* TU's Checkbox has no indeterminate state. */}
-                <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders"
-                  checked={!tickIds.some((id) => panel.leftOut?.has(id))} onCheckedChange={onToggleAll} />
-              </TableHead>}
+              {tickIds && <TableHead className="w-12 flex-none" />}
               {panel.columns.map((column, i) => <TableHead key={column.label} className={cellClass(i)}>
                 <Text className={textClass(i)}>{column.label}</Text>
               </TableHead>)}

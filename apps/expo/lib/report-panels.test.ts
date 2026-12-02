@@ -149,6 +149,8 @@ describe('reportPanel', () => {
     expect(includedRows({ ...result, leftOut: new Set() })).toBe(result.rows);
     expect(result.more).toBe(1);
     expect(result.status).toBe('2 orders · €12.00 · 1 more');
+    expect(result.leftOutCount ?? 0).toBe(0);
+    expect(page(reportPanelHtml(result, htmlInput)).querySelector('p.status')?.textContent).toBe(result.status);
     expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card', '€1.00']);
     expect(result.rows[1][2]).toBe('—');
     expect(result.rows[59][0]).toBe('00000059');
@@ -159,7 +161,8 @@ describe('reportPanel', () => {
     const leftOut = new Set(['order-00000001', 'order-00000060', 'elsewhere']);
     const input = { figures: figures(), orders, ctx, today, leftOut };
     const partial = reportPanel('orders', input);
-    expect(partial.status).toBe('2 orders · €12.00 · 1 more · 1 left out');
+    expect(partial.status).toBe('2 orders · €12.00 · 1 more');
+    expect(partial.leftOutCount).toBe(1);
     expect(partial.rows).toEqual(result.rows);
     const csv = reportPanelCsv(partial);
     expect(csv.split('\r\n')).toHaveLength(60);
@@ -170,7 +173,7 @@ describe('reportPanel', () => {
     expect(renderedIds).not.toContain('00000001');
     expect(renderedIds).toContain('00000000');
     expect(renderedIds).toContain('00000002');
-    expect(html.querySelector('p.status')?.textContent).toBe(partial.status);
+    expect(html.querySelector('p.status')?.textContent).toBe('2 orders · €12.00 · 1 more · 1 left out');
 
     const none = reportPanel('orders', { ...input, leftOut: new Set(listedIds) });
     expect(reportPanelCsv(none)).toBe('"Order","Time","Payment","Total"');
@@ -178,6 +181,7 @@ describe('reportPanel', () => {
     const products = reportPanel('products', input);
     expect(products).not.toHaveProperty('rowIds');
     expect(products).not.toHaveProperty('leftOut');
+    expect(products).not.toHaveProperty('leftOutCount');
     expect(products.status).not.toContain('left out');
   });
 });
