@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices } from '@tallyui/core';
 import ProductsScreen from '../app/index';
+import { StoreSettingsGate } from '../components/till-catalogue-gate';
 import { PortalHost } from '@tallyui/primitives';
 import { setWindowWidth } from './window-width';
 import { pickMethod, take, tenderLegs } from './tender-pane';
@@ -126,6 +127,17 @@ describe('store settings flow', () => {
     await pos();
     expect(storeSettings).toHaveBeenLastCalledWith(expect.anything(), { region: 'reg_eu', country: 'dk' });
     expect(loadSettingsChoice(localStorage, session.baseUrl)).toEqual({ region: 'reg_eu' });
+  });
+
+  it('does not show till setup, set the header title or save a choice when hidden', async () => {
+    storeSettings.mockRejectedValueOnce(choiceRequired({ regions }));
+    await act(async () => { render(<StoreSettingsGate hidden session={session} Leaf={() => null} signOut={vi.fn()}
+      onUnauthorized={vi.fn()} onNoPosAccess={vi.fn()} onCapabilities={vi.fn()} />); });
+    expect(storeSettings).toHaveBeenCalledWith(expect.anything(), { country: 'dk' });
+    expect(screen.queryByText('Set up this till')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Europe' })).toBeNull();
+    expect(stackScreen.mock.calls.map(([props]) => props.options?.title)).not.toContain('Set up this till');
+    expect(loadSettingsChoice(localStorage, session.baseUrl)).toBeUndefined();
   });
 
   it('titles the header "Set up this till" while the choice screen shows, and drops it once the POS opens', async () => {

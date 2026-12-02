@@ -2,7 +2,7 @@
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
@@ -10,6 +10,7 @@ import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder, type Re
 import ReportsScreen from '../app/reports';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { closureContext } from '../components/register-close';
+import { StoreSettingsGate } from '../components/till-catalogue-gate';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { dayBefore } from '../lib/closure-history';
 import { PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
@@ -46,7 +47,19 @@ vi.mock('@tallyui/components', async (importOriginal) => {
   return { ...actual, Text: (props: Parameters<typeof actual.Text>[0]) =>
     <actual.Text {...props} {...{ dataSet: { class: props.className } }} /> };
 });
-vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: () => <span data-testid="reports-catalogue-gate" /> }));
+const gate = vi.hoisted(() => ({ publishOnce: false, mount: vi.fn(), unmount: vi.fn() }));
+vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: vi.fn(({ session }: Parameters<typeof StoreSettingsGate>[0]) => {
+  useEffect(() => {
+    gate.mount();
+    if (gate.publishOnce) {
+      gate.publishOnce = false;
+      publishCatalogue({ owner: 'reports', baseUrl: session.baseUrl, status: 'ready', currency: 'EUR',
+        traits: createPosConnector().traits.product, products: [] });
+    }
+    return () => { gate.unmount(); withdrawCatalogue('reports'); };
+  }, [session.baseUrl]);
+  return <span data-testid="reports-catalogue-gate" />;
+}) }));
 // The store's orders read for the Refunds card: the real connector with its listOrders replaced.
 const listOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrderPage>>());
 vi.mock('../lib/pos-connector', async (importOriginal) => {
@@ -267,6 +280,21 @@ describe('register strip', () => {
 });
 
 describe('ReportsScreen', () => {
+  it('keeps its catalogue gate mounted after its own snapshot is published', async () => {
+    gate.publishOnce = true;
+    mount();
+    await waitFor(() => expect(gate.publishOnce).toBe(false));
+    expect(screen.getByTestId('reports-catalogue-gate')).toBeTruthy();
+    expect(gate.mount).toHaveBeenCalledTimes(1);
+    expect(gate.unmount).not.toHaveBeenCalled();
+  });
+
+  it('requests a hidden catalogue gate', async () => {
+    mount();
+    await screen.findByTestId('reports-catalogue-gate');
+    expect(vi.mocked(StoreSettingsGate).mock.lastCall?.[0].hidden).toBe(true);
+  });
+
   it('reads its own catalogue until Sale publishes, then shows the sale line\'s category', async () => {
     await store.orders.insert(order(300, 'cash'));
     mount();
