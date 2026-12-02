@@ -6,13 +6,15 @@ import { paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
 
 // The words one Orders table row shows; the total is the stored figure, formatted, never a sum the app makes.
-export function ordersTableCells(order: PosOrder): {
+export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<string, string>> = {}): {
   customer: string; cashier: string; payment: string; total: string; retryable: boolean;
 } {
   const payments = [...new Set(order.payments.map((payment) => paymentLabel(payment.method)))];
+  const ref = typeof order.cashierRef === 'string' ? order.cashierRef : '';
+  const name = ref && cashierNames[ref];
   return {
     customer: order.customer?.name || order.customer?.email || 'Guest',
-    cashier: typeof order.cashierRef === 'string' && order.cashierRef !== '' ? order.cashierRef : '—',
+    cashier: typeof name === 'string' && name ? name : ref || '—',
     payment: payments.length > 0 ? payments.join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
     // OrdersList's own Retry rule, so the table offers Retry exactly where TallyUI's list did.

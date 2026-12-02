@@ -56,6 +56,20 @@ describe('reportPanel', () => {
     expect(result.filename).toBe('categories-2026-11-18-2026-11-18.csv');
   });
 
+  it.each([
+    { name: ' <Hot & Cold>! ', slug: 'hot-cold', count: 1, status: '1 order' },
+    { name: '茶!', slug: 'category', count: 2, status: '2 orders' },
+  ])('uses the listed amount and filtered costs for $name', ({ name, slug, count, status }) => {
+    const filtered = figures({ products: [row('A', 'A', 1, 200), row('B', 'B', 2, 400)] });
+    filtered.totals = { ...filtered.totals, orderCount: count, items: 3,
+      margin: { ...noCost, costedNetMinor: 200, missingQuantity: 2 } };
+    const input = { figures: filtered, orders: [], ctx, today, category: { id: 'chosen', name } };
+    const result = reportPanel('products', input);
+    expect(result).toMatchObject({ filter: name, filename: `top-products-${slug}-${today}-${today}.csv`,
+      status: `${status} · €6.00 · cost missing on 2 of 3 items` });
+    expect(reportPanel('payments', input)).toEqual(panel('payments', filtered));
+  });
+
   it('names an unlabelled unpaid payment row Unpaid', () => {
     const result = panel('payments', figures({ payments: { takenMinor: 800, rows: [
       { method: 'cash', label: 'Cash', amountMinor: 800, orders: 1 }, { method: 'unpaid', label: '', amountMinor: 400, orders: 1 },
@@ -149,6 +163,13 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     // csvFromCells quotes every cell.
     expect(lines[0]).toBe('"Product","Qty","Amount"');
     expect(lines).toContain('"<b>x</b>","1","€4.00"');
+  });
+  it('only adds the escaped category line after the covers when filtered', () => {
+    const html = reportPanelHtml(products, htmlInput);
+    const covers = `<p class="covers">${htmlInput.covers}</p>`;
+    expect(html).toContain(`${covers}\n  <table`);
+    expect(reportPanelHtml({ ...products, filter: '<Food & Drink>' }, htmlInput)).toBe(html.replace(covers,
+      `${covers}\n  <p class="filter">Category: &lt;Food &amp; Drink&gt;</p>`));
   });
   it('prints the title, what it covers and one table row per report row, escaped', () => {
     const html = reportPanelHtml(products, {

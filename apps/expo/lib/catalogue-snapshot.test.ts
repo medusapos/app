@@ -12,10 +12,38 @@ const snapshot = (owner: CatalogueSnapshot['owner'], baseUrl: string): Catalogue
   ({ owner, baseUrl, products: [], traits, currency: 'EUR', status: 'ready' });
 
 afterEach(() => {
-  act(() => { withdrawCatalogue('sale'); withdrawCatalogue('products'); });
+  act(() => { withdrawCatalogue('sale'); withdrawCatalogue('products'); withdrawCatalogue('reports'); });
 });
 
 describe('publishCatalogue and withdrawCatalogue', () => {
+  it.each(['sale', 'products'] as const)('gives %s precedence over reports in either publish order', (owner) => {
+    const { result } = renderHook(() => useCatalogueSnapshot());
+    const reports = snapshot('reports', 'https://store.test');
+    const other = snapshot(owner, reports.baseUrl);
+    act(() => publishCatalogue(reports));
+    act(() => publishCatalogue(other));
+    expect(result.current).toBe(other);
+    act(() => publishCatalogue(reports));
+    expect(result.current).toBe(other);
+    act(() => withdrawCatalogue('reports'));
+    expect(result.current).toBe(other);
+  });
+
+  it.each(['reports', 'products', 'sale'] as const)('lets %s replace another store\'s Sale snapshot', (owner) => {
+    const { result } = renderHook(() => useCatalogueSnapshot());
+    act(() => publishCatalogue(snapshot('sale', 'https://store.test')));
+    const other = snapshot(owner, 'https://other.test');
+    act(() => publishCatalogue(other));
+    expect(result.current).toBe(other);
+  });
+
+  it('withdraws the Reports snapshot', () => {
+    const { result } = renderHook(() => useCatalogueSnapshot());
+    act(() => publishCatalogue(snapshot('reports', 'https://store.test')));
+    act(() => withdrawCatalogue('reports'));
+    expect(result.current).toBeNull();
+  });
+
   it('keeps the Sale\'s catalogue over the area\'s own for the same store, not for another', () => {
     const { result } = renderHook(() => useCatalogueSnapshot());
     const sale = snapshot('sale', 'https://store.test');

@@ -70,6 +70,29 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   expect(headersAbove).toEqual([`orders-row-day-${today}`, `orders-row-day-${today}`]);
 });
 
+test('the Cashier cell names the signed-in cashier, not their email', async ({ page }) => {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const response = await fetch(`${backend}/admin/users/me`, { headers });
+  expect(response.ok, await response.clone().text()).toBeTruthy();
+  const { user: { id, first_name, last_name } } = await response.json();
+  const url = `${backend}/admin/users/${id}`;
+  try {
+    const updated = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ first_name: 'Erin', last_name: 'Example' }) });
+    expect(updated.ok, await updated.text()).toBeTruthy();
+    await signIn(page);
+    await sellBySku(page, ['E2E-3'], 'exact');
+    await openArea(page, 'Orders');
+    const cashier = page.getByTestId(/^orders-row-.*-cashier$/).first();
+    await expect(cashier).toHaveText('Erin Example');
+    await cashier.click();
+    await expect(page.getByTestId('order-detail-cashier')).toContainText('Erin Example');
+  } finally {
+    const restored = await fetch(url, { method: 'POST', headers,
+      body: JSON.stringify({ first_name: first_name ?? '', last_name: last_name ?? '' }) });
+    expect(restored.ok, await restored.text()).toBeTruthy();
+  }
+});
+
 // Row 10.5: below 600 px the rows are two lines (number and total, then status, customer and date), not the 1160 px table.
 test('Orders on a phone opens on number, customer and total without scrolling sideways', async ({ page }) => {
   await signIn(page);

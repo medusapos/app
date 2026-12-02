@@ -51,7 +51,8 @@ export function DetailLine({ testID, label, value }: { testID: string; label: st
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing, cashierNames }: {
+  cashierNames?: Readonly<Record<string, string>>;
   order: PosOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   onRetry: (orderIds: string[]) => Promise<number>; onFlush: () => Promise<void>;
   stuck?: UseOrderOutboxResult['state']['stuck'];
@@ -123,7 +124,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           <Text className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</Text>
           <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>
           <DetailLine testID="order-detail-billing" label="Billing address" value={billing} />
-          <DetailLine testID="order-detail-cashier" label="Cashier" value={ordersTableCells(order).cashier} />
+          <DetailLine testID="order-detail-cashier" label="Cashier" value={ordersTableCells(order, cashierNames).cashier} />
           {order.note ? <Text testID="order-detail-note" className="text-sm text-muted-foreground">{`Customer note: ${order.note}`}</Text> : null}
           {/* The notices OrdersList showed under each sale. */}
           <View testID="order-detail-notices" className="gap-1"><OrderSyncNotices order={order} stuck={stuck} /></View>

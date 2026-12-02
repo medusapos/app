@@ -33,6 +33,57 @@ async function refundsShown(page: Page): Promise<{ count: number; amountMinor: n
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
+  test('the Categories card shows a sold product\'s category before and after reload', async ({ page }) => {
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-1');
+    try {
+      await signIn(page);
+      await sellBySku(page, ['E2E-1'], 'exact');
+      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await openArea(page, 'Reports');
+      const card = page.getByTestId('card-categories');
+      await expect(card).toContainText('Drinks');
+      await page.reload();
+      await expect(card).toContainText('Drinks', { timeout: 15_000 });
+    } finally {
+      const now = await inventoryLevel(token, 'E2E-1');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+  });
+
+  test('Top products narrows a mixed sale to Food and returns to All categories', async ({ page }) => {
+    const token = await adminToken();
+    const skus = ['E2E-1', 'E2E-3'];
+    const levels = await Promise.all(skus.map((sku) => inventoryLevel(token, sku)));
+    try {
+      await signIn(page);
+      await sellBySku(page, skus, 'exact');
+      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await openArea(page, 'Reports');
+      await page.getByTestId('card-products-open').click();
+      const sheet = page.getByTestId('report-sheet');
+      const rows = sheet.getByTestId('report-sheet-row');
+      const drink = rows.getByRole('cell', { name: 'E2E product 1', exact: true });
+      await expect(drink).toBeVisible();
+      const trigger = sheet.getByTestId('report-sheet-category');
+      await trigger.click();
+      await page.getByRole('menuitem', { name: 'Food', exact: true }).click();
+      await expect(trigger).toHaveText('Food');
+      await expect(rows).toHaveCount(1);
+      await expect(rows.getByRole('cell').first()).toHaveText('E2E product 3');
+      await expect(sheet.getByTestId('report-sheet-status')).toContainText('order');
+      await trigger.click();
+      await page.getByTestId('report-sheet-category-all').click();
+      await expect(drink).toBeVisible();
+    } finally {
+      for (const [index, sku] of skus.entries()) {
+        const start = levels[index];
+        const now = await inventoryLevel(token, sku);
+        if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+      }
+    }
+  });
+
   test('Print summary sits on the filter row and prints the sales summary', async ({ page }) => {
     await signIn(page);
     await openArea(page, 'Reports');

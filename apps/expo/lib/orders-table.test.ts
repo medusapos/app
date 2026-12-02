@@ -21,7 +21,12 @@ describe('ordersTableCells', () => {
     expect(ordersTableCells(sale(['cash'], { customer: {} })).customer).toBe('Guest');
   });
 
-  it('cashier is the cashierRef, and a dash when it is absent or empty', () => {
+  it('cashier is the known name, else the cashierRef, else a dash', () => {
+    const names = { 'ann@store.test': 'Ann Archer', 'ben@store.test': '' };
+    expect(ordersTableCells(sale(['cash'], { cashierRef: 'ann@store.test' }), names).cashier).toBe('Ann Archer');
+    expect(ordersTableCells(sale(['cash'], { cashierRef: 'cat@store.test' }), names).cashier).toBe('cat@store.test');
+    expect(ordersTableCells(sale(['cash'], { cashierRef: 'ben@store.test' }), names).cashier).toBe('ben@store.test');
+    expect(ordersTableCells(sale(['cash'], { cashierRef: undefined }), names).cashier).toBe('—');
     expect(ordersTableCells(sale(['cash'], { cashierRef: 'ann@store.test' })).cashier).toBe('ann@store.test');
     expect(ordersTableCells(sale(['cash'], { cashierRef: undefined })).cashier).toBe('—');
     expect(ordersTableCells(sale(['cash'], { cashierRef: '' })).cashier).toBe('—');

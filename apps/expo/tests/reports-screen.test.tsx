@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
@@ -10,10 +10,13 @@ import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder, type Re
 import ReportsScreen from '../app/reports';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { closureContext } from '../components/register-close';
+import { StoreSettingsGate } from '../components/till-catalogue-gate';
+import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { dayBefore } from '../lib/closure-history';
 import { PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
+import { createPosConnector } from '../lib/pos-connector';
 import { useRegister } from '../lib/register-context';
 import { downloadCsv, localDay } from '../lib/reports';
 import { varianceLabel } from '../lib/reports';
@@ -44,6 +47,19 @@ vi.mock('@tallyui/components', async (importOriginal) => {
   return { ...actual, Text: (props: Parameters<typeof actual.Text>[0]) =>
     <actual.Text {...props} {...{ dataSet: { class: props.className } }} /> };
 });
+const gate = vi.hoisted(() => ({ publishOnce: false, mount: vi.fn(), unmount: vi.fn() }));
+vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: vi.fn(({ session }: Parameters<typeof StoreSettingsGate>[0]) => {
+  useEffect(() => {
+    gate.mount();
+    if (gate.publishOnce) {
+      gate.publishOnce = false;
+      publishCatalogue({ owner: 'reports', baseUrl: session.baseUrl, status: 'ready', currency: 'EUR',
+        traits: createPosConnector().traits.product, products: [] });
+    }
+    return () => { gate.unmount(); withdrawCatalogue('reports'); };
+  }, [session.baseUrl]);
+  return <span data-testid="reports-catalogue-gate" />;
+}) }));
 // The store's orders read for the Refunds card: the real connector with its listOrders replaced.
 const listOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrderPage>>());
 vi.mock('../lib/pos-connector', async (importOriginal) => {
@@ -79,7 +95,7 @@ beforeEach(async () => {
     registers: [{ id: 'register-1', name: 'Register 1' }],
     register: { session: null, expected: {}, salesCount: 0 }, registerName: 'Register 1' } as ReturnType<typeof useRegister>);
 });
-afterEach(async () => { cleanup(); await closeOrderStores(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); withdrawCatalogue('sale'); await closeOrderStores(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 function mount(signedIn = true) {
   if (signedIn) saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -264,6 +280,34 @@ describe('register strip', () => {
 });
 
 describe('ReportsScreen', () => {
+  it('keeps its catalogue gate mounted after its own snapshot is published', async () => {
+    gate.publishOnce = true;
+    mount();
+    await waitFor(() => expect(gate.publishOnce).toBe(false));
+    expect(screen.getByTestId('reports-catalogue-gate')).toBeTruthy();
+    expect(gate.mount).toHaveBeenCalledTimes(1);
+    expect(gate.unmount).not.toHaveBeenCalled();
+  });
+
+  it('requests a hidden catalogue gate', async () => {
+    mount();
+    await screen.findByTestId('reports-catalogue-gate');
+    expect(vi.mocked(StoreSettingsGate).mock.lastCall?.[0].hidden).toBe(true);
+  });
+
+  it('reads its own catalogue until Sale publishes, then shows the sale line\'s category', async () => {
+    await store.orders.insert(order(300, 'cash'));
+    mount();
+    expect(await screen.findByTestId('reports-catalogue-gate')).toBeTruthy();
+    const card = await screen.findByTestId('card-categories');
+    await waitFor(() => expect(card.textContent).toContain('Uncategorised'));
+    act(() => publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
+      products: [{ id: 'shirt', categories: [{ id: 'drinks', name: 'Drinks' }] }] }));
+    expect(screen.queryByTestId('reports-catalogue-gate')).toBeNull();
+    expect(card.textContent).toContain('Drinks');
+    expect(card.textContent).not.toContain('Uncategorised');
+  });
+
   it('shows today\'s sales room and what is left out', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external', { syncStatus: 'pending' }));
@@ -582,6 +626,39 @@ describe('ReportsScreen', () => {
     expect(csv.split('\r\n')[0]).toBe('"Product","Qty","Amount"');
   });
 
+  it('narrows Top products to the chosen category until the sheet closes', async () => {
+    const tea = order(300, 'cash');
+    await store.orders.insert({ ...tea, lines: tea.lines.map((line) => ({ ...line, productId: 'tea', name: 'Tea' })) });
+    await store.orders.insert(order(1200, 'cash'));
+    const drinks = { id: 'drinks', name: 'Drinks' };
+    publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
+      products: [{ id: 'tea', categories: [drinks] }] });
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-categories').textContent).toContain('Drinks'));
+    fireEvent.click(screen.getByTestId('card-products-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    const trigger = sheet.getByTestId('report-sheet-category');
+    expect(trigger.textContent).toBe('All categories');
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    expect(sheet.getAllByTestId('report-sheet-row')).toHaveLength(2);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`2 orders · ${ctx.formatMoney('15.00')}`);
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByTestId('report-sheet-category-drinks'));
+    expect(trigger.textContent).toBe('Drinks');
+    expect(sheet.getAllByTestId('report-sheet-row').map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Tea']);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')}`);
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    const today = localDay(new Date());
+    expect(downloadCsv).toHaveBeenCalledWith(`top-products-drinks-${today}-${today}.csv`,
+      `"Product","Qty","Amount"\r\n"Tea","1","${ctx.formatMoney('3.00')}"`);
+    fireEvent.click(sheet.getByTestId('report-sheet-close'));
+    await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
+    fireEvent.click(screen.getByTestId('card-products-open'));
+    expect((await screen.findByTestId('report-sheet-category')).textContent).toBe('All categories');
+    expect(screen.getAllByTestId('report-sheet-row')).toHaveLength(2);
+  });
+
   it('exports only ticked orders and resets the ticks when the sheet closes', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
@@ -590,6 +667,7 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.queryByTestId('report-sheet-category')).toBeNull();
     const rows = sheet.getAllByTestId('report-sheet-row');
     expect(rows).toHaveLength(2);
     const ticks = rows.map((row) => within(row).getByTestId('report-sheet-tick'));

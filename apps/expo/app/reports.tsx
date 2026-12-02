@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
@@ -6,18 +6,21 @@ import { Path } from 'react-native-svg';
 import { createSvgIcon, SalesCards, SalesFiltersBar, SalesHero, type SalesCardId, type SalesFilters } from '@tallyui/components';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
+import { CatalogueRead } from '../components/catalogue-read';
 import { ClosuresView } from '../components/closures-view';
 import { ReportSheet } from '../components/report-sheet';
 import { closureContext, printClosure } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';
 import { StripHeightContext } from '../components/store-refused';
+import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { reportCashierOptions } from '../lib/cashiers';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printSalesSummary, printXReport, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { reportPanel, reportPanelCsv, reportPanelHtml } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
-import { downloadCsv, localDay, localDayStartIso, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
+import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
@@ -34,7 +37,14 @@ const REFUNDS_FAILED_NOTE = "Refunds couldn't be read from the store, so the Ref
 const REFUNDS_READING_NOTE = 'Refunds were still being read from the store, so the Refunded figure may be short.';
 
 export default function ReportsScreen() {
-  const { session } = useSession();
+  const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
+  const snapshot = useCatalogueSnapshot();
+  const loaded = snapshot?.baseUrl === session?.baseUrl ? snapshot : null;
+  const ready = loaded?.status === 'ready' ? loaded : null;
+  const join = useMemo(() => ready ? catalogueLineJoin(ready.products, ready.traits) : undefined, [ready]);
+  const [read, setRead] = useState(0);
+  const retry = useCallback(() => setRead((count) => count + 1), []);
+  const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="reports" key={read} {...props} retry={retry} />, [read, retry]);
   const { orders } = useOutboxContext();
   const { boundRegisterId, registers, register, registerName } = useRegister();
   const [today] = useState(() => localDay(new Date()));
@@ -53,10 +63,11 @@ export default function ReportsScreen() {
   const [summaryError, setSummaryError] = useState<string | null>(null);
   // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
   const [openCard, setOpenCard] = useState<SalesCardId | null>(null);
+  const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
   const [panelPrintError, setPanelPrintError] = useState<string | null>(null);
-  const closeCard = () => { setOpenCard(null); setPanelPrintError(null); setLeftOutOrders(new Set()); };
+  const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); setLeftOutOrders(new Set()); };
   const showClosures = () => { closeCard(); setView('closures'); };
 
   // Both periods' days: the local watch and the store's refunds read cover the same window.
@@ -83,12 +94,16 @@ export default function ReportsScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
-  const summary = currency
-    ? salesRoomFigures(sales, filters, currency, refundsRead.state === 'ready' ? refundsRead.refunds : undefined) : null;
+  const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
+  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join) : null;
+  const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
+  const category = categories.find(({ id }) => id === productCategory);
+  if (productCategory !== null && !category) setProductCategory(null);
+  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id);
   const scope = ctx ? reportScope(filters, registers, today, ctx.locale) : null;
   const covers = scope ? `${scope.period} · ${scope.registerLabel}` : '';
   const panel = openCard && ctx && summary
-    ? reportPanel(openCard, { figures: summary.figures, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
+    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
@@ -97,6 +112,10 @@ export default function ReportsScreen() {
 
   return <ScrollView className="flex-1 bg-background" role="main" aria-label="Reports" contentContainerClassName="px-6 pb-6"
     contentContainerStyle={{ paddingTop: 24 + topInset }}>
+    {(!loaded || loaded.owner === 'reports') && <View style={{ display: 'none' }}>
+      <StoreSettingsGate hidden key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
+        onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />
+    </View>}
     <Stack.Screen options={{ title: 'Reports', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     {/* v2's avatar ends the window's top row, so it sits outside the centred column; Closures' header carries its own. */}
     {view === 'sales' && !openMenu && account && <View className="flex-row justify-end"><AreaAccountButton /></View>}
@@ -182,6 +201,7 @@ export default function ReportsScreen() {
             </Text> : null}
           </View>
           <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={panelPrintError}
+            {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
             onToggleRow={(id) => setLeftOutOrders((current) => {
               const next = new Set(current);
               if (next.has(id)) next.delete(id); else next.add(id);
