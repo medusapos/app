@@ -164,7 +164,7 @@ test('the Customers settings sheet shows a Date created column that sorts', asyn
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await close.click();
   await expect(cell).toBeVisible();
-  await expect(cell).toHaveText(/\d/);
+  await expect(cell).toHaveText('Today');
   await expect(page.getByTestId('customers-sort-createdAt')).toBeVisible();
   await settings.click();
   await toggle.click();
