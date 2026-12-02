@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
-import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
+import { storeOrderPaymentLabel } from '../lib/orders-table';
 import { recordJson } from '../lib/record-json';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -15,10 +16,12 @@ import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
 // didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onReopen, refundOrder, refunds }: {
+export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, tillKind, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
+  /** The till's tender kind from the table's row read. */
+  tillKind?: PaymentMethodKind | null;
   onReopen?: (order: StoreOrder) => void;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
@@ -62,7 +65,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
         paymentSlot={<View className="gap-1">
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
           {order.payments.map((payment, index) => <View key={payment.id ?? index} className="flex-row justify-between">
-            <Text className="text-sm text-foreground">{payment.method}</Text>
+            <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKind)}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
           {refundedMinor !== null ? <Text testID="store-order-detail-refunded" className="text-sm text-foreground">{`Refunded ${money(refundedMinor)}`}</Text> : null}

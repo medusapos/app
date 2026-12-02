@@ -529,6 +529,23 @@ describe('ReportsScreen', () => {
     warn.mockRestore();
   });
 
+  it('Print summary names the registers and cashiers without exposing email addresses', async () => {
+    await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
+    await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('20.00')));
+    fireEvent.click(screen.getByTestId('reports-print-summary'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    const sections = Array.from(frame.contentDocument!.querySelectorAll('section'));
+    for (const [heading, labels] of [['Registers', ['Register 1', 'No register']], ['Cashiers', ['ana', 'ben']]] as const) {
+      const group = sections.find((section) => section.querySelector('h3')?.textContent === heading)!;
+      expect(Array.from(group.querySelectorAll('th'), (cell) => cell.textContent)).toEqual(labels);
+      expect(group.textContent).not.toContain('@');
+    }
+  });
+
   it('Print summary shows v2\'s printer icon before its label', async () => {
     mount();
     const button = await screen.findByTestId('reports-print-summary');
@@ -686,14 +703,18 @@ describe('ReportsScreen', () => {
     const rows = sheet.getAllByTestId('report-sheet-row');
     expect(rows).toHaveLength(2);
     const ticks = rows.map((row) => within(row).getByTestId('report-sheet-tick'));
-    const tickAll = sheet.getByTestId('report-sheet-tick-all');
+    const tickAllRow = within(sheet.getByTestId('report-sheet-tick-all-row'));
+    const tickAll = tickAllRow.getByTestId('report-sheet-tick-all');
+    expect(tickAllRow.getByText('All orders')).toBeTruthy();
+    expect(sheet.queryByTestId('report-sheet-left-out')).toBeNull();
     const checked = () => [tickAll, ...ticks].map((tick) => tick.getAttribute('aria-checked'));
     expect(checked()).toEqual(['true', 'true', 'true']);
     const firstRef = within(rows[0]).getAllByRole('cell')[1].textContent!;
     fireEvent.click(ticks[0]);
     const status = sheet.getByTestId('report-sheet-status');
-    expect(status.textContent).toMatch(/· 1 left out$/);
-    expect(checked()).toEqual(['false', 'false', 'true']);
+    expect(status.textContent).not.toContain('left out');
+    expect(tickAllRow.getByTestId('report-sheet-left-out').textContent).toBe('1 left out');
+    expect(checked()).toEqual(['mixed', 'false', 'true']);
     expect(within(rows[0]).getByText(firstRef).getAttribute('data-class')).toContain('text-muted-foreground');
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const [, csv] = vi.mocked(downloadCsv).mock.calls[0];
@@ -702,15 +723,17 @@ describe('ReportsScreen', () => {
 
     fireEvent.click(tickAll);
     expect(checked()).toEqual(['true', 'true', 'true']);
+    expect(sheet.queryByTestId('report-sheet-left-out')).toBeNull();
     expect(status.textContent).not.toContain('left out');
     fireEvent.click(tickAll);
     expect(checked()).toEqual(['false', 'false', 'false']);
-    expect(status.textContent).toMatch(/· 2 left out$/);
+    expect(tickAllRow.getByTestId('report-sheet-left-out').textContent).toBe('2 left out');
     fireEvent.click(sheet.getByTestId('report-sheet-close'));
     await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const reopened = within(await screen.findByTestId('report-sheet'));
     expect(reopened.getAllByRole('checkbox', { checked: true })).toHaveLength(3);
+    expect(reopened.queryByTestId('report-sheet-left-out')).toBeNull();
     expect(reopened.getByTestId('report-sheet-status').textContent).not.toContain('left out');
   });
 });

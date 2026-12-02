@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, ordersTableCells } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
@@ -78,6 +78,69 @@ const storeOrder = (id: string, placedAt = '2026-11-24T09:00:00.000Z'): StoreOrd
 });
 const local = (order: PosOrder, storeId?: string): OrdersRow => ({ kind: 'local', key: order.id, order, ...(storeId ? { storeId } : {}) });
 const store = (order: StoreOrder): OrdersRow => ({ kind: 'store', key: order.id, order });
+
+describe('storePaymentLabel', () => {
+  it('uses the till kind ahead of the title or provider', () => {
+    const payment = { method: 'pp_system_default', title: 'Gift card' };
+    expect(storePaymentLabel({ ...payment, kind: 'cash' })).toBe('Cash');
+    expect(storePaymentLabel({ ...payment, kind: 'external' })).toBe('Card terminal');
+  });
+
+  it('uses a non-empty title ahead of the provider', () => {
+    expect(storePaymentLabel({ method: 'pp_system_default', title: 'Gift card' })).toBe('Gift card');
+    expect(storePaymentLabel({ method: 'pp_system_default', title: '' })).toBe('Manual payment');
+  });
+
+  it.each([
+    ['pp_system_default', 'Manual payment'],
+    ['pp_stripe_stripe', 'Stripe'],
+    ['pp_stripe-bancontact_stripe', 'Stripe Bancontact'],
+    ['pp_stripe', 'pp_stripe'],
+  ])('labels provider %s as %s', (method, label) => {
+    expect(storePaymentLabel({ method })).toBe(label);
+  });
+});
+
+describe('storeOrderTableCells', () => {
+  const payment = { method: 'pp_system_default', amountMinor: 100 };
+  const webOrder = { ...storeOrder('order_1'), payments: [payment] };
+  const tillOrder = { ...webOrder, clientOrderId: 'local_1' };
+
+  it('storeOrderPaymentLabel uses the row kind only for a till payment without its own kind', () => {
+    expect(storeOrderPaymentLabel(tillOrder, payment, 'cash')).toBe('Cash');
+    expect(storeOrderPaymentLabel(tillOrder, payment, 'external')).toBe('Card terminal');
+    expect(storeOrderPaymentLabel(tillOrder, payment, null)).toBe('Manual payment');
+    expect(storeOrderPaymentLabel(tillOrder, payment, undefined)).toBe('');
+    expect(storeOrderPaymentLabel(webOrder, payment, 'cash')).toBe('Manual payment');
+    for (const tillKind of ['cash', 'external', null, undefined] as const) {
+      expect(storeOrderPaymentLabel(tillOrder, { ...payment, kind: 'cash' }, tillKind)).toBe('Cash');
+    }
+  });
+
+  it('SPL-6: uses the tender read for a till sale', () => {
+    expect(storeOrderTableCells(tillOrder, 'cash').payment).toBe('Cash');
+    expect(storeOrderTableCells(tillOrder, 'external').payment).toBe('Card terminal');
+  });
+  it('SPL-7: leaves the payment blank while the till kind is unknown', () => {
+    expect(storeOrderTableCells(tillOrder).payment).toBe('');
+  });
+  it('SPL-8: ignores a till kind for a web order', () => {
+    expect(storeOrderTableCells(webOrder, 'cash').payment).toBe('Manual payment');
+  });
+  it('SPL-9: keeps an existing payment kind ahead of the separately read kind', () => {
+    expect(storeOrderTableCells({ ...tillOrder, payments: [{ ...payment, kind: 'external' }] }, 'cash').payment).toBe('Card terminal');
+  });
+  it('SPL-10: uses the store payment label when the till read finds no kind', () => {
+    expect(storeOrderTableCells(tillOrder, null).payment).toBe('Manual payment');
+  });
+
+  it('lists distinct labels in first-seen order, or a dash for no payments', () => {
+    const order = storeOrder('order_1');
+    const payments = ['pp_stripe_stripe', 'pp_stripe_stripe', 'pp_system_default'].map((method) => ({ method, amountMinor: 100 }));
+    expect(storeOrderTableCells({ ...order, payments }).payment).toBe('Stripe, Manual payment');
+    expect(storeOrderTableCells(order).payment).toBe('—');
+  });
+});
 
 describe('orderBillingCell', () => {
   const billing = new Map<string, string | null>([['order_1', 'Nørregade 1, Copenhagen, 1165, DK'], ['order_2', null]]);
