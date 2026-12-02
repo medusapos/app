@@ -8,8 +8,8 @@ export const CUSTOMER_COLUMNS: { id: CustomerColumn; label: string }[] = [
   { id: 'billing', label: 'Billing address' }, { id: 'createdAt', label: 'Date created' },
 ];
 export type CustomerColumnSettings = Record<CustomerColumn, boolean>;
-// Billing address starts shown with the identity columns; Date created starts hidden.
-export const DEFAULT_CUSTOMER_COLUMNS: CustomerColumnSettings = { avatar: true, firstName: true, lastName: true, email: true, billing: true, createdAt: false };
+// Every column starts shown, as in v2's initial customer columns.
+export const DEFAULT_CUSTOMER_COLUMNS: CustomerColumnSettings = { avatar: true, firstName: true, lastName: true, email: true, billing: true, createdAt: true };
 const PREFIX = 'medusapos.customer-columns.';
 
 const anyShown = (settings: CustomerColumnSettings) => CUSTOMER_COLUMNS.some(({ id }) => settings[id]);
@@ -20,7 +20,8 @@ export function loadCustomerColumns(storage: SessionStorage | null, baseUrl: str
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return DEFAULT_CUSTOMER_COLUMNS;
     const valid = Object.entries(value).every(([id, on]) =>
       CUSTOMER_COLUMNS.some((column) => column.id === id) && typeof on === 'boolean');
-    const settings = { ...DEFAULT_CUSTOMER_COLUMNS, ...(value as Partial<CustomerColumnSettings>) };
+    // Keep Date created hidden for layouts saved before the column existed.
+    const settings = { ...DEFAULT_CUSTOMER_COLUMNS, createdAt: false, ...(value as Partial<CustomerColumnSettings>) };
     return valid && anyShown(settings) ? settings : DEFAULT_CUSTOMER_COLUMNS;
   } catch { return DEFAULT_CUSTOMER_COLUMNS; }
 }
