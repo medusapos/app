@@ -456,6 +456,17 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     await settle();
     expect(cell('order_2', 'payment')).toBe('Cash');
     expect(cell('order_1', 'payment')).toBe('Manual payment');
+
+    fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: 'Open order #1002' }));
+    await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getByText('Cash')).toBeTruthy();
+    expect(sheet.queryByText('Manual payment')).toBeNull();
+    fireEvent.click(sheet.getByTestId('store-order-close'));
+    await settle();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_1')).getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getByText('Manual payment')).toBeTruthy();
   });
 
   it('a till\'s sale with its own stored address shows it; one without shows its store order\'s', async () => {

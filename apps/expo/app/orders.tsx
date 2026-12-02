@@ -141,6 +141,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <StoreOrderDetailSheet order={openStore} onClose={() => setOpenStoreId(null)} formatDate={formatDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
+      tillKind={openStore ? store.paymentKinds.get(openStore.id) : undefined}
       onReopen={(order) => {
         // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
         requestReopen(order, session.baseUrl); setOpenStoreId(null);

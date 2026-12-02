@@ -36,6 +36,9 @@ export function storePaymentLabel(payment: Pick<StoreOrderPayment, 'method' | 't
 }
 
 // A till payment without a kind stays blank until the tender read answers, then uses the store label if no kind was found.
+export const storeOrderPaymentLabel = (order: StoreOrder, payment: StoreOrderPayment, tillKind?: PaymentMethodKind | null): string =>
+  order.clientOrderId && !payment.kind && tillKind !== null ? (tillKind ? paymentLabel(tillKind) : '') : storePaymentLabel(payment);
+
 export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethodKind | null): {
   status: OrderStatus; number: string; customer: string; date: string; cashier: string; payment: string; total: string;
 } {
@@ -45,8 +48,7 @@ export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethod
     customer: order.customer?.name || order.customer?.email || 'Guest',
     date: order.placedAt,
     cashier: '—',
-    payment: order.payments.length ? [...new Set(order.payments.map(payment => order.clientOrderId && !payment.kind && tillKind !== null
-      ? (tillKind ? paymentLabel(tillKind) : '') : storePaymentLabel(payment)))].join(', ') : '—',
+    payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKind)))].join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
   };
 }

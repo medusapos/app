@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, ordersTableCells, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
@@ -105,6 +105,17 @@ describe('storeOrderTableCells', () => {
   const payment = { method: 'pp_system_default', amountMinor: 100 };
   const webOrder = { ...storeOrder('order_1'), payments: [payment] };
   const tillOrder = { ...webOrder, clientOrderId: 'local_1' };
+
+  it('storeOrderPaymentLabel uses the row kind only for a till payment without its own kind', () => {
+    expect(storeOrderPaymentLabel(tillOrder, payment, 'cash')).toBe('Cash');
+    expect(storeOrderPaymentLabel(tillOrder, payment, 'external')).toBe('Card terminal');
+    expect(storeOrderPaymentLabel(tillOrder, payment, null)).toBe('Manual payment');
+    expect(storeOrderPaymentLabel(tillOrder, payment, undefined)).toBe('');
+    expect(storeOrderPaymentLabel(webOrder, payment, 'cash')).toBe('Manual payment');
+    for (const tillKind of ['cash', 'external', null, undefined] as const) {
+      expect(storeOrderPaymentLabel(tillOrder, { ...payment, kind: 'cash' }, tillKind)).toBe('Cash');
+    }
+  });
 
   it('SPL-6: uses the tender read for a till sale', () => {
     expect(storeOrderTableCells(tillOrder, 'cash').payment).toBe('Cash');
