@@ -129,7 +129,7 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(cell('order_2', 'customer')).toBe('Ada Lovelace');
     expect(cell('order_2', 'date')).toBe(formatDate(newer.placedAt));
     expect(cell('order_2', 'cashier')).toBe('—');
-    expect(cell('order_2', 'payment')).toBe('—');
+    expect(cell('order_2', 'payment')).toBe('Card reader');
     expect(cell('order_2', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
     expect(cell('order_1', 'customer')).toBe('Guest');
     expect(cell('order_1', 'status')).toBe('Completed');
@@ -435,6 +435,38 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     await settle();
     expect(cell('order_2', 'billing')).toBe('Nørregade 1, Copenhagen, DK');
     expect(cell('order_1', 'billing')).toBe('—');
+  });
+
+  it('another till\'s sale names its tender kind from the row read; a read with no single kind reads as the sheet does', async () => {
+    const reads = holdBilling();
+    listOrders.mockResolvedValue(page([
+      storeOrder(2, { clientOrderId: 'other-till-2', payments: [{ id: 'p2', method: 'pp_system_default', amountMinor: 1500 }] }),
+      storeOrder(1, { clientOrderId: 'other-till-1', payments: [{ id: 'p1', method: 'pp_system_default', amountMinor: 1500 }] }),
+    ]));
+    await mount();
+    expect(cell('order_2', 'payment')).toBe('');
+    expect(cell('order_1', 'payment')).toBe('');
+
+    await act(async () => { reads[0]!(billingAnswer([
+      { id: 'order_2', metadata: { tally_payments: [{ method: 'cash' }] },
+        payment_collections: [{ payments: [{ id: 'p2', canceled_at: null }] }] },
+      { id: 'order_1', metadata: { tally_payments: [{ method: 'cash' }, { method: 'external' }] },
+        payment_collections: [{ payments: [{ id: 'p1', canceled_at: null }, { id: 'p3', canceled_at: null }] }] },
+    ])); });
+    await settle();
+    expect(cell('order_2', 'payment')).toBe('Cash');
+    expect(cell('order_1', 'payment')).toBe('Manual payment');
+
+    fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: 'Open order #1002' }));
+    await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getByText('Cash')).toBeTruthy();
+    expect(sheet.queryByText('Manual payment')).toBeNull();
+    fireEvent.click(sheet.getByTestId('store-order-close'));
+    await settle();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_1')).getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getByText('Manual payment')).toBeTruthy();
   });
 
   it('a till\'s sale with its own stored address shows it; one without shows its store order\'s', async () => {
