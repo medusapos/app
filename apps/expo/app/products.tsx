@@ -8,6 +8,7 @@ import type { Cashier, ProductEdit } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
+import { CatalogueRead } from '../components/catalogue-read';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
@@ -15,7 +16,7 @@ import { ScanToast, useScanToast } from '../components/scan-toast';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
-import { catalogueStatus, publishCatalogue, sellableCatalogue, useCatalogueSnapshot, withdrawCatalogue } from '../lib/catalogue-snapshot';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import {
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
@@ -33,7 +34,6 @@ import { useEditProducts } from '../lib/product-edit-permission';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { playScanBeep } from '../lib/scan-beep';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
@@ -171,22 +171,6 @@ function PhoneProductRow({ item, image }: { item: ProductItem; image: boolean })
 // A column's sort value for an item, as the table reads it.
 const valueOf = (item: ProductAreaItem, field: string) => COLUMNS.find((column) => column.id === field)?.sortValue?.(item);
 
-// The area's own catalogue read, while no Sale holds one: the Sale's replication over the same cache, read-only.
-// It publishes what it reads and renders nothing.
-function ProductsCatalogue({ session, connector, syncContext, onUnauthorized, pricing, retry }: TillCatalogueLeafProps & { retry: () => void }) {
-  const { products, state, error, stockOverlay, syncNow, clearAndRefresh } = useReplicatedProducts(connector, syncContext, onUnauthorized);
-  const catalogue = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, connector, stockOverlay]);
-  const status = catalogueStatus(products.length, state);
-  const syncing = state === 'syncing' || state === 'connecting';
-  useEffect(() => {
-    publishCatalogue({ owner: 'products', baseUrl: session.baseUrl, products: catalogue, traits: connector.traits.product,
-      currency: pricing.currency, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing,
-      syncContext, productEdit: connector.productEdit });
-  }, [session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing, syncContext, connector.productEdit]);
-  useEffect(() => () => withdrawCatalogue('products'), []);
-  return null;
-}
-
 // v2's Products area, read-only: the Sale's catalogue when the Sale holds one, else its own read of the same cache;
 // editing happens in Medusa Admin.
 export default function ProductsAreaScreen() {
@@ -220,7 +204,7 @@ export default function ProductsAreaScreen() {
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
   const [read, setRead] = useState(0);
   const retry = useCallback(() => setRead((count) => count + 1), []);
-  const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <ProductsCatalogue key={read} {...props} retry={retry} />, [read, retry]);
+  const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="products" key={read} {...props} retry={retry} />, [read, retry]);
   const loaded = snapshot && session && snapshot.baseUrl === session.baseUrl ? snapshot : null;
   const ready = loaded?.status === 'ready' ? loaded : null;
   // The product types are read from Medusa only while the Type column shows; the hook reads again only when the ids change.

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
-import { byCashier, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
+import { createPosConnector } from './pos-connector';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -184,6 +185,34 @@ describe('paymentMethodLabel', () => {
 describe('salesRoomFigures', () => {
   const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
     status: 'all', cashierId: null, registerId: null };
+  const drinks = { id: 'drinks', name: 'Drinks' };
+  const food = { id: 'food', name: 'Food' };
+  const join = catalogueLineJoin([
+    { id: 'tea', categories: [drinks, food] }, { id: 'cake', categories: [food] }, { id: 'shirt', categories: [] },
+  ], createPosConnector().traits.product);
+
+  it('joins only the first category of a known categorised product', () => {
+    expect(join({ productId: 'tea' })).toEqual({ category: drinks });
+    expect(join({ productId: 'shirt' })).toBeUndefined();
+    expect(join({ productId: 'missing' })).toBeUndefined();
+    expect(join({ variantId: 'tea' })).toBeUndefined();
+  });
+
+  it('groups line net amounts by category without changing totals', () => {
+    const shirt = order();
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'tea', name: 'Tea', unitPrice: { amount: 300, currency: 'EUR' } });
+    builder.addLine({ productId: 'cake', name: 'Cake', unitPrice: { amount: 500, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: 800 });
+    const orders = [shirt, { ...finalizeOrder(builder.getSnapshot()), createdAt: shirt.createdAt }];
+    const joined = salesRoomFigures(orders, filters, 'EUR', undefined, join).figures;
+    const plain = salesRoomFigures(orders, filters, 'EUR').figures;
+    expect(joined.categories).toMatchObject([
+      { key: '', netMinor: 1200 }, { key: 'food', name: 'Food', netMinor: 500 }, { key: 'drinks', name: 'Drinks', netMinor: 300 },
+    ]);
+    expect(plain.categories).toMatchObject([{ key: '', netMinor: 2000 }]);
+    expect(joined.totals).toEqual(plain.totals);
+  });
   it('labels cash and external payments Cash and Card', () => {
     const { figures } = salesRoomFigures([
       order(), order({ id: 'card', payments: [{ id: 'card', method: 'external', amountMinor: 1200 }] }),
