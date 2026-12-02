@@ -401,6 +401,15 @@ test('Health shows the store URL, plugin contract, storage used, waiting sales a
   await expect(page.getByTestId('settings-health-sales-pending')).toHaveText('0');
   await expect(page.getByTestId('settings-health-logs-empty').or(page.getByTestId('settings-health-log-line').first())).toBeVisible();
   await expect(page.getByTestId('settings-health-copy')).toBeVisible();
+  await expect(page.getByTestId('health-collection-products-size')).toHaveText(/^≈ \d+(\.\d)? (B|KB|MB)$/);
+  await expect(page.getByTestId('health-collection-variants-size')).toHaveText('—');
+  await expect(page.getByTestId('health-collection-customers-size')).toHaveText('—');
+  await expect(page.getByTestId('health-collection-orders-menu')).toHaveCount(0);
+  await page.getByTestId('health-collection-products-menu').click();
+  await page.getByTestId('health-collection-products-clear').click();
+  await expect(page.getByText('Clear Products from this device?', { exact: true })).toBeVisible();
+  await page.getByTestId('health-collection-products-clear-confirm').click();
+  await expect(page.getByTestId('health-collection-products-coverage')).toHaveAttribute('aria-label', '100% on this device', { timeout: 60_000 });
 });
 
 // Settings › Card readers (ready item 24): the till's region's terminal providers, each Not paired. The e2e store's only

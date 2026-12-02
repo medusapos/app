@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HealthCollections } from '../components/health-collections';
@@ -13,6 +14,9 @@ const salesCollection = { count: () => ({ $: orders }) };
 const refundCollection = { count: () => ({ $: refunds }) };
 const cache = { products: { find: () => ({ $: products }) } };
 const { openProductCacheFor } = vi.hoisted(() => ({ openProductCacheFor: vi.fn() }));
+const { measureCollectionBytes, useCatalogueSnapshot } = vi.hoisted(() => ({ measureCollectionBytes: vi.fn(), useCatalogueSnapshot: vi.fn() }));
+vi.mock('@tallyui/database', () => ({ measureCollectionBytes }));
+vi.mock('../lib/catalogue-snapshot', () => ({ useCatalogueSnapshot }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => salesCollection }));
 vi.mock('../lib/order-store', () => ({ refundsCollection: () => refundCollection }));
 let cacheListener: (() => void) | undefined;
@@ -22,11 +26,16 @@ vi.mock('../lib/product-cache', () => ({ openProductCacheFor, onOpenCachesChange
 } }));
 
 const session = { baseUrl: 'https://store.test', token: 'token', email: 'admin@store.test' };
+const snapshot = { baseUrl: session.baseUrl, sync: vi.fn(), clearAndRefresh: vi.fn() };
+const sizes = new Map<object, number>([[cache.products, 2048], [salesCollection, 300], [refundCollection, 50]]);
 const serverCounts: Record<string, number> = { '/admin/products': 4, '/admin/product-variants': 4, '/admin/customers': 5146 };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let productsStatus: number;
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  useCatalogueSnapshot.mockReturnValue(snapshot);
+  measureCollectionBytes.mockImplementation(async (collection) => ({ bytes: sizes.get(collection) }));
   orders.next(7);
   products.next([{ variants: [1, 2, 3] }, { variants: [4] }]);
   productsStatus = 200;
@@ -39,7 +48,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 async function mount(salesStuck = 0) {
-  const view = render(<HealthCollections session={session} salesStuck={salesStuck} />);
+  const view = render(<HealthCollections session={session} salesStuck={salesStuck} />, { wrapper: ({ children }) => <>{children}<PortalHost /></> });
   await act(async () => {});
   return view;
 }
@@ -65,6 +74,103 @@ it('coverage', () => {
   expect(coverage(5, 0)).toBe(0);
   expect(coverage(300, 209)).toBe(1);
   expect(coverage(null, 3)).toBeNull();
+});
+
+it('shows measured sizes only for stored collections', async () => {
+  await mount();
+  for (const [key, expected] of Object.entries({ products: '≈ 2.0 KB', orders: '≈ 300 B', refunds: '≈ 50 B', variants: '—', customers: '—' })) {
+    expect(cell(`${key}-size`).textContent).toBe(expected);
+  }
+});
+
+it('shows a dash for zero bytes and omits the size from the confirmation', async () => {
+  orders.next(0);
+  products.next([]);
+  measureCollectionBytes.mockResolvedValue({ bytes: 0 });
+  await mount();
+  expect(cell('orders-size').textContent).toBe('—');
+  fireEvent.click(cell('products-menu'));
+  fireEvent.click(cell('products-clear'));
+  expect(screen.getByText(/^0 products will be removed/)).toBeTruthy();
+});
+
+it('shows a dash on a failed measurement and omits the size from the confirmation', async () => {
+  measureCollectionBytes.mockImplementation(async (collection) => {
+    if (collection === cache.products) throw new Error('closed');
+    return { bytes: sizes.get(collection) };
+  });
+  await mount();
+  expect(cell('products-size').textContent).toBe('—');
+  expect(cell('orders-size').textContent).toBe('≈ 300 B');
+  fireEvent.click(cell('products-menu'));
+  fireEvent.click(cell('products-clear'));
+  expect(screen.getByText(/^2 products will be removed/)).toBeTruthy();
+});
+
+it('debounces count changes and aborts measurement on cache close and unmount', async () => {
+  vi.useFakeTimers();
+  try {
+    const view = await mount();
+    const signalFor = (collection: object) => measureCollectionBytes.mock.calls.find(([target]) => target === collection)![1].signal;
+    const productSignal = signalFor(cache.products);
+    const refundSignal = signalFor(refundCollection);
+    act(() => orders.next(8));
+    act(() => vi.advanceTimersByTime(1500));
+    act(() => orders.next(9));
+    await act(async () => vi.advanceTimersByTime(1999));
+    expect(measureCollectionBytes).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(measureCollectionBytes).toHaveBeenCalledTimes(4);
+    expect(measureCollectionBytes.mock.lastCall![0]).toBe(salesCollection);
+    openProductCacheFor.mockReturnValue(undefined);
+    act(() => cacheListener!());
+    expect(productSignal.aborted).toBe(true);
+    expect(cell('products-size').textContent).toBe('—');
+    view.unmount();
+    expect(refundSignal.aborted).toBe(true);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([null, { ...snapshot, baseUrl: 'https://other.test' }, { ...snapshot, sync: undefined }, { ...snapshot, clearAndRefresh: undefined }])(
+  'hides the Products menu without matching catalogue actions (%#)', async (unavailable) => {
+    useCatalogueSnapshot.mockReturnValue(unavailable);
+    await mount();
+    expect(screen.queryAllByTestId(/^health-collection-.*-menu$/)).toHaveLength(0);
+  });
+
+it('only Products has a menu, and checking for changes syncs once', async () => {
+  await mount();
+  expect(screen.getAllByTestId(/^health-collection-.*-menu$/)).toEqual([cell('products-menu')]);
+  expect(cell('products-menu').getAttribute('aria-label')).toBe('More actions');
+  fireEvent.click(cell('products-menu'));
+  expect(cell('products-sync-now').textContent).toBe('Check for changes now');
+  fireEvent.click(cell('products-sync-now'));
+  expect(snapshot.sync).toHaveBeenCalledTimes(1);
+});
+
+it('clears only after confirming, never on cancel', async () => {
+  await mount();
+  const title = 'Clear Products from this device?';
+  for (const action of ['cancel', 'confirm']) {
+    fireEvent.click(cell('products-menu'));
+    expect(cell('products-clear').textContent).toBe('Clear & re-download…');
+    fireEvent.click(cell('products-clear'));
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByText('2 products (2.0 KB) will be removed from this device. Nothing on the server changes. Products re-download from your store right away.')).toBeTruthy();
+    expect(snapshot.clearAndRefresh).not.toHaveBeenCalled();
+    fireEvent.click(cell(`products-clear-${action}`));
+    expect(screen.queryByText(title)).toBeNull();
+  }
+  expect(snapshot.clearAndRefresh).toHaveBeenCalledTimes(1);
+  expect(snapshot.sync).not.toHaveBeenCalled();
+});
+
+it('disables the Products menu during sync', async () => {
+  useCatalogueSnapshot.mockReturnValue({ ...snapshot, syncing: true });
+  await mount();
+  expect(cell('products-menu').getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(cell('products-menu'));
+  expect(screen.queryByTestId('health-collection-products-clear')).toBeNull();
 });
 
 it('shows device, server and coverage per row', async () => {

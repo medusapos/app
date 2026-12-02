@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { TallyDatabase } from '@tallyui/database';
+import { useCollectionSize } from './collection-sizes';
 import { refundsCollection } from './order-store';
 import { useOutboxOrders } from './outbox-context';
 import { authHeaders, POS_CONNECTOR_ID } from './pos-connector';
@@ -28,6 +29,8 @@ export function coverage(device: number | null, server: number | null): number |
 
 export function useHealthCollections({ baseUrl, token }: Session) {
   const orders = useOutboxOrders();
+  const refunds = refundsCollection(orders);
+  const [products, setProducts] = useState<TallyDatabase['products']>();
   const [orderCount, setOrderCount] = useState<number | null>(null);
   const [refundCount, setRefundCount] = useState<number | null>(null);
   const [catalog, setCatalog] = useState<{ products: number; variants: number } | null>(null);
@@ -48,9 +51,9 @@ export function useHealthCollections({ baseUrl, token }: Session) {
     setOrderCount(null);
     setRefundCount(null);
     const sales = orders?.count().$.subscribe(setOrderCount);
-    const refunds = refundsCollection(orders)?.count().$.subscribe(setRefundCount);
-    return () => { sales?.unsubscribe(); refunds?.unsubscribe(); };
-  }, [orders]);
+    const refundCounts = refunds?.count().$.subscribe(setRefundCount);
+    return () => { sales?.unsubscribe(); refundCounts?.unsubscribe(); };
+  }, [orders, refunds]);
 
   useEffect(() => {
     let current: TallyDatabase | null | undefined = null;
@@ -63,6 +66,7 @@ export function useHealthCollections({ baseUrl, token }: Session) {
       if (cache === current) return;
       subscription?.unsubscribe();
       current = cache;
+      setProducts(cache?.products);
       setCatalog(null);
       subscription = subscribe(cache);
     };
@@ -71,10 +75,13 @@ export function useHealthCollections({ baseUrl, token }: Session) {
     return () => { unsubscribe(); subscription?.unsubscribe(); };
   }, [baseUrl]);
 
+  const productSize = useCollectionSize(products, catalog?.products ?? null);
+  const orderSize = useCollectionSize(orders, orderCount);
+  const refundSize = useCollectionSize(refunds, refundCount);
   return {
-    products: { device: catalog?.products ?? null, server: server.products ?? null },
-    variants: { device: catalog?.variants ?? null, server: server.variants ?? null },
-    orders: { device: orderCount, server: null }, refunds: { device: refundCount, server: null },
-    customers: { device: null, server: server.customers ?? null },
+    products: { device: catalog?.products ?? null, server: server.products ?? null, size: productSize },
+    variants: { device: catalog?.variants ?? null, server: server.variants ?? null, size: null },
+    orders: { device: orderCount, server: null, size: orderSize }, refunds: { device: refundCount, server: null, size: refundSize },
+    customers: { device: null, server: server.customers ?? null, size: null },
   };
 }
