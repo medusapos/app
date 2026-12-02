@@ -1,16 +1,22 @@
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
+import { Path } from 'react-native-svg';
 import {
+  createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
   Button, Checkbox, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
   TableRow, Text, XIcon,
 } from '@tallyui/components';
 import type { ReportPanel } from '../lib/report-panels';
 
+const FolderIcon = createSvgIcon('FolderIcon', () => <Path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />);
+
 // A Sales card's report in a right-hand sheet, as v2's Reports opens each card (reports/index.mdx).
-export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printing, printError, printIcon, onToggleRow, onToggleAll }: {
+export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printing, printError, printIcon, onToggleRow, onToggleAll,
+  categories, categoryId, onCategoryChange }: {
   panel: ReportPanel | null; covers: string; onClose: () => void; onExport?: () => void; onPrint?: () => void;
   printing: boolean; printError: string | null; printIcon?: ReactNode;
   onToggleRow?: (id: string) => void; onToggleAll?: () => void;
+  categories?: { id: string; name: string }[]; categoryId?: string | null; onCategoryChange?: (id: string | null) => void;
 }) {
   const tickIds = onToggleRow && onToggleAll ? panel?.rowIds : undefined;
   const cellClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'items-end' : undefined;
@@ -21,6 +27,19 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
         <View className="flex-1 gap-1">
           <DialogTitle testID="report-sheet-title" className="text-lg font-semibold">{panel.title}</DialogTitle>
           <Text testID="report-sheet-covers" className="text-sm text-muted-foreground">{covers}</Text>
+          {categories && onCategoryChange ? <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="self-start" testID="report-sheet-category" accessibilityLabel="Category">
+                <FolderIcon size={16} /><Text>{categories.find(({ id }) => id === categoryId)?.name ?? 'All categories'}</Text>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem testID="report-sheet-category-all" onPress={() => onCategoryChange(null)}><Text>All categories</Text></DropdownMenuItem>
+              {categories.map(({ id, name }) => <DropdownMenuItem key={id} testID={`report-sheet-category-${id}`} onPress={() => onCategoryChange(id)}>
+                <Text>{name}</Text>
+              </DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu> : null}
         </View>
         <DialogClose asChild>
           <IconButton variant="ghost" size="sm" accessibilityLabel="Close"><XIcon size={16} /></IconButton>

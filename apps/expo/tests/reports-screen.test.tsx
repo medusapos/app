@@ -626,6 +626,39 @@ describe('ReportsScreen', () => {
     expect(csv.split('\r\n')[0]).toBe('"Product","Qty","Amount"');
   });
 
+  it('narrows Top products to the chosen category until the sheet closes', async () => {
+    const tea = order(300, 'cash');
+    await store.orders.insert({ ...tea, lines: tea.lines.map((line) => ({ ...line, productId: 'tea', name: 'Tea' })) });
+    await store.orders.insert(order(1200, 'cash'));
+    const drinks = { id: 'drinks', name: 'Drinks' };
+    publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
+      products: [{ id: 'tea', categories: [drinks] }] });
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-categories').textContent).toContain('Drinks'));
+    fireEvent.click(screen.getByTestId('card-products-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    const trigger = sheet.getByTestId('report-sheet-category');
+    expect(trigger.textContent).toBe('All categories');
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    expect(sheet.getAllByTestId('report-sheet-row')).toHaveLength(2);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`2 orders · ${ctx.formatMoney('15.00')}`);
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByTestId('report-sheet-category-drinks'));
+    expect(trigger.textContent).toBe('Drinks');
+    expect(sheet.getAllByTestId('report-sheet-row').map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Tea']);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')}`);
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    const today = localDay(new Date());
+    expect(downloadCsv).toHaveBeenCalledWith(`top-products-drinks-${today}-${today}.csv`,
+      `"Product","Qty","Amount"\r\n"Tea","1","${ctx.formatMoney('3.00')}"`);
+    fireEvent.click(sheet.getByTestId('report-sheet-close'));
+    await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
+    fireEvent.click(screen.getByTestId('card-products-open'));
+    expect((await screen.findByTestId('report-sheet-category')).textContent).toBe('All categories');
+    expect(screen.getAllByTestId('report-sheet-row')).toHaveLength(2);
+  });
+
   it('exports only ticked orders and resets the ticks when the sheet closes', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
@@ -634,6 +667,7 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.queryByTestId('report-sheet-category')).toBeNull();
     const rows = sheet.getAllByTestId('report-sheet-row');
     expect(rows).toHaveLength(2);
     const ticks = rows.map((row) => within(row).getByTestId('report-sheet-tick'));

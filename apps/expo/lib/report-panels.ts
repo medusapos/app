@@ -13,6 +13,7 @@ export type ReportPanel = {
   more: number;
   status: string;
   filename: string;
+  filter?: string;
   /** What the sheet says when the panel has no rows; the sheet's own "None in this period" when absent. */
   empty?: string;
 };
@@ -30,6 +31,7 @@ const right = (label: string): ReportColumn => ({ label, align: 'right' });
 
 export function reportPanel(card: SalesCardId, input: {
   figures: SalesFigures; orders: readonly PosOrder[];
+  category?: { id: string; name: string };
   leftOut?: ReadonlySet<string>;
   ctx: Pick<ClosureContext, 'formatMoney' | 'exponent' | 'locale'>; today: string;
   /** The store's refunds failed or are still being read, so an empty Refunds panel must not claim there were none. */
@@ -46,7 +48,9 @@ export function reportPanel(card: SalesCardId, input: {
     row.margin.marginPct === null ? UNKNOWN : `${(row.margin.marginPct * 100).toFixed(1)}%`,
   ];
   const group = (row: GroupRow, name: string) => [name, String(row.quantity), money(row.netMinor), ...costCells(row)];
-  let status = `${totals.orderCount} ${totals.orderCount === 1 ? 'order' : 'orders'} · ${money(totals.grossMinor)}`;
+  const category = card === 'products' ? input.category : undefined;
+  const amount = category ? figures.products.reduce((sum, row) => sum + row.netMinor, 0) : totals.grossMinor;
+  let status = `${totals.orderCount} ${totals.orderCount === 1 ? 'order' : 'orders'} · ${money(amount)}`;
   const costStatus = () => {
     if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${totals.margin.missingQuantity} of ${totals.items} items`;
   };
@@ -77,10 +81,13 @@ export function reportPanel(card: SalesCardId, input: {
           row.label || (row.method === 'unpaid' ? 'Unpaid' : row.method === 'unknown' ? 'Unknown' : paymentMethodLabel(row.method)),
           String(row.orders), money(row.amountMinor),
         ]));
-    case 'products':
+    case 'products': {
       costStatus();
-      return panel('Top products', 'top-products', [left('Product'), right('Qty'), right('Amount'), ...costColumns],
+      const slug = category?.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category';
+      const products = panel('Top products', category ? `top-products-${slug}` : 'top-products', [left('Product'), right('Qty'), right('Amount'), ...costColumns],
         figures.products.map((row) => group(row, row.name)));
+      return category ? { ...products, filter: category.name } : products;
+    }
     case 'categories':
       costStatus();
       return panel('Sales by category', 'categories', [left('Category'), right('Qty'), right('Amount'), ...costColumns],
@@ -140,7 +147,7 @@ export function reportPanelHtml(panel: ReportPanel, input: {
 <body><main class="report-panel">
   <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
   <h2>${escapeHtml(panel.title)}</h2>
-  <p class="covers">${escapeHtml(covers)}</p>
+  <p class="covers">${escapeHtml(covers)}</p>${panel.filter !== undefined ? `\n  <p class="filter">Category: ${escapeHtml(panel.filter)}</p>` : ''}
   <table class="report">
     <thead><tr>${panel.columns.map((column, i) => `<th scope="col"${align(i)}>${escapeHtml(column.label)}</th>`).join('')}</tr></thead>
     ${note ? '' : `<tbody>${includedRows(panel).map((row) => `<tr>${row.map((cell, i) => `<td${align(i)}>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`}

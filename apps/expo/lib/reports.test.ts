@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -285,6 +285,43 @@ describe('salesRoomFigures', () => {
   it('is empty for a day with no orders', () => {
     expect(salesRoomFigures([], filters, 'EUR')).toMatchObject({ notSentCount: 0, leftOutCount: 0,
       figures: { totals: { orderCount: 0, grossMinor: 0 }, payments: { rows: [] } } });
+  });
+});
+
+describe('salesRoomFigures category filter', () => {
+  const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null };
+  const drinks = { id: 'drinks', name: 'Drinks' };
+  const food = { id: 'food', name: 'Food' };
+  const join = catalogueLineJoin([{ id: 'A', categories: [drinks] }, { id: 'B', categories: [drinks] },
+    { id: 'C', categories: [food] }, { id: 'D', categories: [] }], createPosConnector().traits.product);
+  const sales = [['A', 'C', 'D'], ['B'], ['C']].map((ids, index) => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    for (const id of ids) builder.addLine({ productId: id, name: id, unitPrice: { amount: id === 'C' ? 500 : 100, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    return order({ ...finalizeOrder(builder.getSnapshot()), id: `order-${index}`, createdAt: new Date(2026, 10, 10, 12).toISOString() });
+  });
+  const all = salesRoomFigures(sales, filters, 'EUR', undefined, join);
+
+  it('counts orders with a Drinks line and leaves the full figures unchanged', () => {
+    const result = salesRoomFigures(sales, filters, 'EUR', undefined, join, drinks.id);
+    expect(result.categoryFigures?.products.map(({ name }) => name).sort()).toEqual(['A', 'B']);
+    expect(result.categoryFigures?.totals.orderCount).toBe(2);
+    expect(all).not.toHaveProperty('categoryFigures');
+    expect(result.figures).toEqual(all.figures);
+  });
+
+  it('offers only named categories, sorted by name rather than amount', () => {
+    expect(all.figures.categories.map(({ key }) => key)).toContain('');
+    expect(reportCategoryOptions(all.figures)).toEqual([drinks, food]);
+  });
+
+  it.each([drinks, food])('matches the $name row in Categories and never includes D', ({ id }) => {
+    const category = all.figures.categories.find(({ key }) => key === id)!;
+    const { products } = salesRoomFigures(sales, filters, 'EUR', undefined, join, id).categoryFigures!;
+    expect(products.map(({ name }) => name)).not.toContain('D');
+    expect(products.reduce((sum, product) => sum + product.quantity, 0)).toBe(category.quantity);
+    expect(products.reduce((sum, product) => sum + product.netMinor, 0)).toBe(category.netMinor);
   });
 });
 
