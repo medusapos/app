@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
-import { Button, OrderFilterBar, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
@@ -27,7 +27,7 @@ import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 export const ORDERS_LOADING_TEXT = 'Loading orders…';
 export const ORDERS_EMPTY_TEXT = 'No orders yet.';
-export const ORDERS_NO_MATCH_TEXT = 'No orders match.';
+export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
 export const ORDERS_OFFLINE_TEXT = "Can't reach the store. Showing this till's sales.";
 export const ORDERS_FAILED_TEXT = "Couldn't load the store's orders. Showing this till's sales.";
 
@@ -121,8 +121,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />
-        : firstLoad ? null : <Text testID="orders-empty" className="text-muted-foreground">
-          {narrowed ? ORDERS_NO_MATCH_TEXT : ORDERS_EMPTY_TEXT}</Text>}
+        : firstLoad ? null : narrowed ? <View className="items-center gap-2 py-12">
+          <SearchIcon size={32} className="text-muted-foreground" />
+          <Text testID="orders-empty" className="text-muted-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
+          <Button variant="ghost" size="sm" testID="orders-clear-filters"
+            onPress={() => { setSearch(''); setFilters({}); }}><ButtonText>Clear filters</ButtonText></Button>
+        </View> : <Text testID="orders-empty" className="text-muted-foreground">{ORDERS_EMPTY_TEXT}</Text>}
       {firstLoad ? <Text testID="orders-loading" className="text-muted-foreground">{ORDERS_LOADING_TEXT}</Text> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}

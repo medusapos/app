@@ -359,6 +359,7 @@ describe('Orders states', () => {
   it('reads No orders yet. for an empty store, and No orders match. for an empty search', async () => {
     await mount();
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_EMPTY_TEXT);
+    expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
