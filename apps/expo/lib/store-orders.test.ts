@@ -81,4 +81,12 @@ describe('storeOrderDetailFigures', () => {
       taxLines: [{ label: 'VAT 20%', amount: '€3.00' }],
     });
   });
+
+  it('shows one fees row for all receipt fees', () => {
+    const order = storeOrder('order_3', {
+      fees: [{ name: 'Handling', totalMinor: 150, taxMinor: 0 }, { name: 'Gift wrap', totalMinor: 75, taxMinor: 0 }],
+      totalMinor: 225,
+    });
+    expect(storeOrderDetailFigures(order).fees).toBe('€2.25');
+  });
 });

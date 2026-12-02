@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
-import { ConnectorUnauthorizedError, CustomerServiceError, formatMoney, type StoreOrder, type SyncContext } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderBilling } from './order-billing';
+import { receiptDetailFigures } from './order-detail';
 import { ordersScreenFilterFields } from './order-filters';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT, REFUND_LINES_PLUGIN_CONTRACT } from './plugin-contract';
@@ -47,22 +48,11 @@ export function mergeOrderRows(unsent: PosOrder[], recent: PosOrder[], store: St
 
 // The store order's figures for TallyUI's OrderDetail, from TallyUI's receipt builder as the till's own sheet does.
 export function storeOrderDetailFigures(order: StoreOrder): {
-  lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string; discount?: string; shipping?: string;
+  lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string; discount?: string; shipping?: string; fees?: string;
   taxLines: OrderDetailTaxLine[];
 } {
   const receipt = buildReceiptDataFromStoreOrder(order, { storeName: '' });
-  const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
-  return {
-    lineItems: receipt.lineItems.map((line) => ({ name: line.name, quantity: line.quantity, total: money(line.displayAmountMinor) })),
-    subtotal: money(receipt.totals.subtotalMinor),
-    tax: money(receipt.totals.taxMinor),
-    total: money(receipt.totals.totalMinor),
-    ...(receipt.totals.discountMinor > 0 ? { discount: `-${money(receipt.totals.discountMinor)}` } : {}),
-    // OrderDetail has one Shipping row: the store's shipping lines, as the receipt builder states them, added up.
-    ...(receipt.shipping.length > 0
-      ? { shipping: money(receipt.shipping.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
-    taxLines: receipt.totals.taxLines.map((line) => ({ label: line.label, amount: money(line.amountMinor) })),
-  };
+  return receiptDetailFigures(receipt);
 }
 
 export type StoreOrdersFailure = 'network' | 'other';
