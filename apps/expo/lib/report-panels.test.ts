@@ -30,10 +30,22 @@ const panel = (card: Parameters<typeof reportPanel>[0], f: SalesFigures, orders:
 
 describe('reportPanel', () => {
   it('isPanelCard refuses the cards with no panel', () => {
-    expect(UNADOPTED_CARDS).toEqual(['where-sold', 'brands']);
+    expect(UNADOPTED_CARDS).toEqual(['brands']);
     for (const card of UNADOPTED_CARDS) expect(isPanelCard(card)).toBe(false);
-    for (const card of ['orders', 'payments', 'products', 'categories', 'taxes', 'refunds', 'cashiers'] as const)
+    for (const card of ['orders', 'payments', 'products', 'categories', 'taxes', 'refunds', 'cashiers', 'where-sold'] as const)
       expect(isPanelCard(card)).toBe(true);
+  });
+
+  it('lists channels in figures order with order counts, gross amounts and shares', () => {
+    const result = panel('where-sold', figures({ whereSold: { channel: [
+      { key: 'store', amountMinor: 1500, orders: 3, share: 0.75 },
+      { key: 'online', amountMinor: 500, orders: 1, share: 0.25 },
+    ] } }));
+    expect(result.title).toBe('Channels');
+    expect(result.columns.map((column) => column.label)).toEqual(['Channel', 'Orders', 'Amount', 'Share']);
+    expect(result.columns.map((column) => column.align)).toEqual(['left', 'right', 'right', 'right']);
+    expect(result.rows).toEqual([['In store', '3', '€15.00', '75.0%'], ['Online', '1', '€5.00', '25.0%']]);
+    expect(result.filename).toBe(`channels-${today}-${today}.csv`);
   });
 
   it('lists cashiers in figures order with names, rounded averages and gross amounts', () => {

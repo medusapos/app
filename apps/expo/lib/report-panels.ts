@@ -2,8 +2,8 @@ import { orderReference, type SalesCardId } from '@tallyui/components';
 import { csvFromCells, formatClosureDate, minorToDecimal, type ClosureContext, type GroupRow, type PosOrder, type SalesFigures } from '@tallyui/pos';
 import { closureDayLabel, localDay, paymentMethodLabel } from './reports';
 
-// Where sold and Brands stay hidden until MedusaPOS adopts their panels.
-export const UNADOPTED_CARDS = ['where-sold', 'brands'] as const satisfies readonly SalesCardId[];
+// Brands stays hidden because Medusa has no product brand to group by.
+export const UNADOPTED_CARDS = ['brands'] as const satisfies readonly SalesCardId[];
 export type PanelCardId = Exclude<SalesCardId, (typeof UNADOPTED_CARDS)[number]>;
 
 export function isPanelCard(card: SalesCardId): card is PanelCardId {
@@ -101,6 +101,10 @@ export function reportPanel(card: PanelCardId, input: {
       costStatus();
       return panel('Sales by category', 'categories', [left('Category'), right('Qty'), right('Amount'), ...costColumns],
         figures.categories.map((row) => group(row, row.key === '' ? 'Uncategorised' : row.name)));
+    case 'where-sold':
+      return panel('Channels', 'channels', [left('Channel'), right('Orders'), right('Amount'), right('Share')],
+        figures.whereSold.channel.map((row) => [row.key === 'store' ? 'In store' : 'Online', String(row.orders),
+          money(row.amountMinor), `${(row.share * 100).toFixed(1)}%`]));
     case 'cashiers':
       return panel('Sales by cashier', 'cashiers', [left('Cashier'), right('Orders'), right('Avg order'), right('Amount')],
         figures.cashiers.map((row) => [(row.key && input.cashierName?.(row.key)) || 'Unknown', String(row.orders),

@@ -320,20 +320,30 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('reports-not-sent').textContent).toBe('1 sale not sent yet');
     expect(screen.getByTestId('reports-left-out').textContent).toBe('1 order in another currency left out');
   });
-  it('opens Sales by cashier with the signed-in cashier’s name and keeps Where sold and Brands hidden', async () => {
+  it('opens Sales by cashier with the signed-in cashier’s name and keeps Brands hidden', async () => {
     const email = 'admin@store.test';
     await store.orders.insert(order(1200, 'cash', { cashierRef: email }));
     saveSession(localStorage, { baseUrl, email, name: 'Ann Smith', token: 'token' });
     render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
     expect(screen.getByTestId('card-orders')).toBeTruthy();
-    expect(screen.queryByTestId('card-where-sold')).toBeNull();
+    expect(screen.getByTestId('card-where-sold')).toBeTruthy();
     expect(screen.queryByTestId('card-brands')).toBeNull();
     expect(screen.getByTestId('card-cashiers-legend-0').textContent).toContain('Ann Smith');
     fireEvent.click(screen.getByTestId('card-cashiers-open'));
     const sheet = await screen.findByTestId('report-sheet');
     expect(within(sheet).getByTestId('report-sheet-title').textContent).toBe('Sales by cashier');
     expect(within(sheet).getByTestId('report-sheet-row').textContent).toContain('Ann Smith');
+  });
+  it('opens Channels from Where sold and lists a till sale as In store', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    fireEvent.click(screen.getByTestId('card-where-sold-open'));
+    const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getByTestId('report-sheet-title').textContent).toBe('Channels');
+    expect(within(sheet).getByTestId('report-sheet-row').textContent).toContain('In store');
   });
   it('shows empty states when there are no sales or closures today', async () => {
     mount();
