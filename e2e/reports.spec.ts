@@ -118,6 +118,8 @@ test.describe('at 1280 × 800', () => {
     await expect(frame.locator('h2')).toHaveText('Sales summary');
     // The frame is 0 × 0 (printed, never shown), so read its text rather than its visibility.
     await expect(frame.locator('table.total th')).toHaveText('Total sales');
+    await expect(frame.locator('h3').filter({ hasText: /^Cashiers$/ })).toHaveCount(0);
+    await expect(frame.locator('h3').filter({ hasText: /^Registers$/ })).toHaveCount(0);
     await expect(page.getByTestId('reports-print-summary-error')).toHaveCount(0);
   });
 

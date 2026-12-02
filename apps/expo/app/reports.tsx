@@ -184,6 +184,11 @@ export default function ReportsScreen() {
                   const { period, registerLabel, statusLabel } = reportScope(filters, registers, today, ctx.locale);
                   try {
                     await printSalesSummary({ figures: summary.figures, context: ctx, notSentCount: summary.notSentCount,
+                      // Reports holds only this till's sales, never web store orders, so there is no Online row.
+                      registers: summary.byRegister.map(({ key, ...totals }) => ({ ...totals,
+                        label: (registers.find(({ id }) => id === key)?.name ?? (key ? key.slice(0, 8) : 'No register')).split('@')[0] })),
+                      cashiers: summary.byCashier.map(({ key, ...totals }) => ({ ...totals,
+                        label: (cashierOptions.find(({ value }) => value === key)?.label ?? (key || 'No cashier')).split('@')[0] })),
                       period, scope: `${registerLabel} · ${statusLabel}`, refundsNote: refundsRead.state === 'failed'
                         ? REFUNDS_FAILED_NOTE : refundsRead.state === 'reading' ? REFUNDS_READING_NOTE : undefined });
                   } catch (error) {

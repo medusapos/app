@@ -106,6 +106,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
+          paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           formatDate={formatDate} onOpen={setOpenId} days />
       </> : null}
@@ -117,6 +118,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       {rows.length > 0
         ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatDate} onOpen={setOpenId}
+          paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />
         : firstLoad ? null : <Text testID="orders-empty" className="text-muted-foreground">
@@ -139,6 +141,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <StoreOrderDetailSheet order={openStore} onClose={() => setOpenStoreId(null)} formatDate={formatDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
+      tillKind={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names a single kind.
       onReopen={(order) => {
         // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
         requestReopen(order, session.baseUrl); setOpenStoreId(null);

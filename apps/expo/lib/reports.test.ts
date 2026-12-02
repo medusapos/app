@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
-import { createOrderBuilder, exportCsv, finalizeOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
 import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
 import { closureContext } from '../components/register-close';
@@ -257,9 +257,39 @@ describe('salesRoomFigures', () => {
     const ana = salesRoomFigures(orders, { ...filters, cashierId: 'ana@store.test' }, 'EUR');
     expect(ana.figures.totals).toMatchObject({ orderCount: 1, grossMinor: 1200 });
     expect(ana.periodOrders.map((o) => o.id)).toEqual(['ana']);
+    expect(ana.byCashier).toEqual([{ key: 'ana@store.test', orderCount: 1, grossMinor: 1200 }]);
     const everyone = salesRoomFigures(orders, filters, 'EUR');
     expect(everyone.figures.totals).toMatchObject({ orderCount: 2, grossMinor: 2000 });
     expect(everyone.periodOrders.map((o) => o.id).sort()).toEqual(['ana', 'ben']);
+  });
+  it('reconciles register and cashier partitions to the period totals, with store refunds', () => {
+    const sales = [
+      order({ id: 'front', registerId: 'reg-1', cashierRef: 'ana', totalMinor: 500 }),
+      order({ id: 'back', registerId: 'reg-2', cashierRef: 'ben', totalMinor: 900 }),
+      order({ id: 'unbound', cashierRef: 'ana', totalMinor: 500 }),
+      order({ id: 'back-2', registerId: 'reg-2', cashierRef: 'ben', totalMinor: 300 }),
+      order({ id: 'yesterday', registerId: 'old', cashierRef: 'old', createdAt: new Date(2026, 10, 9, 12).toISOString() }),
+    ];
+    const refund = { id: 'refund', amountMinor: 150 };
+    const dated = { ...refund, orderId: 'front', at: sales[0].createdAt };
+    const { totals } = salesFigures({ range: filters.range, timezone: 'device', refunds: [dated], orders: [reportOrderFromPosOrder(sales[0])] });
+    const calls = vi.mocked(salesFigures).mock.calls.length;
+    const { byRegister, byCashier, figures } = salesRoomFigures(sales, filters, 'EUR', new Map([['front', [refund]]]));
+    expect(byRegister).toEqual([
+      { key: 'reg-2', orderCount: 2, grossMinor: 1200 }, { key: '', orderCount: 1, grossMinor: 500 },
+      { key: 'reg-1', orderCount: 1, grossMinor: totals.grossMinor },
+    ]);
+    expect(byCashier).toEqual([{ key: 'ben', orderCount: 2, grossMinor: 1200 }, { key: 'ana', orderCount: 2, grossMinor: 1000 }]);
+    for (const rows of [byRegister, byCashier]) {
+      expect(rows.reduce((sum, row) => sum + row.orderCount, 0)).toBe(figures.totals.orderCount);
+      expect(rows.reduce((sum, row) => sum + row.grossMinor, 0)).toBe(figures.totals.grossMinor);
+    }
+    for (const [input] of vi.mocked(salesFigures).mock.calls.slice(calls)) {
+      expect(input.refunds).toEqual(input.orders.some((sale) => sale.id === 'front') ? [dated] : []);
+    }
+    const narrowed = salesRoomFigures(sales, { ...filters, registerId: 'reg-2' }, 'EUR');
+    expect(narrowed.byRegister).toEqual([byRegister[0]]);
+    expect(narrowed.byCashier).toEqual([byCashier[0]]);
   });
   it('puts yesterday\'s orders in the comparison, outside today\'s totals and notes', () => {
     const createdAt = new Date(2026, 10, 9, 23, 30).toISOString();
@@ -309,6 +339,8 @@ describe('salesRoomFigures category filter', () => {
     expect(result.categoryFigures?.totals.orderCount).toBe(2);
     expect(all).not.toHaveProperty('categoryFigures');
     expect(result.figures).toEqual(all.figures);
+    expect(result.byRegister).toEqual(all.byRegister);
+    expect(result.byCashier).toEqual(all.byCashier);
   });
 
   it('offers only named categories, sorted by name rather than amount', () => {

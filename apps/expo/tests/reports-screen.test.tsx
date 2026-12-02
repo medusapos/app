@@ -529,6 +529,23 @@ describe('ReportsScreen', () => {
     warn.mockRestore();
   });
 
+  it('Print summary names the registers and cashiers without exposing email addresses', async () => {
+    await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
+    await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('20.00')));
+    fireEvent.click(screen.getByTestId('reports-print-summary'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    const sections = Array.from(frame.contentDocument!.querySelectorAll('section'));
+    for (const [heading, labels] of [['Registers', ['Register 1', 'No register']], ['Cashiers', ['ana', 'ben']]] as const) {
+      const group = sections.find((section) => section.querySelector('h3')?.textContent === heading)!;
+      expect(Array.from(group.querySelectorAll('th'), (cell) => cell.textContent)).toEqual(labels);
+      expect(group.textContent).not.toContain('@');
+    }
+  });
+
   it('Print summary shows v2\'s printer icon before its label', async () => {
     mount();
     const button = await screen.findByTestId('reports-print-summary');

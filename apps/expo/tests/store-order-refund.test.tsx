@@ -130,6 +130,12 @@ beforeEach(async () => {
 afterEach(async () => { cleanup(); await db.remove(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Refund a sale another till took (row 84)', () => {
+  it('shows the provider name instead of its id in the read-only sheet', async () => {
+    const sheet = await openStoreSheet({ ...sale, payments: [{ id: 'pay_1', method: 'pp_system_default', amountMinor: 1200 }] });
+    expect(await sheet.findByText('Manual payment')).toBeTruthy();
+    expect(sheet.queryByText('pp_system_default')).toBeNull();
+  });
+
   it('shows the store order record and reference on JSON', async () => {
     const sheet = await openStoreSheet(sale);
     fireEvent.click(sheet.getByTestId('store-order-tab-json'));
