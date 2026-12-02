@@ -121,11 +121,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />
-        : firstLoad ? null : narrowed ? <View className="items-center gap-2 py-12">
+        : firstLoad || attention.length > 0 ? null : narrowed ? <View className="items-center gap-2 py-12">
           <SearchIcon size={32} className="text-muted-foreground" />
-          <Text testID="orders-empty" className="text-muted-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
+          <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
-            onPress={() => { setSearch(''); setFilters({}); }}><ButtonText>Clear filters</ButtonText></Button>
+            onPress={() => { setSearch(''); setFilters({}); }}><ButtonText className="text-muted-foreground">Clear filters</ButtonText></Button>
         </View> : <Text testID="orders-empty" className="text-muted-foreground">{ORDERS_EMPTY_TEXT}</Text>}
       {firstLoad ? <Text testID="orders-loading" className="text-muted-foreground">{ORDERS_LOADING_TEXT}</Text> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">

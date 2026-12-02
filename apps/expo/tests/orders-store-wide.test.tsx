@@ -356,7 +356,7 @@ describe('Orders states', () => {
     expect(screen.queryByTestId('orders-empty')).toBeNull();
   });
 
-  it('reads No orders yet. for an empty store, and No orders match. for an empty search', async () => {
+  it('reads No orders yet. for an empty store, and the no-match line for an empty search', async () => {
     await mount();
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_EMPTY_TEXT);
     expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
@@ -635,6 +635,17 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(screen.getByTestId(`orders-attention-row-${refused.id}-billing`).textContent).toBe('—');
     expect(attention.querySelector('[data-testid^="orders-attention-row-day-"]')).not.toBeNull();
     expect(within(attention).getByRole('heading')).toBeTruthy();
+  });
+
+  it('a search that leaves only a Needs attention sale shows no empty state', async () => {
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'Red hat' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(within(screen.getByTestId('orders-attention')).getByTestId(`orders-attention-row-${refused.id}`)).toBeTruthy();
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
   });
 
   it('an applied sale with a store warning shows its store order\'s billing address in Needs attention', async () => {
