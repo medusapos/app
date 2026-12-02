@@ -15,7 +15,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
 import { formatDate } from '../lib/format-date';
-import OrdersScreen from '../app/orders';
+import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
 
@@ -519,8 +519,22 @@ describe('orders table (row 10.1)', () => {
     await mount();
     expect(screen.queryByTestId('orders-empty')).toBeNull();
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'no such sale' } });
-    expect(screen.getByTestId('orders-empty').textContent).toBe('No orders match.');
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
     expect(screen.queryByTestId('orders-table')).toBeNull();
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    expect((screen.getByTestId('orders-search') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.getByTestId('orders-table')).toBeTruthy();
+  });
+
+  it('Clear filters also puts the filter pills back', async () => {
+    withSales(sold());
+    await mount();
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+    expect((await screen.findByTestId('orders-empty')).textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    expect(await screen.findByTestId('orders-table')).toBeTruthy();
   });
 });
 
