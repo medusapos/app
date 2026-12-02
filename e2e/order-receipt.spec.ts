@@ -6,6 +6,24 @@ import { downloadedPdf, openArea, sellBySku, signIn, test } from './helpers';
 // untouched.
 test.use({ viewport: { width: 1280, height: 800 } });
 
+test('JSON shows the sale under the same reference without RxDB internals', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/tally/v1/commands', route => route.abort());
+  await sellBySku(page, ['E2E-2'], 'exact');
+  await openArea(page, 'Orders');
+  await page.getByRole('button', { name: /^Open order / }).first().click();
+  const sheet = page.getByTestId('order-detail-sheet');
+  const header = sheet.getByTestId('order-detail').getByText(/^Order /);
+  await expect(header).toBeVisible();
+  const reference = await header.innerText();
+  await sheet.getByTestId('order-detail-tab-json').click();
+  const json = sheet.getByTestId('order-detail-json');
+  await expect(json).toBeVisible();
+  await expect(json).toContainText('E2E product 2');
+  await expect(sheet.getByRole('tabpanel').getByText(reference, { exact: true })).toBeVisible();
+  await expect(json).not.toContainText('"_rev"');
+});
+
 test('Receipt reprints the sale from its order detail, and a print shows only the receipt', async ({ page }) => {
   await page.addInitScript(() => {
     const counted = window as Window & { __prints?: number };

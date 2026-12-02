@@ -232,6 +232,38 @@ describe('order detail (row 10)', () => {
     await waitFor(() => expect(screen.queryByTestId('order-detail-sheet')).toBeNull());
   });
 
+  it('switches from the sale detail to its JSON record', async () => {
+    const order = sale('Blue shirt', 'applied');
+    withSales(order);
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(order)}` }));
+    const sheet = within(await screen.findByTestId('order-detail-sheet'));
+    expect(sheet.getByTestId('order-detail-tab-view')).toBeTruthy();
+    expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
+    fireEvent.click(sheet.getByTestId('order-detail-tab-json'));
+    const record = JSON.parse(sheet.getByTestId('order-detail-json').textContent!);
+    expect(record.id).toBe(order.id);
+    expect(record.lines[0].name).toBe(order.lines[0].name);
+    expect(sheet.queryByText('Blue shirt x1')).toBeNull();
+    expect(within(sheet.getByRole('tabpanel')).getByText(`Order ${orderReference(order)}`)).toBeTruthy();
+  });
+
+  it('reopens on View after closing the JSON tab', async () => {
+    const order = sale('Blue shirt', 'applied');
+    withSales(order);
+    await mount();
+    const name = `Open order ${orderReference(order)}`;
+    fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(await screen.findByTestId('order-detail-tab-json'));
+    expect(screen.getByTestId('order-detail-json')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('order-detail-dismiss'));
+    await waitFor(() => expect(screen.queryByTestId('order-detail-sheet')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name }));
+    const sheet = within(await screen.findByTestId('order-detail-sheet'));
+    expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
+    expect(sheet.queryByTestId('order-detail-json')).toBeNull();
+  });
+
   it('shows Pending for an unsynced sale and Cancelled for a refused one', async () => {
     const pending = sale('Blue shirt', 'pending');
     const rejected = sale('Red hat', 'rejected', { error: { code: 'platform_error', message: 'Refused' } });

@@ -8,6 +8,7 @@ import {
 import type { SentOrder } from '@tallyui/pos';
 import { formatReceiptDate } from '../lib/format-date';
 import { receiptTaxLabel } from '../lib/order-detail';
+import { recordJson } from '../lib/record-json';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { injectReceiptPrintStyle } from './order-detail-sheet';
 
@@ -74,7 +75,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
           </TabsContent>
           <TabsContent value="json" className="flex-1">
             <ScrollView className="flex-1 rounded-md border border-border p-2">
-              <Text testID="cart-order-json" selectable className="font-mono text-xs text-foreground">{JSON.stringify(order, null, 2)}</Text>
+              <Text testID="cart-order-json" selectable className="font-mono text-xs text-foreground">{recordJson(order)}</Text>
             </ScrollView>
           </TabsContent>
         </View>

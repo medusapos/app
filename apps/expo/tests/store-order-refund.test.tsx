@@ -130,6 +130,13 @@ beforeEach(async () => {
 afterEach(async () => { cleanup(); await db.remove(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Refund a sale another till took (row 84)', () => {
+  it('shows the store order record and reference on JSON', async () => {
+    const sheet = await openStoreSheet(sale);
+    fireEvent.click(sheet.getByTestId('store-order-tab-json'));
+    expect(JSON.parse(sheet.getByTestId('store-order-json').textContent!).reference).toBe(sale.reference);
+    expect(within(sheet.getByRole('tabpanel')).getByText(`Order #${sale.reference}`)).toBeTruthy();
+  });
+
   it('another till\'s cash sale is refunded through the same form', async () => {
     await openStoreSheet(sale);
     const form = await openModal();
