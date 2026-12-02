@@ -14,7 +14,7 @@ import { useSession } from '../lib/session-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
-import { formatDate } from '../lib/format-date';
+import { formatDate, formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
@@ -137,8 +137,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
-      formatDate={formatDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
-    <StoreOrderDetailSheet order={openStore} onClose={() => setOpenStoreId(null)} formatDate={formatDate}
+      formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
+    <StoreOrderDetailSheet order={openStore} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
       tillKind={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names a single kind.

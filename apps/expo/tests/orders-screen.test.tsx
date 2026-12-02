@@ -350,7 +350,7 @@ describe('orders table (row 10.1)', () => {
     await mount();
     expect(screen.getByTestId(`orders-row-${order.id}-cashier`).textContent).toBe('Ann Archer');
     fireEvent.click(openButton('orders', order));
-    expect((await screen.findByTestId('order-detail-cashier')).textContent).toBe('CashierAnn Archer');
+    expect((await screen.findByTestId('order-detail-meta')).textContent).toMatch(/ · Ann Archer$/);
   });
 
   it('names the signed-in cashier from the session when nothing is stored', async () => {
@@ -360,7 +360,7 @@ describe('orders table (row 10.1)', () => {
     await mount();
     expect(screen.getByTestId(`orders-row-${order.id}-cashier`).textContent).toBe('Ann Archer');
     fireEvent.click(openButton('orders', order));
-    expect((await screen.findByTestId('order-detail-cashier')).textContent).toBe('CashierAnn Archer');
+    expect((await screen.findByTestId('order-detail-meta')).textContent).toMatch(/ · Ann Archer$/);
   });
 
   it("the signed-in cashier's current name wins over a stored one", async () => {
@@ -593,6 +593,6 @@ describe('orders on a phone (row 10.5)', () => {
     fireEvent.click(within(row).getByRole('button', { name: `Open order ${orderReference(order)}` }));
     const sheet = within(await screen.findByTestId('order-detail-sheet'));
     expect(sheet.getByTestId('order-detail-billing').textContent).toBe('Billing addressMain St 5, Berlin, DE');
-    expect(sheet.getByTestId('order-detail-cashier').textContent).toBe('Cashierann@store.test');
+    expect(sheet.getByTestId('order-detail-meta').textContent).toMatch(/ · ann@store\.test$/);
   });
 });
