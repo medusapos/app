@@ -1,7 +1,9 @@
-import { View } from 'react-native';
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Text, XIcon } from '@tallyui/components';
+import { useEffect, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
+import { recordJson } from '../lib/record-json';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -22,6 +24,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
 }) {
   const { session } = useSession();
+  const [tab, setTab] = useState<'view' | 'json'>('view');
+  useEffect(() => { setTab('view'); }, [order?.id]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const tillSale = order?.clientOrderId && refundOrder?.id === order.id ? refundOrder : null;
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
@@ -33,14 +37,20 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
+      <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
+        <TabsList className="flex-1 flex-row">
+          <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
+          <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+        </TabsList>
         <DialogClose asChild>
           <IconButton variant="ghost" size="sm" testID="store-order-dismiss" accessibilityLabel="Close panel">
             <XIcon size={16} />
           </IconButton>
         </DialogClose>
       </View>
+      <TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
         {...storeOrderDetailFigures(order)}
         onReopen={onReopen ? () => onReopen(order) : undefined}
@@ -62,6 +72,16 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
         footerSlot={<View className="flex-row gap-2">
           <Button variant="outline" className="flex-1" testID="store-order-close" onPress={onClose}><Text>Close</Text></Button>
         </View>} />
+      </TabsContent>
+      <TabsContent value="json" className="flex-1">
+        <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
+          <Text className="text-lg font-bold text-foreground">{`Order #${order.reference}`}</Text>
+          <View className="rounded-md border border-border p-2">
+            <Text testID="store-order-json" selectable className="font-mono text-xs text-foreground">{recordJson(order)}</Text>
+          </View>
+        </ScrollView>
+      </TabsContent>
+      </Tabs>
     </DialogContent> : null}
   </Dialog>
     {overlays}

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import {
-  Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt, Text, XIcon,
+  Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
+  Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -14,6 +15,7 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
+import { recordJson } from '../lib/record-json';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -60,9 +62,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
 }) {
   const { session } = useSession();
   const [reprint, setReprint] = useState(false);
+  const [tab, setTab] = useState<'view' | 'json'>('view');
   const [syncing, setSyncing] = useState(false);
   // Each sale opens on its detail; keyed on the id, so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(false); }, [order?.id]);
+  useEffect(() => { setReprint(false); setTab('view'); }, [order?.id]);
   const { onRefund, refundedMinor, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   useEffect(() => { if (reprint) injectReceiptPrintStyle(); }, [reprint]);
@@ -89,8 +92,13 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   })() : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
+      <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order ${orderReference(order)}`}</DialogTitle>
+        {!reprint && <TabsList className="flex-1 flex-row">
+          <TabsTrigger value="view" testID="order-detail-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
+          <TabsTrigger value="json" testID="order-detail-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
+        </TabsList>}
         <DialogClose asChild>
           <IconButton variant="ghost" size="sm" testID="order-detail-dismiss" accessibilityLabel="Close panel">
             <XIcon size={16} />
@@ -108,7 +116,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>
           <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
         </>}
-      </ScrollView> : <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
+      </ScrollView> : <><TabsContent value="view" className="mt-0 flex-1">
+      <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
         {...orderDetailFigures(order)}
         customerSlot={<View className="gap-1">
           <Text className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</Text>
@@ -149,7 +158,17 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             }}><Text>Sync</Text></Button> : null}
           <Button variant="outline" className="flex-1" testID="order-detail-close" onPress={onClose}><Text>Close</Text></Button>
           <Button variant="outline" className="flex-1" testID="order-detail-receipt" onPress={() => setReprint(true)}><Text>Receipt</Text></Button>
-        </View>} />}
+        </View>} />
+      </TabsContent>
+      <TabsContent value="json" className="flex-1">
+        <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
+          <Text className="text-lg font-bold text-foreground">{`Order ${orderReference(order)}`}</Text>
+          <View className="rounded-md border border-border p-2">
+            <Text testID="order-detail-json" selectable className="font-mono text-xs text-foreground">{recordJson(order)}</Text>
+          </View>
+        </ScrollView>
+      </TabsContent></>}
+      </Tabs>
     </DialogContent> : null}
   </Dialog>
     {overlays}
