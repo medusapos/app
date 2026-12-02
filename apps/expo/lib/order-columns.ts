@@ -1,0 +1,42 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { SessionStorage } from './session';
+
+export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'billing' | 'date' | 'cashier' | 'payment';
+export const ORDER_COLUMNS: { id: OrderColumn; label: string; parent?: OrderColumn }[] = [
+  { id: 'status', label: 'Status' }, { id: 'number', label: 'Order Number' }, { id: 'customer', label: 'Customer' },
+  { id: 'customerBilling', label: 'Billing Address', parent: 'customer' }, { id: 'billing', label: 'Billing Address' },
+  { id: 'date', label: 'Date Created' }, { id: 'cashier', label: 'Cashier' }, { id: 'payment', label: 'Payment Method' },
+];
+export type OrderColumnSettings = Record<OrderColumn, boolean>;
+// v2 shows the Billing Address column by default, but not the address under Customer.
+export const DEFAULT_ORDER_COLUMNS: OrderColumnSettings = {
+  status: true, number: true, customer: true, customerBilling: false, billing: true, date: true, cashier: true, payment: true,
+};
+const PREFIX = 'medusapos.order-columns.';
+
+export function loadOrderColumns(storage: SessionStorage | null, baseUrl: string): OrderColumnSettings {
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return DEFAULT_ORDER_COLUMNS;
+    const valid = Object.entries(value).every(([id, on]) => ORDER_COLUMNS.some((column) => column.id === id) && typeof on === 'boolean');
+    return valid ? { ...DEFAULT_ORDER_COLUMNS, ...value } : DEFAULT_ORDER_COLUMNS;
+  } catch { return DEFAULT_ORDER_COLUMNS; }
+}
+
+export function saveOrderColumns(storage: SessionStorage | null, baseUrl: string, settings: OrderColumnSettings): void {
+  storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));
+}
+
+const listeners = new Set<() => void>();
+export function useOrderColumns(storage: SessionStorage | null, baseUrl: string) {
+  const [settings, setSettings] = useState(() => loadOrderColumns(storage, baseUrl));
+  useEffect(() => {
+    const reload = () => setSettings(loadOrderColumns(storage, baseUrl));
+    reload(); listeners.add(reload);
+    return () => { listeners.delete(reload); };
+  }, [storage, baseUrl]);
+  const save = useCallback((next: OrderColumnSettings) => {
+    saveOrderColumns(storage, baseUrl, next); listeners.forEach((listener) => listener());
+  }, [storage, baseUrl]);
+  return { settings, save, reset: useCallback(() => save(DEFAULT_ORDER_COLUMNS), [save]) };
+}

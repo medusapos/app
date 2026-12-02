@@ -692,3 +692,64 @@ describe('orders on a phone (row 10.5)', () => {
     expect(sheet.getByTestId('store-order-detail-billing').textContent).toBe('Billing addressNørregade 1, Copenhagen, DK');
   });
 });
+
+describe('Order Settings (row 10.1)', () => {
+  const open = () => fireEvent.click(screen.getByTestId('orders-settings-button'));
+  const column = (id: string) => screen.getByTestId(`orders-settings-column-${id}`);
+  const heads = () => within(screen.getByTestId('orders-table')).getAllByRole('columnheader').map((head) => head.textContent);
+  beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1)])); });
+
+  it('lists the switches in order without Total, and hides and saves Cashier', async () => {
+    await mount();
+    open();
+    const sheet = within(screen.getByTestId('orders-settings-sheet'));
+    expect(sheet.getByText('Order Settings')).toBeTruthy();
+    expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
+      ['status', 'number', 'customer', 'customerBilling', 'billing', 'date', 'cashier', 'payment'].map((id) => `orders-settings-column-${id}`));
+    expect(heads()).toContain('Cashier');
+    fireEvent.click(column('cashier'));
+    expect(heads()).not.toContain('Cashier');
+    expect(screen.queryByTestId('orders-row-order_1-cashier')).toBeNull();
+    expect(heads()).toEqual(expect.arrayContaining(['Status', 'Customer', 'Total']));
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ cashier: false });
+  });
+
+  it('shows the billing address under Customer only when enabled and disables its switch without Customer', async () => {
+    billingFetch.mockResolvedValue(billingAnswer([address('order_1', 'Shop St 1')]));
+    await mount();
+    open();
+    expect(column('customerBilling').getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByTestId('orders-row-order_1-customer-billing')).toBeNull();
+    fireEvent.click(column('customerBilling'));
+    const customer = within(screen.getByTestId('orders-row-order_1-customer'));
+    expect(customer.getByTestId('orders-row-order_1-customer-billing').textContent).toBe('Shop St 1, Copenhagen, DK');
+    fireEvent.click(column('customer'));
+    expect(column('customerBilling').hasAttribute('disabled') || column('customerBilling').getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(heads()).not.toContain('Customer');
+    expect(screen.queryByTestId('orders-row-order_1-customer')).toBeNull();
+    expect(cell('order_1', 'billing')).toBe('Shop St 1, Copenhagen, DK');
+  });
+
+  it('reloads a saved choice on remount and restores the defaults', async () => {
+    const view = await mount();
+    open();
+    fireEvent.click(column('customerBilling'));
+    fireEvent.click(column('cashier'));
+    fireEvent.click(screen.getByTestId('orders-settings-close'));
+    view.unmount();
+    await mount();
+    expect(heads()).not.toContain('Cashier');
+    open();
+    expect(column('customerBilling').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('orders-settings-restore'));
+    expect(column('customerBilling').getAttribute('aria-checked')).toBe('false');
+    expect(heads()).toContain('Cashier');
+    expect(cell('order_1', 'cashier')).toBe('—');
+  });
+
+  it('has no column settings button on a phone', async () => {
+    setWindowWidth(390, 844);
+    await mount();
+    expect(screen.queryByTestId('orders-settings-button')).toBeNull();
+  });
+});
