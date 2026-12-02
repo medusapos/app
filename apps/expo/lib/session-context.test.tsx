@@ -82,6 +82,11 @@ describe('SessionProvider', () => {
     expect(context.session).toEqual(stored);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+  it('does not record a sign-in when restoring a stored session', async () => {
+    await mount();
+    expect(context.session).toEqual(stored);
+    expect(storage.getItem('medusapos.cashier-signins.' + stored.baseUrl)).toBeNull();
+  });
   it.each([
     ['a named', { first_name: 'Ann', last_name: 'Archer' }, { [stored.email]: 'Ann Archer' }],
     ['an unnamed', {}, null],
@@ -92,6 +97,8 @@ describe('SessionProvider', () => {
     await act(async () => { await context.signIn(stored.baseUrl, stored.email, 'secret'); });
     expect(context.session?.email).toBe(stored.email);
     expect(storage.getItem('medusapos.cashiers.' + stored.baseUrl)).toBe(expected ? JSON.stringify(expected) : null);
+    expect(JSON.parse(storage.getItem('medusapos.cashier-signins.' + stored.baseUrl) ?? 'null'))
+      .toEqual([{ email: stored.email, at: new Date(now).toISOString() }]);
   });
   it('refreshes a near-expiry token on mount and saves the replacement', async () => {
     const near = { ...stored, token: token(now + 1000) };

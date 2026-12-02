@@ -1,9 +1,11 @@
 import type { SalesOption } from '@tallyui/components';
-import type { PosOrder } from '@tallyui/pos';
+import { inRange, type DayRange, type PosOrder } from '@tallyui/pos';
 import type { Session, SessionStorage } from './session';
 
 const PREFIX = 'medusapos.cashiers.'; // Emails and display names only, never a credential.
 const MAX_CASHIERS = 50; // Keep the 50 most recently remembered cashiers per store.
+const SIGN_INS = 'medusapos.cashier-signins.';
+const MAX_SIGN_INS = 200; // Keep the newest 200 sign-ins per store.
 
 export function loadCashierNames(storage: SessionStorage | null, baseUrl: string): Record<string, string> {
   try {
@@ -20,23 +22,41 @@ export function rememberCashierName(storage: SessionStorage | null, baseUrl: str
   try { storage?.setItem(PREFIX + baseUrl, JSON.stringify(next)); } catch { /* Orders falls back to the ref. */ }
 }
 
-/** An email's local part (the text before the first `@`); a ref with no `@` is its own label. */
-const localPart = (ref: string) => ref.split('@').find((part) => part) ?? ref;
+export function loadCashierSignIns(storage: SessionStorage | null, baseUrl: string): { email: string; at: string }[] {
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(SIGN_INS + baseUrl) ?? 'null');
+    return Array.isArray(value) ? value.filter((entry) => typeof entry?.email === 'string' && entry.email &&
+      typeof entry.at === 'string' && entry.at) : [];
+  } catch { return []; }
+}
 
-/**
- * The Reports cashier menu, built from the till's own sales (no server route): each distinct `cashierRef` the
- * screen holds, the signed-in user, and the selected cashier so a choice survives a date-range change. Values are
- * the `cashierRef` exactly, as `lib/reports.ts` filters on it; labels never show the email's `@` part.
- */
-export function reportCashierOptions(
-  sales: readonly Pick<PosOrder, 'cashierRef'>[],
-  session: Pick<Session, 'email' | 'name'>,
-  selectedId: string | null,
-): SalesOption[] {
-  const options = new Map<string, SalesOption>();
-  options.set(session.email, { value: session.email, label: localPart(session.name || session.email) });
-  const refs = sales.map((sale) => sale.cashierRef);
-  if (selectedId) refs.push(selectedId);
-  for (const ref of refs) if (ref && !options.has(ref)) options.set(ref, { value: ref, label: localPart(ref) });
-  return [...options.values()].sort((a, b) => a.label.localeCompare(b.label));
+export function rememberCashierSignIn(storage: SessionStorage | null, baseUrl: string, email: string, at: Date = new Date()): void {
+  if (!email) return;
+  const next = [...loadCashierSignIns(storage, baseUrl), { email, at: at.toISOString() }].slice(-MAX_SIGN_INS);
+  try { storage?.setItem(SIGN_INS + baseUrl, JSON.stringify(next)); } catch { return; }
+}
+
+/** An email's local part (the text before the first `@`); a ref with no `@` is its own label. */
+const localPart = (ref: string) => ref.split('@').find((part) => part) ?? '';
+
+export function reportCashierOptions(input: {
+  sales: readonly Pick<PosOrder, 'cashierRef' | 'createdAt'>[];
+  signIns: readonly { email: string; at: string }[];
+  range: DayRange;
+  today: string;
+  session: Pick<Session, 'email' | 'name'>;
+  selectedId: string | null;
+  names: Record<string, string>;
+}): SalesOption[] {
+  const { sales, signIns, range, today, session, selectedId, names } = input;
+  const refs = new Set<string>();
+  for (const sale of sales) if (sale.cashierRef && inRange(sale.createdAt, range, 'device')) refs.add(sale.cashierRef);
+  for (const { email, at } of signIns) if (inRange(at, range, 'device')) refs.add(email);
+  if (range.from <= today && today <= range.to) refs.add(session.email);
+  if (selectedId !== null) refs.add(selectedId);
+  return [...refs].map((value) => {
+    const name = names[value];
+    const raw = value === session.email && session.name ? session.name : typeof name === 'string' && name.trim() ? name : value;
+    return { value, label: localPart(raw) };
+  }).sort((a, b) => a.label.localeCompare(b.label));
 }
