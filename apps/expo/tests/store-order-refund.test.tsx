@@ -143,6 +143,27 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(within(sheet.getByRole('tabpanel')).getByText(`Order #${sale.reference}`)).toBeTruthy();
   });
 
+  it('opens the next store order on View after JSON was left open', async () => {
+    const nextSale: StoreOrder = { ...sale, id: 'order_2', reference: '1002', clientOrderId: 'till-b-sale-2',
+      lines: [{ ...sale.lines[0], name: 'Green scarf' }] };
+    const orders = [sale, nextSale];
+    listOrders.mockResolvedValue({ orders: orders.map(listed), hasMore: false });
+    getOrders.mockImplementation(async (_context, ids) => orders.filter((order) => ids.includes(order.id)));
+    render(<><OrdersScreen /><PortalHost /></>);
+
+    fireEvent.click(await screen.findByRole('button', { name: `Open order #${sale.reference}` }));
+    const firstSheet = within(await screen.findByTestId('store-order-detail-sheet'));
+    fireEvent.click(firstSheet.getByTestId('store-order-tab-json'));
+    expect(firstSheet.getByTestId('store-order-json')).toBeTruthy();
+    fireEvent.click(firstSheet.getByTestId('store-order-dismiss'));
+    await waitFor(() => expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull());
+
+    fireEvent.click(await screen.findByRole('button', { name: `Open order #${nextSale.reference}` }));
+    const nextSheet = within(await screen.findByTestId('store-order-detail-sheet'));
+    expect(nextSheet.queryByTestId('store-order-json')).toBeNull();
+    expect(nextSheet.getByText('Green scarf x1')).toBeTruthy();
+  });
+
   it('another till\'s cash sale is refunded through the same form', async () => {
     await openStoreSheet(sale);
     const form = await openModal();
