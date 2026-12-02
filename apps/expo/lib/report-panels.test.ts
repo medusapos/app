@@ -30,9 +30,28 @@ const panel = (card: Parameters<typeof reportPanel>[0], f: SalesFigures, orders:
 
 describe('reportPanel', () => {
   it('isPanelCard refuses the cards with no panel', () => {
+    expect(UNADOPTED_CARDS).toEqual(['where-sold', 'brands']);
     for (const card of UNADOPTED_CARDS) expect(isPanelCard(card)).toBe(false);
-    for (const card of ['orders', 'payments', 'products', 'categories', 'taxes', 'refunds'] as const)
+    for (const card of ['orders', 'payments', 'products', 'categories', 'taxes', 'refunds', 'cashiers'] as const)
       expect(isPanelCard(card)).toBe(true);
+  });
+
+  it('lists cashiers in figures order with names, rounded averages and gross amounts', () => {
+    const result = reportPanel('cashiers', { figures: figures({ cashiers: [
+      { key: 'ann@x.test', amountMinor: 1001, orders: 2, share: 1001 / 1801 },
+      { key: '', amountMinor: 500, orders: 1, share: 500 / 1801 },
+      { key: 'bob@x.test', amountMinor: 300, orders: 1, share: 300 / 1801 },
+    ] }), cashierName: (id) => id === 'ann@x.test' ? 'Ann' : undefined, orders: [], ctx, today });
+    expect(result.title).toBe('Sales by cashier');
+    expect(result.columns.map((column) => column.label)).toEqual(['Cashier', 'Orders', 'Avg order', 'Amount']);
+    expect(result.columns.map((column) => column.align)).toEqual(['left', 'right', 'right', 'right']);
+    expect(result.rows).toEqual([['Ann', '2', '€5.01', '€10.01'], ['Unknown', '1', '€5.00', '€5.00'], ['Unknown', '1', '€3.00', '€3.00']]);
+    expect(result.filename).toBe(`cashiers-${today}-${today}.csv`);
+  });
+
+  it('shows a dash for the average when a cashier has no orders', () => {
+    const result = panel('cashiers', figures({ cashiers: [{ key: '', amountMinor: 0, orders: 0, share: 0 }] }));
+    expect(result.rows).toEqual([['Unknown', '0', '—', '€0.00']]);
   });
 
   it('lists Top products without cost columns when no line has a cost', () => {

@@ -3,10 +3,11 @@ import { Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, 
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
 import { useTillDisplays, useTillPairing } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
+import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
 import { ClearLocalDataSection } from '../components/clear-local-data';
 import { HealthSection } from '../components/health-section';
@@ -77,7 +78,7 @@ export default function SettingsScreen() {
     { id: 'tax', label: 'Tax', element: <TaxSection session={session} /> },
     { id: 'printing', label: 'Printing', element: <PrintingSection session={session} /> },
     { id: 'card-readers', label: 'Card readers', element: <CardReadersSection session={session} /> },
-    ...(available ? [{ id: 'customer-display', label: 'Customer display', detail: paired ? 'Paired' : 'Not paired', element: <CustomerDisplaySection /> }] : []),
+    ...(available ? [{ id: 'customer-display', label: 'Customer display', detail: paired ? 'Paired' : 'Not paired', element: <CustomerDisplaySection session={session} /> }] : []),
     { id: 'scanner', label: 'Barcode Scanning', element: <ScannerSection session={session} /> },
     { id: 'theme', label: 'Theme', element: <ThemeSection /> },
     { id: 'register', label: 'Register', element: <RegisterSection session={session} /> },
@@ -347,7 +348,7 @@ function PrintingSection({ session }: { session: Session }) {
   <ReceiptTemplatesGroup session={session} />
   </>;
 }
-function CustomerDisplaySection() {
+function CustomerDisplaySection({ session }: { session: Session }) {
   const { pairing, service, startPairing } = useCustomerDisplay();
   const pairingView = useTillPairing(pairing);
   const [expired, setExpired] = useState(false);
@@ -361,10 +362,33 @@ function CustomerDisplaySection() {
     const { phase } = pairing;
     if (phase.phase === 'minting' || phase.phase === 'code' || (phase.phase === 'idle' && phase.error === 'expired')) pairing.cancel();
   }, [pairing]);
-  return <CustomerDisplaySettings pairing={pairing === null && expired ? { phase: { phase: 'idle', error: 'expired' }, forgetError: null } : pairingView}
-    displays={useTillDisplays(service)} onStartPairing={startPairing}
-    onConfirm={(id) => pairing?.confirm(id)} onDecline={(id) => pairing?.decline(id)}
-    onCancelPairing={() => pairing?.cancel()} onForget={(id) => pairing?.forget(id)} />;
+  return <View className="gap-6">
+    <CustomerDisplaySettings pairing={pairing === null && expired ? { phase: { phase: 'idle', error: 'expired' }, forgetError: null } : pairingView}
+      displays={useTillDisplays(service)} onStartPairing={startPairing}
+      onConfirm={(id) => pairing?.confirm(id)} onDecline={(id) => pairing?.decline(id)}
+      onCancelPairing={() => pairing?.cancel()} onForget={(id) => pairing?.forget(id)} />
+    <SettingsGroup title="Display page">
+      <SettingsRow label="Display page URL" className="[&>:last-child]:min-w-0 [&>:last-child]:flex-1" action={<DisplayPageAddress url={displayPageUrl(window.location.origin, session.baseUrl)} />} />
+    </SettingsGroup>
+  </View>;
+}
+
+function DisplayPageAddress({ url }: { url: string }) {
+  const [copyStatus, setCopyStatus] = useState('');
+  async function copyUrl() {
+    try { await navigator.clipboard.writeText(url); setCopyStatus('Copied.'); }
+    catch { setCopyStatus('Could not copy. Select the address and copy it.'); }
+  }
+  return <View className="min-w-0 shrink self-stretch gap-2">
+    <Text selectable className="min-w-0 shrink break-all font-mono text-sm text-foreground" testID="display-page-url">{url}</Text>
+    <View className="flex-row flex-wrap gap-2">
+      <Button variant="outline" className="min-h-11" testID="display-page-url-copy" onPress={copyUrl}><TallyText>Copy URL</TallyText></Button>
+      <Button variant="outline" className="min-h-11" testID="display-page-url-open" onPress={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+        <TallyText>Open in browser</TallyText>
+      </Button>
+    </View>
+    {copyStatus ? <Text testID="display-page-url-copy-status" accessibilityLiveRegion="polite">{copyStatus}</Text> : null}
+  </View>;
 }
 
 function CardReadersSection({ session }: { session: Session }) {
