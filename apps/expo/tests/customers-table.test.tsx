@@ -20,10 +20,10 @@ const sortHeader = (field: string) => screen.getByTestId(`customers-sort-${field
 const ariaSort = (field: string) => sortHeader(field).closest('[aria-sort]')?.getAttribute('aria-sort');
 
 describe('CustomersTable', () => {
-  it("shows v2's header row: First name, Last name, Email", () => {
+  it("shows v2's header row: First name, Last name, Email, Billing address", () => {
     render(<CustomersTable customers={[ada]} />);
     const text = screen.getByTestId('customers-table').textContent ?? '';
-    const positions = ['First name', 'Last name', 'Email'].map((label) => text.indexOf(label));
+    const positions = ['First name', 'Last name', 'Email', 'Billing address'].map((label) => text.indexOf(label));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
@@ -49,6 +49,19 @@ describe('CustomersTable', () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
   });
 
+  it('shows billing address lines separately and removes both header and cell when hidden', () => {
+    const customers = [{ ...ada, billing: { firstName: 'Robert', lastName: 'Abarca', company: 'Cobalt Works',
+      address1: 'Calle Cervantes 40', address2: 'Unit 16', city: 'Barcelona', state: 'B', postcode: '50818', country: 'ES' } }];
+    const { rerender } = render(<CustomersTable customers={customers} />);
+    expect(screen.getByText('Billing address')).toBeTruthy();
+    const cell = screen.getByTestId('customer-cell-ada-billing');
+    expect(Array.from(cell.children, (child) => child.textContent))
+      .toEqual(['Robert Abarca', 'Cobalt Works', 'Calle Cervantes 40', 'Unit 16', '50818 Barcelona B', 'ES']);
+    rerender(<CustomersTable customers={customers} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, billing: false }} />);
+    expect(screen.queryByText('Billing address')).toBeNull();
+    expect(screen.queryByTestId('customer-cell-ada-billing')).toBeNull();
+  });
+
   it('without onOpen, rows have no chevron and are not buttons', () => {
     render(<CustomersTable customers={[ada]} />);
     expect(screen.queryByText('›')).toBeNull();
@@ -58,7 +71,7 @@ describe('CustomersTable', () => {
 
   it('leaves blank cells for a customer with only a name', () => {
     render(<CustomersTable customers={[grace]} />);
-    for (const cell of ['first', 'last', 'email']) {
+    for (const cell of ['first', 'last', 'email', 'billing']) {
       expect(screen.getByTestId(`customer-cell-grace-${cell}`).textContent).toBe('');
     }
   });

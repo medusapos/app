@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SessionStorage } from './session';
 
-export type CustomerColumn = 'avatar' | 'firstName' | 'lastName' | 'email' | 'createdAt';
+export type CustomerColumn = 'avatar' | 'firstName' | 'lastName' | 'email' | 'billing' | 'createdAt';
 export const CUSTOMER_COLUMNS: { id: CustomerColumn; label: string }[] = [
   { id: 'avatar', label: 'Avatar' }, { id: 'firstName', label: 'First name' },
   { id: 'lastName', label: 'Last name' }, { id: 'email', label: 'Email' },
-  { id: 'createdAt', label: 'Date created' },
+  { id: 'billing', label: 'Billing address' }, { id: 'createdAt', label: 'Date created' },
 ];
 export type CustomerColumnSettings = Record<CustomerColumn, boolean>;
-// Date created starts hidden; the other columns start shown.
-export const DEFAULT_CUSTOMER_COLUMNS: CustomerColumnSettings = { avatar: true, firstName: true, lastName: true, email: true, createdAt: false };
+// Billing address starts shown with the identity columns; Date created starts hidden.
+export const DEFAULT_CUSTOMER_COLUMNS: CustomerColumnSettings = { avatar: true, firstName: true, lastName: true, email: true, billing: true, createdAt: false };
 const PREFIX = 'medusapos.customer-columns.';
 
 const anyShown = (settings: CustomerColumnSettings) => CUSTOMER_COLUMNS.some(({ id }) => settings[id]);
