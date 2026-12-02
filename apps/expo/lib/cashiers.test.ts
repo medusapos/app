@@ -84,13 +84,23 @@ describe('device cashier names and sign-ins', () => {
 
   it('drops a sign-in with an unparseable date but keeps the next valid sign-in', () => {
     const ben = { email: 'ben@x', at: new Date(1).toISOString() };
-    storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'ana@x', at: 'yesterday' }, ben]));
+    storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([
+      { email: 'ana@x', at: 'yesterday' }, { email: 'ana@x', at: '2026-12-02T12:00:00+10:00' },
+      { email: 'ana@x', at: 'Wed, 02 Dec 2026 12:00:00 GMT' }, { email: 'ana@x', at: '2026-12-02' }, ben,
+    ]));
     expect(loadCashierSignIns(storage, baseUrl)).toEqual([ben]);
   });
 
   it('lists today’s signed-in cashier in Reports despite a stored sign-in with a bad date', () => {
     const ben = { email: 'ben@x', at: new Date(`${today}T12:00:00`).toISOString() };
     storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'ana@x', at: 'yesterday' }, ben]));
+    expect(reportCashierOptions({ ...input, signIns: loadCashierSignIns(storage, baseUrl) }))
+      .toContainEqual({ value: 'ben@x', label: 'ben' });
+  });
+
+  it('lists the cashiers in Reports despite a stored sign-in with a time-zone offset', () => {
+    const ben = { email: 'ben@x', at: new Date(`${today}T12:00:00`).toISOString() };
+    storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'ana@x', at: '2026-12-02T12:00:00+10:00' }, ben]));
     expect(reportCashierOptions({ ...input, signIns: loadCashierSignIns(storage, baseUrl) }))
       .toContainEqual({ value: 'ben@x', label: 'ben' });
   });

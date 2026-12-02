@@ -22,11 +22,18 @@ export function rememberCashierName(storage: SessionStorage | null, baseUrl: str
   try { storage?.setItem(PREFIX + baseUrl, JSON.stringify(next)); } catch { /* Orders falls back to the ref. */ }
 }
 
+// rememberCashierSignIn writes only toISOString(), and TallyUI's inRange throws on anything it cannot parse as UTC.
+function isIsoInstant(at: unknown): at is string {
+  if (typeof at !== 'string') return false;
+  const date = new Date(at);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === at;
+}
+
 export function loadCashierSignIns(storage: SessionStorage | null, baseUrl: string): { email: string; at: string }[] {
   try {
     const value: unknown = JSON.parse(storage?.getItem(SIGN_INS + baseUrl) ?? 'null');
     return Array.isArray(value) ? value.filter((entry) => typeof entry?.email === 'string' && entry.email &&
-      typeof entry.at === 'string' && !Number.isNaN(Date.parse(entry.at))) : [];
+      isIsoInstant(entry.at)) : [];
   } catch { return []; }
 }
 
