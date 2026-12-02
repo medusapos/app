@@ -1,6 +1,6 @@
 import type { SalesFilters } from '@tallyui/components';
-import type { ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { clampClosureScope, closureVariance, comparisonRange, inRange, minorToDecimal, reportOrderFromPosOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type PosOrder, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
+import { clampClosureScope, closureVariance, comparisonRange, inRange, minorToDecimal, productCategories, reportOrderFromPosOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
 
@@ -58,7 +58,16 @@ export function storeRefundsReadable(capabilities: ServerCapabilities | undefine
   return (capabilities?.orderRefund ?? 0) >= 1 && (capabilities?.pluginContract ?? 0) >= REFUND_PLUGIN_CONTRACT;
 }
 
-export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds): {
+export function catalogueLineJoin(products: readonly unknown[], traits: ProductTraits): LineJoin {
+  const categories = new Map<string, { category: ReportCategory }>();
+  for (const doc of products) {
+    const first = productCategories(doc, traits)[0];
+    if (first) categories.set(traits.getId(doc), { category: { id: first.id, name: first.name } });
+  }
+  return ({ productId }) => productId ? categories.get(productId) : undefined;
+}
+
+export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin): {
   figures: SalesFigures; notSentCount: number; leftOutCount: number; periodOrders: PosOrder[];
 } {
   const counted = orders.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
@@ -66,7 +75,7 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     && (filters.cashierId === null || order.cashierRef === filters.cashierId)
     && (filters.status === 'all' || order.syncStatus === filters.status));
   const compare = comparisonRange(filters.range, filters.compare, filters.preset === 'custom' ? undefined : filters.preset);
-  const reportOrders = counted.map((order) => reportOrderFromPosOrder(order)).map((order) => ({
+  const reportOrders = counted.map((order) => reportOrderFromPosOrder(order, join)).map((order) => ({
     ...order, payments: order.payments.map((payment) => ({ ...payment, label: payment.label || paymentMethodLabel(payment.method) })),
   }));
   // connector-medusa drops each refund's own date, so a store refund is dated at its sale's instant and counts on the

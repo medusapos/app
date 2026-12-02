@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
@@ -10,10 +10,12 @@ import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder, type Re
 import ReportsScreen from '../app/reports';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { closureContext } from '../components/register-close';
+import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { dayBefore } from '../lib/closure-history';
 import { PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
+import { createPosConnector } from '../lib/pos-connector';
 import { useRegister } from '../lib/register-context';
 import { downloadCsv, localDay } from '../lib/reports';
 import { varianceLabel } from '../lib/reports';
@@ -44,6 +46,7 @@ vi.mock('@tallyui/components', async (importOriginal) => {
   return { ...actual, Text: (props: Parameters<typeof actual.Text>[0]) =>
     <actual.Text {...props} {...{ dataSet: { class: props.className } }} /> };
 });
+vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: () => <span data-testid="reports-catalogue-gate" /> }));
 // The store's orders read for the Refunds card: the real connector with its listOrders replaced.
 const listOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrderPage>>());
 vi.mock('../lib/pos-connector', async (importOriginal) => {
@@ -79,7 +82,7 @@ beforeEach(async () => {
     registers: [{ id: 'register-1', name: 'Register 1' }],
     register: { session: null, expected: {}, salesCount: 0 }, registerName: 'Register 1' } as ReturnType<typeof useRegister>);
 });
-afterEach(async () => { cleanup(); await closeOrderStores(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); withdrawCatalogue('sale'); await closeOrderStores(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 function mount(signedIn = true) {
   if (signedIn) saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -264,6 +267,19 @@ describe('register strip', () => {
 });
 
 describe('ReportsScreen', () => {
+  it('reads its own catalogue until Sale publishes, then shows the sale line\'s category', async () => {
+    await store.orders.insert(order(300, 'cash'));
+    mount();
+    expect(await screen.findByTestId('reports-catalogue-gate')).toBeTruthy();
+    const card = await screen.findByTestId('card-categories');
+    await waitFor(() => expect(card.textContent).toContain('Uncategorised'));
+    act(() => publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
+      products: [{ id: 'shirt', categories: [{ id: 'drinks', name: 'Drinks' }] }] }));
+    expect(screen.queryByTestId('reports-catalogue-gate')).toBeNull();
+    expect(card.textContent).toContain('Drinks');
+    expect(card.textContent).not.toContain('Uncategorised');
+  });
+
   it('shows today\'s sales room and what is left out', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external', { syncStatus: 'pending' }));

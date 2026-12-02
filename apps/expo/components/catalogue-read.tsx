@@ -1,0 +1,20 @@
+import { useEffect, useMemo } from 'react';
+import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
+import { useReplicatedProducts } from '../lib/use-replicated-products';
+import type { TillCatalogueLeafProps } from './till-catalogue-gate';
+
+// The area's own catalogue read, while no Sale holds one: the Sale's replication over the same cache, read-only.
+// It publishes what it reads and renders nothing.
+export function CatalogueRead({ session, connector, syncContext, onUnauthorized, pricing, owner, retry }: TillCatalogueLeafProps & { owner: 'products' | 'reports'; retry: () => void }) {
+  const { products, state, error, stockOverlay, syncNow, clearAndRefresh } = useReplicatedProducts(connector, syncContext, onUnauthorized);
+  const catalogue = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, connector, stockOverlay]);
+  const status = catalogueStatus(products.length, state);
+  const syncing = state === 'syncing' || state === 'connecting';
+  useEffect(() => {
+    publishCatalogue({ owner, baseUrl: session.baseUrl, products: catalogue, traits: connector.traits.product,
+      currency: pricing.currency, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing,
+      syncContext, productEdit: connector.productEdit });
+  }, [owner, session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing, syncContext, connector.productEdit]);
+  useEffect(() => () => withdrawCatalogue(owner), [owner]);
+  return null;
+}

@@ -6,7 +6,7 @@ import type { SyncState } from './use-replicated-products';
 // The catalogue the Products area shows: the Sale's, or, while no Sale holds one for the store, the area's own read
 // (one database per store and pricing context, so never both at once).
 export type CatalogueSnapshot = {
-  owner: 'sale' | 'products'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
+  owner: 'sale' | 'products' | 'reports'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
   // The owner's sync arrow: a sync, a Clear and Refresh, and whether a pull is running.
   sync?: () => void; clearAndRefresh?: () => void; syncing?: boolean;
@@ -22,9 +22,10 @@ function set(snapshot: CatalogueSnapshot | null): void {
   for (const listener of listeners) listener();
 }
 
-/** Replaces the current snapshot, except that the Sale's catalogue for the same store always wins over the area's own. */
+/** For the same store, Sale takes precedence over Products, and Products over Reports. */
 export function publishCatalogue(snapshot: CatalogueSnapshot): void {
-  if (snapshot.owner === 'products' && current?.owner === 'sale' && current.baseUrl === snapshot.baseUrl) return;
+  if (current?.baseUrl === snapshot.baseUrl && current.owner !== snapshot.owner
+    && (current.owner === 'sale' || snapshot.owner === 'reports')) return;
   set(snapshot);
 }
 

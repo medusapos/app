@@ -33,6 +33,24 @@ async function refundsShown(page: Page): Promise<{ count: number; amountMinor: n
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
+  test('the Categories card shows a sold product\'s category before and after reload', async ({ page }) => {
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-1');
+    try {
+      await signIn(page);
+      await sellBySku(page, ['E2E-1'], 'exact');
+      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await openArea(page, 'Reports');
+      const card = page.getByTestId('card-categories');
+      await expect(card).toContainText('Drinks');
+      await page.reload();
+      await expect(card).toContainText('Drinks', { timeout: 15_000 });
+    } finally {
+      const now = await inventoryLevel(token, 'E2E-1');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+  });
+
   test('Print summary sits on the filter row and prints the sales summary', async ({ page }) => {
     await signIn(page);
     await openArea(page, 'Reports');
