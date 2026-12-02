@@ -2,9 +2,17 @@ import { orderReference, type SalesCardId } from '@tallyui/components';
 import { csvFromCells, formatClosureDate, minorToDecimal, type ClosureContext, type GroupRow, type PosOrder, type SalesFigures } from '@tallyui/pos';
 import { closureDayLabel, localDay, paymentMethodLabel } from './reports';
 
+// MedusaPOS does not show these TallyUI 6.7.0 cards yet; their panels come with their adoption.
+export const UNADOPTED_CARDS = ['where-sold', 'brands', 'cashiers'] as const satisfies readonly SalesCardId[];
+export type PanelCardId = Exclude<SalesCardId, (typeof UNADOPTED_CARDS)[number]>;
+
+export function isPanelCard(card: SalesCardId): card is PanelCardId {
+  return !UNADOPTED_CARDS.some((id) => id === card);
+}
+
 export type ReportColumn = { label: string; align: 'left' | 'right' };
 export type ReportPanel = {
-  card: SalesCardId;
+  card: PanelCardId;
   title: string;
   columns: ReportColumn[];
   rows: string[][];
@@ -29,7 +37,7 @@ export const REFUNDS_PANEL_READING = 'Refunds are still being read from the stor
 const left = (label: string): ReportColumn => ({ label, align: 'left' });
 const right = (label: string): ReportColumn => ({ label, align: 'right' });
 
-export function reportPanel(card: SalesCardId, input: {
+export function reportPanel(card: PanelCardId, input: {
   figures: SalesFigures; orders: readonly PosOrder[];
   category?: { id: string; name: string };
   leftOut?: ReadonlySet<string>;

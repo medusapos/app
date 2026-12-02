@@ -268,6 +268,7 @@ function figures(overrides: Partial<SalesFigures> = {}): SalesFigures {
     taxes: [{ key: 'vat-20', ratePpm: 200000, label: 'VAT 20%', taxMinor: 3900, netMinor: 19500 }],
     refunds: { count: 2, amountMinor: 2500, orders: 2 },
     series: [],
+    whereSold: { channel: [] }, cashiers: [], brands: [],
     ...overrides,
   };
 }
