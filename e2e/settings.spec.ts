@@ -257,24 +257,29 @@ test("Theme: Light draws the selected rail entry in v2's navy, and Dark keeps Ta
   await expect.poll(token).toBe('#818cf8');
 });
 
-test('Scale: Regular is the default, Auto persists after reload, and Regular restores the default size', async ({ page }) => {
-  await signIn(page, 'Europe', false);
-  await openSettings(page, 'Theme');
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('14px');
-  await expect(page.getByTestId('scale-choice-regular')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('scale-choice-auto').click();
-  await expect(page.getByTestId('scale-choice-auto')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('13px');
-  expect(await page.evaluate(() => localStorage.getItem('medusapos.scale'))).toBe('auto');
+test.describe('fresh till', () => {
+  test.use({ freshScale: true });
 
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('13px');
-  await expect(page.getByTestId('scale-choice-auto')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('scale-choice-regular').click();
-  await expect(page.getByTestId('scale-choice-regular')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('14px');
-  expect(await page.evaluate(() => localStorage.getItem('medusapos.scale'))).toBe('regular');
+  test('Scale: a fresh till is on Auto, Regular persists after reload, and Auto restores the default size', async ({ page }) => {
+    await signIn(page, 'Europe', false);
+    await openSettings(page, 'Theme');
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('13px');
+    await expect(page.getByTestId('scale-choice-auto')).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('medusapos.scale'))).toBeNull();
+    await page.getByTestId('scale-choice-regular').click();
+    await expect(page.getByTestId('scale-choice-regular')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('14px');
+    expect(await page.evaluate(() => localStorage.getItem('medusapos.scale'))).toBe('regular');
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Theme', exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('14px');
+    await expect(page.getByTestId('scale-choice-regular')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('scale-choice-auto').click();
+    await expect(page.getByTestId('scale-choice-auto')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text-base').trim())).toBe('13px');
+    expect(await page.evaluate(() => localStorage.getItem('medusapos.scale'))).toBe('auto');
+  });
 });
 
 test('at Spacious and 1024 px General keeps only Open and the value keeps its room', async ({ page }) => {

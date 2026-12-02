@@ -51,7 +51,7 @@ async function mount() {
 }
 
 describe('SettingsScreen Scale choice', () => {
-  it('shows four choices inside Theme, with Regular pressed by default at phone width', async () => {
+  it('shows four choices inside Theme, with Auto pressed by default at phone width', async () => {
     await mount();
     const block = screen.getByTestId('settings-scale');
     expect(screen.getByTestId('settings-theme').contains(block)).toBe(true);
@@ -60,11 +60,11 @@ describe('SettingsScreen Scale choice', () => {
     const group = within(block).getByRole('group', { name: 'Scale' });
     expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['Auto', 'Compact', 'Regular', 'Spacious']);
     for (const label of ['Auto', 'Compact', 'Regular', 'Spacious']) {
-      expect(within(group).getByRole('button', { name: label }).getAttribute('aria-pressed')).toBe(String(label === 'Regular'));
+      expect(within(group).getByRole('button', { name: label }).getAttribute('aria-pressed')).toBe(String(label === 'Auto'));
     }
-    expect(document.documentElement.style.getPropertyValue('--text-base')).toBe('14px');
-    expect(document.documentElement.style.getPropertyValue('--spacing')).toBe('4px');
-    expect(within(block).getByTestId('settings-scale-current').textContent).toBe('Current scale: Regular');
+    expect(document.documentElement.style.getPropertyValue('--text-base')).toBe('13px');
+    expect(document.documentElement.style.getPropertyValue('--spacing')).toBe('3.5px');
+    expect(within(block).getByTestId('settings-scale-current').textContent).toBe('Current scale: Auto');
     fireEvent.click(within(group).getByRole('button', { name: 'Compact' }));
     expect(within(block).getByTestId('settings-scale-current').textContent).toBe('Current scale: Compact');
   });
@@ -102,16 +102,16 @@ describe('SettingsScreen Scale choice', () => {
     expect(screen.getByTestId('settings-scale-current').textContent).toBe('Current scale: Spacious');
   });
 
-  it('pressing the pressed Regular writes nothing and notifies nobody', async () => {
+  it('pressing the pressed Auto writes nothing and notifies nobody', async () => {
     const listener = vi.fn(), unsubscribe = subscribeScaleChoice(listener);
     try {
       await mount();
       vi.mocked(localStorage.setItem).mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Regular' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
       expect(localStorage.setItem).not.toHaveBeenCalled();
       expect(localStorage.getItem('medusapos.scale')).toBeNull();
       expect(listener).not.toHaveBeenCalled();
-      expect(screen.getByTestId('scale-choice-regular').getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByTestId('scale-choice-auto').getAttribute('aria-pressed')).toBe('true');
     } finally { unsubscribe(); }
   });
 
