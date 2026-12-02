@@ -29,7 +29,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   billing = NO_BILLING, days }: {
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; days?: boolean;
-  paymentKinds?: ReadonlyMap<string, PaymentMethodKind>;
+  paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];

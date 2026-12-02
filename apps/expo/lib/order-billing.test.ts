@@ -60,7 +60,7 @@ describe('loadOrderRowDetails', () => {
       + 'billing_address.postal_code,billing_address.country_code,metadata,payment_collections.payments.id,'
       + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
-    expect([...kinds]).toEqual([['order_1', 'cash']]);
+    expect([...kinds]).toEqual([['order_1', 'cash'], ['order 2&x', null]]);
   });
 
   it('maps each answered order to its formatted address, an order without one to null, and leaves out the rest', async () => {

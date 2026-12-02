@@ -119,6 +119,9 @@ describe('storeOrderTableCells', () => {
   it('SPL-9: keeps an existing payment kind ahead of the separately read kind', () => {
     expect(storeOrderTableCells({ ...tillOrder, payments: [{ ...payment, kind: 'external' }] }, 'cash').payment).toBe('Card terminal');
   });
+  it('SPL-10: uses the store payment label when the till read finds no kind', () => {
+    expect(storeOrderTableCells(tillOrder, null).payment).toBe('Manual payment');
+  });
 
   it('lists distinct labels in first-seen order, or a dash for no payments', () => {
     const order = storeOrder('order_1');

@@ -57,7 +57,7 @@ export function storeOrderDetailFigures(order: StoreOrder): {
 
 export type StoreOrdersFailure = 'network' | 'other';
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
-const NO_KINDS: ReadonlyMap<string, PaymentMethodKind> = new Map();
+const NO_KINDS: ReadonlyMap<string, PaymentMethodKind | null> = new Map();
 
 // The store's orders, page by page, for the search and filters on screen. A newer request drops an older answer,
 // and a change of search, filters or applied count starts again at page 1.

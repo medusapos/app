@@ -26,7 +26,7 @@ export function storeOrderTillKind(order: unknown): PaymentMethodKind | undefine
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
 export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const billing = new Map<string, string | null>();
-  const kinds = new Map<string, PaymentMethodKind>();
+  const kinds = new Map<string, PaymentMethodKind | null>();
   if (ids.length === 0) return { billing, kinds };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), 'metadata',
@@ -45,7 +45,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
     const kind = storeOrderTillKind(order);
-    if (kind) kinds.set(order.id, kind);
+    kinds.set(order.id, kind ?? null);
     billing.set(order.id, stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored as Record<string, unknown>)) : null);
   }
   return { billing, kinds };
