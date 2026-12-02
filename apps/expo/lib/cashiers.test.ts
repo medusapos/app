@@ -81,6 +81,19 @@ describe('device cashier names and sign-ins', () => {
       { ...valid, email: 1 }, { ...valid, at: 1 }, valid]));
     expect(loadCashierSignIns(storage, baseUrl)).toEqual([valid]);
   });
+
+  it('drops a sign-in with an unparseable date but keeps the next valid sign-in', () => {
+    const ben = { email: 'ben@x', at: new Date(1).toISOString() };
+    storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'ana@x', at: 'yesterday' }, ben]));
+    expect(loadCashierSignIns(storage, baseUrl)).toEqual([ben]);
+  });
+
+  it('lists today’s signed-in cashier in Reports despite a stored sign-in with a bad date', () => {
+    const ben = { email: 'ben@x', at: new Date(`${today}T12:00:00`).toISOString() };
+    storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'ana@x', at: 'yesterday' }, ben]));
+    expect(reportCashierOptions({ ...input, signIns: loadCashierSignIns(storage, baseUrl) }))
+      .toContainEqual({ value: 'ben@x', label: 'ben' });
+  });
 });
 
 const today = '2026-12-02';

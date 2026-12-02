@@ -110,6 +110,7 @@ describe('SessionProvider', () => {
     });
     expect(context.session).toEqual(stored);
     expect(storage.getItem('medusapos.session')).toBe(JSON.stringify(stored));
+    expect(storage.getItem('medusapos.cashier-signins.' + stored.baseUrl)).toBeNull();
   });
   it('signs out and clears storage and cache on a refresh 401', async () => {
     fetchImpl.mockResolvedValue(new Response('{}', { status: 401 }));

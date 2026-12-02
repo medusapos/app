@@ -26,7 +26,7 @@ export function loadCashierSignIns(storage: SessionStorage | null, baseUrl: stri
   try {
     const value: unknown = JSON.parse(storage?.getItem(SIGN_INS + baseUrl) ?? 'null');
     return Array.isArray(value) ? value.filter((entry) => typeof entry?.email === 'string' && entry.email &&
-      typeof entry.at === 'string' && entry.at) : [];
+      typeof entry.at === 'string' && !Number.isNaN(Date.parse(entry.at))) : [];
   } catch { return []; }
 }
 
