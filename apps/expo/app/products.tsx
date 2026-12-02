@@ -307,7 +307,7 @@ export default function ProductsAreaScreen() {
     activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
-    <Text className="text-center text-muted-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
+    <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
     <Button variant="ghost" size="sm" testID="products-clear-filters" onPress={() => {
       setSearch('');
       setInStockOnly(false);
@@ -315,7 +315,7 @@ export default function ProductsAreaScreen() {
       setCollectionId(null);
       setTagId(null);
       saveProductsAreaTag(defaultStorage(), session.baseUrl, null);
-    }}><Text>Clear filters</Text></Button>
+    }}><Text className="text-muted-foreground">Clear filters</Text></Button>
   </View> : <Text className="text-center text-muted-foreground">{optionsEmptiedPlace ? PRODUCTS_NONE_WITH_OPTIONS : PRODUCTS_EMPTY}</Text>;
   // v2's option filters in place sit above the rows, including when no variant matches.
   const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
