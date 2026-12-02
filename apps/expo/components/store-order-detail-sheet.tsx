@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
-import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
 import { recordJson } from '../lib/record-json';
@@ -21,7 +21,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
   /** The till's tender kind from the table's row read. */
-  tillKind?: import('@tallyui/core').PaymentMethodKind | null;
+  tillKind?: PaymentMethodKind | null;
   onReopen?: (order: StoreOrder) => void;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
