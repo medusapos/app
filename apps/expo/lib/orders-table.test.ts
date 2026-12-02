@@ -102,6 +102,24 @@ describe('storePaymentLabel', () => {
 });
 
 describe('storeOrderTableCells', () => {
+  const payment = { method: 'pp_system_default', amountMinor: 100 };
+  const webOrder = { ...storeOrder('order_1'), payments: [payment] };
+  const tillOrder = { ...webOrder, clientOrderId: 'local_1' };
+
+  it('SPL-6: uses the tender read for a till sale', () => {
+    expect(storeOrderTableCells(tillOrder, 'cash').payment).toBe('Cash');
+    expect(storeOrderTableCells(tillOrder, 'external').payment).toBe('Card terminal');
+  });
+  it('SPL-7: leaves the payment blank while the till kind is unknown', () => {
+    expect(storeOrderTableCells(tillOrder).payment).toBe('');
+  });
+  it('SPL-8: ignores a till kind for a web order', () => {
+    expect(storeOrderTableCells(webOrder, 'cash').payment).toBe('Manual payment');
+  });
+  it('SPL-9: keeps an existing payment kind ahead of the separately read kind', () => {
+    expect(storeOrderTableCells({ ...tillOrder, payments: [{ ...payment, kind: 'external' }] }, 'cash').payment).toBe('Card terminal');
+  });
+
   it('lists distinct labels in first-seen order, or a dash for no payments', () => {
     const order = storeOrder('order_1');
     const payments = ['pp_stripe_stripe', 'pp_stripe_stripe', 'pp_system_default'].map((method) => ({ method, amountMinor: 100 }));

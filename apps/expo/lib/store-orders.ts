@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
-import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type SyncContext } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
-import { loadOrderBilling } from './order-billing';
+import { loadOrderRowDetails } from './order-billing';
 import { receiptDetailFigures } from './order-detail';
 import { ordersScreenFilterFields } from './order-filters';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
@@ -57,6 +57,7 @@ export function storeOrderDetailFigures(order: StoreOrder): {
 
 export type StoreOrdersFailure = 'network' | 'other';
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
+const NO_KINDS: ReadonlyMap<string, PaymentMethodKind> = new Map();
 
 // The store's orders, page by page, for the search and filters on screen. A newer request drops an older answer,
 // and a change of search, filters or applied count starts again at page 1.
@@ -87,8 +88,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useEffect(() => { unauthorized.current = onUnauthorized; }, [onUnauthorized]);
   // The listed orders' billing addresses by store order id, for the store and token they were read with. Each read
   // outlives a newer page, search or filter; per id, a later read's answer wins. A new store or token starts empty.
-  const [billing, setBilling] = useState<{ context: SyncContext; byId: ReadonlyMap<string, string | null> }>(
-    () => ({ context, byId: new Map() }));
+  const [billing, setBilling] = useState(() => ({ context, byId: NO_BILLING, kinds: NO_KINDS }));
   const billingReads = useRef({ context, live: true, sent: 0, applied: new Map<string, number>() });
   useEffect(() => {
     const reads = { context, live: true, sent: 0, applied: new Map<string, number>() };
@@ -99,11 +99,16 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     const reads = billingReads.current;
     const sent = ++reads.sent;
     // The rows never wait for it; only a refused session is acted on, any other failure leaves the cells empty.
-    loadOrderBilling(reads.context, ids).then((found) => {
+    loadOrderRowDetails(reads.context, ids).then(({ billing: found, kinds }) => {
       const fresh = [...found].filter(([id]) => reads.live && (reads.applied.get(id) ?? 0) < sent);
       if (fresh.length === 0) return;
       for (const [id] of fresh) reads.applied.set(id, sent);
+      const freshIds = new Set(fresh.map(([id]) => id));
       setBilling((before) => ({ context: reads.context,
+        kinds: new Map([
+          ...[...(before.context === reads.context ? before.kinds : [])].filter(([id]) => !freshIds.has(id)),
+          ...[...kinds].filter(([id]) => freshIds.has(id)),
+        ]),
         byId: new Map([...(before.context === reads.context ? before.byId : []), ...fresh]) }));
     }, (error: unknown) => {
       if (reads.live && error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') unauthorized.current();
@@ -148,6 +153,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore, total: result?.total,
     unreadable: result?.unreadable ?? 0, loading, failure, loadMore, retry, filterFields,
     billing: billing.context === context ? billing.byId : NO_BILLING,
+    paymentKinds: billing.context === context ? billing.kinds : NO_KINDS,
   };
 }
 

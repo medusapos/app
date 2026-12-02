@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type SyncContext } from '@tallyui/core';
-import { formatOrderAddress, loadOrderBilling } from './order-billing';
+import { formatOrderAddress, loadOrderRowDetails, storeOrderTillKind } from './order-billing';
 
 describe('formatOrderAddress', () => {
   it('joins street, city, state, postcode and the upper-case country, without name, company or phone', () => {
@@ -28,13 +28,39 @@ function contextWith(answer: Response | Error) {
   return { fetch, context, signal };
 }
 
-describe('loadOrderBilling', () => {
-  it('asks /admin/orders once for the ids, URL-encoded, with only the shown billing fields, and the session headers', async () => {
-    const { fetch, context, signal } = contextWith(json({ orders: [] }));
-    await loadOrderBilling(context, ['order_1', 'order 2&x']);
+const liveCollection = { payments: [{ id: 'pay_1', canceled_at: null }] };
+
+describe('storeOrderTillKind', () => {
+  const kindFor = (entries?: unknown) => storeOrderTillKind({ metadata: { tally_payments: entries }, payment_collections: [liveCollection] });
+  it('TK-1: returns the shared cash or external method for one live payment', () => {
+    expect(kindFor([{ method: 'cash' }, { method: 'cash' }])).toBe('cash');
+    expect(kindFor([{ method: 'external' }])).toBe('external');
+  });
+  it('TK-2: rejects mixed, unknown, missing, empty and non-array tenders', () => {
+    for (const entries of [[{ method: 'cash' }, { method: 'external' }], [{ method: 'voucher' }], undefined, [], 'cash']) {
+      expect(kindFor(entries)).toBeUndefined();
+    }
+  });
+  it('TK-3: counts live payments across collections and excludes canceled payments', () => {
+    const metadata = { tally_payments: [{ method: 'cash' }] };
+    expect(storeOrderTillKind({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2' }] }] })).toBeUndefined();
+    expect(storeOrderTillKind({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2', canceled_at: '2026-11-24' }] }] })).toBe('cash');
+  });
+});
+
+describe('loadOrderRowDetails', () => {
+  it('LRD-1: reads billing and tender fields once for the URL-encoded ids with the session headers', async () => {
+    const { fetch, context, signal } = contextWith(json({ orders: [
+      { id: 'order_1', metadata: { tally_payments: [{ method: 'cash' }] }, payment_collections: [liveCollection] },
+      { id: 'order 2&x', billing_address: { city: 'Berlin' }, payment_collections: [liveCollection] },
+    ] }));
+    const { billing, kinds } = await loadOrderRowDetails(context, ['order_1', 'order 2&x']);
     expect(fetch).toHaveBeenCalledExactlyOnceWith('https://store.test/admin/orders?id[]=order_1&id[]=order%202%26x&limit=2'
       + '&fields=id,billing_address.address_1,billing_address.address_2,billing_address.city,billing_address.province,'
-      + 'billing_address.postal_code,billing_address.country_code', { headers: { Authorization: 'Bearer t' }, signal });
+      + 'billing_address.postal_code,billing_address.country_code,metadata,payment_collections.payments.id,'
+      + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
+    expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
+    expect([...kinds]).toEqual([['order_1', 'cash']]);
   });
 
   it('maps each answered order to its formatted address, an order without one to null, and leaves out the rest', async () => {
@@ -46,7 +72,7 @@ describe('loadOrderBilling', () => {
       { id: 'order_4', billing_address: { address_1: '', city: '' } },
       { id: 'order_nobody_asked_for', billing_address: { city: 'Elsewhere' } },
     ] }));
-    const billing = await loadOrderBilling(context, ['order_1', 'order_2', 'order_3', 'order_4', 'order_missing']);
+    const { billing } = await loadOrderRowDetails(context, ['order_1', 'order_2', 'order_3', 'order_4', 'order_missing']);
     expect([...billing]).toEqual([
       ['order_1', 'Nørregade 1, Copenhagen, 1165, DK'], ['order_2', null], ['order_3', null], ['order_4', null],
     ]);
@@ -56,20 +82,20 @@ describe('loadOrderBilling', () => {
 
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
-    expect([...await loadOrderBilling(context, [])]).toEqual([]);
+    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each([[401, 'unauthorized'], [403, 'forbidden']] as const)('HTTP %s is ConnectorUnauthorizedError %s', async (status, code) => {
     const { context } = contextWith(json({}, status));
-    const error = await loadOrderBilling(context, ['order_1']).catch((caught: unknown) => caught);
+    const error = await loadOrderRowDetails(context, ['order_1']).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ConnectorUnauthorizedError);
     expect(error).toMatchObject({ code, status });
   });
 
   it('a refused fetch is a network CustomerServiceError', async () => {
     const { context } = contextWith(new TypeError('Failed to fetch'));
-    const error = await loadOrderBilling(context, ['order_1']).catch((caught: unknown) => caught);
+    const error = await loadOrderRowDetails(context, ['order_1']).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(CustomerServiceError);
     expect(error).toMatchObject({ code: 'network', message: 'Failed to fetch' });
   });
@@ -77,7 +103,7 @@ describe('loadOrderBilling', () => {
   it('another HTTP failure, or a body without an orders array, is a server CustomerServiceError', async () => {
     for (const answer of [json({}, 500), json({ order: {} }), json({ orders: null })]) {
       const { context } = contextWith(answer);
-      const error = await loadOrderBilling(context, ['order_1']).catch((caught: unknown) => caught);
+      const error = await loadOrderRowDetails(context, ['order_1']).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(CustomerServiceError);
       expect(error).toMatchObject({ code: 'server' });
     }

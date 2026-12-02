@@ -4,7 +4,7 @@ import {
   Button, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   Text as TableText,
 } from '@tallyui/components';
-import type { StoreOrder } from '@tallyui/core';
+import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import type { PosOrder, UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
 import { orderStatusBadge } from '../lib/order-detail';
@@ -25,9 +25,11 @@ const PHONE_BREAKPOINT = 600;
 // store orders' addresses by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   cashierNames,
+  paymentKinds,
   billing = NO_BILLING, days }: {
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; days?: boolean;
+  paymentKinds?: ReadonlyMap<string, PaymentMethodKind>;
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
@@ -64,7 +66,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     cells: item.kind === 'local'
       ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order),
         date: item.order.createdAt }
-      : { ...storeOrderTableCells(item.order), retryable: false },
+      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id)), retryable: false },
     notices: onRetry && item.kind === 'local' ? item.order : null,
     open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order),
   });
