@@ -53,6 +53,12 @@ describe('customer-columns', () => {
     expect(loadCustomerColumns(fakeStorage({ [KEY]: JSON.stringify(value) }), 'https://a.test')).toEqual(DEFAULT_CUSTOMER_COLUMNS);
   });
 
+  it('shows only Billing when every pre-Billing column was stored off', () => {
+    const stored = { avatar: false, firstName: false, lastName: false, email: false };
+    expect(loadCustomerColumns(fakeStorage({ [KEY]: JSON.stringify(stored) }), 'https://a.test'))
+      .toEqual({ ...stored, billing: true, createdAt: false });
+  });
+
   it('keeps the other defaults for a partial stored value', () => {
     expect(loadCustomerColumns(fakeStorage({ [KEY]: JSON.stringify({ email: false }) }), 'https://a.test'))
       .toEqual({ ...DEFAULT_CUSTOMER_COLUMNS, email: false });

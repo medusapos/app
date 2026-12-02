@@ -2,7 +2,7 @@ import type { CustomerAddress } from '@tallyui/core';
 
 export function customerAddressLines(address: CustomerAddress | null | undefined): string[] {
   if (!address) return [];
-  const country = address.country?.trim();
+  const country = address.country?.trim().toUpperCase();
   const city = address.city?.trim();
   const state = address.state?.trim();
   const postcode = address.postcode?.trim();

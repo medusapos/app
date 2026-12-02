@@ -18,6 +18,11 @@ describe('customerAddressLines', () => {
     expect(customerAddressLines(address)).toEqual([line, address.country]);
   });
 
+  it('formats a padded lowercase US code as a US address', () => {
+    expect(customerAddressLines({ country: ' us ', city: 'Santa Fe', state: 'NM', postcode: '87595' }))
+      .toEqual(['Santa Fe, NM 87595', 'US']);
+  });
+
   it('drops whitespace-only parts and lines', () => {
     expect(customerAddressLines({ firstName: ' ', lastName: 'Hopper', company: '\t', address1: 'One St',
       address2: ' ', city: ' Hamburg ', state: ' ', postcode: '43914', country: ' ' }))
