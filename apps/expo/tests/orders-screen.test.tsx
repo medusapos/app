@@ -353,6 +353,34 @@ describe('orders table (row 10.1)', () => {
     expect((await screen.findByTestId('order-detail-cashier')).textContent).toBe('CashierAnn Archer');
   });
 
+  it('names the signed-in cashier from the session when nothing is stored', async () => {
+    saveSession(localStorage, { baseUrl: 'https://store.test', email: 'ann@store.test', name: 'Ann Archer', token: 'token' });
+    const order = sold();
+    withSales(order);
+    await mount();
+    expect(screen.getByTestId(`orders-row-${order.id}-cashier`).textContent).toBe('Ann Archer');
+    fireEvent.click(openButton('orders', order));
+    expect((await screen.findByTestId('order-detail-cashier')).textContent).toBe('CashierAnn Archer');
+  });
+
+  it("the signed-in cashier's current name wins over a stored one", async () => {
+    localStorage.setItem('medusapos.cashiers.https://store.test', JSON.stringify({ 'ann@store.test': 'Old Name' }));
+    saveSession(localStorage, { baseUrl: 'https://store.test', email: 'ann@store.test', name: 'Ann Archer', token: 'token' });
+    const order = sold();
+    withSales(order);
+    await mount();
+    expect(screen.getByTestId(`orders-row-${order.id}-cashier`).textContent).toBe('Ann Archer');
+  });
+
+  it('names the cashier in the Needs attention table too', async () => {
+    localStorage.setItem('medusapos.cashiers.https://store.test', JSON.stringify({ 'ann@store.test': 'Ann Archer' }));
+    const refused = sale('Red hat', 'rejected', { cashierRef: 'ann@store.test', error: { code: 'platform_error', message: 'Refused' } });
+    withSales(refused);
+    await mount();
+    const attention = within(screen.getByTestId('orders-attention'));
+    expect(attention.getByTestId(`orders-attention-row-${refused.id}-cashier`).textContent).toBe('Ann Archer');
+  });
+
   it('pressing a row opens the sale\'s detail sheet', async () => {
     const order = sold();
     withSales(order);
