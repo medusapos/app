@@ -155,7 +155,7 @@ test.describe('at 1280 × 800', () => {
     };
     const before = await csvLines();
     await first.click();
-    await expect(sheet.getByTestId('report-sheet-status')).toContainText('1 left out');
+    await expect(sheet.getByTestId('report-sheet-left-out')).toContainText('1 left out');
     expect(await csvLines()).toBe(before - 1);
     await sheet.getByTestId('report-sheet-close').click();
     await expect(sheet).toHaveCount(0);
