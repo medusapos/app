@@ -319,6 +319,26 @@ describe('salesSummaryHtml', () => {
     expect(page.querySelector('table.total')!.compareDocumentPosition(section(page, 'Orders')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
+  it('prints register and cashier rows in the supplied order between Taxes and Orders', () => {
+    const registers = [{ label: 'Back', orderCount: 2, grossMinor: 4000 }, { label: '<b>Front</b>', orderCount: 4, grossMinor: 20000 }];
+    const cashiers = [{ label: 'Ben', orderCount: 3, grossMinor: 10000 }, { label: 'Ana', orderCount: 3, grossMinor: 14000 }];
+    const page = summary({ registers, cashiers });
+    expect(Array.from(page.querySelectorAll('h3'), (heading) => heading.textContent))
+      .toEqual(['Sales', 'Payment Methods', 'Taxes', 'Registers', 'Cashiers', 'Orders']);
+    const rows = (label: string) => Array.from(section(page, label)!.querySelectorAll('tr'), (row) =>
+      Array.from(row.cells, (cell) => cell.textContent));
+    expect(rows('Registers')).toEqual([['Back', '2', '€40.00'], ['<b>Front</b>', '4', '€200.00']]);
+    expect(rows('Cashiers')).toEqual([['Ben', '3', '€100.00'], ['Ana', '3', '€140.00']]);
+    expect(section(page, 'Registers')!.querySelector('b')).toBeNull();
+  });
+
+  it('omits groups with only one register or cashier', () => {
+    const page = summary({ registers: [{ label: 'Front', orderCount: 6, grossMinor: 24000 }],
+      cashiers: [{ label: 'Ana', orderCount: 6, grossMinor: 24000 }] });
+    expect(section(page, 'Registers')).toBeUndefined();
+    expect(section(page, 'Cashiers')).toBeUndefined();
+  });
+
   it('leaves out Refunded and Taxes when there are none, and warns about unsent sales only when there are some', () => {
     const page = summary({ figures: figures({ refunds: { count: 0, amountMinor: 0, orders: 0 }, taxes: [] }) });
     expect(cells(section(page, 'Sales')!, 'Refunded')).toBeUndefined();

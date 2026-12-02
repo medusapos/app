@@ -94,6 +94,7 @@ export default function ReportsScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
+  const cashierOptions = reportCashierOptions(sales, session, filters.cashierId);
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
   let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join) : null;
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
@@ -170,7 +171,7 @@ export default function ReportsScreen() {
             <View className="flex-row flex-wrap items-start gap-2">
               <View className="flex-1">
                 <SalesFiltersBar filters={filters} onFiltersChange={setFilters} timezone="device" statusOptions={STATUS_OPTIONS}
-                  cashierOptions={reportCashierOptions(sales, session, filters.cashierId)} registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
+                  cashierOptions={cashierOptions} registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
               {Platform.OS === 'web' ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
                 className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
@@ -180,6 +181,11 @@ export default function ReportsScreen() {
                   const { period, registerLabel, statusLabel } = reportScope(filters, registers, today, ctx.locale);
                   try {
                     await printSalesSummary({ figures: summary.figures, context: ctx, notSentCount: summary.notSentCount,
+                      // Reports holds only this till's sales, never web store orders, so there is no Online row.
+                      registers: summary.byRegister.map(({ key, ...totals }) => ({ ...totals,
+                        label: (registers.find(({ id }) => id === key)?.name ?? (key ? key.slice(0, 8) : 'No register')).split('@')[0] })),
+                      cashiers: summary.byCashier.map(({ key, ...totals }) => ({ ...totals,
+                        label: (cashierOptions.find(({ value }) => value === key)?.label ?? (key || 'No cashier')).split('@')[0] })),
                       period, scope: `${registerLabel} · ${statusLabel}`, refundsNote: refundsRead.state === 'failed'
                         ? REFUNDS_FAILED_NOTE : refundsRead.state === 'reading' ? REFUNDS_READING_NOTE : undefined });
                   } catch (error) {
