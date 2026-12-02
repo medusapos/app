@@ -47,17 +47,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('order detail Receipt (row 10.3)', () => {
-  function sale(): PosOrder {
+  function sale(cashierRef?: string): PosOrder {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
     builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
     builder.addPayment({ method: 'cash', amountMinor: 1200 });
-    return { ...finalizeOrder(builder.getSnapshot()), syncStatus: 'applied' };
+    return { ...finalizeOrder(builder.getSnapshot()), cashierRef, syncStatus: 'applied' };
   }
   const formatDate = (iso: string) => iso.slice(0, 10);
   // The app's root layout holds the PortalHost the sheet renders into.
-  function sheet(order: PosOrder | null) {
+  function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>) {
     return <SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={vi.fn()}
-      onFlush={vi.fn()} /><PortalHost /></SessionProvider>;
+      onFlush={vi.fn()} cashierNames={cashierNames} /><PortalHost /></SessionProvider>;
   }
 
   it('with no saved template the reprint is the Standard receipt and shows the Template and Printer pickers on web', async () => {
@@ -68,6 +68,34 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
+  });
+
+  it('the Standard reprint names the cashier who rang the sale', async () => {
+    render(sheet(sale('alex@store.test'), { 'alex@store.test': 'Alex Smith' }));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    expect(screen.getByText('Cashier: Alex Smith')).toBeTruthy();
+  });
+
+  it('the Standard reprint shows the cashier email when no name is known', async () => {
+    render(sheet(sale('alex@store.test')));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    expect(screen.getByText('Cashier: alex@store.test')).toBeTruthy();
+  });
+
+  it('the Standard reprint omits the Cashier line for a sale without a cashier', async () => {
+    render(sheet(sale()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    const receipt = within(await screen.findByTestId('order-detail-receipt-view'));
+    expect(receipt.queryByText(/Cashier:/)).toBeNull();
+  });
+
+  it('the Thermal 80mm reprint names the cashier who rang the sale', async () => {
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(sale('alex@store.test'), { 'alex@store.test': 'Alex Smith' }));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    const page = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+    expect(page).toContain('Cashier');
+    expect(page).toContain('Alex Smith');
   });
 
   it('with Thermal 80mm saved, the reprint shows the 80mm page of this sale and prints it through the queue', async () => {
