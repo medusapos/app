@@ -26,7 +26,9 @@ export const test = base.extend<{ cspGate: void; freshScale: boolean }>({ cspGat
   cspArmedFor = testInfo.testId;
   await watchCsp(page.context());
   // Suite layouts were written at Regular; a test that needs a fresh till's default sets test.use({ freshScale: true }).
-  if (!freshScale) await page.context().addInitScript(() => { localStorage['medusapos.scale'] ??= 'regular'; });
+  if (!freshScale) await page.context().addInitScript(() => {
+    try { localStorage['medusapos.scale'] ??= 'regular'; } catch { /* no localStorage on this document */ }
+  });
   await use();
   const violations = (await Promise.all([...cspConsole.keys()].map(cspViolations))).flat();
   cspConsole.clear();
