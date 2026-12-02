@@ -1,7 +1,7 @@
-import type { OrderDetailLineItem, OrderStatus } from '@tallyui/components';
+import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
-  buildReceiptDataFromPosOrder, isRequeueable, type PosOrder, type PosOrderPayment, type UseOrderOutboxResult,
+  buildReceiptDataFromPosOrder, isRequeueable, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
 } from '@tallyui/pos';
 import { medusaOrderStatus } from './order-filters';
 
@@ -14,18 +14,29 @@ export function orderStatusBadge(order: PosOrder): OrderStatus {
   }
 }
 
-// Every figure is TallyUI's receipt builder's, the same the reprinted receipt shows; the app adds no money itself.
-export function orderDetailFigures(order: PosOrder): {
+// Every figure comes from TallyUI's receipt builder; only shipping and fees are summed for their single rows.
+export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: number) => string): {
   lineItems: OrderDetailLineItem[]; subtotal: string; tax: string; total: string;
+  discount?: string; shipping?: string; fees?: string; taxLines: OrderDetailTaxLine[];
 } {
-  const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
   const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
   return {
     lineItems: receipt.lineItems.map((line) => ({ name: line.name, quantity: line.quantity, total: money(line.displayAmountMinor) })),
     subtotal: money(receipt.totals.subtotalMinor),
     tax: money(receipt.totals.taxMinor),
     total: money(receipt.totals.totalMinor),
+    ...(receipt.totals.discountMinor > 0 ? { discount: `-${money(receipt.totals.discountMinor)}` } : {}),
+    ...(receipt.shipping.length > 0 ? { shipping: money(receipt.shipping.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
+    ...(receipt.fees.length > 0 ? { fees: money(receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
+    // TallyUI's taxExempt note calls for one “Tax exempt” row instead of per-rate rows.
+    taxLines: receipt.totals.taxExempt ? [] : receipt.totals.taxLines.map((line) => ({
+      label: taxLabel ? taxLabel(line.ratePpm) : line.label, amount: money(line.amountMinor),
+    })),
   };
+}
+
+export function orderDetailFigures(order: PosOrder) {
+  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '' }), receiptTaxLabel);
 }
 
 // The receipts' tax row; the rate arrives in parts per million (10 000 ppm = 1%).
