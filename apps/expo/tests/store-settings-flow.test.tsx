@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices } from '@tallyui/core';
 import ProductsScreen from '../app/index';
 import { StoreSettingsGate } from '../components/till-catalogue-gate';
+import { storeConfig } from '../lib/config';
+import { DEMO_ACCOUNTS } from '../lib/demo';
 import { PortalHost } from '@tallyui/primitives';
 import { setWindowWidth } from './window-width';
 import { pickMethod, take, tenderLegs } from './tender-pane';
@@ -138,6 +140,24 @@ describe('store settings flow', () => {
     expect(screen.queryByRole('radio', { name: 'Europe' })).toBeNull();
     expect(stackScreen.mock.calls.map(([props]) => props.options?.title)).not.toContain('Set up this till');
     expect(loadSettingsChoice(localStorage, session.baseUrl)).toBeUndefined();
+  });
+
+  it.each([
+    { hidden: false, choice: { region: 'reg_eu' } },
+    { hidden: true, choice: undefined },
+  ])('auto-chooses the demo region only for a visible gate (hidden: $hidden)', async ({ hidden, choice }) => {
+    const originalDemoMode = storeConfig.demo;
+    storeConfig.demo = true;
+    try {
+      const demoSession = { ...session, email: DEMO_ACCOUNTS[0].email };
+      storeSettings.mockRejectedValueOnce(choiceRequired({ regions })).mockResolvedValueOnce(pricing);
+      await act(async () => { render(<StoreSettingsGate hidden={hidden} session={demoSession} Leaf={() => null} signOut={vi.fn()}
+        onUnauthorized={vi.fn()} onNoPosAccess={vi.fn()} onCapabilities={vi.fn()} />); });
+      expect(storeSettings).toHaveBeenCalledWith(expect.anything(), { country: 'dk' });
+      expect(loadSettingsChoice(localStorage, demoSession.baseUrl)).toEqual(choice);
+    } finally {
+      storeConfig.demo = originalDemoMode;
+    }
   });
 
   it('titles the header "Set up this till" while the choice screen shows, and drops it once the POS opens', async () => {

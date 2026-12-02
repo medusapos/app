@@ -3,8 +3,7 @@ import type { ProductEdit, ProductTraits, SyncContext, TallyConnector } from '@t
 import { withStockOverlay } from '@tallyui/pos';
 import type { SyncState } from './use-replicated-products';
 
-// The catalogue the Products area shows: the Sale's, or, while no Sale holds one for the store, the area's own read
-// (one database per store and pricing context, so never both at once).
+// For one store, sale takes precedence over products, then reports; each owner withdraws only its own snapshot.
 export type CatalogueSnapshot = {
   owner: 'sale' | 'products' | 'reports'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
