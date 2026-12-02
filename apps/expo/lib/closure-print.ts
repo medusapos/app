@@ -97,6 +97,8 @@ export type SalesSummaryInput = {
   figures: SalesFigures;
   context: Pick<ClosureContext, 'store' | 'formatMoney' | 'exponent' | 'timezone' | 'locale' | 'printedAt'>;
   period: string; scope: string; notSentCount: number;
+  registers?: { label: string; orderCount: number; grossMinor: number }[];
+  cashiers?: { label: string; orderCount: number; grossMinor: number }[];
   /** Printed as a warning when the store's refunds were not read in full, so the Refunded figure may be short. */
   refundsNote?: string;
 };
@@ -124,6 +126,8 @@ export function salesSummaryHtml(input: SalesSummaryInput): string {
     row('Taken', '', money(payments.takenMinor)))}
   ${taxes.length ? group('Taxes', taxes.map((tax) => row(tax.label, '', money(tax.taxMinor))).join(''),
     row('Tax collected', '', money(taxes.reduce((total, tax) => total + tax.taxMinor, 0)))) : ''}
+  ${input.registers && input.registers.length > 1 ? group('Registers', input.registers.map((entry) => row(entry.label, entry.orderCount, money(entry.grossMinor))).join('')) : ''}
+  ${input.cashiers && input.cashiers.length > 1 ? group('Cashiers', input.cashiers.map((entry) => row(entry.label, entry.orderCount, money(entry.grossMinor))).join('')) : ''}
   ${group('Orders', `${row('Items sold', totals.items, '')}${row('Average order', '', money(totals.averageMinor))}`)}
   <table class="total"><tbody>${row('Total sales', totals.orderCount, money(totals.grossMinor))}</tbody></table>
   ${notSentCount > 0 ? `<p class="warning">${escapeHtml(`${notSentCount} ${notSentCount === 1 ? 'sale' : 'sales'} not sent yet`)}</p>` : ''}${refundsNote ? `
