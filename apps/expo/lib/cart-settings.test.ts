@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings, sortCartLines, type CartSettings } from './cart-settings';
+import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings, sortCartLines, sortCartOrder, type CartSettings } from './cart-settings';
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -44,7 +44,7 @@ describe('cart-settings', () => {
     const legacy = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40] };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(legacy) });
     expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...legacy, columns: DEFAULT_CART_SETTINGS.columns, autoShowReceipt: true,
-      sortItems: 'newest-bottom' });
+      sortItems: 'newest-top' });
   });
 
   it.each([{ total: { show: 'yes' } }, { subtotal: { show: true } }, { image: { split: true } }, { price: true }, []])(
@@ -52,7 +52,7 @@ describe('cart-settings', () => {
       const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns };
       const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
       expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, columns: DEFAULT_CART_SETTINGS.columns, autoShowReceipt: true,
-        sortItems: 'newest-bottom' });
+        sortItems: 'newest-top' });
     },
   );
 
@@ -77,7 +77,7 @@ describe('cart-settings', () => {
   it.each([{}, { autoShowReceipt: 'no' }])('loads a missing or invalid autoShowReceipt as on, keeping the rest: %j', (extra) => {
     const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: { sku: { show: true } }, ...extra };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
-    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, autoShowReceipt: true, sortItems: 'newest-bottom' });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, autoShowReceipt: true, sortItems: 'newest-top' });
   });
 
   it('refuses to save a non-boolean autoShowReceipt', () => {
@@ -85,15 +85,22 @@ describe('cart-settings', () => {
       .toThrow('Auto show receipt must be on or off.');
   });
 
-  it('keeps the cart in the order added by default', () => {
-    expect(DEFAULT_CART_SETTINGS.sortItems).toBe('newest-bottom');
+  it('shows the newest cart line first by default', () => {
+    expect(DEFAULT_CART_SETTINGS.sortItems).toBe('newest-top');
   });
 
-  it.each([{}, { sortItems: 'size' }])('loads a missing or invalid sortItems as newest at bottom, keeping the rest: %j', (extra) => {
+  it.each([{}, { sortItems: 'size' }])('loads a missing or invalid sortItems as newest at top, keeping the rest: %j', (extra) => {
     const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: { sku: { show: true } },
       autoShowReceipt: false, ...extra };
     const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
-    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, sortItems: 'newest-bottom' });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual({ ...stored, sortItems: 'newest-top' });
+  });
+
+  it('keeps a stored newest at bottom sort and the other choices', () => {
+    const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns: { sku: { show: true } },
+      autoShowReceipt: false, sortItems: 'newest-bottom' };
+    const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual(stored);
   });
 
   it('refuses to save an unknown sortItems', () => {
@@ -127,5 +134,32 @@ describe('sortCartLines', () => {
   it('sorts by the price of one, lowest first, keeping the order added on equal prices', () => {
     expect(ids(sortCartLines(lines, 'price'))).toEqual(['3', '1', '2', '5', '4']);
     expect(ids(lines)).toEqual(original);
+  });
+});
+
+describe('sortCartOrder', () => {
+  const lineItems = [{ id: '1', name: 'Zebra', unitPriceMinor: 300 }, { id: '2', name: 'Apple', unitPriceMinor: 500 },
+    { id: '3', name: 'Mango', unitPriceMinor: 100 }];
+  const order = { lineItems, display: { lines: lineItems.map((line) => ({ lineId: line.id })), fees: [] }, coupons: [] };
+
+  it('returns the original order for newest at bottom', () => {
+    expect(sortCartOrder(order, 'newest-bottom')).toBe(order);
+  });
+
+  it.each(['newest-top', 'name', 'price'] as const)('aligns display rows for %s without changing the order', (sortItems) => {
+    const before = structuredClone(order);
+    const sorted = sortCartOrder(order, sortItems);
+    expect(sorted.lineItems).toEqual(sortCartLines(before.lineItems, sortItems));
+    expect(sorted.display.lines.map((row) => row.lineId)).toEqual(sorted.lineItems.map((line) => line.id));
+    expect(sorted.display.fees).toBe(order.display.fees);
+    expect(sorted.coupons).toBe(order.coupons);
+    expect(order).toEqual(before);
+  });
+
+  it('keeps unmatched display rows last in their original order', () => {
+    const [first, second, third] = order.display.lines;
+    const lines = [{ lineId: 'extra' }, first, second, { lineId: 'another' }, third];
+    const sorted = sortCartOrder({ ...order, display: { ...order.display, lines } }, 'newest-top');
+    expect(sorted.display.lines).toEqual([third, second, first, lines[0], lines[3]]);
   });
 });

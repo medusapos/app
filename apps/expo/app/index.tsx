@@ -55,7 +55,7 @@ import { UserSheet } from '../components/user-sheet';
 import { loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { tillPaymentMethods } from '../lib/card-payments';
 import { tillCashRounding } from '../lib/cash-rounding';
-import { sortCartLines, useCartSettings } from '../lib/cart-settings';
+import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
 import { changeDueMinor } from '../lib/change-due';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
@@ -385,12 +385,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   const { settings: printingSettings } = usePrintingSettings(defaultStorage(), session.baseUrl);
   const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
-  // Sort items (Cart Settings) is display order only: Cart gets a re-ordered copy, the sale's stored order is untouched.
+  // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
-    const lines = sortCartLines(cartSale.order.lineItems, cartSettings.settings.sortItems);
-    // A sorted result is always a fresh copy, so Cart may have it as its (mutable) LineItem[].
-    return lines === cartSale.order.lineItems ? cartSale
-      : { ...cartSale, order: { ...cartSale.order, lineItems: lines as typeof cartSale.order.lineItems } };
+    const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);
+    return sorted === cartSale.order ? cartSale : { ...cartSale, order: sorted };
   }, [cartSale, cartSettings.settings.sortItems]);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
