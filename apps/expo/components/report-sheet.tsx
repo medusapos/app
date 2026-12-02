@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
-  Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
+  Button, Checkbox, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
   TableRow, Text, XIcon,
 } from '@tallyui/components';
 import type { ReportPanel } from '../lib/report-panels';
 
 // A Sales card's report in a right-hand sheet, as v2's Reports opens each card (reports/index.mdx).
-export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printing, printError, printIcon }: {
+export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printing, printError, printIcon, onToggleRow, onToggleAll }: {
   panel: ReportPanel | null; covers: string; onClose: () => void; onExport?: () => void; onPrint?: () => void;
   printing: boolean; printError: string | null; printIcon?: ReactNode;
+  onToggleRow?: (id: string) => void; onToggleAll?: () => void;
 }) {
+  const tickIds = onToggleRow && onToggleAll ? panel?.rowIds : undefined;
   const cellClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'items-end' : undefined;
   const textClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'text-right tabular-nums' : undefined;
   return <Dialog open={panel !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -28,13 +30,22 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
         {panel.rows.length === 0 ? <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
           : <Table>
             <TableHeader><TableRow>
+              {tickIds && <TableHead className="w-12 flex-none">
+                {/* TU's Checkbox has no indeterminate state. */}
+                <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders"
+                  checked={!tickIds.some((id) => panel.leftOut?.has(id))} onCheckedChange={onToggleAll} />
+              </TableHead>}
               {panel.columns.map((column, i) => <TableHead key={column.label} className={cellClass(i)}>
                 <Text className={textClass(i)}>{column.label}</Text>
               </TableHead>)}
             </TableRow></TableHeader>
             <TableBody>{panel.rows.map((row, r) => <TableRow key={r} testID="report-sheet-row">
+              {tickIds && <TableCell className="w-12 flex-none">
+                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${row[0]}`}
+                  checked={!panel.leftOut?.has(tickIds[r])} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
+              </TableCell>}
               {row.map((cell, i) => <TableCell key={i} className={cellClass(i)}>
-                <Text className={`text-foreground ${textClass(i) ?? ''}`}>{cell}</Text>
+                <Text className={`${tickIds && panel.leftOut?.has(tickIds[r]) ? 'text-muted-foreground' : 'text-foreground'} ${textClass(i) ?? ''}`}>{cell}</Text>
               </TableCell>)}
             </TableRow>)}</TableBody>
           </Table>}

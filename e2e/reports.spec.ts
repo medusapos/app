@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { adminToken, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
@@ -65,6 +66,28 @@ test.describe('at 1280 × 800', () => {
     await expect(page.frameLocator('#closure-print-frame').locator('h2')).toHaveText('Top products');
     await sheet.getByTestId('report-sheet-close').click();
     await expect(page.getByTestId('report-sheet')).toHaveCount(0);
+  });
+
+  test('leaving an order out removes one line from the downloaded CSV', async ({ page }) => {
+    await signIn(page);
+    await page.route('**/tally/v1/commands', route => route.abort());
+    await sellBySku(page, ['E2E-2'], 'exact');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    const sheet = page.getByTestId('report-sheet');
+    const first = sheet.getByTestId('report-sheet-tick').first();
+    await expect(first).toBeChecked();
+    const csvLines = async () => {
+      const [download] = await Promise.all([page.waitForEvent('download'), sheet.getByTestId('report-sheet-export').click()]);
+      const csv = await readFile((await download.path())!, 'utf8');
+      return csv.trimEnd().split(/\r?\n/).length;
+    };
+    const before = await csvLines();
+    await first.click();
+    await expect(sheet.getByTestId('report-sheet-status')).toContainText('1 left out');
+    expect(await csvLines()).toBe(before - 1);
+    await sheet.getByTestId('report-sheet-close').click();
+    await expect(sheet).toHaveCount(0);
   });
 
   // The store's refunds of the till's own sales fill the Refunds card (AUDIT 17, 19); E2E-1's stock is put back.

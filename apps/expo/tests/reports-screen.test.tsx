@@ -39,6 +39,11 @@ function AccountPublisher({ open }: { open: () => void }) {
 }
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/register-context', () => ({ useRegister: vi.fn() }));
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...actual, Text: (props: Parameters<typeof actual.Text>[0]) =>
+    <actual.Text {...props} {...{ dataSet: { class: props.className } }} /> };
+});
 // The store's orders read for the Refunds card: the real connector with its listOrders replaced.
 const listOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrderPage>>());
 vi.mock('../lib/pos-connector', async (importOriginal) => {
@@ -557,6 +562,7 @@ describe('ReportsScreen', () => {
   it('a Sales card opens its report in the side sheet until Close', async () => {
     const sheet = await openProductsReport();
     expect(within(sheet).getByTestId('report-sheet-title').textContent).toBe('Top products');
+    expect(within(sheet).queryByTestId('report-sheet-tick-all')).toBeNull();
     const covers = within(sheet).getByTestId('report-sheet-covers').textContent ?? '';
     expect(covers.startsWith('Today')).toBe(true);
     expect(covers.endsWith('· All registers')).toBe(true);
@@ -574,6 +580,45 @@ describe('ReportsScreen', () => {
     expect(filename).toBe(`top-products-${today}-${today}.csv`);
     // csvFromCells quotes every cell.
     expect(csv.split('\r\n')[0]).toBe('"Product","Qty","Amount"');
+  });
+
+  it('exports only ticked orders and resets the ticks when the sheet closes', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(800, 'external'));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    const rows = sheet.getAllByTestId('report-sheet-row');
+    expect(rows).toHaveLength(2);
+    const ticks = rows.map((row) => within(row).getByTestId('report-sheet-tick'));
+    const tickAll = sheet.getByTestId('report-sheet-tick-all');
+    const checked = () => [tickAll, ...ticks].map((tick) => tick.getAttribute('aria-checked'));
+    expect(checked()).toEqual(['true', 'true', 'true']);
+    const firstRef = within(rows[0]).getAllByRole('cell')[1].textContent!;
+    fireEvent.click(ticks[0]);
+    const status = sheet.getByTestId('report-sheet-status');
+    expect(status.textContent).toMatch(/· 1 left out$/);
+    expect(checked()).toEqual(['false', 'false', 'true']);
+    expect(within(rows[0]).getByText(firstRef).getAttribute('data-class')).toContain('text-muted-foreground');
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    const [, csv] = vi.mocked(downloadCsv).mock.calls[0];
+    expect(csv.split('\r\n')).toHaveLength(2);
+    expect(csv).not.toContain(`"${firstRef}"`);
+
+    fireEvent.click(tickAll);
+    expect(checked()).toEqual(['true', 'true', 'true']);
+    expect(status.textContent).not.toContain('left out');
+    fireEvent.click(tickAll);
+    expect(checked()).toEqual(['false', 'false', 'false']);
+    expect(status.textContent).toMatch(/· 2 left out$/);
+    fireEvent.click(sheet.getByTestId('report-sheet-close'));
+    await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const reopened = within(await screen.findByTestId('report-sheet'));
+    expect(reopened.getAllByRole('checkbox', { checked: true })).toHaveLength(3);
+    expect(reopened.getByTestId('report-sheet-status').textContent).not.toContain('left out');
   });
 });
 

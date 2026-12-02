@@ -8,6 +8,8 @@ export type ReportPanel = {
   title: string;
   columns: ReportColumn[];
   rows: string[][];
+  rowIds?: string[];
+  leftOut?: ReadonlySet<string>;
   more: number;
   status: string;
   filename: string;
@@ -28,6 +30,7 @@ const right = (label: string): ReportColumn => ({ label, align: 'right' });
 
 export function reportPanel(card: SalesCardId, input: {
   figures: SalesFigures; orders: readonly PosOrder[];
+  leftOut?: ReadonlySet<string>;
   ctx: Pick<ClosureContext, 'formatMoney' | 'exponent' | 'locale'>; today: string;
   /** The store's refunds failed or are still being read, so an empty Refunds panel must not claim there were none. */
   refundsState?: 'failed' | 'reading';
@@ -55,13 +58,18 @@ export function reportPanel(card: SalesCardId, input: {
       const listed = orders.slice(0, ORDERS_LISTED);
       const more = orders.length - listed.length;
       if (more > 0) status += ` · ${more} more`;
-      return panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], listed.map((order) => {
+      const rowIds = listed.map((order) => order.id);
+      const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
+      if (count > 0) status += ` · ${count} left out`;
+      const rows = listed.map((order) => {
         const at = new Date(order.createdAt);
         const time = at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' });
         const methods = [...new Set(order.payments.map((p) => paymentMethodLabel(p.method)))];
         return [orderReference(order), range.from !== range.to ? `${closureDayLabel(localDay(at), today, ctx.locale)} ${time}` : time,
           methods.length ? methods.join(' + ') : UNKNOWN, money(order.totalMinor)];
-      }), more);
+      });
+      return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows, more),
+        rowIds, leftOut: input.leftOut };
     }
     case 'payments':
       return panel('Sales by payment method', 'payment-methods', [left('Method'), right('Orders'), right('Amount')],
@@ -90,9 +98,13 @@ export function reportPanel(card: SalesCardId, input: {
   }
 }
 
+export function includedRows({ rows, rowIds, leftOut }: ReportPanel): string[][] {
+  return rowIds && leftOut?.size ? rows.filter((_, index) => !leftOut.has(rowIds[index])) : rows;
+}
+
 export function reportPanelCsv(panel: ReportPanel): string {
   // An empty panel with a note carries the note, so the file never reads as "none in this period".
-  const rows = panel.rows.length === 0 && panel.empty ? [[panel.empty]] : panel.rows;
+  const rows = panel.rows.length === 0 && panel.empty ? [[panel.empty]] : includedRows(panel);
   return csvFromCells([panel.columns.map((column) => column.label), ...rows]);
 }
 
@@ -131,7 +143,7 @@ export function reportPanelHtml(panel: ReportPanel, input: {
   <p class="covers">${escapeHtml(covers)}</p>
   <table class="report">
     <thead><tr>${panel.columns.map((column, i) => `<th scope="col"${align(i)}>${escapeHtml(column.label)}</th>`).join('')}</tr></thead>
-    ${note ? '' : `<tbody>${panel.rows.map((row) => `<tr>${row.map((cell, i) => `<td${align(i)}>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`}
+    ${note ? '' : `<tbody>${includedRows(panel).map((row) => `<tr>${row.map((cell, i) => `<td${align(i)}>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`}
   </table>${note ? `
   <p class="warning">${escapeHtml(note)}</p>` : ''}
   <p class="status">${escapeHtml(panel.status)}</p>

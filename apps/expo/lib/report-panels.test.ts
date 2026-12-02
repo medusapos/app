@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { GroupRow, Margin, PosOrder, SalesFigures } from '@tallyui/pos';
-import { reportPanel, reportPanelCsv, reportPanelHtml } from './report-panels';
+import { includedRows, reportPanel, reportPanelCsv, reportPanelHtml } from './report-panels';
 import { closureDayLabel } from './reports';
 
 const today = '2026-11-18';
 const ctx = { formatMoney: (value: string) => `€${value}`, exponent: 2, locale: 'en-GB' };
+const htmlInput = {
+  ctx: { ...ctx, store: { name: 'Test shop' }, timezone: 'device' as const, printedAt: '2026-11-18T10:00:00Z' },
+  covers: 'Today · All registers',
+};
+const page = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const noCost: Margin = { costedNetMinor: 0, costMinor: 0, profitMinor: 0, marginPct: null, missingLines: 0, missingQuantity: 0 };
 function figures(overrides: Partial<SalesFigures> = {}, margin: Margin = noCost): SalesFigures {
   return {
@@ -98,6 +103,10 @@ describe('reportPanel', () => {
     const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     expect(result.columns.map((column) => column.label)).toEqual(['Order', 'Time', 'Payment', 'Total']);
     expect(result.rows).toHaveLength(60);
+    const listedIds = orders.slice(0, 60).map((order) => order.id);
+    expect(result.rowIds).toEqual(listedIds);
+    expect(includedRows(result)).toBe(result.rows);
+    expect(includedRows({ ...result, leftOut: new Set() })).toBe(result.rows);
     expect(result.more).toBe(1);
     expect(result.status).toBe('2 orders · €12.00 · 1 more');
     expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card', '€1.00']);
@@ -106,6 +115,30 @@ describe('reportPanel', () => {
     const week = panel('orders', figures({ range: { from: '2026-11-16', to: today } }), orders.slice(0, 1));
     expect(week.rows[0][1]).toBe(`${closureDayLabel('2026-11-18', today, 'en-GB')} ${time}`);
     expect(week.rows[0][1]).toBe(`Today ${time}`);
+
+    const leftOut = new Set(['order-00000001', 'order-00000060', 'elsewhere']);
+    const input = { figures: figures(), orders, ctx, today, leftOut };
+    const partial = reportPanel('orders', input);
+    expect(partial.status).toBe('2 orders · €12.00 · 1 more · 1 left out');
+    expect(partial.rows).toEqual(result.rows);
+    const csv = reportPanelCsv(partial);
+    expect(csv.split('\r\n')).toHaveLength(60);
+    expect(csv).not.toContain('00000001');
+    const html = page(reportPanelHtml(partial, htmlInput));
+    expect(html.querySelectorAll('tbody tr')).toHaveLength(59);
+    const renderedIds = Array.from(html.querySelectorAll('tbody tr'), (row) => row.querySelector('td')?.textContent);
+    expect(renderedIds).not.toContain('00000001');
+    expect(renderedIds).toContain('00000000');
+    expect(renderedIds).toContain('00000002');
+    expect(html.querySelector('p.status')?.textContent).toBe(partial.status);
+
+    const none = reportPanel('orders', { ...input, leftOut: new Set(listedIds) });
+    expect(reportPanelCsv(none)).toBe('"Order","Time","Payment","Total"');
+    expect(reportPanelHtml(none, htmlInput)).toContain('<tbody></tbody>');
+    const products = reportPanel('products', input);
+    expect(products).not.toHaveProperty('rowIds');
+    expect(products).not.toHaveProperty('leftOut');
+    expect(products.status).not.toContain('left out');
   });
 });
 
@@ -132,11 +165,6 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     expect(html).toContain('Printed ');
   });
 
-  const htmlInput = {
-    ctx: { ...ctx, store: { name: 'Test shop' }, timezone: 'device' as const, printedAt: '2026-11-18T10:00:00Z' },
-    covers: 'Today · All registers',
-  };
-  const page = (html: string) => new DOMParser().parseFromString(html, 'text/html');
   it('an unread Refunds panel prints and exports the couldn\'t-be-read note, not an empty table', () => {
     const unread = reportPanel('refunds', { figures: figures(), orders: [], ctx, today, refundsState: 'failed' });
     const html = reportPanelHtml(unread, htmlInput);

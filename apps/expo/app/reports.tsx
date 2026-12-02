@@ -53,9 +53,10 @@ export default function ReportsScreen() {
   const [summaryError, setSummaryError] = useState<string | null>(null);
   // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
   const [openCard, setOpenCard] = useState<SalesCardId | null>(null);
+  const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
   const [panelPrintError, setPanelPrintError] = useState<string | null>(null);
-  const closeCard = () => { setOpenCard(null); setPanelPrintError(null); };
+  const closeCard = () => { setOpenCard(null); setPanelPrintError(null); setLeftOutOrders(new Set()); };
   const showClosures = () => { closeCard(); setView('closures'); };
 
   // Both periods' days: the local watch and the store's refunds read cover the same window.
@@ -87,7 +88,7 @@ export default function ReportsScreen() {
   const scope = ctx ? reportScope(filters, registers, today, ctx.locale) : null;
   const covers = scope ? `${scope.period} · ${scope.registerLabel}` : '';
   const panel = openCard && ctx && summary
-    ? reportPanel(openCard, { figures: summary.figures, orders: summary.periodOrders, ctx, today,
+    ? reportPanel(openCard, { figures: summary.figures, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
@@ -181,6 +182,13 @@ export default function ReportsScreen() {
             </Text> : null}
           </View>
           <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={panelPrintError}
+            onToggleRow={(id) => setLeftOutOrders((current) => {
+              const next = new Set(current);
+              if (next.has(id)) next.delete(id); else next.add(id);
+              return next;
+            })}
+            onToggleAll={() => setLeftOutOrders((current) =>
+              panel?.rowIds?.some((id) => current.has(id)) ? new Set() : new Set(panel?.rowIds))}
             printIcon={<View className="text-primary-foreground"><PrinterIcon size={18} /></View>}
             onExport={Platform.OS === 'web' ? () => { if (panel) downloadCsv(panel.filename, reportPanelCsv(panel)); } : undefined}
             onPrint={Platform.OS === 'web' ? async () => {
