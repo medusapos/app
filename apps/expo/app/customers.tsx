@@ -3,7 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
@@ -25,7 +25,7 @@ export const CUSTOMERS_PAGE_SIZE = 50;
 export const LOADING_CUSTOMERS_TEXT = 'Loading customers…';
 export const NO_CUSTOMERS_TEXT = 'No customers yet.';
 export const SEARCHING_TEXT = 'Searching…';
-export const NO_MATCH_TEXT = (query: string) => `No customers match “${query}”.`;
+export const NO_MATCH_TEXT = (query: string) => `No customers match “${query}”`;
 export { NETWORK_ERROR_TEXT };
 export const SEARCH_ERROR_TEXT = "Couldn't search customers. Try again.";
 const errorText = (error: unknown) => error instanceof CustomerServiceError && error.code === 'network' ? NETWORK_ERROR_TEXT : SEARCH_ERROR_TEXT;
@@ -121,6 +121,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
 
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
   const hasMore = total !== undefined && customers.length < total;
+  const noMatch = !failed && query.trim() !== '' && message === NO_MATCH_TEXT(query);
   return <View className="flex-1 bg-background" role="main" aria-label="Customers">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
@@ -131,7 +132,13 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       {!openMenu && <AreaAccountButton />}
     </View>
     {message ? <View className="flex-1 items-center justify-center">
-      <Text className="text-sm text-muted-foreground" accessibilityRole={failed ? 'alert' : undefined}>{message}</Text>
+      {noMatch ? <View className="items-center gap-2">
+        <SearchIcon size={32} className="text-muted-foreground" />
+        <Text testID="customers-no-match" className="text-sm text-foreground">{message}</Text>
+        <Button variant="ghost" size="sm" testID="customers-clear-search" onPress={() => setQuery('')}>
+          <ButtonText className="text-muted-foreground">Clear search</ButtonText>
+        </Button>
+      </View> : <Text className="text-sm text-muted-foreground" accessibilityRole={failed ? 'alert' : undefined}>{message}</Text>}
     </View> : <ScrollView testID="customers-list" className="flex-1">
       <CustomersTable customers={customers} columns={columns.settings} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
