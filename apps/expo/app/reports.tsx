@@ -20,7 +20,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { reportPanel, reportPanelCsv, reportPanelHtml } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
-import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
+import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
@@ -63,10 +63,11 @@ export default function ReportsScreen() {
   const [summaryError, setSummaryError] = useState<string | null>(null);
   // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
   const [openCard, setOpenCard] = useState<SalesCardId | null>(null);
+  const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
   const [panelPrintError, setPanelPrintError] = useState<string | null>(null);
-  const closeCard = () => { setOpenCard(null); setPanelPrintError(null); setLeftOutOrders(new Set()); };
+  const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); setLeftOutOrders(new Set()); };
   const showClosures = () => { closeCard(); setView('closures'); };
 
   // Both periods' days: the local watch and the store's refunds read cover the same window.
@@ -93,12 +94,16 @@ export default function ReportsScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
-  const summary = currency
-    ? salesRoomFigures(sales, filters, currency, refundsRead.state === 'ready' ? refundsRead.refunds : undefined, join) : null;
+  const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
+  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join) : null;
+  const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
+  const category = categories.find(({ id }) => id === productCategory);
+  if (productCategory !== null && !category) setProductCategory(null);
+  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id);
   const scope = ctx ? reportScope(filters, registers, today, ctx.locale) : null;
   const covers = scope ? `${scope.period} · ${scope.registerLabel}` : '';
   const panel = openCard && ctx && summary
-    ? reportPanel(openCard, { figures: summary.figures, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
+    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
@@ -196,6 +201,7 @@ export default function ReportsScreen() {
             </Text> : null}
           </View>
           <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={panelPrintError}
+            {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
             onToggleRow={(id) => setLeftOutOrders((current) => {
               const next = new Set(current);
               if (next.has(id)) next.delete(id); else next.add(id);
