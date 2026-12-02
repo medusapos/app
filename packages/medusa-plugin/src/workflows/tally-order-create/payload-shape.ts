@@ -187,11 +187,17 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
     }
     check(object(coupon), path, 'an object')
     if (!object(coupon)) continue
+    let validAmounts = true
+    for (const key of ['discountMinor', 'discountTaxMinor'] as const) {
+      const amount = coupon[key]
+      const valid = typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
+      check(valid, `${path}.${key}`, 'a non-negative safe integer')
+      if (!valid) validAmounts = false
+    }
     check(Array.isArray(coupon.lines), `${path}.lines`, 'an array')
     if (!Array.isArray(coupon.lines)) continue
     const firstShare = new Map<string, number>()
     const sums = { discountMinor: 0, discountTaxMinor: 0 }
-    let validAmounts = true
     for (const [at, share] of coupon.lines.entries()) {
       if (errors.length === MAX_PAYLOAD_ERRORS) break
       const prefix = `${path}.lines[${at}]`
@@ -213,7 +219,7 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
         else validAmounts = false
       }
     }
-    if (validAmounts && Number.isSafeInteger(coupon.discountMinor) && Number.isSafeInteger(coupon.discountTaxMinor))
+    if (validAmounts)
       check(sums.discountMinor === coupon.discountMinor && sums.discountTaxMinor === coupon.discountTaxMinor,
         `${path}.lines`, "shares summing to the coupon's discountMinor and discountTaxMinor")
   }
