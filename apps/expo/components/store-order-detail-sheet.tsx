@@ -58,7 +58,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
         {...storeOrderDetailFigures(order)}
         meta={[formatDate(order.placedAt), settings?.storeName ?? '']}
         couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
-        shippingMethod={[...new Set(order.shipping?.map((line) => line.name))].join(', ') || undefined}
+        shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         onReopen={onReopen ? () => onReopen(order) : undefined}
         customerSlot={<View className="gap-1">
           <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>

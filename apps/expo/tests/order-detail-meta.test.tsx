@@ -99,3 +99,18 @@ it('shows the store order date and store, coupon code and shipping method', asyn
   expect(screen.getByTestId('order-detail-discount').textContent).toContain('SAVE2');
   expect(screen.getByTestId('order-detail-shipping').textContent).toContain('· Courier');
 });
+
+it('omits empty shipping method names from the store shipping row', async () => {
+  const order: StoreOrder = {
+    id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z', currency: 'EUR',
+    pricesIncludeTax: false, customer: null, fees: [], taxLines: [], taxMinor: 0, refunds: [],
+    lines: [], discountMinor: 0, discountTaxMinor: 0, coupons: [],
+    shipping: [{ name: '', totalMinor: 0, taxMinor: 0 }, { name: 'Courier', totalMinor: 500, taxMinor: 0 }],
+    totalMinor: 500, payments: [{ method: 'cash', amountMinor: 500 }],
+  };
+  render(<SessionProvider><StoreOrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} /><PortalHost /></SessionProvider>);
+  const shipping = (await screen.findByTestId('order-detail-shipping')).textContent;
+  expect(shipping).toContain('· Courier');
+  expect(shipping).not.toContain(', ');
+  expect(shipping).not.toContain('· ,');
+});

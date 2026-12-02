@@ -78,10 +78,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
-  // The reprint names the cashier as the sheet's Cashier line does.
+  // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
     storeName: settings?.storeName ?? '', storeAddress: settings?.location.addressLine,
-    ...(order.cashierRef ? { cashier: ordersTableCells(order, cashierNames).cashier } : {}),
+    ...(order.cashierRef ? { cashier } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
   const page = paper && reprintReceipt ? receiptTemplatePage(paper, reprintReceipt) : null;
@@ -124,7 +124,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         {...orderDetailFigures(order)}
         meta={[formatDate(order.createdAt), settings?.storeName ?? '', cashier === '—' ? '' : cashier]}
         couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
-        shippingMethod={[...new Set(order.shipping?.map((line) => line.name))].join(', ') || undefined}
+        shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         customerSlot={<View className="gap-1">
           <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>
           <DetailLine testID="order-detail-billing" label="Billing address" value={billing} />
