@@ -682,14 +682,16 @@ describe('ReportsScreen', () => {
     const sheet = within(await screen.findByTestId('report-sheet'));
     const trigger = sheet.getByTestId('report-sheet-category');
     expect(trigger.textContent).toBe('All categories');
+    expect(trigger.getAttribute('aria-label')).toBe('Category: All categories');
     const ctx = closureContext('EUR', { name: 'Test shop' });
     expect(sheet.getAllByTestId('report-sheet-row')).toHaveLength(2);
     expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`2 orders · ${ctx.formatMoney('15.00')}`);
     fireEvent.click(trigger);
     fireEvent.click(await screen.findByTestId('report-sheet-category-drinks'));
     expect(trigger.textContent).toBe('Drinks');
+    expect(trigger.getAttribute('aria-label')).toBe('Category: Drinks');
     expect(sheet.getAllByTestId('report-sheet-row').map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Tea']);
-    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')}`);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')} net`);
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const today = localDay(new Date());
     expect(downloadCsv).toHaveBeenCalledWith(`top-products-drinks-${today}-${today}.csv`,
