@@ -6,7 +6,7 @@ import {
 } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
-  RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type PosOrder, type useRegisterSession, type useSale,
+  formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
 import { printXReport } from '../lib/closure-print';
 import { openerName } from '../lib/open-session';
@@ -14,6 +14,7 @@ import { openCashDrawer } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
+import { formatShiftDuration } from '../lib/shift-duration';
 import { closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { RegisterConflictCard } from './register-conflict';
 import { WarningIcon } from './warning-icon';
@@ -154,15 +155,15 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
  * the count (RegisterCount, ADR 0018) while counting, and for its Finish closing card when a session closed but its
  * closure didn't finish. A close here shows the closure sheet.
  */
-export function RegisterGate({ currency, online, refused, cartEmpty, openSaleCount, focus, children }: {
-  currency: string; online: boolean; refused: string | null; cartEmpty: boolean; children: ReactNode;
+export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, children }: {
+  currency: string; storeName?: string; online: boolean; refused: string | null; cartEmpty: boolean; children: ReactNode;
   /** The till's open sales (the current one with lines, plus parked ones), warned of on the count; never a gate. */
   openSaleCount: number;
   /** A pill tap's request (`key`) and the last one handled, kept by the screen so a gate that mounts for it (a
    *  phone's cart view) still honours it. */
   focus: { key: number; handled: { current: number } };
 }) {
-  const { register, boundRegisterId, registers, bind, close } = useRegister();
+  const { register, registerName, boundRegisterId, registers, bind, close } = useRegister();
   const { session: signedIn } = useSession();
   const pick = (id: string) => { bind(id).catch((error: unknown) => console.warn('Could not bind the register:', error)); };
   // A pill tap scrolls the gate into view and focuses its first control (web): for "Close not finished" (TallyUI
@@ -177,6 +178,12 @@ export function RegisterGate({ currency, online, refused, cartEmpty, openSaleCou
   }, [focus.key, focus.handled]);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online);
   const session = register.session;
+  let description: string | undefined;
+  if (session?.status === 'counting') {
+    const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
+    description = [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, Date.now()),
+      signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email)].filter(Boolean).join(' · ');
+  }
   // ADR 0023: store-verified at register contract 3 with the store's registerApproval while the store holds the
   // session; otherwise ADR 0018's second login, with no proof.
   const capabilities = signedIn?.capabilities;
@@ -207,7 +214,8 @@ export function RegisterGate({ currency, online, refused, cartEmpty, openSaleCou
           <WarningIcon size={16} />
           <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
         </View> : null}
-        <RegisterCount register={counting} currency={currency} approve={approveCount} />
+        <RegisterCount register={counting} currency={currency} approve={approveCount} registerName={registerName ?? undefined}
+          description={description} onCancel={() => { register.actions.backToSelling().catch((error: unknown) => console.warn('Could not return to selling:', error)); }} />
       </View>}>
       {children}
     </RegisterColumn> : children}

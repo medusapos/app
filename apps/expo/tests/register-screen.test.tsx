@@ -20,7 +20,7 @@ import { PRINT_FAILED, PRINT_FRAME_ID, printXReport } from '../lib/closure-print
 import { openOrderStore, refundsCollection, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities } from './pos-connector-mock';
-import { RegisterProvider } from '../lib/register-context';
+import { DEFAULT_REGISTERS, RegisterProvider } from '../lib/register-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider, useSession } from '../lib/session-context';
 import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -280,6 +280,36 @@ describe('the register on the sale screen', () => {
     await waitFor(() => expect(screen.queryByTestId('register-count')).toBeNull());
     expect(screen.getByTestId('cart-empty')).toBeTruthy(); // the empty cart is back (it draws no Checkout)
     expect((await sessions().find().exec())[0].status).toBe('open');
+  });
+
+  it('names the open register in the count heading', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const count = await startCount();
+    const register = DEFAULT_REGISTERS.find(({ id }) => id === session.register_id)!;
+    expect(count.getByRole('heading').textContent).toBe(`Close ${register.name}`);
+  });
+
+  it('shows the store, opening time, shift duration and cashier in the count description', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const count = await startCount();
+    const description = count.getByTestId('count-description').textContent!;
+    const duration = description.split(' · ')[2];
+    expect(duration).toMatch(/^\d+ m$|^\d+ h \d+ m$/);
+    const since = formatClosureDate(session.opened_at_gmt, closureContext(pricing.currency, { name: settings.storeName })).time;
+    const cashier = signedIn.session!;
+    expect(description).toBe([settings.storeName, `open since ${since}`, duration, cashier.name || cashier.email].join(' · '));
+  });
+
+  it('returns to selling with the session open when the cashier cancels the count', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const count = await startCount();
+    await act(async () => { fireEvent.click(count.getByTestId('count-cancel')); });
+    await waitFor(() => expect(screen.queryByTestId('register-count')).toBeNull());
+    expect(screen.getByTestId('cart-empty')).toBeTruthy();
+    expect((await sessions().findOne(session.id).exec())!.status).toBe('open');
   });
 
   // v2's amber "carts still open" line on the count (row 09e.2): a warning only, never a gate on Close.
