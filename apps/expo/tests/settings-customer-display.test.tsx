@@ -50,6 +50,41 @@ it('SC-1: Customer display follows Card readers and one press shows a pairing co
   expect((await screen.findByTestId('pairing-code')).textContent).toMatch(/\S/);
 });
 
+const expectedDisplayUrl = `${window.location.origin}/display?store=https%3A%2F%2Fstore.test`;
+
+it('SC-URL-1: the display page address prefills this store', async () => {
+  await mount(true);
+  fireEvent.click(screen.getByTestId('settings-nav-customer-display'));
+  expect(screen.getByTestId('display-page-url').textContent).toBe(expectedDisplayUrl);
+});
+
+it('SC-URL-2: Copy URL writes the display page address and confirms it', async () => {
+  await mount(true);
+  fireEvent.click(screen.getByTestId('settings-nav-customer-display'));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  fireEvent.click(screen.getByTestId('display-page-url-copy'));
+  expect((await screen.findByTestId('display-page-url-copy-status')).textContent).toBe('Copied.');
+  expect(writeText).toHaveBeenCalledWith(expectedDisplayUrl);
+});
+
+it('SC-URL-3: Copy URL offers manual copying when there is no clipboard', async () => {
+  await mount(true);
+  fireEvent.click(screen.getByTestId('settings-nav-customer-display'));
+  vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+  fireEvent.click(screen.getByTestId('display-page-url-copy'));
+  expect((await screen.findByTestId('display-page-url-copy-status')).textContent).toBe('Could not copy. Select the address and copy it.');
+});
+
+it('SC-URL-4: Open in browser opens the display page in a separate tab', async () => {
+  await mount(true);
+  fireEvent.click(screen.getByTestId('settings-nav-customer-display'));
+  const open = vi.fn();
+  vi.stubGlobal('open', open);
+  fireEvent.click(screen.getByTestId('display-page-url-open'));
+  expect(open).toHaveBeenCalledWith(expectedDisplayUrl, '_blank', 'noopener,noreferrer');
+});
+
 it.each([['SC-2', 'web', false], ['SC-3', 'ios', true]] as const)('%s: no Customer display section', async (_, os, advertised) => {
   Platform.OS = os;
   await mount(advertised);
