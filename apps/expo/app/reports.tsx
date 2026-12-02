@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { createSvgIcon, SalesCards, SalesFiltersBar, SalesHero, type SalesCardId, type SalesFilters } from '@tallyui/components';
+import { createSvgIcon, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -18,7 +18,7 @@ import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printSalesSummary, printXReport, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { reportPanel, reportPanelCsv, reportPanelHtml } from '../lib/report-panels';
+import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
 import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
@@ -62,7 +62,7 @@ export default function ReportsScreen() {
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
-  const [openCard, setOpenCard] = useState<SalesCardId | null>(null);
+  const [openCard, setOpenCard] = useState<PanelCardId | null>(null);
   const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
@@ -194,8 +194,8 @@ export default function ReportsScreen() {
               <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
-            <SalesCards figures={summary.figures} currency={currency} onOpenCard={setOpenCard}
-              hide={refundsRead.state === 'off' ? ['refunds'] : undefined} />
+            <SalesCards figures={summary.figures} currency={currency} onOpenCard={(card) => { if (isPanelCard(card)) setOpenCard(card); }}
+              hide={refundsRead.state === 'off' ? [...UNADOPTED_CARDS, 'refunds'] : [...UNADOPTED_CARDS]} />
             {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
               Refunds couldn't be read from the store, so the Refunds card may be short.
             </Text> : null}

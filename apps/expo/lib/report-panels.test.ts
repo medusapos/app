@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { GroupRow, Margin, PosOrder, SalesFigures } from '@tallyui/pos';
-import { includedRows, reportPanel, reportPanelCsv, reportPanelHtml } from './report-panels';
+import { includedRows, isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS } from './report-panels';
 import { closureDayLabel } from './reports';
 
 const today = '2026-11-18';
@@ -19,6 +19,7 @@ function figures(overrides: Partial<SalesFigures> = {}, margin: Margin = noCost)
       grossAfterRefundsMinor: 1200,
       orderCount: 2, averageMinor: 600, items: 5, margin },
     payments: { rows: [], takenMinor: 0 }, products: [], categories: [], taxes: [],
+    whereSold: { channel: [] }, cashiers: [], brands: [],
     refunds: { count: 0, amountMinor: 0, orders: 0 }, series: [], ...overrides,
   };
 }
@@ -28,6 +29,12 @@ const panel = (card: Parameters<typeof reportPanel>[0], f: SalesFigures, orders:
   reportPanel(card, { figures: f, orders, ctx, today });
 
 describe('reportPanel', () => {
+  it('isPanelCard refuses the cards with no panel', () => {
+    for (const card of UNADOPTED_CARDS) expect(isPanelCard(card)).toBe(false);
+    for (const card of ['orders', 'payments', 'products', 'categories', 'taxes', 'refunds'] as const)
+      expect(isPanelCard(card)).toBe(true);
+  });
+
   it('lists Top products without cost columns when no line has a cost', () => {
     const result = panel('products', figures({ products: [row('shirt', 'Shirt', 2, 800), row('hat', 'Hat', 1, 400)] }));
     expect(result.title).toBe('Top products');
