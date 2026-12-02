@@ -368,7 +368,7 @@ function CustomerDisplaySection({ session }: { session: Session }) {
       onConfirm={(id) => pairing?.confirm(id)} onDecline={(id) => pairing?.decline(id)}
       onCancelPairing={() => pairing?.cancel()} onForget={(id) => pairing?.forget(id)} />
     <SettingsGroup title="Display page">
-      <SettingsRow label="Display page URL" action={<DisplayPageAddress url={displayPageUrl(window.location.origin, session.baseUrl)} />} />
+      <SettingsRow label="Display page URL" className="[&>:last-child]:min-w-0 [&>:last-child]:flex-1" action={<DisplayPageAddress url={displayPageUrl(window.location.origin, session.baseUrl)} />} />
     </SettingsGroup>
   </View>;
 }
@@ -379,8 +379,8 @@ function DisplayPageAddress({ url }: { url: string }) {
     try { await navigator.clipboard.writeText(url); setCopyStatus('Copied.'); }
     catch { setCopyStatus('Could not copy. Select the address and copy it.'); }
   }
-  return <View className="gap-2">
-    <Text selectable className="font-mono text-sm text-foreground" testID="display-page-url">{url}</Text>
+  return <View className="min-w-0 shrink self-stretch gap-2">
+    <Text selectable className="min-w-0 shrink break-all font-mono text-sm text-foreground" testID="display-page-url">{url}</Text>
     <View className="flex-row flex-wrap gap-2">
       <Button variant="outline" className="min-h-11" testID="display-page-url-copy" onPress={copyUrl}><TallyText>Copy URL</TallyText></Button>
       <Button variant="outline" className="min-h-11" testID="display-page-url-open" onPress={() => window.open(url, '_blank', 'noopener,noreferrer')}>
