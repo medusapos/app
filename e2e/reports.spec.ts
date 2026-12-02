@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { adminToken, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, credentials, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 async function openNewestSale(page: Page) {
   await openArea(page, 'Orders');
@@ -32,6 +32,24 @@ async function refundsShown(page: Page): Promise<{ count: number; amountMinor: n
 // v2's Print summary: the button closes the Sales filter row and prints the period's figures through the print frame.
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the cashier menu lists today\'s signed-in cashier and nobody on a day with no sales or sign-ins', async ({ page }) => {
+    await signIn(page);
+    await openArea(page, 'Reports');
+    const cashier = page.getByTestId('sales-filter-cashier');
+    const options = page.getByTestId(/^sales-filter-cashier-option-/);
+    await cashier.click();
+    await expect(options).toHaveCount(2);
+    await expect(options.first()).toHaveAttribute('data-testid', 'sales-filter-cashier-option-all');
+    await expect(options.last()).toHaveAttribute('data-testid', `sales-filter-cashier-option-${credentials.email}`);
+    await expect(options.last()).not.toContainText('@');
+    await cashier.click();
+    await page.getByTestId('sales-filter-period').click();
+    await page.getByTestId('sales-filter-period-yesterday').click();
+    await cashier.click();
+    await expect(options).toHaveCount(1);
+    await expect(options).toHaveAttribute('data-testid', 'sales-filter-cashier-option-all');
+  });
 
   test('the Categories card shows a sold product\'s category before and after reload', async ({ page }) => {
     const token = await adminToken();

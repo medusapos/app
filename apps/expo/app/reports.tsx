@@ -13,7 +13,7 @@ import { closureContext, printClosure } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
-import { reportCashierOptions } from '../lib/cashiers';
+import { loadCashierNames, loadCashierSignIns, reportCashierOptions } from '../lib/cashiers';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printSalesSummary, printXReport, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -170,7 +170,9 @@ export default function ReportsScreen() {
             <View className="flex-row flex-wrap items-start gap-2">
               <View className="flex-1">
                 <SalesFiltersBar filters={filters} onFiltersChange={setFilters} timezone="device" statusOptions={STATUS_OPTIONS}
-                  cashierOptions={reportCashierOptions(sales, session, filters.cashierId)} registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
+                  cashierOptions={reportCashierOptions({ sales, signIns: loadCashierSignIns(defaultStorage(), session.baseUrl),
+                    range: filters.range, today, session, selectedId: filters.cashierId, names: loadCashierNames(defaultStorage(), session.baseUrl) })}
+                  registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
               {Platform.OS === 'web' ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
                 className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"

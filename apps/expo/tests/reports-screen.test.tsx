@@ -766,6 +766,27 @@ describe('the Sales cashier menu', () => {
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
   };
 
+  it('lists a cashier who signed in today with no sale, by their remembered name', async () => {
+    localStorage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'cy@store.test', at: new Date().toISOString() }]));
+    localStorage.setItem('medusapos.cashiers.' + baseUrl, JSON.stringify({ 'cy@store.test': 'Cy Young' }));
+    mount();
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier'));
+    expect(screen.getByTestId('sales-filter-cashier-option-cy@store.test').textContent).toBe('Cy Young');
+  });
+
+  it('a past period lists only that period\'s cashiers', async () => {
+    const [year, month, date] = dayBefore(localDay(new Date())).split('-').map(Number);
+    await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test', createdAt: new Date(year, month - 1, date, 23, 50).toISOString() }));
+    await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    fireEvent.click(await screen.findByTestId('sales-filter-period'));
+    fireEvent.click(await screen.findByTestId('sales-filter-period-yesterday'));
+    fireEvent.click(screen.getByTestId('sales-filter-cashier'));
+    await waitFor(() => expect(menuOptions().map((option) => option.getAttribute('data-testid')))
+      .toEqual(['sales-filter-cashier-option-all', 'sales-filter-cashier-option-ana@store.test']));
+  });
+
   it('lists Everyone, the cashiers in the till\'s sales and the signed-in user, with no email in any item', async () => {
     await seedTwoCashiers();
     mount();
