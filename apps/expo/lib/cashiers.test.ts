@@ -1,5 +1,49 @@
-import { describe, expect, it } from 'vitest';
-import { reportCashierOptions } from './cashiers';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { loadCashierNames, rememberCashierName, reportCashierOptions } from './cashiers';
+
+describe('cashier names', () => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+  const baseUrl = 'https://store.test';
+  const email = 'Ann@store.test';
+  beforeEach(() => { data.clear(); });
+
+  it('remembers a display name by exact email, separately for each backend', () => {
+    rememberCashierName(storage, baseUrl, email, 'Ann Archer');
+    rememberCashierName(storage, 'https://other.test', email, 'Annie');
+    expect(loadCashierNames(storage, baseUrl)).toEqual({ [email]: 'Ann Archer' });
+    expect(loadCashierNames(storage, 'https://other.test')).toEqual({ [email]: 'Annie' });
+  });
+
+  it('keeps the newest 50, moving a re-remembered cashier to the newest end', () => {
+    for (let index = 0; index < 50; index++) rememberCashierName(storage, baseUrl, `${index}@store.test`, `Cashier ${index}`);
+    rememberCashierName(storage, baseUrl, '0@store.test', 'Updated');
+    expect(Object.keys(loadCashierNames(storage, baseUrl)).at(-1)).toBe('0@store.test');
+    rememberCashierName(storage, baseUrl, email, 'Ann Archer');
+    const names = loadCashierNames(storage, baseUrl);
+    expect(Object.keys(names)).toHaveLength(50);
+    expect(names['0@store.test']).toBe('Updated');
+    expect(names['1@store.test']).toBeUndefined();
+    expect(names[email]).toBe('Ann Archer');
+  });
+
+  it('ignores an empty email or blank name', () => {
+    rememberCashierName(storage, baseUrl, '', 'Ann Archer');
+    rememberCashierName(storage, baseUrl, email, '  ');
+    expect(data.size).toBe(0);
+  });
+
+  it('reads an unreadable map as empty and skips non-string entries', () => {
+    storage.setItem('medusapos.cashiers.' + baseUrl, 'not JSON');
+    expect(loadCashierNames(storage, baseUrl)).toEqual({});
+    storage.setItem('medusapos.cashiers.' + baseUrl, JSON.stringify({ [email]: 'Ann Archer', other: 1 }));
+    expect(loadCashierNames(storage, baseUrl)).toEqual({ [email]: 'Ann Archer' });
+  });
+});
 
 const sale = (cashierRef?: string) => ({ cashierRef }) as { cashierRef: string };
 const me = { email: 'admin@store.test', name: 'Dana Cole' };
