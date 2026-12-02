@@ -15,7 +15,7 @@ type CspWindow = Window & { __cspViolations?: CspViolation[] };
 const cspConsole = new Map<BrowserContext, string[]>();
 let cspArmedFor: string | undefined;
 let lastStockResetFile: string | undefined;
-export const test = base.extend<{ cspGate: void }>({ cspGate: [async ({ page }, use, testInfo) => {
+export const test = base.extend<{ cspGate: void; freshScale: boolean }>({ cspGate: [async ({ page, freshScale }, use, testInfo) => {
   // Reset per file, not per test: a test may rely on stock an earlier test in the same file left.
   // After a failure, Playwright starts a new worker for the rest of the file, so the reset can run mid-file;
   // each test restores any stock it sells or sets.
@@ -25,11 +25,15 @@ export const test = base.extend<{ cspGate: void }>({ cspGate: [async ({ page }, 
   }
   cspArmedFor = testInfo.testId;
   await watchCsp(page.context());
+  // Suite layouts were written at Regular; a test that needs a fresh till's default sets test.use({ freshScale: true }).
+  if (!freshScale) await page.context().addInitScript(() => {
+    try { localStorage['medusapos.scale'] ??= 'regular'; } catch { /* no localStorage on this document */ }
+  });
   await use();
   const violations = (await Promise.all([...cspConsole.keys()].map(cspViolations))).flat();
   cspConsole.clear();
   expect(violations, 'Content-Security-Policy violations').toEqual([]);
-}, { auto: true }] });
+}, { auto: true }], freshScale: [false, { option: true }] });
 
 // #667: a classic (15px) scrollbar, as on Windows and desktop Linux. Headless Chromium hides scrollbars and a launch option
 // cannot be set for one describe group, so `classic` tests take their context from a browser launched without

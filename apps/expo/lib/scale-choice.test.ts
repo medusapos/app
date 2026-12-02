@@ -12,18 +12,18 @@ function fakeStorage(initial: Record<string, string> = {}) {
 }
 
 describe('scale-choice', () => {
-  it('offers four choices in v2 order and defaults to Regular', () => {
+  it('offers four choices in v2 order and defaults to Auto', () => {
     expect(SCALE_CHOICES).toEqual(['auto', 'compact', 'regular', 'spacious']);
-    expect(DEFAULT_SCALE_CHOICE).toBe('regular');
+    expect(DEFAULT_SCALE_CHOICE).toBe('auto');
   });
 
-  it('gives Regular for missing, null, throwing or unknown storage', () => {
-    expect(loadScaleChoice(fakeStorage())).toBe('regular');
-    expect(loadScaleChoice(null)).toBe('regular');
+  it('gives Auto for missing, null, throwing or unknown storage', () => {
+    expect(loadScaleChoice(fakeStorage())).toBe('auto');
+    expect(loadScaleChoice(null)).toBe('auto');
     const throwing = { ...fakeStorage(), getItem: () => { throw new Error('denied'); } };
-    expect(loadScaleChoice(throwing)).toBe('regular');
+    expect(loadScaleChoice(throwing)).toBe('auto');
     for (const value of ['Compact', '', 'huge']) {
-      expect(loadScaleChoice(fakeStorage({ 'medusapos.scale': value }))).toBe('regular');
+      expect(loadScaleChoice(fakeStorage({ 'medusapos.scale': value }))).toBe('auto');
       expect(isScaleChoice(value)).toBe(false);
     }
   });

@@ -4,8 +4,8 @@ import type { SessionStorage } from './session';
 
 export type ScaleChoice = UiScale;
 export const SCALE_CHOICES: readonly ScaleChoice[] = UI_SCALES;
-// The POS has shipped at Regular, so a till that never chose keeps Regular; WCPOS defaults to Auto.
-export const DEFAULT_SCALE_CHOICE: ScaleChoice = 'regular';
+// A till that never chose gets Auto, as in WCPOS v2.
+export const DEFAULT_SCALE_CHOICE: ScaleChoice = 'auto';
 
 const KEY = 'medusapos.scale';
 

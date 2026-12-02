@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { addE2E1, openArea, signIn, test } from './helpers';
 
+// Wipe tests assert the exact stored keys, so the suite's Scale seed must not reappear after the wipe reloads the app.
+test.use({ freshScale: true });
+
 // Settings › Danger zone › Clear all local data (WCPOS v2's): the reload wipes the OPFS pool, the legacy Dexie
 // databases and every medusapos. key before anything opens, and lands on sign-in.
 test.use({ viewport: { width: 360, height: 740 } });
