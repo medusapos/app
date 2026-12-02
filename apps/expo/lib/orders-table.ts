@@ -1,5 +1,5 @@
 import type { OrderStatus } from '@tallyui/components';
-import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { formatMoney, type StoreOrder, type StoreOrderPayment } from '@tallyui/core';
 import { isRequeueableOrder, type PosOrder } from '@tallyui/pos';
 import { formatOrderAddress } from './order-billing';
 import { paymentLabel } from './order-detail';
@@ -22,8 +22,20 @@ export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<
   };
 }
 
-// A store order no till here created: the store's own number, status and total. It names no cashier, and the
-// payment method is left to its sheet, so both read as a dash.
+// Mirrors the plugin's providerName in payment-providers/providers.ts.
+function providerName(id: string): string {
+  if (id === 'pp_system_default') return 'Manual payment';
+  const match = /^pp_(.+)_[^_]+$/.exec(id);
+  if (!match) return id;
+  return match[1].split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+export function storePaymentLabel(payment: Pick<StoreOrderPayment, 'method' | 'title' | 'kind'>): string {
+  if (payment.kind) return paymentLabel(payment.kind);
+  return payment.title || providerName(payment.method);
+}
+
+// A store order names each distinct payment method but no cashier.
 export function storeOrderTableCells(order: StoreOrder): {
   status: OrderStatus; number: string; customer: string; date: string; cashier: string; payment: string; total: string;
 } {
@@ -33,7 +45,7 @@ export function storeOrderTableCells(order: StoreOrder): {
     customer: order.customer?.name || order.customer?.email || 'Guest',
     date: order.placedAt,
     cashier: '—',
-    payment: '—',
+    payment: order.payments.length ? [...new Set(order.payments.map(storePaymentLabel))].join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
   };
 }

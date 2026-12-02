@@ -129,7 +129,7 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(cell('order_2', 'customer')).toBe('Ada Lovelace');
     expect(cell('order_2', 'date')).toBe(formatDate(newer.placedAt));
     expect(cell('order_2', 'cashier')).toBe('—');
-    expect(cell('order_2', 'payment')).toBe('—');
+    expect(cell('order_2', 'payment')).toBe('Card reader');
     expect(cell('order_2', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
     expect(cell('order_1', 'customer')).toBe('Guest');
     expect(cell('order_1', 'status')).toBe('Completed');

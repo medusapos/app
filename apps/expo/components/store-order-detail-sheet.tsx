@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
+import { storePaymentLabel } from '../lib/orders-table';
 import { recordJson } from '../lib/record-json';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -62,7 +63,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, onR
         paymentSlot={<View className="gap-1">
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
           {order.payments.map((payment, index) => <View key={payment.id ?? index} className="flex-row justify-between">
-            <Text className="text-sm text-foreground">{payment.method}</Text>
+            <Text className="text-sm text-foreground">{storePaymentLabel(payment)}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
           {refundedMinor !== null ? <Text testID="store-order-detail-refunded" className="text-sm text-foreground">{`Refunded ${money(refundedMinor)}`}</Text> : null}
