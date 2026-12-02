@@ -7,7 +7,7 @@ import type { Customer } from '@tallyui/core';
 import { sortProducts, type ProductSort } from '@tallyui/pos';
 import { customerAddressLines } from '../lib/customer-address-lines';
 import { DEFAULT_CUSTOMER_COLUMNS, type CustomerColumnSettings } from '../lib/customer-columns';
-import { formatDate } from '../lib/format-date';
+import { formatShortDay } from '../lib/format-date';
 import { AppText as Text } from './app-text';
 
 type SortField = 'firstName' | 'lastName' | 'email' | 'createdAt';
@@ -57,7 +57,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
           {columns.billing ? <TableCell testID={`${cell}-billing`} className="flex-[2]">
             {customerAddressLines(customer.billing).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
           </TableCell> : null}
-          {columns.createdAt ? <TableCell testID={`${cell}-created`}><Text className="text-foreground">{formatDate(customer.createdAt)}</Text></TableCell> : null}
+          {columns.createdAt ? <TableCell testID={`${cell}-created`}><Text className="text-foreground">{formatShortDay(customer.createdAt)}</Text></TableCell> : null}
           {onOpen ? <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell> : null}
         </>;
         return <TableRow key={customer.id}>

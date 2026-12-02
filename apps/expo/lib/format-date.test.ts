@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDayHeader, formatPaidDate, formatReceiptDate } from './format-date';
+import { formatDate, formatDayHeader, formatPaidDate, formatReceiptDate, formatShortDay } from './format-date';
 
 describe('formatDate', () => {
   it('formats a valid date in the local locale', () => {
@@ -60,6 +60,29 @@ describe('formatReceiptDate', () => {
   });
   it('preserves an invalid value', () => {
     expect(formatReceiptDate('corrupt date')).toBe('corrupt date');
+  });
+});
+
+describe('formatShortDay', () => {
+  const now = new Date(2026, 10, 25, 0, 1);
+
+  it('reads Today just after midnight when seen late the same local day', () => {
+    expect(formatShortDay(now.toISOString(), new Date(2026, 10, 25, 23, 59))).toBe('Today');
+  });
+  it('reads Yesterday at 00:01 for a customer created at 23:59 the previous day', () => {
+    expect(formatShortDay(new Date(2026, 10, 24, 23, 59).toISOString(), now)).toBe('Yesterday');
+  });
+  it.each([new Date(2026, 10, 23), new Date(2025, 10, 25)])('reads the locale short day without a year for %s', (date) => {
+    const text = formatShortDay(date.toISOString(), now);
+    expect(text).toBe(new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(date));
+    expect(text).not.toMatch(/Today|Yesterday/);
+    expect(text).not.toContain(String(date.getFullYear()));
+  });
+  it.each([undefined, null, ''])('returns an empty string for %s', (value) => {
+    expect(formatShortDay(value, now)).toBe('');
+  });
+  it('preserves an invalid value', () => {
+    expect(formatShortDay('corrupt date', now)).toBe('corrupt date');
   });
 });
 

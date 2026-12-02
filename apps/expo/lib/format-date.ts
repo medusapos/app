@@ -32,12 +32,23 @@ export function formatPaidDate(value: string | null | undefined, now: Date = new
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** The Orders table's day header, as v2: `Today`, `Yesterday` (the previous local calendar day), else the medium date. */
-export function formatDayHeader(value: string | null | undefined, now: Date = new Date()): string {
+function parseRelativeDay(value: string | null | undefined, now: Date): Date | string {
   const date = parse(value);
   if (typeof date === 'string') return date;
   if (sameDay(date, now)) return 'Today';
   // Built from the calendar fields, so a day of 23 or 25 hours (a DST change) is still one day back.
   if (sameDay(date, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+  return date;
+}
+
+/** The Orders table's day header, as v2: `Today`, `Yesterday` (the previous local calendar day), else the medium date. */
+export function formatDayHeader(value: string | null | undefined, now: Date = new Date()): string {
+  const day = parseRelativeDay(value, now);
+  return typeof day === 'string' ? day : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(day);
+}
+
+/** The short day label from v2's Customers table, with no time and no year. */
+export function formatShortDay(value: string | null | undefined, now: Date = new Date()): string {
+  const day = parseRelativeDay(value, now);
+  return typeof day === 'string' ? day : new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(day);
 }

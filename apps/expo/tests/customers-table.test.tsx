@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Customer } from '@tallyui/core';
 import { CustomersTable } from '../components/customers-table';
 import { DEFAULT_CUSTOMER_COLUMNS } from '../lib/customer-columns';
-import { formatDate } from '../lib/format-date';
+import { formatShortDay } from '../lib/format-date';
 
 const ada: Customer = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
 const grace: Customer = { id: 'grace', name: 'Grace Hopper' };
@@ -168,11 +168,16 @@ describe('Date created column', () => {
     expect(screen.queryByTestId('customers-sort-createdAt')).toBeNull();
   });
 
-  it('shows Date created after Email when the column is on, formatted as the order sheet formats dates', () => {
+  it("shows Date created after Email when the column is on, as v2's short day label", () => {
     render(<CustomersTable customers={customers} columns={columns} />);
     expect(screen.getByTestId('customers-table').textContent).toMatch(/Email.*Date created/);
-    expect(screen.getByTestId('customer-cell-mia-created').textContent).toBe(formatDate('2026-03-01T09:00:00.000Z'));
+    expect(screen.getByTestId('customer-cell-mia-created').textContent).toBe(formatShortDay('2026-03-01T09:00:00.000Z'));
     expect(screen.getByTestId('customer-cell-cal-created').textContent).toBe('');
+  });
+
+  it('shows Today for a customer created now', () => {
+    render(<CustomersTable customers={[{ ...mia, createdAt: new Date().toISOString() }]} columns={columns} />);
+    expect(screen.getByTestId('customer-cell-mia-created').textContent).toBe('Today');
   });
 
   it('sorts by Date created oldest first, then newest first, with no date last both ways', () => {
