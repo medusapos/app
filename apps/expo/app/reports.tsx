@@ -102,8 +102,11 @@ export default function ReportsScreen() {
   if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id);
   const scope = ctx ? reportScope(filters, registers, today, ctx.locale) : null;
   const covers = scope ? `${scope.period} · ${scope.registerLabel}` : '';
+  const cashierOptions = reportCashierOptions({ sales, signIns: loadCashierSignIns(defaultStorage(), session.baseUrl),
+    range: filters.range, today, session, selectedId: filters.cashierId, names: loadCashierNames(defaultStorage(), session.baseUrl) });
+  const cashierName = (id: string) => cashierOptions.find((option) => option.value === id)?.label;
   const panel = openCard && ctx && summary
-    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
+    ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, cashierName, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
@@ -170,8 +173,7 @@ export default function ReportsScreen() {
             <View className="flex-row flex-wrap items-start gap-2">
               <View className="flex-1">
                 <SalesFiltersBar filters={filters} onFiltersChange={setFilters} timezone="device" statusOptions={STATUS_OPTIONS}
-                  cashierOptions={reportCashierOptions({ sales, signIns: loadCashierSignIns(defaultStorage(), session.baseUrl),
-                    range: filters.range, today, session, selectedId: filters.cashierId, names: loadCashierNames(defaultStorage(), session.baseUrl) })}
+                  cashierOptions={cashierOptions}
                   registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
               {Platform.OS === 'web' ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
@@ -196,7 +198,7 @@ export default function ReportsScreen() {
               <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
-            <SalesCards figures={summary.figures} currency={currency} onOpenCard={(card) => { if (isPanelCard(card)) setOpenCard(card); }}
+            <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName} onOpenCard={(card) => { if (isPanelCard(card)) setOpenCard(card); }}
               hide={refundsRead.state === 'off' ? [...UNADOPTED_CARDS, 'refunds'] : [...UNADOPTED_CARDS]} />
             {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
               Refunds couldn't be read from the store, so the Refunds card may be short.

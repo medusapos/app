@@ -320,14 +320,20 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('reports-not-sent').textContent).toBe('1 sale not sent yet');
     expect(screen.getByTestId('reports-left-out').textContent).toBe('1 order in another currency left out');
   });
-  it('Reports does not show the Where sold, Brands or Cashiers cards', async () => {
-    await store.orders.insert(order(1200, 'cash'));
-    mount();
+  it('opens Sales by cashier with the signed-in cashier’s name and keeps Where sold and Brands hidden', async () => {
+    const email = 'admin@store.test';
+    await store.orders.insert(order(1200, 'cash', { cashierRef: email }));
+    saveSession(localStorage, { baseUrl, email, name: 'Ann Smith', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
     expect(screen.getByTestId('card-orders')).toBeTruthy();
     expect(screen.queryByTestId('card-where-sold')).toBeNull();
     expect(screen.queryByTestId('card-brands')).toBeNull();
-    expect(screen.queryByTestId('card-cashiers')).toBeNull();
+    expect(screen.getByTestId('card-cashiers-legend-0').textContent).toContain('Ann Smith');
+    fireEvent.click(screen.getByTestId('card-cashiers-open'));
+    const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getByTestId('report-sheet-title').textContent).toBe('Sales by cashier');
+    expect(within(sheet).getByTestId('report-sheet-row').textContent).toContain('Ann Smith');
   });
   it('shows empty states when there are no sales or closures today', async () => {
     mount();
