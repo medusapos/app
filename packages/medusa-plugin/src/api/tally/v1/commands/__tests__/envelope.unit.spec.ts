@@ -98,11 +98,11 @@ describe('validateBatch', () => {
     })
   })
 
-  it('rejects unsupported version 10 after the replay read and before shape checks or ledger claim', async () => {
-    const outcome = await processBatch(container, [{ ...command, version: 10, payload: { display: {} } } as never], {})
+  it('rejects unsupported version 11 after the replay read and before shape checks or ledger claim', async () => {
+    const outcome = await processBatch(container, [{ ...command, version: 11, payload: { display: {} } } as never], {})
     expect(outcome).toEqual({ status: 200, body: { results: [{ id: command.id, status: 'rejected', error: {
-      code: 'unsupported_version', message: 'order.create version 10 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9',
-      data: { orderCreate: 9 },
+      code: 'unsupported_version', message: 'order.create version 11 is not supported; this server supports 1, 2, 3, 4, 5, 6, 7, 8, 9, 10',
+      data: { orderCreate: 10 },
     } }] } })
   })
 

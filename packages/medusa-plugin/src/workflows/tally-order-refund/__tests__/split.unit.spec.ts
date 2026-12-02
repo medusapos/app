@@ -3,6 +3,13 @@ import { splitRefund } from '../split'
 const cardAndCash = [{ id: 'pay-card', method: 'card', amountMinor: 3000 }, { method: 'cash', amountMinor: 2000 }]
 
 describe('splitRefund (ADR 0026 decision 4)', () => {
+  it.each(['cash', 'original_method'] as const)('ignores methodId cash on an external tender for %s refunds', destination => {
+    const tenders = [{ id: 'a', method: 'cash', amountMinor: 500 }, { id: 'b', method: 'external', amountMinor: 700 }]
+    const input = { orderId: 'o', tenders, earlier: [], totalMinor: 900, destination }
+    const external = { ...tenders[1], methodId: 'cash' }
+    expect(splitRefund({ ...input, tenders: [tenders[0], external] })).toEqual(splitRefund(input))
+  })
+
   it('S1: card 3000 + cash 2000 refunded in full to the original methods', () => {
     expect(splitRefund({ orderId: 'order_1', tenders: cardAndCash, earlier: [], totalMinor: 5000, destination: 'original_method' })).toEqual({
       refunds: [{ paymentId: 'pay-card', method: 'card', totalMinor: 3000 }, { paymentId: 'order_1:1', method: 'cash', totalMinor: 2000 }],

@@ -12,7 +12,7 @@ export const MAX_PAYLOAD_ERRORS = 10
 const since = <T>(fields: Record<keyof T, number>) => new Map<string, number>(Object.entries(fields))
 // Versions 6 and 7 (@tallyui/core 3.17.0, ADR 0024): coupons and the recorded line fields at 6, the note at 7.
 // Version 8 (@tallyui/core 3.19.0, TallyUI #722) is accepted, but taxAddress and the customer's addresses are refused until rung 11 (#781, desk ruling 2026-12-01).
-// Versions 10 and 12 (@tallyui/core 4.0.0) add the payment's methodId (10) and the line's sku, the customer's taxIds and meta (12), above the advertised version 9.
+// Version 10 accepts the payment's methodId; the line's sku, the customer's taxIds and meta still require version 12.
 const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipping?: OrderCreateShipping[] }>({ clientOrderId: 1, createdAt: 1, currency: 1, pricesIncludeTax: 1, lines: 1,
   subtotalMinor: 1, taxMinor: 1, totalMinor: 1, payments: 1, customer: 1, registerId: 1, cashierRef: 1, locationId: 1,
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
@@ -97,6 +97,9 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
       if (isLines && item.custom !== undefined) check(!('variantId' in item), `${path}.variantId`, 'no variantId on a custom line')
       for (const key of isLines ? ['clientLineId', ...(item.custom === undefined ? ['variantId'] : [])] : ['clientPaymentId', 'method']) {
         check(typeof item[key] === 'string', `${path}.${key}`, 'a string')
+      }
+      if (!isLines && version >= 10 && item.methodId !== undefined) {
+        check(typeof item.methodId === 'string' && item.methodId.length > 0, `${path}.methodId`, 'a non-empty string')
       }
       const optionalString = isLines ? 'title' : 'reference'
       if (item[optionalString] !== undefined) {
@@ -263,6 +266,7 @@ function payloadStringErrors(payload: unknown, bounds: boolean): string[] {
       for (const key of field === 'lines' ? ['clientLineId', 'variantId', 'title'] : ['clientPaymentId', 'method', 'reference']) {
         fields.push([`${field}[${index}].${key}`, item?.[key], 255])
       }
+      if (field === 'payments') fields.push([`payments[${index}].methodId`, item?.methodId, 64])
       // Version 6 attributes: names and values are both bounded at 255 (ADR 0024).
       const attributes = field === 'lines' && typeof item?.attributes === 'object' && item.attributes !== null ? item.attributes : {}
       for (const [name, text] of Object.entries(attributes)) fields.push([`lines[${index}].attributes`, name, 255], [`lines[${index}].attributes.${name}`, text, 255])

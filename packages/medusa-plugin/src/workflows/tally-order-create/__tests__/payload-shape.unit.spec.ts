@@ -16,6 +16,20 @@ it('accepts a payload shaped like toOrderCreateEnvelope output with customer nul
   expect(payloadShapeErrors(payload)).toEqual([])
 })
 
+it.each([
+  ['empty', '', 'a non-empty string'], ['number', 7, 'a non-empty string'],
+  ['65 characters', 'x'.repeat(65), 'at most 64 characters'], ['NUL', 'a\0b', 'no NUL character'],
+  ['lone surrogate', '\ud800', 'well-formed text'],
+] as const)('rejects a v10 external payment with %s methodId', (_, methodId, expected) => {
+  const payment = { ...payload.payments[0], method: 'external', methodId }
+  expect(payloadShapeErrors({ ...payload, payments: [payment] }, 10)).toEqual([`payload.payments[0].methodId: expected ${expected}`])
+})
+
+it('accepts a 64-character v10 payment methodId', () => {
+  const payment = { ...payload.payments[0], method: 'external', methodId: 'x'.repeat(64) }
+  expect(payloadShapeErrors({ ...payload, payments: [payment] }, 10)).toEqual([])
+})
+
 it('accepts every optional field', () => {
   expect(payloadShapeErrors({
     ...payload, customer: { email: 'buyer@example.com' }, registerId: 'register_1', cashierRef: 'cashier_1',

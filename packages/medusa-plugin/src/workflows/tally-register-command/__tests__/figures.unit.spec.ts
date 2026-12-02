@@ -71,6 +71,12 @@ describe('session figures', () => {
     expect(deriveVariance({ cash: 14700 }, figures.expected)).toEqual({ cash: -56 })
   })
 
+  it('counts an external payment with methodId cash under external only', () => {
+    const payments = [{ method: 'external', methodId: 'cash', amountMinor: 1500 }]
+    expect(deriveSessionFigures({ countedFloatMinor: 0, orders: [{ payments }], movements: [] }))
+      .toEqual({ expected: { cash: 0, external: 1500 }, salesCount: 1 })
+  })
+
   it('keeps cash present for a zero float with no orders', () => {
     expect(deriveSessionFigures({ countedFloatMinor: 0, orders: [], movements: [] }))
       .toEqual({ expected: { cash: 0 }, salesCount: 0 })

@@ -302,6 +302,14 @@ it.each([704, 705, 800])('sums multiple payments (1000 + %s)', amountMinor => {
   }
 })
 
+it('checks v10 cash change even when methodId names a platform provider', () => {
+  const payment = { ...payload.payments[0], methodId: 'pp_system_default' }
+  expect(planOrderCreate({ ...payload, payments: [payment] }, ctx, 10).ok).toBe(true)
+  expect(planOrderCreate({ ...payload, payments: [{ ...payment, changeMinor: 294 }] }, ctx, 10)).toMatchObject({
+    ok: false, rejection: { code: 'tender_mismatch' },
+  })
+})
+
 it('planOrderCreate rejects a payment whose tenderedMinor minus changeMinor differs from amountMinor', () => {
   const payments: OrderCreatePayload['payments'] = [{ clientPaymentId: 'p1', method: 'cash', amountMinor: 3256, tenderedMinor: 4000, changeMinor: 700 }]
   expect(planOrderCreate({ ...payload, totalMinor: 3256, payments }, ctx)).toEqual({ ok: false, rejection: {
