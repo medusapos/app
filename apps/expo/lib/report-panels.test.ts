@@ -96,6 +96,7 @@ describe('reportPanel', () => {
 
   it.each([
     { name: ' <Hot & Cold>! ', slug: 'hot-cold', count: 1, status: '1 order' },
+    { name: 'Café Crème', slug: 'cafe-creme', count: 1, status: '1 order' },
     { name: '茶!', slug: 'category', count: 2, status: '2 orders' },
   ])('uses the listed amount and filtered costs for $name', ({ name, slug, count, status }) => {
     const filtered = figures({ products: [row('A', 'A', 1, 200), row('B', 'B', 2, 400)] });
@@ -104,7 +105,7 @@ describe('reportPanel', () => {
     const input = { figures: filtered, orders: [], ctx, today, category: { id: 'chosen', name } };
     const result = reportPanel('products', input);
     expect(result).toMatchObject({ filter: name, filename: `top-products-${slug}-${today}-${today}.csv`,
-      status: `${status} · €6.00 · cost missing on 2 of 3 items` });
+      status: `${status} · €6.00 net · cost missing on 2 of 3 items` });
     expect(reportPanel('payments', input)).toEqual(panel('payments', filtered));
   });
 

@@ -20,6 +20,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
 }) {
   const tickIds = onToggleRow && onToggleAll ? panel?.rowIds : undefined;
   const leftOutCount = panel?.leftOutCount ?? 0;
+  const categoryName = categories?.find(({ id }) => id === categoryId)?.name ?? 'All categories';
   const cellClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'items-end' : undefined;
   const textClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'text-right tabular-nums' : undefined;
   return <Dialog open={panel !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -30,8 +31,8 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
           <Text testID="report-sheet-covers" className="text-sm text-muted-foreground">{covers}</Text>
           {categories && onCategoryChange ? <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="self-start" testID="report-sheet-category" accessibilityLabel="Category">
-                <FolderIcon size={16} /><Text>{categories.find(({ id }) => id === categoryId)?.name ?? 'All categories'}</Text>
+              <Button variant="outline" size="sm" className="self-start" testID="report-sheet-category" accessibilityLabel={`Category: ${categoryName}`}>
+                <FolderIcon size={16} /><Text>{categoryName}</Text>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">

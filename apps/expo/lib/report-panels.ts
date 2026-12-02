@@ -91,8 +91,9 @@ export function reportPanel(card: PanelCardId, input: {
           String(row.orders), money(row.amountMinor),
         ]));
     case 'products': {
+      if (category) status += ' net';
       costStatus();
-      const slug = category?.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category';
+      const slug = category?.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category';
       const products = panel('Top products', category ? `top-products-${slug}` : 'top-products', [left('Product'), right('Qty'), right('Amount'), ...costColumns],
         figures.products.map((row) => group(row, row.name)));
       return category ? { ...products, filter: category.name } : products;
