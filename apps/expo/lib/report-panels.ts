@@ -18,6 +18,7 @@ export type ReportPanel = {
   rows: string[][];
   rowIds?: string[];
   leftOut?: ReadonlySet<string>;
+  leftOutCount?: number;
   more: number;
   status: string;
   filename: string;
@@ -73,7 +74,6 @@ export function reportPanel(card: PanelCardId, input: {
       if (more > 0) status += ` · ${more} more`;
       const rowIds = listed.map((order) => order.id);
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
-      if (count > 0) status += ` · ${count} left out`;
       const rows = listed.map((order) => {
         const at = new Date(order.createdAt);
         const time = at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' });
@@ -82,7 +82,7 @@ export function reportPanel(card: PanelCardId, input: {
           methods.length ? methods.join(' + ') : UNKNOWN, money(order.totalMinor)];
       });
       return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows, more),
-        rowIds, leftOut: input.leftOut };
+        rowIds, leftOut: input.leftOut, leftOutCount: count };
     }
     case 'payments':
       return panel('Sales by payment method', 'payment-methods', [left('Method'), right('Orders'), right('Amount')],
@@ -170,7 +170,7 @@ export function reportPanelHtml(panel: ReportPanel, input: {
     ${note ? '' : `<tbody>${includedRows(panel).map((row) => `<tr>${row.map((cell, i) => `<td${align(i)}>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`}
   </table>${note ? `
   <p class="warning">${escapeHtml(note)}</p>` : ''}
-  <p class="status">${escapeHtml(panel.status)}</p>
+  <p class="status">${escapeHtml(panel.status)}${(panel.leftOutCount ?? 0) > 0 ? ` · ${panel.leftOutCount} left out` : ''}</p>
   <footer><p>Printed ${escapeHtml(formatClosureDate(ctx.printedAt, ctx).datetime)}</p></footer>
 </main></body></html>`;
 }

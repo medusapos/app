@@ -72,9 +72,12 @@ export function reportCategoryOptions(figures: SalesFigures): { id: string; name
     .sort((first, second) => first.name.localeCompare(second.name));
 }
 
+export type SummaryGroupRow = { key: string; orderCount: number; grossMinor: number };
+
 export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin,
   productCategoryId?: string | null): {
   figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; leftOutCount: number; periodOrders: PosOrder[];
+  byRegister: SummaryGroupRow[]; byCashier: SummaryGroupRow[];
 } {
   const counted = orders.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
     && (filters.registerId === null || order.registerId === filters.registerId)
@@ -91,7 +94,23 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     .map((refund) => ({ id: refund.id, orderId: order.id, at: order.at, amountMinor: refund.amountMinor })));
   // TallyUI ignores the hourly bucket for multi-day ranges.
   const options = { range: filters.range, compare, timezone: 'device', bucket: 'hour', ...(dated ? { refunds: dated } : {}) } as const;
+  const groupRows = (field: 'registerId' | 'cashierRef'): SummaryGroupRow[] => {
+    const partitions = new Map<string, typeof reportOrders>();
+    counted.forEach((order, index) => {
+      const key = order[field] ?? '';
+      const partition = partitions.get(key) ?? [];
+      partition.push(reportOrders[index]);
+      partitions.set(key, partition);
+    });
+    return Array.from(partitions, ([key, orders]) => {
+      const ids = new Set(orders.map((order) => order.id));
+      const { orderCount, grossMinor } = salesFigures({ ...options, orders,
+        ...(dated ? { refunds: dated.filter((refund) => ids.has(refund.orderId)) } : {}) }).totals;
+      return { key, orderCount, grossMinor };
+    }).filter((row) => row.orderCount > 0).sort((first, second) => second.grossMinor - first.grossMinor || first.key.localeCompare(second.key));
+  };
   return {
+    byRegister: groupRows('registerId'), byCashier: groupRows('cashierRef'),
     figures: salesFigures({ ...options, orders: reportOrders }),
     ...(productCategoryId ? { categoryFigures: salesFigures({ ...options, orders: reportOrders.map((order) => ({
       ...order, lines: order.lines.filter((line) => line.category?.id === productCategoryId),

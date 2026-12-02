@@ -77,9 +77,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
-  // A PosOrder keeps no cashier, so the reprint prints no Cashier line.
+  // The reprint names the cashier as the sheet's Cashier line does.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
     storeName: settings?.storeName ?? '', storeAddress: settings?.location.addressLine,
+    ...(order.cashierRef ? { cashier: ordersTableCells(order, cashierNames).cashier } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
   const page = paper && reprintReceipt ? receiptTemplatePage(paper, reprintReceipt) : null;

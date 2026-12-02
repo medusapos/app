@@ -1,4 +1,4 @@
-import { ConnectorUnauthorizedError, CustomerServiceError, type OrderAddress, type SyncContext } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type OrderAddress, type PaymentMethodKind, type SyncContext } from '@tallyui/core';
 import { mapAddress } from './customer-billing';
 
 // The address fields the Billing Address cell shows; the name, company and phone are neither read nor shown.
@@ -11,13 +11,26 @@ export function formatOrderAddress(address: OrderAddress | null | undefined): st
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
+// Mirrors the plugin's live-payment check and tillKind in tally/v1/orders/list.ts.
+export function storeOrderTillKind(order: unknown): PaymentMethodKind | undefined {
+  const row = order as { metadata?: { tally_payments?: unknown }; payment_collections?: { payments?: { canceled_at?: unknown }[] }[] } | null;
+  const entries = row?.metadata?.tally_payments;
+  if (!Array.isArray(entries) || !entries.length) return undefined;
+  const live = row?.payment_collections?.flatMap(collection => collection?.payments ?? []).filter(payment => payment != null && payment.canceled_at == null);
+  const kinds = new Set(entries.map(payment => payment?.method as unknown));
+  const [kind] = kinds;
+  return live?.length === 1 && kinds.size === 1 && (kind === 'cash' || kind === 'external') ? kind : undefined;
+}
+
 /** The store orders' billing addresses, formatted, by order id: null for an order without one; absent when not answered.
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
-export async function loadOrderBilling(context: SyncContext, ids: string[]): Promise<Map<string, string | null>> {
+export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const billing = new Map<string, string | null>();
-  if (ids.length === 0) return billing;
+  const kinds = new Map<string, PaymentMethodKind | null>();
+  if (ids.length === 0) return { billing, kinds };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
-  const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`)].join(',');
+  const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), 'metadata',
+    'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
   let response: Response;
   try {
     response = await (context.fetch ?? fetch)(`${context.baseUrl}/admin/orders?${query}&limit=${ids.length}&fields=${fields}`,
@@ -31,7 +44,9 @@ export async function loadOrderBilling(context: SyncContext, ids: string[]): Pro
   for (const order of body.orders as { id?: unknown; billing_address?: unknown }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
+    const kind = storeOrderTillKind(order);
+    kinds.set(order.id, kind ?? null);
     billing.set(order.id, stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored as Record<string, unknown>)) : null);
   }
-  return billing;
+  return { billing, kinds };
 }
