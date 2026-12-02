@@ -115,6 +115,37 @@ test('the Customers settings sheet hides the Email column, and the choice surviv
   await expect(page.getByTestId(`customer-cell-${id}-email`)).toHaveCount(0);
 });
 
+test('the Customers table shows a billing address until hidden in settings', async ({ page }) => {
+  const token = await adminToken();
+  const email = `billing-column-${crypto.randomUUID()}@example.com`;
+  const id = await createAdminCustomer(token, email, 'Ada', 'Lovelace');
+  const response = await fetch(`${backend}/admin/customers/${id}/addresses`, { method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ first_name: 'Ada', last_name: 'Lovelace', company: 'Analytical Engines', address_1: "12 St James's Square",
+      city: 'London', postal_code: 'SW1Y 4JH', country_code: 'gb', is_default_billing: true }) });
+  expect(response.ok, await response.clone().text()).toBeTruthy();
+  await signIn(page);
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-search').fill(email);
+  const cell = page.getByTestId(`customer-cell-${id}-billing`);
+  await expect(cell).toContainText('Analytical Engines');
+  await expect(cell).toContainText('SW1Y 4JH London');
+  await expect(cell).toContainText('GB');
+  const settings = page.getByTestId('customers-settings-button');
+  const toggle = page.getByTestId('customers-settings-column-billing');
+  const close = page.getByTestId('customers-settings-close');
+  await settings.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await close.click();
+  await expect(cell).toHaveCount(0);
+  await settings.click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await close.click();
+});
+
 test('the Customers settings sheet shows a Date created column that sorts', async ({ page }) => {
   const token = await adminToken();
   const email = `created-${crypto.randomUUID()}@example.com`;

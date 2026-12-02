@@ -5,6 +5,7 @@ import {
 } from '@tallyui/components';
 import type { Customer } from '@tallyui/core';
 import { sortProducts, type ProductSort } from '@tallyui/pos';
+import { customerAddressLines } from '../lib/customer-address-lines';
 import { DEFAULT_CUSTOMER_COLUMNS, type CustomerColumnSettings } from '../lib/customer-columns';
 import { formatDate } from '../lib/format-date';
 import { AppText as Text } from './app-text';
@@ -13,7 +14,7 @@ type SortField = 'firstName' | 'lastName' | 'email' | 'createdAt';
 // v2's opening order for the customers table.
 export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc' };
 
-// v2's customers table; only Billing address is not built yet.
+// v2's customers table, with a multi-line billing address.
 export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS }: {
   customers: Customer[]; onOpen?: (customer: Customer) => void; columns?: CustomerColumnSettings;
 }) {
@@ -32,12 +33,13 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
     </TableHead>;
   };
   return <ScrollView horizontal contentContainerClassName="grow">
-    <Table testID="customers-table" className="min-w-[720px] w-full">
+    <Table testID="customers-table" className="min-w-[960px] w-full">
       <TableHeader><TableRow>
         {columns.avatar ? <TableHead className="w-16 flex-none" /> : null}
         {columns.firstName ? sortHead('firstName', 'First name') : null}
         {columns.lastName ? sortHead('lastName', 'Last name') : null}
         {columns.email ? sortHead('email', 'Email', 'flex-[2]') : null}
+        {columns.billing ? <TableHead className="flex-[2]"><TableText>Billing address</TableText></TableHead> : null}
         {columns.createdAt ? sortHead('createdAt', 'Date created') : null}
         {onOpen ? <TableHead className="w-10 flex-none" /> : null}
       </TableRow></TableHeader>
@@ -52,6 +54,9 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
           {columns.firstName ? <TableCell testID={`${cell}-first`}><Text className="text-foreground">{customer.firstName ?? ''}</Text></TableCell> : null}
           {columns.lastName ? <TableCell testID={`${cell}-last`}><Text className="text-foreground">{customer.lastName ?? ''}</Text></TableCell> : null}
           {columns.email ? <TableCell testID={`${cell}-email`} className="flex-[2]"><Text className="text-foreground">{customer.email ?? ''}</Text></TableCell> : null}
+          {columns.billing ? <TableCell testID={`${cell}-billing`} className="flex-[2]">
+            {customerAddressLines(customer.billing).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
+          </TableCell> : null}
           {columns.createdAt ? <TableCell testID={`${cell}-created`}><Text className="text-foreground">{formatDate(customer.createdAt)}</Text></TableCell> : null}
           {onOpen ? <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell> : null}
         </>;
