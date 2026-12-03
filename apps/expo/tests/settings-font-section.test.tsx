@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFontType } from '@tallyui/components';
@@ -61,7 +61,7 @@ describe('SettingsScreen Font section', () => {
     expect(screen.getByText('Font')).toBeTruthy();
     expect(screen.getByText("The typeface this till's text uses. Saved on this till only.")).toBeTruthy();
     expect(screen.getByText('Current font: System')).toBeTruthy();
-    expect(screen.getAllByRole('radio')).toHaveLength(5);
+    expect(within(screen.getByTestId('settings-font')).getAllByRole('radio')).toHaveLength(5);
     for (const id of FONT_CHOICES) {
       expect(screen.getByRole('radio', { name: FONT_LABELS[id] })).toBeTruthy();
       expect(screen.getByTestId(`font-choice-${id}`).getAttribute('aria-checked')).toBe(String(id === 'system'));
