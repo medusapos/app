@@ -1,0 +1,285 @@
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
+import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import tallyPosRoles from '../../src/scripts/tally-pos-roles'
+
+jest.setTimeout(180000)
+
+// Register RBAC before the test runner evaluates medusa-config: managers and cashiers differ by role.
+FeatureFlag.setFlag('rbac', true)
+
+const openedAt = '2026-01-01T08:00:00.000Z'
+const closedAt = '2026-01-01T10:00:00.000Z'
+const TILL_EXPECTED = { cash: 1000, external: 300 }
+const CLOSE_COUNTED = { cash: 950, external: 300 }
+const SECRET = 'Pw-9f3c-recount-SECRET'
+
+medusaIntegrationTestRunner({
+  cwd: path.resolve(__dirname, '../plugin-app'),
+  env: { MEDUSA_FF_RBAC: 'true' },
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let manager: Awaited<ReturnType<typeof makeUser>>
+    let managerHeaders: Record<string, string>
+
+    const pg = () => container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    const rawClosure = (id: string) => pg()('tally_register_closure').where({ id }).first()
+    const corrections = (closureId: string) => pg()('tally_register_closure_correction').where({ closure_id: closureId })
+    async function roleId(name: string) {
+      return (await container.resolve(Modules.RBAC).listRbacRoles({ name }))[0].id
+    }
+    async function makeUser(role?: string, names = {}, password = 'integration-test-password') {
+      const email = `recount-${randomUUID()}@example.com`
+      const user = await container.resolve(Modules.USER).createUsers({ email, ...names })
+      const auth = container.resolve(Modules.AUTH)
+      const { authIdentity, error } = await auth.register('emailpass', { body: { email, password } })
+      expect(error).toBeUndefined()
+      await auth.updateAuthIdentities({ id: authIdentity!.id, app_metadata: { user_id: user.id } })
+      if (role) await container.resolve(ContainerRegistrationKeys.LINK).create({
+        [Modules.USER]: { user_id: user.id }, [Modules.RBAC]: { rbac_role_id: role },
+      })
+      return { user, email, password }
+    }
+    async function signIn(user: { email: string; password: string }) {
+      const login = await api.post('/auth/user/emailpass', { email: user.email, password: user.password })
+      expect(login.status).toBe(200)
+      return { Authorization: `Bearer ${login.data.token}`, 'X-Tally-Protocol': '1' }
+    }
+    async function cashier(names = {}) {
+      const user = await makeUser(await roleId('POS cashier'), names)
+      return { ...user, headers: await signIn(user) }
+    }
+    function command<P>(type: string, payload: P) {
+      return { id: randomUUID(), type, version: 1, payload, createdAt: openedAt, deviceId: 'test-recount', attempt: 1 }
+    }
+    async function post(commands: unknown[]) {
+      const response = await api.post('/tally/v1/commands', { commands }, { headers: managerHeaders })
+      expect(response.data.results.map(result => result.status)).toEqual(commands.map(() => 'applied'))
+    }
+    async function openSession() {
+      const opening = command('register.session.open', { sessionId: randomUUID(), registerId: randomUUID(), openedAt, countedFloatMinor: 100 })
+      await post([opening])
+      return opening.payload
+    }
+    async function makeClosure() {
+      const { sessionId, registerId } = await openSession()
+      const closureId = randomUUID()
+      await post([
+        command('register.session.transition', { sessionId, status: 'closed', at: closedAt, counted: CLOSE_COUNTED }),
+        command('register.closure.submit', {
+          closureId, sessionId, registerId, number: 1, openedAt, closedAt, tillExpected: TILL_EXPECTED, counted: CLOSE_COUNTED,
+          periodSalesTotalMinor: 0, periodRefundsTotalMinor: 0, perpetualSalesTotalMinor: 0, perpetualRefundsTotalMinor: 0,
+          unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: [], movementIds: [],
+        }),
+      ])
+      return closureId
+    }
+    function recount(closureId: string, body: Record<string, unknown>, headers = managerHeaders) {
+      return api.post(`/tally/v1/closures/${closureId}/recount`, {
+        correctionId: randomUUID(), counted: { cash: 1000, external: 290 }, reason: 'Found a note under the tray', ...body,
+      }, { headers, validateStatus: () => true })
+    }
+    function getClosure(closureId: string, headers = managerHeaders) {
+      return api.get(`/tally/v1/closures/${closureId}`, { headers, validateStatus: () => true })
+    }
+    function registerApproval(sessionId: string, password: string, headers: Record<string, string>) {
+      return api.post('/tally/v1/register-approvals', { sessionId, variance: { cash: -20 }, email: manager.email, password },
+        { headers, validateStatus: () => true })
+    }
+
+    beforeEach(async () => {
+      container = getContainer()
+      await tallyPosRoles({ container, args: [] })
+      manager = await makeUser(await roleId('POS manager'), { first_name: 'Ada', last_name: 'Lovelace' })
+      managerHeaders = await signIn(manager)
+    })
+
+    it('T1: a manager recounts alone; variance is on the close basis and the closure row is unchanged', async () => {
+      const closureId = await makeClosure()
+      const before = await rawClosure(closureId)
+      const response = await recount(closureId, { correctionId: 'rc-t1' })
+      expect(response.status).toBe(200)
+      expect(response.data.closure.corrections).toEqual([{
+        id: 1, correctionId: 'rc-t1', type: 'recount', createdAt: expect.any(String),
+        actor: { id: manager.user.id, name: 'Ada Lovelace' }, approver: null, reason: 'Found a note under the tray',
+        figures: { counted: { cash: 1000, external: 290 }, variance: { cash: 0, external: -10 } },
+      }])
+      expect(response.data.closure).toMatchObject({ closureId, counted: CLOSE_COUNTED, tillExpected: TILL_EXPECTED, correctionsCount: 1 })
+      const after = await rawClosure(closureId)
+      expect(after).toEqual(before)
+      expect([after.counted, after.variance, after.expected, after.till_expected]).toEqual([CLOSE_COUNTED, null, null, TILL_EXPECTED])
+    })
+
+    it('T1: with a stored server expected, variance is counted minus expected and tenders follow it', async () => {
+      const closureId = await makeClosure()
+      await pg()('tally_register_closure').where({ id: closureId }).update({ expected: JSON.stringify({ cash: 1100, external: 280 }) })
+      const response = await recount(closureId, {})
+      expect(response.status).toBe(200)
+      expect(response.data.closure.expected).toEqual({ cash: 1100, external: 280 })
+      expect(response.data.closure.corrections[0].figures.variance).toEqual({ cash: -100, external: 10 })
+    })
+
+    it('T2: a cashier without approval is refused approval_required and nothing is written', async () => {
+      const closureId = await makeClosure()
+      const response = await recount(closureId, {}, (await cashier()).headers)
+      expect(response.status).toBe(409)
+      expect(response.data).toEqual({ code: 'approval_required', message: expect.any(String) })
+      expect(await corrections(closureId)).toHaveLength(0)
+    })
+
+    it("T3: a cashier with a manager's approval recounts; actor and approver are recorded", async () => {
+      const closureId = await makeClosure()
+      const actor = await cashier({ first_name: 'Grace', last_name: 'Hopper' })
+      const response = await recount(closureId, { approval: { username: manager.email, password: manager.password } }, actor.headers)
+      expect(response.status).toBe(200)
+      expect(response.data.closure.corrections[0]).toMatchObject({ id: 1,
+        actor: { id: actor.user.id, name: 'Grace Hopper' }, approver: { id: manager.user.id, name: 'Ada Lovelace' } })
+      const [row] = await corrections(closureId)
+      expect(row).toMatchObject({ actor_id: actor.user.id, approver_id: manager.user.id, approver_name: 'Ada Lovelace' })
+    })
+
+    it('T4: a wrong password is refused approval_invalid', async () => {
+      const closureId = await makeClosure()
+      const response = await recount(closureId, { approval: { username: manager.email, password: 'wrong-password' } },
+        (await cashier()).headers)
+      expect(response.status).toBe(401)
+      expect(response.data).toEqual({ code: 'approval_invalid', message: expect.any(String) })
+      expect(await corrections(closureId)).toHaveLength(0)
+    })
+
+    it('T5: a non-manager approver is refused approval_forbidden', async () => {
+      const closureId = await makeClosure()
+      const approver = await makeUser(await roleId('POS cashier'))
+      const response = await recount(closureId, { approval: { username: approver.email, password: approver.password } },
+        (await cashier()).headers)
+      expect(response.status).toBe(403)
+      expect(response.data).toEqual({ code: 'approval_forbidden', message: expect.any(String) })
+      expect(await corrections(closureId)).toHaveLength(0)
+    })
+
+    it('T6: a second recount appends a second correction and leaves the first as it was', async () => {
+      const closureId = await makeClosure()
+      const first = await recount(closureId, { correctionId: 'rc-t6-a' })
+      expect(first.status).toBe(200)
+      const firstRow = await corrections(closureId).first()
+      const second = await recount(closureId, { correctionId: 'rc-t6-b', counted: { cash: 990, external: 300 }, reason: 'Again' })
+      expect(second.status).toBe(200)
+      expect(second.data.closure.corrections.map(c => [c.id, c.correctionId])).toEqual([[1, 'rc-t6-a'], [2, 'rc-t6-b']])
+      expect(second.data.closure.corrections[0]).toEqual(first.data.closure.corrections[0])
+      expect(second.data.closure.corrections[1].figures).toEqual({ counted: { cash: 990, external: 300 }, variance: { cash: -10, external: 0 } })
+      expect(await pg()('tally_register_closure_correction').where({ id: firstRow.id }).first()).toEqual(firstRow)
+      expect(second.data.closure.correctionsCount).toBe(2)
+    })
+
+    it('T7: a replay writes once and spends no approval; the same id with other figures is refused invalid', async () => {
+      const closureId = await makeClosure()
+      const actor = await cashier()
+      const body = { correctionId: 'rc-t7', approval: { username: manager.email, password: manager.password } }
+      expect((await recount(closureId, body, actor.headers)).status).toBe(200)
+      const replay = await recount(closureId, { ...body, approval: { username: manager.email, password: 'wrong-password' } }, actor.headers)
+      expect(replay.status).toBe(200)
+      expect(replay.data.closure.corrections).toHaveLength(1)
+      expect(await corrections(closureId)).toHaveLength(1)
+      const other = await recount(closureId, { ...body, counted: { cash: 1001, external: 290 } }, actor.headers)
+      expect(other.status).toBe(409)
+      expect(other.data).toEqual({ code: 'invalid', message: expect.any(String) })
+      expect(await corrections(closureId)).toHaveLength(1)
+    })
+
+    it('T8: unknown and soft-deleted closures answer 404; a user without tally_pos use is refused by the policy', async () => {
+      for (const id of [randomUUID(), await makeClosure()]) {
+        if ((await getClosure(id)).status === 200)
+          await pg()('tally_register_closure').where({ id }).update({ deleted_at: new Date() })
+        const get = await getClosure(id)
+        const posted = await recount(id, {})
+        expect([get.status, posted.status]).toEqual([404, 404])
+        expect(get.data).toEqual({ code: 'not_found', message: expect.any(String) })
+        expect(posted.data).toEqual(get.data)
+      }
+      const closureId = await makeClosure()
+      const outsider = await signIn(await makeUser())
+      const reference = await api.get(`/tally/v1/registers/${randomUUID()}/closures`, { headers: outsider, validateStatus: () => true })
+      expect(reference.status).toBe(403)
+      for (const response of [await getClosure(closureId, outsider), await recount(closureId, {}, outsider)]) {
+        expect(response.status).toBe(reference.status)
+        expect(response.data).toMatchObject({ type: 'forbidden', message: 'Forbidden' })
+      }
+      expect(await corrections(closureId)).toHaveLength(0)
+    })
+
+    it('T9: five failed recount approvals lock the recount and register approvals for that cashier', async () => {
+      const closureId = await makeClosure()
+      const actor = await cashier()
+      for (let i = 0; i < 5; i++) expect((await recount(closureId,
+        { approval: { username: manager.email, password: 'wrong-password' } }, actor.headers)).status).toBe(401)
+      const locked = await recount(closureId, { approval: { username: manager.email, password: manager.password } }, actor.headers)
+      expect(locked.status).toBe(429)
+      expect(locked.data).toEqual({ code: 'approval_locked', message: expect.any(String) })
+      const { sessionId } = await openSession()
+      const approval = await registerApproval(sessionId, manager.password, actor.headers)
+      expect(approval.status).toBe(429)
+      expect(approval.data.code).toBe('approval_rate_limited')
+      expect(await corrections(closureId)).toHaveLength(0)
+    })
+
+    it('T10: five failed register approvals lock a recount approval for that cashier', async () => {
+      const closureId = await makeClosure()
+      const actor = await cashier()
+      const { sessionId } = await openSession()
+      for (let i = 0; i < 5; i++) expect((await registerApproval(sessionId, 'wrong-password', actor.headers)).status).toBe(401)
+      const locked = await recount(closureId, { approval: { username: manager.email, password: manager.password } }, actor.headers)
+      expect(locked.status).toBe(429)
+      expect(locked.data.code).toBe('approval_locked')
+    })
+
+    it('T11: the approver password appears in no log, body or stored row', async () => {
+      const closureId = await makeClosure()
+      const secretManager = await makeUser(await roleId('POS manager'), {}, SECRET)
+      const secretCashier = await makeUser(await roleId('POS cashier'), {}, SECRET)
+      const [first, second] = [await cashier(), await cashier()]
+      const captured: string[] = []
+      const keep = (chunk: unknown) => { captured.push(typeof chunk === 'string' ? chunk : String(chunk)) }
+      const stdout = process.stdout.write.bind(process.stdout)
+      const stderr = process.stderr.write.bind(process.stderr)
+      const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map(level => [level, console[level]] as const)
+      process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => { keep(chunk); return stdout(chunk as string, ...rest as []) }) as never
+      process.stderr.write = ((chunk: unknown, ...rest: unknown[]) => { keep(chunk); return stderr(chunk as string, ...rest as []) }) as never
+      for (const [level] of consoles) console[level] = (...args: unknown[]) => { keep(args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ')) }
+      const responses: unknown[] = []
+      try {
+        const wrong = await recount(closureId, { approval: { username: manager.email, password: SECRET } }, first.headers)
+        const forbidden = await recount(closureId, { approval: { username: secretCashier.email, password: SECRET } }, first.headers)
+        const ok = await recount(closureId, { approval: { username: secretManager.email, password: SECRET } }, first.headers)
+        for (let i = 0; i < 5; i++) await recount(closureId, { approval: { username: manager.email, password: SECRET } }, second.headers)
+        const locked = await recount(closureId, { approval: { username: secretManager.email, password: SECRET } }, second.headers)
+        expect([wrong.status, forbidden.status, ok.status, locked.status]).toEqual([401, 403, 200, 429])
+        responses.push(...[wrong, forbidden, ok, locked].map(response => response.data))
+      } finally {
+        process.stdout.write = stdout as never
+        process.stderr.write = stderr as never
+        for (const [level, original] of consoles) console[level] = original
+      }
+      const rows = async (table: string) => (await pg().raw(`select row_to_json(t)::text as row from ${table} t`)).rows.map(r => r.row)
+      const correctionRows = await rows('tally_register_closure_correction')
+      expect(correctionRows.length).toBeGreaterThan(0)
+      for (const text of [...captured, JSON.stringify(responses), ...correctionRows, ...await rows('tally_register_approval')])
+        expect(text).not.toContain(SECRET)
+    })
+
+    it('T12: GET shows the corrections and correctionsCount; /info says pluginContract 16', async () => {
+      const closureId = await makeClosure()
+      expect((await getClosure(closureId)).data.closure).toMatchObject({ closureId, corrections: [], correctionsCount: 0 })
+      const posted = await recount(closureId, { correctionId: 'rc-t12' })
+      const response = await getClosure(closureId)
+      expect(response.status).toBe(200)
+      expect(response.data).toEqual(posted.data)
+      expect(response.data.closure).toMatchObject({ closureId, number: 1, counted: CLOSE_COUNTED, tillExpected: TILL_EXPECTED,
+        correctionsCount: 1, corrections: [{ id: 1, correctionId: 'rc-t12', type: 'recount' }] })
+      expect(response.data.closure).not.toHaveProperty('variance')
+      const info = await api.get('/tally/v1/info', { headers: managerHeaders })
+      expect(info.data.pluginContract).toBe(16)
+    })
+  },
+})

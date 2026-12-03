@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http'
-import { Modules } from '@medusajs/framework/utils'
 import { mayApproveVariance } from '../../../../policies/manager'
 import { TALLY_REGISTER_MODULE } from '../../../../modules/tally-register'
 import type TallyRegisterModuleService from '../../../../modules/tally-register/service'
 import { deviceClearAttempts } from '../device-clear-approvals/attempts'
+import { checkApprover } from '../approver'
 
 export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const { sessionId, variance, email, password } = (req.body ?? {}) as Record<string, unknown>
@@ -38,20 +38,16 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
     return res.status(admitted.code === 'approval_rate_limited' ? 429 : 409)
       .json({ code: admitted.code, message: messages[admitted.code] })
   }
-  const { success, authIdentity, mfaChallenge } = await req.scope.resolve(Modules.AUTH)
-    .authenticate('emailpass', { body: { email: email as string, password: password as string } })
-  if (mfaChallenge) return res.status(401).json({ code: 'approval_mfa_unsupported',
+  const checked = await checkApprover(req.scope, email as string, password as string, userId => mayApproveVariance(req.scope, userId))
+  if (!checked.ok && checked.reason === 'mfa') return res.status(401).json({ code: 'approval_mfa_unsupported',
     message: "This manager's login needs a second step, which the POS can't do yet." })
-  if (!success || !authIdentity) return res.status(401).json({ code: 'approval_invalid_credentials',
+  if (!checked.ok && checked.reason === 'invalid') return res.status(401).json({ code: 'approval_invalid_credentials',
     message: "The manager's email or password is not correct." })
-  const userId = authIdentity.app_metadata?.user_id
-  if (!await mayApproveVariance(req.scope, userId)) return res.status(403).json({ code: 'approval_forbidden', message: "This user can't approve register variances." })
-  const user = await req.scope.resolve(Modules.USER).retrieveUser(userId as string)
-  const approvedByName = user.first_name || user.last_name
-    ? `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() : user.email
+  if (!checked.ok) return res.status(403).json({ code: 'approval_forbidden', message: "This user can't approve register variances." })
+  const { userId, name: approvedByName } = checked
   const proof = randomBytes(32).toString('base64url')
   const { expiresAt } = await service.issueApproval(admitted.id, {
-    tokenHash: createHash('sha256').update(proof).digest('hex'), approvedBy: userId as string, approvedByName,
+    tokenHash: createHash('sha256').update(proof).digest('hex'), approvedBy: userId, approvedByName,
   })
   return res.status(200).json({ approval: proof, approvedBy: userId, approvedByName, expiresAt })
 }
