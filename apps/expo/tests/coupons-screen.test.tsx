@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Session } from '../lib/session';
+import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
+
+const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
+vi.mock('expo-router', () => ({
+  Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/coupons',
+  Stack: { Screen: () => null },
+}));
+vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
+
+const save10 = { code: 'SAVE10', label: 'Ten off', type: 'percentage', value: 10, currency: null, endsAt: null };
+const flat5 = { code: 'FLAT5', label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: '2026-12-31T00:00:00.000Z' };
+const listBody = (coupons: unknown[], truncated = false) => ({ coupons, limit: 100, truncated });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+let promotions: Array<() => Response>;
+let info: () => Response;
+const fetchStub = vi.fn<typeof fetch>();
+const calls = () => fetchStub.mock.calls.map(([url]) => new URL(String(url)).pathname);
+const promotionCalls = () => calls().filter((path) => path === '/tally/v1/promotions');
+
+beforeEach(() => {
+  promotions = [];
+  info = () => json({ contracts: {}, pluginContract: 8 });
+  fetchStub.mockReset().mockImplementation(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/tally/v1/info') return info();
+    if (path === '/tally/v1/promotions') return (promotions.shift() ?? (() => json(listBody([]))))();
+    return json({}, 404);
+  });
+  vi.stubGlobal('fetch', fetchStub);
+  sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't',
+    capabilities: { orderCreate: 9, pluginContract: 8 } as Session['capabilities'] };
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
+async function mount(...answers: Array<() => Response>) {
+  promotions.push(...answers);
+  render(<CouponsScreen />);
+  await settle();
+}
+const rows = () => Array.from(document.querySelectorAll('[data-testid^="coupon-row-"]')).map((row) => row.getAttribute('data-testid'));
+const cell = (code: string, name: string) => screen.getByTestId(`coupon-cell-${code}-${name}`).textContent;
+const footer = () => screen.getByTestId('coupons-count').textContent;
+const search = (value: string) => fireEvent.change(screen.getByTestId('coupons-search'), { target: { value } });
+
+describe('CouponsScreen', () => {
+  it('lists the route\'s codes in its order, with each cell, the count and the Admin note', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    expect(['active', 'code', 'amount', 'type', 'description', 'expires'].map((name) => cell('SAVE10', name)))
+      .toEqual(['Active', 'SAVE10', '10%', 'Percentage', 'Ten off', '']);
+    expect(cell('FLAT5', 'amount')).toBe('€5.00');
+    expect(cell('FLAT5', 'type')).toBe('Fixed amount');
+    expect(cell('FLAT5', 'expires')).not.toBe('');
+    expect(footer()).toBe('Showing 2 of 2');
+    expect(screen.getByTestId('coupons-admin-note').textContent).toBe(ADMIN_NOTE_TEXT);
+    // The area lists every currency's codes: no currency in the request.
+    expect(String(fetchStub.mock.calls[0][0])).toBe('https://store.test/tally/v1/promotions');
+  });
+
+  it('marks a truncated list with a +', async () => {
+    await mount(() => json(listBody([save10, flat5], true)));
+    expect(footer()).toBe('Showing 2 of 2+');
+  });
+
+  it('searches code and description, case-insensitive, and says when nothing matches', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    search('ten');
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+    expect(footer()).toBe('Showing 1 of 2');
+    search('flat');
+    expect(rows()).toEqual(['coupon-row-FLAT5']);
+    search('zzz');
+    expect(rows()).toEqual([]);
+    expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('zzz'));
+  });
+
+  it('says so when the store has no active codes', async () => {
+    await mount(() => json(listBody([])));
+    expect(screen.getByTestId('coupons-empty').textContent).toBe(NO_COUPONS_TEXT);
+  });
+
+  it('asks for a plugin update on contract 7 and never requests the list', async () => {
+    sessionState.session!.capabilities = { orderCreate: 9, pluginContract: 7 } as Session['capabilities'];
+    await mount(() => json(listBody([save10])));
+    expect(screen.getByTestId('coupons-too-old').textContent).toBe(PLUGIN_TOO_OLD_TEXT);
+    expect(promotionCalls()).toEqual([]);
+    expect(rows()).toEqual([]);
+  });
+
+  it('shows the error on a 500 and the rows after Retry', async () => {
+    await mount(() => json({}, 500), () => json(listBody([save10, flat5])));
+    expect(screen.getByTestId('coupons-error').textContent).toBe(COUPONS_ERROR_TEXT);
+    expect(screen.queryByTestId('coupons-admin-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('coupons-retry'));
+    await settle();
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    expect(promotionCalls()).toHaveLength(2);
+  });
+
+  it('reads again on Refresh and shows the new list', async () => {
+    await mount(() => json(listBody([save10])), () => json(listBody([save10, flat5])));
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+    fireEvent.click(screen.getByTestId('coupons-refresh'));
+    await settle();
+    expect(promotionCalls()).toHaveLength(2);
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    expect(footer()).toBe('Showing 2 of 2');
+  });
+
+  it('reads /info first when the session has no plugin contract, then the list', async () => {
+    sessionState.session!.capabilities = undefined;
+    promotions.push(() => json(listBody([save10])));
+    render(<CouponsScreen />);
+    expect(screen.getByTestId('coupons-loading').textContent).toBe(LOADING_COUPONS_TEXT);
+    await settle();
+    expect(calls()).toEqual(['/tally/v1/info', '/tally/v1/promotions']);
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+  });
+
+  it('shows the error, not the plugin update, when /info fails, and reads /info and the list on Retry', async () => {
+    sessionState.session!.capabilities = undefined;
+    info = () => json({}, 503);
+    await mount(() => json(listBody([save10])));
+    expect(screen.getByTestId('coupons-error').textContent).toBe(COUPONS_ERROR_TEXT);
+    expect(screen.queryByTestId('coupons-too-old')).toBeNull();
+    expect(promotionCalls()).toEqual([]);
+    info = () => json({ contracts: {}, pluginContract: 8 });
+    fireEvent.click(screen.getByTestId('coupons-retry'));
+    await settle();
+    expect(calls()).toEqual(['/tally/v1/info', '/tally/v1/info', '/tally/v1/promotions']);
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+  });
+
+  it('redirects to the sign-in when signed out', () => {
+    sessionState.session = null;
+    render(<CouponsScreen />);
+    expect(screen.getByText('redirect:/login')).toBeTruthy();
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+});
