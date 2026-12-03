@@ -1,5 +1,5 @@
-import { Pressable, View } from 'react-native';
-import { Dialog, DialogContent, DialogTitle, Text } from '@tallyui/components';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon } from '@tallyui/components';
 import { chordLabel, otherOverlayOpen, runShortcut, SHORTCUTS, useAvailableShortcuts, type ShortcutId } from '../lib/shortcuts';
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(`${navigator.platform} ${navigator.userAgent}`);
@@ -23,9 +23,14 @@ export function ShortcutsSheet({ open, onOpenChange }: { open: boolean; onOpenCh
     if (id !== 'help.open') setTimeout(() => runShortcut(id), 0);
   };
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent testID="shortcuts-sheet" showClose className="w-full max-w-md gap-3">
-      <DialogTitle className="text-lg font-semibold">Keyboard shortcuts</DialogTitle>
-      <View className="gap-1">
+    <DialogContent side="right" testID="shortcuts-sheet" className="flex-col gap-4">
+      <View className="flex-row items-center justify-between">
+        <DialogTitle className="text-lg font-semibold">Keyboard shortcuts</DialogTitle>
+        <IconButton testID="shortcuts-sheet-close" accessibilityLabel="Close" className="h-11 w-11" onPress={() => onOpenChange(false)}>
+          <View className="text-foreground"><XIcon size={24} /></View>
+        </IconButton>
+      </View>
+      <ScrollView className="flex-1" contentContainerClassName="gap-1">
         {SHORTCUTS.map(({ id, label }) => {
           const on = available.has(id) && (id === 'help.open' || !beneath);
           return <Pressable key={id} testID={`shortcuts-row-${id}`} accessibilityRole="button" aria-disabled={!on || undefined}
@@ -39,8 +44,11 @@ export function ShortcutsSheet({ open, onOpenChange }: { open: boolean; onOpenCh
           <Text className="text-muted-foreground">Close a sheet</Text>
           <KeyCaps keys={['Esc']} />
         </View>
-      </View>
+      </ScrollView>
       {!mac && <Text testID="shortcuts-firefox-note" className="text-xs text-muted-foreground">On Windows, Alt+F and Alt+D may also open the Firefox menu.</Text>}
+      <View className="flex-row justify-end border-t border-border pt-3">
+        <Button variant="outline" testID="shortcuts-close" onPress={() => onOpenChange(false)}><Text>Close</Text></Button>
+      </View>
     </DialogContent>
   </Dialog>;
 }

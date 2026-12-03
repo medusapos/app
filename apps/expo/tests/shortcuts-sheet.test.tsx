@@ -33,6 +33,29 @@ describe('ShortcutsSheet', () => {
     expect(screen.getByTestId('shortcuts-sheet-close')).toBeTruthy();
   });
 
+  it('places the footer Close after the Escape row', () => {
+    mount();
+    const escape = screen.getByTestId('shortcuts-row-escape');
+    expect(escape.compareDocumentPosition(screen.getByTestId('shortcuts-close'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('pressing the footer Close closes the sheet without running a shortcut', () => {
+    vi.useFakeTimers();
+    const newSale = vi.fn();
+    const { onOpenChange, checkout } = mount(newSale);
+    fireEvent.click(screen.getByTestId('shortcuts-close'));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    act(() => { vi.runAllTimers(); });
+    expect(checkout).not.toHaveBeenCalled();
+    expect(newSale).not.toHaveBeenCalled();
+  });
+
+  it('pressing the header X closes the sheet', () => {
+    const { onOpenChange } = mount();
+    fireEvent.click(screen.getByTestId('shortcuts-sheet-close'));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it.each(['Win32', 'Linux x86_64', 'MacIntel'])('shows the Firefox note only off Mac: %s', (platform) => {
     const stub = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
     try {
