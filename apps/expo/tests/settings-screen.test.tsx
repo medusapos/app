@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import { router } from 'expo-router';
-import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, useScannerSettings } from '../lib/scanner-settings';
+import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, useScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { loadTillName, useTillName } from '../lib/till-name';
@@ -319,25 +319,10 @@ describe('SettingsScreen', () => {
     expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ minChars: 6, prefix: '' });
   });
 
-  it('B9 resetting clears a refused draft and restores scanning defaults without changing sound', async () => {
+  it('B9 reset clears a refused threshold and restores scanning defaults without changing sound or camera settings', async () => {
     params.section = 'scanner';
-    await mount();
-    const thresholdLabel = 'Barcode Average Time Input Threshold (ms)';
-    fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '42' } });
-    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '#' } });
-    fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
-    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 42, prefix: '#', playSound: true });
-    fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '5' } });
-    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
-    expect((screen.getByLabelText(thresholdLabel) as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
-    expect((screen.getByLabelText('Barcode Scanner Prefix') as HTMLInputElement).value).toBe('');
-    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, playSound: true });
-    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
-  });
-
-  it('B10 resetting clears a refused threshold draft when the stored threshold is already the default', async () => {
-    params.section = 'scanner';
+    const expected = { ...DEFAULT_SCANNER_SETTINGS, playSound: true, camera: true, cameraHeight: 240 };
+    saveScannerSettings(localStorage, baseUrl, { ...expected, prefix: '#' });
     await mount();
     const thresholdLabel = 'Barcode Average Time Input Threshold (ms)';
     fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '5' } });
@@ -345,6 +330,14 @@ describe('SettingsScreen', () => {
     expect((screen.getByLabelText(thresholdLabel) as HTMLInputElement).value).toBe('5');
     fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     expect((screen.getByLabelText(thresholdLabel) as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
+    expect((screen.getByLabelText('Barcode Scanner Prefix') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+    expect(loadScannerSettings(localStorage, baseUrl)).toEqual(expected);
+
+    const minLength = screen.getByLabelText('Barcode Minimum Length');
+    fireEvent.change(minLength, { target: { value: '0' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    fireEvent.change(minLength, { target: { value: '4' } });
     expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
   });
 
