@@ -11,6 +11,9 @@ const INSTALLED = Symbol('request-metering');
 // useRequestMetrics' answer without a store: one array, so a render without one never sees a new value.
 const NO_BUCKETS: RequestMetricsBucket[] = [];
 
+// Bases whose live counter already took its stored counts: TU hydrate sums, and the live counter outlives a persistence start.
+const hydratedBases = new Set<string>();
+
 const normalise = (baseUrl: string) => baseUrl.replace(/\/+$/, '');
 
 /** This store's request counter (TallyUI hourly buckets). Asking also registers the store for metering. */
@@ -60,7 +63,11 @@ export function useRequestMetricsPersistence(baseUrl: string | undefined, orders
   useEffect(() => {
     const collection = baseUrl && orders ? requestMetricsOf(orders) : undefined;
     if (!baseUrl || !collection) return;
-    const persistence = persistRequestMetrics(requestMetricsFor(baseUrl), collection);
+    const base = normalise(baseUrl);
+    const metrics = requestMetricsFor(base);
+    const first = !hydratedBases.has(base);
+    hydratedBases.add(base); // before persistRequestMetrics reads storage
+    const persistence = persistRequestMetrics(first ? metrics : { ...metrics, hydrate: () => {} }, collection);
     return () => { persistence.stop().catch((error) => console.warn('Request metrics were not saved on close:', error)); };
   }, [baseUrl, orders]);
 }

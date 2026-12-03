@@ -114,6 +114,43 @@ describe('useRequestMetricsPersistence', () => {
     await persistence.stop();
     expect(fresh.buckets()).toMatchObject([{ requests: 1 }]);
   });
+
+  async function ordersWithCollection() {
+    const db = await createRxDatabase({ name: `metrics${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+    opened.push(db);
+    const collection = await addRequestMetricsCollection(db);
+    return { collection, orders: { database: { collections: { request_metrics: collection } } } as unknown as RxCollection<PosOrder> };
+  }
+
+  it('a remount on the same collection does not double the counts', async () => {
+    const { collection, orders } = await ordersWithCollection();
+    const base = freshBase();
+    const { target } = fakeTarget(async () => new Response('x'));
+    requestMetricsFor(base);
+    await target.fetch(`${base}/x`);
+    renderHook(() => useRequestMetricsPersistence(base, orders)).unmount();
+    await waitFor(async () => expect(await collection.count().exec()).toBe(1));
+    const second = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    second.unmount();
+    await waitFor(async () => expect((await collection.find().exec()).map((row) => row.toJSON().requests)).toEqual([1]));
+    expect(requestMetricsFor(base).buckets()[0].requests).toBe(1);
+  });
+
+  it('a trailing slash is the same store', async () => {
+    const { collection, orders } = await ordersWithCollection();
+    const base = freshBase();
+    const { target } = fakeTarget(async () => new Response('x'));
+    const first = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await target.fetch(`${base}/x`);
+    first.unmount();
+    await waitFor(async () => expect(await collection.count().exec()).toBe(1));
+    const second = renderHook(() => useRequestMetricsPersistence(`${base}/`, orders));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    second.unmount();
+    await waitFor(async () => expect((await collection.find().exec()).map((row) => row.toJSON().requests)).toEqual([1]));
+    expect(requestMetricsFor(base).buckets()[0].requests).toBe(1);
+  });
 });
 
 describe('useRequestMetrics', () => {
