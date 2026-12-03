@@ -53,7 +53,7 @@ async function closeCount(count: ReturnType<typeof within>) {
 }
 
 beforeEach(() => { vi.mocked(printClosure).mockResolvedValue(undefined); });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe("the count's Close & print", () => {
   it('prints the closure the close resolved with, after the close', async () => {
@@ -108,7 +108,7 @@ describe("the count's Close & print", () => {
     warn.mockRestore();
   });
 
-  it('a second close that fails never prints the first closure again', async () => {
+  it('a close that fails prints nothing', async () => {
     const closeRun = vi.fn().mockResolvedValueOnce(CLOSED_DOC).mockRejectedValueOnce(new Error('Store unreachable'));
     counting(closeRun);
     // The mocked register stays counting after the first close, so the same count drives both closes.
@@ -118,5 +118,29 @@ describe("the count's Close & print", () => {
     expect(run).toHaveBeenCalledTimes(2);
     expect(printClosure).toHaveBeenCalledTimes(1);
     expect(vi.mocked(printClosure).mock.calls[0][0]).toEqual(CLOSURE);
+  });
+
+  it('an approved close over the threshold prints the closure it resolved with, after the close', async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); }, removeItem: (k: string) => { data.delete(k); } });
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      const path = new URL(String(url)).pathname;
+      const body = path === '/auth/user/emailpass' ? { token: 'approver-token' } : path === '/admin/users/me' ? { user: { id: 'user_mgr', first_name: 'Mia', last_name: 'Manager' } } : {};
+      return new Response(JSON.stringify(body), { status: path in { '/auth/user/emailpass': 1, '/admin/users/me': 1 } ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
+    }));
+    counting(vi.fn(async () => CLOSED_DOC));
+    vi.mocked(useRegister).mockReturnValue({ ...context, register: { ...context.register, varianceThreshold: 500 } } as RegisterContextValue);
+    const count = await mount(STORE);
+    fireEvent.change(count.getByTestId('count-amount'), { target: { value: '90.00' } });
+    await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
+    expect(run).not.toHaveBeenCalled();
+    const dialog = within(await screen.findByTestId('approval-dialog'));
+    fireEvent.change(dialog.getByTestId('approval-email'), { target: { value: 'mia@store.test' } });
+    fireEvent.change(dialog.getByTestId('approval-password'), { target: { value: 'manager-secret' } });
+    await act(async () => { fireEvent.click(dialog.getByTestId('approval-approve')); });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(printClosure).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(printClosure).mock.calls[0][0]).toEqual(CLOSURE);
+    expect(vi.mocked(printClosure).mock.invocationCallOrder[0]).toBeGreaterThan(run.mock.invocationCallOrder[0]);
   });
 });

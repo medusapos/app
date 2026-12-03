@@ -3,7 +3,7 @@
 // store's proof at register contract 3 while the store holds the session, and a closure the store refused gets the
 // panel's card, which asks again. Otherwise the count keeps ADR 0018's second login, with no proof.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createOrderBuilder, finalizeOrder, type ApprovalNeeded, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, finalizeOrder, type ApprovalNeeded, type Closure, type PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RegisterGate, RegisterPanelSheet } from '../components/register';
@@ -28,6 +28,9 @@ const CASHIER_TOKEN = 'cashier-token-abc';
 const PROOF = 'store-proof-123';
 const STORE_CAPABILITIES = { register: 3, registerApproval: { thresholdMinor: 500 } } as Session['capabilities'];
 const VARIANCE = { cash: -1000 };
+// The close resolves with an RxDocument: an id, and toJSON() for the plain closure row.
+const CLOSURE = { id: 'closure-1', number: 1 } as unknown as Closure;
+const CLOSED_DOC = { id: CLOSURE.id, toJSON: () => CLOSURE };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 /** The store's approval route and ADR 0018's sign-in, as `fetch` sees them. */
@@ -57,7 +60,7 @@ function withRegister(extra: Record<string, unknown>) {
   reapproveClosure = vi.fn(async () => {});
   const register = { ...fixture.register, varianceThreshold: 500, ...extra,
     actions: { ...fixture.register.actions, closureVariance, reapproveClosure } } as unknown as RegisterContextValue['register'];
-  context = { ...fixture, register, close: { ...fixture.close, run: vi.fn(async () => ({ id: 'closure-1' })) } } as unknown as RegisterContextValue;
+  context = { ...fixture, register, close: { ...fixture.close, run: vi.fn(async () => CLOSED_DOC) } } as unknown as RegisterContextValue;
   vi.mocked(useRegister).mockReturnValue(context);
 }
 
@@ -71,10 +74,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-async function mountCount(liveAtStore: boolean) {
+async function mountCount(liveAtStore: boolean, printStore?: { name: string }) {
   withRegister({ session: { ...OPEN_SESSION, status: 'counting' }, liveAtStore });
   await act(async () => {
-    render(<><RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>{null}</RegisterGate><PortalHost /></>);
+    render(<><RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }} printStore={printStore}>{null}</RegisterGate><PortalHost /></>);
   });
   const count = within(screen.getByTestId('register-count'));
   fireEvent.change(count.getByTestId('count-amount'), { target: { value: '90.00' } });
@@ -92,8 +95,9 @@ describe('the count over the threshold', () => {
   it("store-verified: the close carries the store's proof, the approver and the approved variance", async () => {
     signIn(STORE_CAPABILITIES);
     const fetch = stubStore();
-    await mountCount(true);
+    const count = await mountCount(true);
     await approve();
+    expect(count.queryByTestId('count-error')).toBeNull();
     expect(closureVariance).toHaveBeenCalledWith({ cash: 9000 });
     const [route] = calls(fetch, '/tally/v1/register-approvals');
     expect(JSON.parse(String(route[1]!.body))).toEqual({ sessionId: OPEN_SESSION.id, variance: VARIANCE, email: 'mia@store.test', password: 'manager-secret' });
@@ -122,8 +126,9 @@ describe('the count over the threshold', () => {
   ])('%s', async (_name, capabilities, liveAtStore) => {
     signIn(capabilities);
     const fetch = stubStore();
-    await mountCount(liveAtStore);
+    const count = await mountCount(liveAtStore);
     await approve();
+    expect(count.queryByTestId('count-error')).toBeNull();
     expect(calls(fetch, '/tally/v1/register-approvals')).toEqual([]);
     expect(calls(fetch, '/auth/user/emailpass')).toHaveLength(1);
     expect(closureVariance).not.toHaveBeenCalled();
