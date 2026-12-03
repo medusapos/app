@@ -56,6 +56,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [loadingMore, setLoadingMore] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const request = useRef(0);
   const createdCustomer = useRef<Customer | null>(null);
@@ -94,7 +95,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       }
     }, 250);
     return () => { clearTimeout(timer); ++request.current; };
-  }, [connector, context, query, onUnauthorized]);
+  }, [connector, context, query, onUnauthorized, attempt]);
 
   async function loadMore() {
     if (!connector.searchCustomersPage || loadingMore) return;
@@ -138,7 +139,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         <Button variant="ghost" size="sm" testID="customers-clear-search" onPress={() => setQuery('')}>
           <ButtonText className="text-muted-foreground">Clear search</ButtonText>
         </Button>
-      </View> : <Text className="text-sm text-muted-foreground" accessibilityRole={failed ? 'alert' : undefined}>{message}</Text>}
+      </View> : failed ? <View className="items-center gap-2">
+        <Text className="text-sm text-muted-foreground" accessibilityRole="alert">{message}</Text>
+        <Button variant="outline" testID="customers-retry" accessibilityLabel="Retry loading customers"
+          onPress={() => setAttempt((previous) => previous + 1)}><ButtonText>Retry</ButtonText></Button>
+      </View> : <Text className="text-sm text-muted-foreground">{message}</Text>}
     </View> : <ScrollView testID="customers-list" className="flex-1">
       <CustomersTable customers={customers} columns={columns.settings} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">

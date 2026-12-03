@@ -1,11 +1,11 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useContext, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
-import { Path } from 'react-native-svg';
+import { Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogContent, DialogTitle, PrinterForm, Text, type PrinterFormDraft,
 } from '@tallyui/components';
-import { SettingsGroup, SettingsRow } from '../lib/settings-layout';
+import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { deletePrinter, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
@@ -16,16 +16,22 @@ import { printTestReceipt } from '../lib/thermal-printing';
 type PrintStatus = 'printing' | 'sent' | 'failed';
 
 const PlusIcon = createSvgIcon('PlusIcon', () => <><Path d="M12 5l0 14" /><Path d="M5 12l14 0" /></>);
+const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
+  <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
+</>);
+const PrinterIcon = createSvgIcon('PrinterIcon', () => <><Path d="M6 9V3h12v6" />
+  <Path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><Path d="M6 14h12v7H6z" /></>);
 const VENDORS: Record<string, string> = { epson: 'Epson', star: 'Star', generic: 'Generic' };
 const NETWORK_FAILED = "Couldn't print. Check the printer's address and that it is on.";
 
 // A network printer's second line: vendor and address, then what it does beyond printing.
 const networkLine = (profile: PrinterProfile) => [VENDORS[profile.vendor ?? 'generic'], profile.address,
-  profile.autoOpenDrawer ? 'Opens cash drawer' : null, profile.isDefault ? 'Default' : null].filter(Boolean).join(' · ');
+  profile.autoOpenDrawer ? 'Opens cash drawer' : null].filter(Boolean).join(' · ');
 
 // v2's Settings › Printing "Printers": the print dialog built in, and on the web v2's "+ Add printer" for an Epson or
 // Star network printer. Receipts still go through the print dialog; a network printer opens the cash drawer.
 export function PrintersGroup({ session }: { session: Session }) {
+  const flat = useContext(SettingsFlatContext);
   const web = Platform.OS === 'web';
   const orders = useOutboxOrders();
   const collection = orders ? printerProfilesOf(orders) : undefined;
@@ -76,16 +82,24 @@ export function PrintersGroup({ session }: { session: Session }) {
     if (collection) deletePrinter(collection, profile.id).catch((error: unknown) => console.warn('Could not delete the printer:', error));
   };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
+  const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
   return <SettingsGroup divider title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
     {profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
       const network = web && !profile.isBuiltIn && profile.connectionType === 'network';
       const printable = web && (profile.connectionType === 'system' || network);
+      const subtitle = profile.isBuiltIn ? 'Print dialog · built-in' : profile.connectionType === 'network' ? networkLine(profile) : undefined;
       return <Fragment key={profile.id}>
-        <SettingsRow label={profile.name} testID={id} divider={index > 0}
-          description={!profile.isBuiltIn && profile.connectionType === 'network' ? networkLine(profile) : undefined} action={
-          <View className="flex-row flex-wrap items-center justify-end gap-3">
-            {profile.isBuiltIn ? <Badge variant="secondary" label="Built-in" /> : null}
+        <View testID={id} className={`flex-row items-center gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>
+          <View testID={`${id}-icon`} className="h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            {profile.connectionType === 'system' ? <MonitorIcon size={20} /> : <PrinterIcon size={20} />}
+          </View>
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text numberOfLines={1} className="text-sm font-medium text-foreground">{profile.name}</Text>
+            {subtitle ? <Text numberOfLines={1} className="text-xs text-muted-foreground">{subtitle}</Text> : null}
+          </View>
+          <View className="max-w-[65%] flex-row flex-wrap items-center justify-end gap-3">
+            {profile === defaultProfile ? <Badge variant="secondary" label="Default" testID={`${id}-default`} /> : null}
             {printable ? <Button variant="outline" size="sm" testID={`${id}-test-print`} accessibilityLabel={`Test print ${profile.name}`}
               disabled={status[profile.id] === 'printing'} onPress={() => testPrint(profile)}>
               <Text>Test print</Text>
@@ -99,7 +113,7 @@ export function PrintersGroup({ session }: { session: Session }) {
               </Button>
             </> : null}
           </View>
-        } />
+        </View>
         {status[profile.id] === 'sent' ? <View className="px-4 pb-4">
           <Text testID={`${id}-print-status`} className="text-sm text-muted-foreground">{`Sent to ${profile.name}`}</Text>
         </View> : status[profile.id] === 'failed' ? <View className="px-4 pb-4">
