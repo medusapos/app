@@ -4,7 +4,7 @@ import {
 import { migrateDocumentData } from 'rxdb/plugins/migration-schema';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { RxDBLocalDocumentsPlugin } from 'rxdb/plugins/local-documents';
-import { withStorageWatchdog } from '@tallyui/database';
+import { addRequestMetricsCollection, REQUEST_METRICS_COLLECTION, withStorageWatchdog, type RequestMetricsCollection } from '@tallyui/database';
 import {
   addPosOrderCollection, addPosRefundCollection, addPrinterProfileCollection, addRegisterSessionCollection, cashMovementSchema, closureSchema, ensureRegister, orderDraftSchema, posOrderCollection, posOrderSchema, registerCommandCollection,
   type CashMovementCollection, type ClosureCollection, type PosOrder, type PosRefundCollection, type RegisterCommandCollection, type RegisterSessionCollection,
@@ -155,6 +155,11 @@ export async function carryOverOrders({ fromStorage, fromName, to, legacyExists 
   }
 }
 
+/** The `request_metrics` collection of the database `orders` belongs to, as `openOrderStore` adds it. */
+export function requestMetricsOf(orders: RxCollection<PosOrder>): RequestMetricsCollection | undefined {
+  return (orders.database?.collections as unknown as Record<string, RequestMetricsCollection> | undefined)?.[REQUEST_METRICS_COLLECTION];
+}
+
 export async function openOrderStore(baseUrl: string): Promise<OrderStore> {
   const name = orderDatabaseName(baseUrl);
   let entry = stores.get(name);
@@ -219,6 +224,10 @@ export async function openOrderStore(baseUrl: string): Promise<OrderStore> {
         try {
           await ensureBuiltInPrinter(await addPrinterProfileCollection(db as unknown as RxDatabase));
         } catch (error) { console.warn('The printers collection did not open; Settings shows the built-in printer:', error); }
+        // Device-local request counts for Health › Performance (TallyUI `request_metrics`). A failure never fails the open.
+        try {
+          await addRequestMetricsCollection(db as unknown as RxDatabase);
+        } catch (error) { console.warn('The request metrics collection did not open; Health shows no request history:', error); }
         // E2E debug only (folded away in production): FailNextClosureInsert fails one closure write, leaving a
         // session closed with its closure unwritten, as a restart mid-close does (ADR 0018).
         if (process.env.EXPO_PUBLIC_E2E_DEBUG === '1') {

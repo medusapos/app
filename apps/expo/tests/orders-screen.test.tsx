@@ -14,7 +14,7 @@ import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-se
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
-import { formatDate } from '../lib/format-date';
+import { formatPaidDate } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
@@ -334,7 +334,7 @@ describe('orders table (row 10.1)', () => {
     expect(cell('status')).toBe('Completed');
     expect(cell('number')).toBe(orderReference(order));
     expect(cell('customer')).toBe('Ada Lovelace');
-    expect(cell('date')).toBe(formatDate(order.createdAt));
+    expect(cell('date')).toBe(formatPaidDate(order.createdAt));
     expect(cell('cashier')).toBe('ann@store.test');
     expect(cell('payment')).toBe('Cash');
     expect(cell('total')).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));
@@ -342,6 +342,18 @@ describe('orders table (row 10.1)', () => {
     expect(screen.queryByTestId('orders-attention')).toBeNull();
     expect(screen.queryByTestId(`orders-row-${order.id}-notices`)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('the date cell reads v2\'s "Today · 04:10" for a sale made today, else the medium date and short time, without seconds', async () => {
+    const today = sale('Blue shirt', 'applied', { createdAt: new Date().toISOString() });
+    const older = sale('Red hat', 'applied', { createdAt: new Date(2025, 0, 15, 10, 30).toISOString() });
+    withSales(today, older);
+    await mount();
+    const date = (order: PosOrder) => screen.getByTestId(`orders-row-${order.id}-date`).textContent ?? '';
+    expect(date(today)).toMatch(/^Today · /);
+    expect(date(older)).not.toMatch(/^Today/);
+    expect(date(older)).toBe(formatPaidDate(older.createdAt));
+    for (const order of [today, older]) expect(date(order)).not.toMatch(/\d:\d\d:\d\d/);
   });
 
   it('shows the remembered cashier in the row and its open sheet', async () => {
@@ -636,7 +648,7 @@ describe('orders on a phone (row 10.5)', () => {
     expect(cell('total')).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));
     expect(cell('status')).toBe('Completed');
     expect(cell('customer')).toBe('Ada Lovelace');
-    expect(cell('date')).toBe(formatDate(order.createdAt));
+    expect(cell('date')).toBe(formatPaidDate(order.createdAt));
     // No table head on a phone, and no Billing Address, Cashier or Payment Method: the detail sheet shows those.
     for (const head of heads) expect(table.queryByText(head, { exact: true })).toBeNull();
     for (const name of ['billing', 'cashier', 'payment']) expect(screen.queryByTestId(`orders-row-${order.id}-${name}`)).toBeNull();

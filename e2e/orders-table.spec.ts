@@ -52,6 +52,8 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   const table = page.getByTestId('orders-table');
   await expect(table.getByTestId(`orders-row-${web.id}-billing`)).toHaveText('Vesterbrogade 12, Copenhagen, 1620, DK');
   await expect(table.getByTestId(`orders-row-${clientId}-billing`)).toHaveText(saleBilling);
+  // The date cell reads as v2's, "Today · 04:10", even under the Today header.
+  for (const id of [clientId, web.id]) await expect(table.getByTestId(`orders-row-${id}-date`)).toHaveText(/^Today · \d{1,2}[:.]\d{2}/);
 
   // One header for today, the device's own calendar day, and it is the last header above each of the two rows.
   const today = await page.evaluate(() => {
@@ -105,7 +107,8 @@ test('Orders on a phone opens on number, customer and total without scrolling si
   await openArea(page, 'Orders');
   const row = page.getByTestId('orders-table').getByTestId(`orders-row-${clientId}`);
   await expect(row).toBeVisible();
-  for (const name of ['number', 'total', 'customer']) {
+  await expect(row.getByTestId(`orders-row-${clientId}-date`)).toHaveText(/^Today · \d{1,2}[:.]\d{2}/);
+  for (const name of ['number', 'total', 'customer', 'date']) {
     const text = row.getByTestId(`orders-row-${clientId}-${name}`);
     await expect(text).not.toHaveText('');
     const box = (await text.boundingBox())!;
