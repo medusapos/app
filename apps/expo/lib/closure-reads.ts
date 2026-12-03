@@ -63,7 +63,7 @@ export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
         });
         const body = await response.json().catch(() => null);
         const { status } = response;
-        if (status === 200) {
+        if (status === 200 && record(body)) {
           try { return { closure: toStoreClosure(body?.closure) }; }
           catch { return {}; }
         }

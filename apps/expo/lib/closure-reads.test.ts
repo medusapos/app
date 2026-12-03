@@ -77,11 +77,19 @@ it('R6: exposes closures starting at contract 16', () => {
 
 it('R7: rejects incomplete corrections and maps an absent approver to null', () => {
   const incomplete = { id: 1, type: 'recount' };
-  const correction = { ...incomplete, createdAt: detail.closedAt, actor: { id: 'u', name: 'Cashier' }, reason: input.reason, figures: {} };
-  for (const entry of [incomplete, { ...correction, actor: { id: 'u' } }]) {
+  const withoutReason = { ...incomplete, createdAt: detail.closedAt, actor: { id: 'u', name: 'Cashier' }, figures: {} };
+  const withoutApprover = { ...withoutReason, reason: input.reason };
+  const correction = { ...withoutApprover, approver: null };
+  expect(toStoreClosure({ ...detail, corrections: [correction] }).corrections?.[0].approver).toBeNull();
+  for (const entry of [incomplete, { ...correction, id: '1' }, { ...correction, createdAt: 1 },
+    { ...correction, actor: 'Ann' }, { ...correction, actor: null }, { ...correction, actor: { name: 'Cashier' } },
+    { ...correction, actor: { id: 'u' } }, { ...correction, approver: 'Ben' }, { ...correction, approver: { id: 'u2' } },
+    { ...withoutReason, approver: null }, { ...correction, figures: null }]) {
     expect(() => toStoreClosure({ ...detail, corrections: [entry] })).toThrow("Couldn't load this closure.");
   }
-  expect(toStoreClosure({ ...detail, corrections: [correction] }).corrections?.[0].approver).toBeNull();
+  expect(toStoreClosure({ ...detail, corrections: [withoutApprover] }).corrections?.[0].approver).toBeNull();
+  const approver = { id: 'u2', name: 'Ben' };
+  expect(toStoreClosure({ ...detail, corrections: [{ ...correction, approver }] }).corrections?.[0].approver).toEqual(approver);
 });
 
 it('R8: requires a string closureId', () => {
@@ -94,4 +102,11 @@ it('R8: requires a string closureId', () => {
 it('R9: a successful recount with a malformed closure resolves without a closure', async () => {
   const reads = createClosureReads(vi.fn<typeof fetch>().mockResolvedValue(response({ closure: { nope: true } })));
   await expect(reads.recount(context, detail.closureId, input)).resolves.toStrictEqual({});
+});
+
+it('R10: a 200 recount with invalid JSON or a null body rejects', async () => {
+  for (const result of [new Response('<html></html>'), response(null)]) {
+    const reads = createClosureReads(vi.fn<typeof fetch>().mockResolvedValue(result));
+    await expect(reads.recount(context, detail.closureId, input)).rejects.toThrow("Couldn't record the recount.");
+  }
 });
