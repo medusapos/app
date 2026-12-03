@@ -356,7 +356,7 @@ describe('ProductsScreen catalogue', () => {
       state: 'offline', error: 'Failed to fetch',
     }));
     await mount();
-    expect(screen.getByText('Test shop · Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
+    expect(screen.getByText('Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('data-testid')?.startsWith('product-tile-')
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
       .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Sync products', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
@@ -473,10 +473,10 @@ describe('ProductsScreen catalogue', () => {
   });
 
   it.each([
-    [undefined, 'Test shop · Up to date · 0 products'],
-    [{ count: 0, stale: false }, 'Test shop · Up to date · 0 products'],
-    [{ count: 1, stale: false }, 'Test shop · Up to date · 0 products · 1 not sold in this channel'],
-    [{ count: 1200, stale: true }, 'Test shop · Up to date · 0 products · 1,200 not sold in this channel (last check failed)'],
+    [undefined, 'Up to date · 0 products'],
+    [{ count: 0, stale: false }, 'Up to date · 0 products'],
+    [{ count: 1, stale: false }, 'Up to date · 0 products · 1 not sold in this channel'],
+    [{ count: 1200, stale: true }, 'Up to date · 0 products · 1,200 not sold in this channel (last check failed)'],
   ])('shows the unlisted count %j on the status line', async (unlisted, text) => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ unlisted }));
     await mount();
@@ -484,10 +484,10 @@ describe('ProductsScreen catalogue', () => {
   });
 
   it.each([
-    [0, 'Test shop · Up to date · 0 products'],
-    [1, 'Test shop · Up to date · 1 product'],
-    [2, 'Test shop · Up to date · 2 products'],
-    [1234, 'Test shop · Up to date · 1,234 products'],
+    [0, 'Up to date · 0 products'],
+    [1, 'Up to date · 1 product'],
+    [2, 'Up to date · 2 products'],
+    [1234, 'Up to date · 1,234 products'],
   ])('with %i sellable products the status line reads %j', async (count, text) => {
     const products = Array.from({ length: count }, (_, i) => ({ id: `p${i}`, title: `Product ${i}`, status: 'published',
       variants: [{ id: `p${i}-v`, title: 'One size', sku: `p${i}`, prices: [{ amount: 1, currency_code: 'eur' }] }] }));
@@ -496,10 +496,10 @@ describe('ProductsScreen catalogue', () => {
     expect(screen.getByText(text)).toBeTruthy();
   });
 
-  it('falls back to the connector name when the store name is blank', async () => {
-    vi.mocked(fetchStoreSettings).mockResolvedValue({ ...settings, storeName: '' });
+  it('the status line does not name the store', async () => {
     await mount();
-    expect(await screen.findByText('MedusaJS · Up to date · 0 products')).toBeTruthy();
+    expect(await screen.findByText('Up to date · 0 products')).toBeTruthy();
+    expect(screen.queryByText(/Test shop ·/)).toBeNull();
   });
   it('says a held unsupported settings result applies after the sale, not "Offline"', async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
