@@ -664,6 +664,11 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-filter-type').click();
     await expect(page.getByTestId('coupons-filter-type-menu')).toBeVisible();
   } },
+  { id: '32c', title: 'Coupon Settings', state: 'Coupon Settings sheet open', reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-settings-button').click();
+    await expect(page.getByTestId('coupons-settings-sheet')).toBeVisible();
+  } },
 ];
 
 async function openCoupons(page: Page, size: Size) {
