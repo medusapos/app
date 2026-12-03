@@ -3,16 +3,14 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Input, Label, Select, SelectContent, SelectItem,
   SelectTrigger, SelectValue, Switch, Text, XIcon } from '@tallyui/components';
-import type { CartSettings, CartSortItems, useCartSettings } from '../lib/cart-settings';
+import type { CartColumnId } from '@tallyui/components';
+import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
+import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 
-type Column = keyof CartSettings['columns'];
-// v2's Columns rows in order: [column, flag, label]; split and name's SKU are indented under their column.
-const COLUMN_ROWS: [Column, 'show' | 'split' | 'sku', string][] = [['quantity', 'show', 'Qty'], ['quantity', 'split', 'Split'],
+const COLUMN_ROWS: [CartColumnId, 'show' | 'split' | 'sku' | 'onSale', string][] = [['quantity', 'show', 'Qty'], ['quantity', 'split', 'Split'],
   ['image', 'show', 'Image'], ['name', 'show', 'Name'], ['name', 'sku', 'SKU'], ['sku', 'show', 'SKU'], ['price', 'show', 'Price'],
-  ['total', 'show', 'Total']];
-// TallyUI's default for a missing flag: Qty, Name, Price and Total show; everything else is off.
-const SHOWN_BY_DEFAULT: Column[] = ['quantity', 'name', 'price', 'total'];
+  ['price', 'onSale', 'On Sale'], ['regularPrice', 'show', 'Regular Price'], ['total', 'show', 'Total']];
 // v2's Sort items choices, in v2's order and words.
 const SORT_ITEMS: [CartSortItems, string][] = [['newest-bottom', 'Newest at bottom'], ['newest-top', 'Newest at top'],
   ['name', 'Name'], ['price', 'Price']];
@@ -25,6 +23,8 @@ const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 
 export function CartSettingsButton({ settings, save, reset, phone = false }: ReturnType<typeof useCartSettings> & { phone?: boolean }) {
   const [open, setOpen] = useState(false);
+  const order = cartColumnOrder(settings.columns);
+  const { boxes, drag, startDrag } = useColumnDrag(open, order, (next) => save({ ...settings, columns: { ...settings.columns, order: next } }));
   const edge = sheetEdge(settings.cartSide, phone);
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
@@ -110,14 +110,26 @@ export function CartSettingsButton({ settings, save, reset, phone = false }: Ret
           <Label nativeID="cart-settings-auto-show-receipt-label">Automatically show receipt after checkout</Label>
         </View>
         <Text>Columns</Text>
-        {COLUMN_ROWS.map(([column, flag, label]) => {
-          const id = `cart-settings-column-${column}${flag === 'show' ? '' : `-${flag}`}`;
-          const value = (settings.columns[column] as Record<string, boolean | undefined> | undefined)?.[flag];
-          const checked = value ?? (flag === 'show' && SHOWN_BY_DEFAULT.includes(column));
-          return <View key={id} className={`flex-row items-center justify-between gap-2${flag === 'show' ? '' : ' pl-8'}`}>
-            <Label nativeID={`${id}-label`}>{label}</Label>
-            <Switch testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,
-              columns: { ...settings.columns, [column]: { ...settings.columns[column], [flag]: on } } })} />
+        {order.map((column) => {
+          const moving = drag?.id === column;
+          return <View key={column} className={`gap-4${moving ? ' bg-card' : ''}`}
+            style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
+            onLayout={({ nativeEvent }) => { boxes.current[column] = nativeEvent.layout; }}>
+            {COLUMN_ROWS.filter(([group]) => group === column).map(([, flag, label]) => {
+              const id = `cart-settings-column-${column}${flag === 'show' ? '' : `-${flag}`}`;
+              const value = (settings.columns[column] as Record<string, boolean | undefined> | undefined)?.[flag];
+              const checked = value ?? (flag === 'show' ? CART_COLUMN_SHOWN[column] : flag === 'onSale');
+              return <View key={id} className={`flex-row items-center gap-2${flag === 'show' ? '' : ' pl-12'}`}>
+                {flag === 'show' && <View testID={`cart-settings-drag-${column}`} accessibilityLabel={`Drag to move ${label}`}
+                  className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
+                  onPointerDown={(event) => { event.preventDefault(); startDrag(column, event.nativeEvent.clientY); }}>
+                  <GripVerticalIcon size={16} />
+                </View>}
+                <Label className="flex-1" nativeID={`${id}-label`}>{label}</Label>
+                <Switch testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,
+                  columns: { ...settings.columns, [column]: { ...settings.columns[column], [flag]: on } } })} />
+              </View>;
+            })}
           </View>;
         })}
         </ScrollView>
