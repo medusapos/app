@@ -216,6 +216,22 @@ medusaIntegrationTestRunner({
       expect((await post([closing]))[0]).toMatchObject({ status: 'applied', register: { closure: { approvalVerified: false } } })
     })
 
+    it("H1 an unsynced contract-3 close answers the till's judged figures, the same as GET /tally/v1/closures/:id", async () => {
+      const { session, placed } = await syncedSession()
+      await placedRow(placed).update({ status: 'draft', is_draft_order: true })
+      const closing = closure(session.payload, { tillExpected: { cash: 2100 }, counted: { cash: 2100 },
+        unsyncedCount: 1, unsyncedTotalMinor: 1000, orderIds: [placed.payload.clientOrderId] })
+      const [result] = await post([closing])
+      expect(result.status).toBe('applied')
+      const { serverClosureId, expected, variance } = result.register.closure
+      expect(expected).toEqual({ cash: 2100 })
+      expect(variance).toEqual({ cash: 0 })
+      const response = await api.get(`/tally/v1/closures/${serverClosureId}`, { headers, validateStatus: () => true })
+      expect(response.status).toBe(200)
+      expect(expected).toEqual(response.data.closure.expected)
+      expect(variance).toEqual(response.data.closure.variance)
+    })
+
     it('with unsyncedCount above 0 and an orderIds sale the server refused, the server\'s figures decide', async () => {
       const { session, placed } = await syncedSession()
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
