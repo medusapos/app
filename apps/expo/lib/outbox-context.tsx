@@ -8,6 +8,7 @@ import { openOrderStore } from './order-store';
 import { authHeaders } from './pos-connector';
 import { refusedForPosAccess } from './pos-access';
 import { RegisterProvider } from './register-context';
+import { useRequestMetricsPersistence } from './request-metrics';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from './session';
 import { useSession } from './session-context';
 import { clearOrderStoreOpenFailure, reportOrderStoreOpenFailure } from './storage-health';
@@ -47,6 +48,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const { session, setSavesHold, reportNoPosAccess } = useSession();
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const outbox = useSessionOutbox(session, registerId);
+  useRequestMetricsPersistence(session?.baseUrl, outbox.orders);
   // The session's saves hold (ADR 0015): a save abandoned by Continue can still hang in its insert, and RxDB's close
   // waits on that write, so every sign-out waits while TallyUI counts a save in flight (#163). Held at the outbox, so a
   // settings screen that unmounts the sale can't release it (#85 re-review). The unmount (a park, the #80 prompt)
