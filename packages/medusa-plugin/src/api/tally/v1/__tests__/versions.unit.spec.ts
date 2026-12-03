@@ -43,7 +43,7 @@ it("MEDUSA_VERSION is the store's @medusajs/medusa version", () => {
 })
 
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
-it('V1: advertises plugin contract 15 and order.refund [1, 2] on /info', async () => {
+it('V1: advertises plugin contract 16 and order.refund [1, 2] on /info', async () => {
   expect(PLUGIN_CONTRACT).toBe(16)
   expect(SUPPORTED_ORDER_REFUND_VERSIONS).toEqual([1, 2])
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
