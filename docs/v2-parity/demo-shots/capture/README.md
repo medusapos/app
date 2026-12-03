@@ -43,6 +43,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 13b | Closure history | Closures view after a close | [desktop](13b-desktop.jpg) | [tablet](13b-tablet.jpg) | [phone](13b-phone.jpg) |
 | 14a | Navigation (rail / header) | The Sale shell (a phone: its header) | [desktop](14a-desktop.jpg) | [tablet](14a-tablet.jpg) | [phone](14a-phone.jpg) |
 | 14b | User menu | User sheet open | [desktop](14b-desktop.jpg) | [tablet](14b-tablet.jpg) | [phone](14b-phone.jpg) |
+| 14b.offline | User menu, offline | User sheet open while offline | [desktop](14b.offline-desktop.jpg) | [tablet](14b.offline-tablet.jpg) | [phone](14b.offline-phone.jpg) |
 | 14c | Notifications | — | skipped: N/A: WCPOS notification service; Medusa has no cashier inbox | — | — |
 | 14d | Online / sync status | Offline header state | [desktop](14d-desktop.jpg) | [tablet](14d-tablet.jpg) | [phone](14d-phone.jpg) |
 | 14e | Store health | — | skipped: N/A: WordPress/WooCommerce plugin health | — | — |

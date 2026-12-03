@@ -605,6 +605,12 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('user-sheet')).toBeVisible();
   } },
+  { id: '14b.offline', title: 'User menu, offline', state: 'User sheet open while offline', reach: async (page) => {
+    await page.context().setOffline(true);
+    await expect(headerState(page)).toHaveText('Offline');
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('user-sheet')).toBeVisible();
+  } },
   skip('14c', 'Notifications', 'N/A: WCPOS notification service; Medusa has no cashier inbox'),
   { id: '14d', title: 'Online / sync status', state: 'Offline header state', reach: async (page) => {
     await page.context().setOffline(true);
