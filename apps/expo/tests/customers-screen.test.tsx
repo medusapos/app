@@ -198,6 +198,7 @@ describe('CustomersScreen', () => {
     typeQuery('');
     expect(screen.queryByTestId('customer-row-ada')).toBeNull();
     expect(screen.getByText(SEARCH_HINT)).toBeTruthy();
+    expect(screen.queryByTestId('customers-clear-search')).toBeNull();
   });
 
   it('shows the no-match text with the query', async () => {
@@ -205,6 +206,12 @@ describe('CustomersScreen', () => {
     typeQuery('nobody');
     await debounce();
     expect(screen.getByText(NO_MATCH_TEXT('nobody'))).toBeTruthy();
+    const clearSearch = screen.getByTestId('customers-clear-search');
+    expect(clearSearch).toBeTruthy();
+    fireEvent.click(clearSearch);
+    expect((screen.getByTestId('customers-search') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByTestId('customers-no-match')).toBeNull();
+    expect(screen.getByText(SEARCH_HINT)).toBeTruthy();
   });
 
   it('shows a network failure as an alert', async () => {
@@ -213,6 +220,7 @@ describe('CustomersScreen', () => {
     typeQuery('ada');
     await debounce();
     expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+    expect(screen.queryByTestId('customers-clear-search')).toBeNull();
   });
 
   it('reports unauthorized credentials to the session', async () => {
@@ -280,6 +288,10 @@ describe('with searchCustomersPage', () => {
     typeQuery('nobody');
     await debounce();
     expect(screen.getByText(NO_MATCH_TEXT('nobody'))).toBeTruthy();
+    fireEvent.click(screen.getByTestId('customers-clear-search'));
+    await debounce();
+    expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('customers-clear-search')).toBeNull();
   });
 
   it('replaces rows for a trimmed query and appends only new IDs on each page', async () => {
