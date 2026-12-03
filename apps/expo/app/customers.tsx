@@ -145,7 +145,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           onPress={() => setAttempt((previous) => previous + 1)}><ButtonText>Retry</ButtonText></Button>
       </View> : <Text className="text-sm text-muted-foreground">{message}</Text>}
     </View> : <ScrollView testID="customers-list" className="flex-1">
-      <CustomersTable customers={customers} columns={columns.settings} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
+      <CustomersTable customers={customers} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
