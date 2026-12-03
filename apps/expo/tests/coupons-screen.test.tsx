@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
-import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
+import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
 vi.mock('expo-router', () => ({
@@ -41,7 +42,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
 async function mount(...answers: Array<() => Response>) {
   promotions.push(...answers);
-  render(<CouponsScreen />);
+  render(<><CouponsScreen /><PortalHost /></>);
   await settle();
 }
 const rows = () => Array.from(document.querySelectorAll('[data-testid^="coupon-row-"]')).map((row) => row.getAttribute('data-testid'));
@@ -103,6 +104,42 @@ describe('CouponsScreen', () => {
   it('says so when the store has no active codes', async () => {
     await mount(() => json(listBody([])));
     expect(screen.getByTestId('coupons-empty').textContent).toBe(NO_COUPONS_TEXT);
+    expect(screen.queryByTestId('coupons-filters')).toBeNull();
+  });
+
+  it('shows the two filter pills after the search when codes load', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    const bar = screen.getByTestId('coupons-filters');
+    expect(screen.getByTestId('coupons-search').compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.textContent).toBe('Discount TypeExpires');
+  });
+
+  it('filters to fixed codes and restores the list when the pill is cleared', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    fireEvent.click(screen.getByTestId('coupons-filter-type'));
+    fireEvent.click(screen.getByTestId('coupons-filter-type-fixed'));
+    expect(rows()).toEqual(['coupon-row-FLAT5']);
+    expect(footer()).toBe('Showing 1 of 2');
+    expect(screen.getByTestId('coupons-filter-type').textContent).toBe('Fixed amount');
+    fireEvent.click(screen.getByTestId('coupons-filter-type-remove'));
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+  });
+
+  it('clears both the search and type after their combination matches nothing', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    fireEvent.click(screen.getByTestId('coupons-filter-type'));
+    fireEvent.click(screen.getByTestId('coupons-filter-type-percentage'));
+    search('flat');
+    expect(rows()).toEqual([]);
+    expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_FILTER_MATCH_TEXT);
+    expect(screen.queryByTestId('coupons-clear-search')).toBeNull();
+    const clear = screen.getByTestId('coupons-clear-filters');
+    expect(clear.textContent).toBe('Clear filters');
+    fireEvent.click(clear);
+    expect((screen.getByTestId('coupons-search') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('coupons-filter-type').textContent).toBe('Discount Type');
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    expect(footer()).toBe('Showing 2 of 2');
   });
 
   it('asks for a plugin update on contract 7 and never requests the list', async () => {
