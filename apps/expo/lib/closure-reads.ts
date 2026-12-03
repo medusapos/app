@@ -29,7 +29,11 @@ export function toStoreClosure(detail: unknown): StoreClosure {
     closure.corrections = detail.corrections.map((entry) => {
       if (!record(entry) || typeof entry.type !== 'string'
         || !['late_sale', 'late_refund', 'late_movement', 'recount'].includes(entry.type)) throw new Error(loadFailed);
-      const { id, type, createdAt, actor, approver, reason, figures } = entry;
+      const { id, type, createdAt, actor, approver = null, reason, figures } = entry;
+      if (!Number.isFinite(id) || typeof createdAt !== 'string'
+        || !record(actor) || typeof actor.id !== 'string' || typeof actor.name !== 'string'
+        || (approver !== null && (!record(approver) || typeof approver.id !== 'string' || typeof approver.name !== 'string'))
+        || typeof reason !== 'string' || !record(figures)) throw new Error(loadFailed);
       return { id, type, created_at: createdAt, actor, approver, reason, figures } as Correction;
     });
   }
@@ -59,7 +63,10 @@ export function createClosureReads(fetchImpl = globalThis.fetch): ClosureReads {
         });
         const body = await response.json().catch(() => null);
         const { status } = response;
-        if (status === 200) return { closure: toStoreClosure(body?.closure) };
+        if (status === 200) {
+          try { return { closure: toStoreClosure(body?.closure) }; }
+          catch { return {}; }
+        }
         const code: unknown = body?.code;
         if ((status === 404 && code === 'not_found') || ((status === 400 || status === 409) && code === 'invalid')
           || (status === 409 && code === 'approval_required') || (status === 429 && code === 'approval_locked')

@@ -118,3 +118,11 @@ it('V7: a pending close command offers no recount', async () => {
   await screen.findByTestId('closure-row-applied');
   expect(screen.queryByTestId('closure-row-applied-recount')).toBeNull();
 });
+
+it('V8: closing the store panel removes it', async () => {
+  await mount(16);
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
+  await screen.findByTestId('closure-panel');
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  expect(screen.queryByTestId('closure-panel')).toBeNull();
+});

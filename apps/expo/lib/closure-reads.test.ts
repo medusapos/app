@@ -74,3 +74,24 @@ it('R6: exposes closures starting at contract 16', () => {
     expect('closures' in result).toBe(false);
   }
 });
+
+it('R7: rejects incomplete corrections and maps an absent approver to null', () => {
+  const incomplete = { id: 1, type: 'recount' };
+  const correction = { ...incomplete, createdAt: detail.closedAt, actor: { id: 'u', name: 'Cashier' }, reason: input.reason, figures: {} };
+  for (const entry of [incomplete, { ...correction, actor: { id: 'u' } }]) {
+    expect(() => toStoreClosure({ ...detail, corrections: [entry] })).toThrow("Couldn't load this closure.");
+  }
+  expect(toStoreClosure({ ...detail, corrections: [correction] }).corrections?.[0].approver).toBeNull();
+});
+
+it('R8: requires a string closureId', () => {
+  const { closureId, ...withoutId } = detail;
+  for (const invalid of [withoutId, { ...withoutId, closureId: 1 }]) {
+    expect(() => toStoreClosure(invalid)).toThrow("Couldn't load this closure.");
+  }
+});
+
+it('R9: a successful recount with a malformed closure resolves without a closure', async () => {
+  const reads = createClosureReads(vi.fn<typeof fetch>().mockResolvedValue(response({ closure: { nope: true } })));
+  await expect(reads.recount(context, detail.closureId, input)).resolves.toStrictEqual({});
+});
