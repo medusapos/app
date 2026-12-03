@@ -243,7 +243,17 @@ export async function startTender(page: Page, method: 'cash' | 'external', refer
     await page.getByTestId('tender-method-external').click();
     if (reference !== undefined) await page.getByLabel('Terminal reference', { exact: true }).fill(reference);
     await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
   }
+}
+
+// v2's offline take asks first ("Take … while offline?"): confirm it when it opens. Waits for the question or the taken
+// state (Complete enabled; every helper take pays the whole balance), whichever comes, so an online take waits for nothing.
+export async function confirmOfflineTake(page: Page) {
+  const confirm = page.getByTestId('tender-offline-confirm-confirm');
+  const taken = page.getByTestId('tender-complete').and(page.locator(':enabled'));
+  await expect(confirm.or(taken).first()).toBeVisible();
+  if (await confirm.isVisible()) await confirm.click();
 }
 
 // Which tender is on screen once the tender is opened (startTender): true for TallyUI 3.14.0's tender pane (the current
@@ -270,6 +280,7 @@ export async function tenderCash(page: Page, cash: 'exact' | number) {
       for (const digit of cash.toFixed(2).replace(/\D/g, '')) await keypad.getByRole('button', { name: digit, exact: true }).click();
     }
     await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
     await expect(page.getByTestId('tender-complete')).toBeEnabled();
     return;
   }
