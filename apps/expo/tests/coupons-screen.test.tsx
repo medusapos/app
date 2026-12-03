@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
+import { setWindowWidth } from './window-width';
 import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
@@ -24,6 +25,7 @@ const fetchStub = vi.fn<typeof fetch>();
 const calls = () => fetchStub.mock.calls.map(([url]) => new URL(String(url)).pathname);
 const promotionCalls = () => calls().filter((path) => path === '/tally/v1/promotions');
 
+beforeEach(() => setWindowWidth(1024, 768));
 beforeEach(() => {
   promotions = [];
   info = () => json({ contracts: {}, pluginContract: 8 });

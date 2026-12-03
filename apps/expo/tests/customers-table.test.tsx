@@ -232,6 +232,17 @@ describe('on a phone', () => {
     expect(screen.queryByText('›')).toBeNull();
   });
 
+  it('uses the phone as the title without repeating it when name and email are missing', () => {
+    render(<CustomersTable customers={[{ id: 'p', name: '', phone: '+1 555' }]} />);
+    expect(screen.getByTestId('customer-line-p-name').textContent).toBe('+1 555');
+    expect(screen.queryByTestId('customer-line-p-phone')).toBeNull();
+  });
+
+  it('leaves the email line out when the Email column is off', () => {
+    render(<CustomersTable customers={[ada]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, email: false }} />);
+    expect(screen.queryByTestId('customer-line-ada-email')).toBeNull();
+  });
+
   it('leaves the avatar out when the Avatar column is off', () => {
     render(<CustomersTable customers={[ada]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, avatar: false }} />);
     expect(within(screen.getByTestId('customer-row-ada')).queryByText('AL')).toBeNull();
