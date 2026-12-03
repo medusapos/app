@@ -47,7 +47,7 @@ describe('dumpAppStore', () => {
       expect(dump.rxdbVersion).toBe('17.5.0');
       expect(dump.stored).toStrictEqual([
         { name: 'cash_movements', version: 0 }, { name: 'closures', version: 0 }, { name: 'drafts', version: 0 },
-        { name: 'pos_orders', version: 25 }, { name: 'pos_refunds', version: 2 }, { name: 'printer_profiles', version: 0 },
+        { name: 'pos_orders', version: 26 }, { name: 'pos_refunds', version: 2 }, { name: 'printer_profiles', version: 0 },
         { name: 'register_commands', version: 0 }, { name: 'register_sessions', version: 2 },
         { name: 'request_metrics', version: 0 },
       ]);
