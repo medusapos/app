@@ -140,7 +140,8 @@ it('the re-read takes only the regions', async () => {
   expectDue('€2.50');
   expect(loadCachedSettings(localStorage, useSession().session!.baseUrl)).toEqual({ ...rounded, regions });
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  expect(await screen.findByText('Test shop · Up to date · 1 product')).toBeTruthy();
+  expect(await screen.findByText('Up to date · 1 product')).toBeTruthy();
+  expect(screen.queryByText(/Renamed shop/)).toBeNull();
 });
 
 it('no rounding when the store does not round cash, re-read or not', async () => {

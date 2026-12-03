@@ -435,12 +435,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     sale.cancelTender();
   });
   const sellableCount = sorted.length;
-  // On a phone the status line shares one line with the sync arrow, so it drops the store name and
-  // the unlisted count, and puts an error before the count, where the ellipsis leaves it.
+  // Neither line names the store: the header already does, and v2's footer shows only the count and sync state.
+  // The phone line also drops the unlisted count and puts an error before the count, where the ellipsis leaves it.
   const productCount = `${sellableCount.toLocaleString()} ${sellableCount === 1 ? 'product' : 'products'}`;
   const storeName = settings.storeName.trim() ? settings.storeName : connector.name;
   const statusText = phone ? `${STATE_LABEL[pullState]}${error ? ` · ${error}` : ''} · ${productCount}`
-    : `${storeName} · ${STATE_LABEL[pullState]} · ${productCount}`
+    : `${STATE_LABEL[pullState]} · ${productCount}`
       + (unlisted?.count ? ` · ${unlisted.count.toLocaleString()} not sold in this channel${unlisted.stale ? ' (last check failed)' : ''}` : '')
       + (error ? ` · ${error}` : '');
   // Web has no 12/24-hour API and reports none; keep the locale default in that case.
