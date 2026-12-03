@@ -275,6 +275,38 @@ moduleIntegrationTestRunner<TallyRegisterModuleService>({
         }
       })
 
+      it('S1 a contract-3 submit answers the stored expected and variance', async () => {
+        await service.openSession({ ...owner, contract: 3 })
+        const input = { ...closure({ unsyncedCount: 0, unsyncedTotalMinor: 0 }), contract: 3, thresholdMinor: 500,
+          commandId: randomUUID(), serverExpected: async () => ({ cash: 11800, card: 3000 }) }
+        const result = await service.submitClosure(input)
+        const [stored] = await sql('select expected, variance from tally_register_closure where id = ?', [input.closureId])
+        expect(result).toHaveProperty('register.closure.expected', stored.expected)
+        expect(result).toHaveProperty('register.closure.variance', stored.variance)
+      })
+
+      it('S2 a resend of a stored contract-3 closure answers the same stored figures', async () => {
+        await service.openSession({ ...owner, contract: 3 })
+        const expected = { cash: 11800, card: 3000 }
+        const input = { ...closure({ unsyncedCount: 0, unsyncedTotalMinor: 0 }), contract: 3, thresholdMinor: 500,
+          commandId: randomUUID(), serverExpected: async () => expected }
+        const submitted = await service.submitClosure(input)
+        const resent = await service.submitClosure({ ...input, commandId: randomUUID() })
+        for (const result of [submitted, resent]) {
+          expect(result).toHaveProperty('register.closure.expected', expected)
+          expect(result).toHaveProperty('register.closure.variance', { cash: 100, card: 0 })
+        }
+      })
+
+      it('S3 a contract-2 submit answers no expected or variance from the service', async () => {
+        await service.openSession(owner)
+        const input = { ...closure(), contract: 2 }
+        const result = await service.submitClosure(input)
+        expect(result).toHaveProperty('register.closure.serverClosureId', input.closureId)
+        expect(result).not.toHaveProperty('register.closure.expected')
+        expect(result).not.toHaveProperty('register.closure.variance')
+      })
+
       it("T1 a contract-3 close stores the server's expected figures and the variance against them", async () => {
         await service.openSession({ ...owner, contract: 3 })
         const payload = closure({ counted: { cash: 10000, card: 3000 } })
