@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { moduleIntegrationTestRunner } from '@medusajs/test-utils'
 import { TALLY_REGISTER_MODULE } from '..'
 import TallyRegisterModuleService, { MAX_APPROVAL_FAILURES_PER_ACTOR, MAX_APPROVAL_FAILURES_PER_EMAIL } from '../service'
@@ -273,6 +273,58 @@ moduleIntegrationTestRunner<TallyRegisterModuleService>({
           await sql('drop trigger delay_closure_insert on tally_register_closure')
           await sql('drop function delay_closure_insert()')
         }
+      })
+
+      it("T1 a contract-3 close stores the server's expected figures and the variance against them", async () => {
+        await service.openSession({ ...owner, contract: 3 })
+        const payload = closure({ counted: { cash: 10000, card: 3000 } })
+        const expected = { cash: 10500, card: 3000 }
+        expect(payload.tillExpected).not.toEqual(expected)
+        expect(await service.submitClosure({ ...payload, contract: 3, thresholdMinor: 100000, serverExpected: async () => expected }))
+          .toMatchObject({ kind: 'ok' })
+        expect(await sql('select expected, variance from tally_register_closure'))
+          .toEqual([{ expected, variance: { cash: -500, card: 0 } }])
+      })
+
+      it("T2 a contract-3 close with unsynced sales stores the till's expected", async () => {
+        await service.openSession({ ...owner, contract: 3 })
+        const payload = closure({ counted: { cash: 10000, card: 3000 } })
+        expect(await service.submitClosure({ ...payload, contract: 3, thresholdMinor: 100000, serverExpected: async () => undefined }))
+          .toMatchObject({ kind: 'ok' })
+        expect(await sql('select expected, variance from tally_register_closure'))
+          .toEqual([{ expected: payload.tillExpected, variance: { cash: -2000, card: 0 } }])
+      })
+
+      it('T3 an approved over-threshold close stores the variance the approval was checked against', async () => {
+        await service.openSession({ ...owner, contract: 3 })
+        const expected = { cash: 10500, card: 3000 }
+        const input = { ...closure({ counted: { cash: 11000, card: 3000 } }), contract: 3, thresholdMinor: 100,
+          commandId: randomUUID(), serverExpected: async () => expected }
+        const refusal = await service.submitClosure(input)
+        expect(refusal).toMatchObject({ kind: 'conflict', code: 'register_approval_required', data: { variance: { cash: 500, card: 0 } } })
+        if (refusal.kind !== 'conflict') throw new Error('expected a refusal')
+        const variance = refusal.data!.variance as Record<string, number>
+        const admitted = await service.admitApproval({ sessionId: first.sessionId, variance, requestedBy: 'cashier', email: 'manager@example.com' })
+        if (admitted.kind !== 'admitted') throw new Error('expected an admitted approval')
+        const token = randomUUID()
+        await service.issueApproval(admitted.id, { tokenHash: createHash('sha256').update(token).digest('hex'), approvedBy: 'manager', approvedByName: 'Manager' })
+        expect(await service.submitClosure({ ...input, approval: token })).toMatchObject({ kind: 'ok' })
+        const [stored] = await sql('select expected, variance from tally_register_closure')
+        expect(stored).toEqual({ expected, variance })
+        const [approval] = await sql('select variance from tally_register_approval where id = ?', [admitted.id])
+        expect(stored.variance).toEqual(approval.variance)
+      })
+
+      it('T4 replaying a contract-3 close leaves the stored expected and variance unchanged', async () => {
+        await service.openSession({ ...owner, contract: 3 })
+        const input = { ...closure({ counted: { cash: 10000, card: 3000 } }), contract: 3, thresholdMinor: 100000,
+          serverExpected: async () => ({ cash: 10500, card: 3000 }) }
+        expect(await service.submitClosure(input)).toMatchObject({ kind: 'ok' })
+        const query = 'select expected, variance from tally_register_closure'
+        const before = await sql(query)
+        expect(before).toEqual([{ expected: { cash: 10500, card: 3000 }, variance: { cash: -500, card: 0 } }])
+        expect(await service.submitClosure(input)).toMatchObject({ kind: 'ok' })
+        expect(await sql(query)).toEqual(before)
       })
 
       it('an open over a session waiting on manager approval stays a take-over', async () => {
