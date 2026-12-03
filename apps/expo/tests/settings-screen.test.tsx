@@ -322,7 +322,7 @@ describe('SettingsScreen', () => {
   it('B9 reset clears a refused threshold and restores scanning defaults without changing sound or camera settings', async () => {
     params.section = 'scanner';
     const expected = { ...DEFAULT_SCANNER_SETTINGS, playSound: true, camera: true, cameraHeight: 240 };
-    saveScannerSettings(localStorage, baseUrl, { ...expected, prefix: '#' });
+    saveScannerSettings(localStorage, baseUrl, { ...expected, prefix: '#', minChars: 6, suffix: '!' });
     await mount();
     const thresholdLabel = 'Barcode Average Time Input Threshold (ms)';
     fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '5' } });
