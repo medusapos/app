@@ -402,7 +402,7 @@ test('a 3.2.x till (pos_orders v7) upgrades to 3.3.0 (v8): sales, split payments
   }
 });
 
-test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.8.0 with pos_orders moving to schema v26, register_sessions to v2 and its documents unchanged but for a null count_note on each session: sales, split payments, register history, a parked draft and queued register commands survive, and pending sales sync once', async ({ context }) => {
+test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.9.0 with pos_orders moving to schema v26, register_sessions to v2 and its documents unchanged but for a null count_note on each session: sales, split payments, register history, a parked draft and queued register commands survive, and pending sales sync once', async ({ context }) => {
   test.setTimeout(15 * 60_000);
   const releasedRef = JSON.parse(readFileSync(resolve(released, 'BUILD_REF.json'), 'utf8'));
   test.skip(TALLYUI_32X_BASES.includes(releasedRef.commit), '3.2.x bases use the pos_orders v7 to v8 carry-over test.');
