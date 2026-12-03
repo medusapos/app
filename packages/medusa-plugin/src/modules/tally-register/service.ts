@@ -285,7 +285,7 @@ export default class TallyRegisterModuleService extends MedusaService({
       const session = await this.lockSession(p.sessionId, em)
       if (!session) return { kind: 'invalid', message: 'unknown session' }
       p = { ...p, sessionId: session.id }
-      let [closure] = await em.execute(`select id, register_id, number, approval_id, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
+      let [closure] = await em.execute(`select id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
         where id = ? or session_id = ? order by (id = ?) desc`, [p.closureId, p.sessionId, p.closureId])
       if (closure?.id !== p.closureId) {
         if (p.registerId !== session.register_id) return { kind: 'invalid', message: "closure registerId does not match the session's register" }
@@ -344,7 +344,7 @@ export default class TallyRegisterModuleService extends MedusaService({
             await em.execute('update tally_register_session set approved_by = ?, updated_at = now() where id = ?', [approval.approved_by, session.id])
           }
         }
-        ;[closure] = await em.execute(`select id, register_id, number, approval_id, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
+        ;[closure] = await em.execute(`select id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
           where id = ? or session_id = ? order by (id = ?) desc`, [p.closureId, p.sessionId, p.closureId])
         if (closure?.id !== p.closureId) {
           if (closure) return { kind: 'conflict', code: 'register_closure_exists', data: { closureId: closure.id } }
@@ -354,6 +354,8 @@ export default class TallyRegisterModuleService extends MedusaService({
       }
       const [{ counters }] = await em.execute(COUNTER_STATE, [closure.register_id])
       return { kind: 'ok', register: { counters, closure: { serverClosureId: closure.id, number: closure.number,
+        ...(closure.expected === null ? {} : { expected: closure.expected }),
+        ...(closure.variance === null ? {} : { variance: closure.variance }),
         ...(v3 ? { approvalVerified: closure.approval_id !== null } : {}), ...(closure.till_period_refunds_total_minor === null ? {} : {
           refunds: { tillMinor: Number(closure.till_period_refunds_total_minor), serverMinor: Number(closure.period_refunds_total_minor) } }) } } }
     })
