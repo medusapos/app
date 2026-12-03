@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { cameraStub } from './capture/rows';
-import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test } from './helpers';
+import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test, wedgeScan } from './helpers';
 
 // Settings → Scanner (ADR 0016): minChars gates the phone-cart wedge listener, and the test-scan
 // field judges a scan the same way, against the currently saved settings.
@@ -55,22 +55,20 @@ test('a saved minChars gates the wedge scan, and the test-scan field reports its
   await leaveSettings(page);
 
   await openCart(page);
-  await page.keyboard.type('E2E-2', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(page.getByText('E2E product 2', { exact: true })).toHaveCount(0);
 
   await productsTab(page).click();
   await openSettings(page, 'Barcode Scanning');
   await setMinChars(page, '3');
   const testField = page.getByLabel('Test scan here', { exact: true });
-  await testField.pressSequentially('E2E-2', { delay: 10 });
-  await testField.press('Enter');
+  await testField.click();
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(page.getByText('Counts as a scan', { exact: true })).toBeVisible();
   await leaveSettings(page);
 
   await openCart(page);
-  await page.keyboard.type('E2E-2', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
 });
 
@@ -81,8 +79,8 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
   await page.getByLabel('Barcode Scanner Prefix', { exact: true }).fill('#');
   await page.getByLabel('Barcode Scanner Suffix', { exact: true }).fill('!');
   const testField = page.getByLabel('Test scan here', { exact: true });
-  await testField.pressSequentially('#E2E-2!', { delay: 10 });
-  await testField.press('Enter');
+  await testField.click();
+  await wedgeScan(page, '#E2E-2!', { enter: true });
   await expect(page.getByText(/^Last scan: E2E-2 · 5 characters/)).toBeVisible();
   await expect(page.getByText('Counts as a scan', { exact: true })).toBeVisible();
   const sound = page.getByRole('switch', { name: 'Play a sound on scan' });
@@ -90,8 +88,7 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
   await expect(sound).toBeChecked();
   await leaveSettings(page);
   await openCart(page);
-  await page.keyboard.type('#E2E-2!', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, '#E2E-2!', { enter: true });
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
 });
 

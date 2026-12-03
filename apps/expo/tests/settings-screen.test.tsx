@@ -261,7 +261,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
     fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
-    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 100, playSound: true });
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 24, playSound: true });
     fireEvent.change(threshold, { target: { value: '120' } });
     expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
     expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(120);
@@ -275,7 +275,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
     fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
-    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ minChars: 6, avgKeyMs: 100 });
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ minChars: 6, avgKeyMs: 24 });
     fireEvent.change(threshold, { target: { value: '120' } });
     expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
     expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 120, minChars: 6 });
@@ -289,7 +289,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
     fireEvent.click(screen.getByRole('switch', { name: 'Use camera to scan barcodes' }));
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
-    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ camera: true, avgKeyMs: 100 });
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ camera: true, avgKeyMs: 24 });
   });
 
   it('B7 the message stays until both refused count fields save', async () => {
@@ -392,6 +392,7 @@ describe('SettingsScreen', () => {
 
   it('reports the stripped test scan with timing from the raw buffer', async () => {
     params.section = 'scanner';
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100 });
     await mount();
     fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '#' } });
     fireEvent.change(screen.getByLabelText('Barcode Scanner Suffix'), { target: { value: '!' } });

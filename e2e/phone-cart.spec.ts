@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, cartLineQuantity, cartTab, closeStoreRegister, discount, productsTab, sellBySku, signIn, tenderCash, test } from './helpers';
+import { addE2E1, cartLineQuantity, cartTab, closeStoreRegister, discount, productsTab, sellBySku, signIn, tenderCash, test, wedgeScan } from './helpers';
 
 // The sale screen on a phone (ADR 0009): below 600 px the Cart tab opens the cart at full height, its lines and
 // order discount scroll, and the totals and pay buttons stay pinned. Sells only E2E-1 and E2E-2.
@@ -158,16 +158,14 @@ test('a keyboard-wedge scan in the cart view adds a product, and an unknown code
   await page.getByTestId('quantity-popover-apply').click();
   await expect(page.getByTestId('quantity-popover')).toHaveCount(0);
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
-  await page.keyboard.type('E2E-2', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(page.getByTestId('quantity-popover')).toHaveCount(0);
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
   await expect(cartTab(page)).toHaveAttribute('aria-selected', 'true');
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.type('ZZZ-NOPE', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'ZZZ-NOPE', { enter: true });
   await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
   await expect(page.getByTestId('scan-toast')).toContainText('ZZZ-NOPE — not in this store');
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');

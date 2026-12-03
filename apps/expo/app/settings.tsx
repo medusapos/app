@@ -443,8 +443,8 @@ function ScannerSection({ session }: { session: Session }) {
     if (!refusedKeys.current.size) setError(null);
   }
   const [testValue, setTestValue] = useState(''), [lastScan, setLastScan] = useState<{ code: string; avgMs: number } | null>(null);
-  // Mirrors the wedge listener's own buffer (use-wedge-scan.ts), but on this focused field: it wants an
-  // editable target, the opposite of the cart-view listener.
+  // This focused test field keeps its own buffer and judges speed by the mean gap. The live listener uses
+  // TallyUI's folded average instead, so an uneven trace can get a different verdict (#880).
   const timing = useRef({ buffer: '', firstAt: 0, lastAt: 0 });
   function onTestKeyPress(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
     const key = event.nativeEvent.key, now = Date.now();

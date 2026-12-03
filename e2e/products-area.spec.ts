@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, cartTab, openArea, signIn, test, variantIdBySku } from './helpers';
+import { adminToken, backend, cartTab, openArea, signIn, test, variantIdBySku, wedgeScan } from './helpers';
 
 // The Sale stays mounted beneath the area with its own pill bar, so the area's pills are read inside the area.
 const area = (page: Page) => page.getByRole('main', { name: 'Products' });
@@ -435,14 +435,12 @@ test('a barcode scan into the Products search, or with nothing focused, becomes 
   const search = page.getByTestId('products-search');
   const rows = page.locator('[data-testid^="product-row-"]');
   await search.click();
-  await search.pressSequentially('#2000000000011!', { delay: 10 });
-  await search.press('Enter');
+  await wedgeScan(page, '#2000000000011!', { enter: true });
   await expect(search).toHaveValue('2000000000011');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('E2E product 1');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.type('#E2E-4B!', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, '#E2E-4B!', { enter: true });
   await expect(search).toHaveValue('E2E-4B');
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: 'E2E-4B' })).toHaveCount(1);
@@ -460,8 +458,7 @@ test('on a phone a barcode scan into the Products search filters the list and ad
   const search = page.getByTestId('products-search');
   const rows = page.locator('[data-testid^="product-list-row-"]');
   await search.click();
-  await search.pressSequentially('#2000000000011!', { delay: 10 });
-  await search.press('Enter');
+  await wedgeScan(page, '#2000000000011!', { enter: true });
   await expect(search).toHaveValue('2000000000011');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('E2E product 1');

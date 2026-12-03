@@ -1170,6 +1170,7 @@ describe('a barcode scan', () => {
   const scanOnBody = (raw: string) => {
     let t = 1_000;
     for (const key of [...Array.from(raw), 'Enter']) { vi.setSystemTime(t); t += 10; fireEvent.keyDown(document.body, { key }); }
+    act(() => { vi.advanceTimersByTime(150); });
   };
 
   beforeEach(() => { vi.useFakeTimers(); vi.mocked(playScanBeep).mockClear(); });
