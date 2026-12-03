@@ -8,6 +8,7 @@ import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSet
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 
+// v2's Columns rows are [column, flag, label]. The sheet groups them by column in saved order (cartColumnOrder) and indents Split, Name's SKU, and On Sale under their columns.
 const COLUMN_ROWS: [CartColumnId, 'show' | 'split' | 'sku' | 'onSale', string][] = [['quantity', 'show', 'Qty'], ['quantity', 'split', 'Split'],
   ['image', 'show', 'Image'], ['name', 'show', 'Name'], ['name', 'sku', 'SKU'], ['sku', 'show', 'SKU'], ['price', 'show', 'Price'],
   ['price', 'onSale', 'On Sale'], ['regularPrice', 'show', 'Regular Price'], ['total', 'show', 'Total']];

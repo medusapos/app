@@ -384,7 +384,7 @@ export const rows: CaptureRow[] = [
   { id: '05d.1', title: 'Cart settings columns', state: 'Columns section in Cart Settings', reach: async (page, size) => {
     await cart(page, size);
     await page.getByTestId('cart-settings-button').click();
-    const grip = page.getByTestId('cart-settings-drag-quantity');
+    const grip = page.getByTestId('cart-settings-drag-total');
     await grip.scrollIntoViewIfNeeded();
     await expect(grip).toBeInViewport();
   } },
