@@ -33,6 +33,14 @@ describe('CouponsTable', () => {
     expect(list.queryByText('Active')).toBeNull();
   });
 
+  it('shows only the coupon type on the detail line when Expires is off', () => {
+    setWindowWidth(390, 844);
+    render(<CouponsTable coupons={coupons} columns={{ ...DEFAULT_COUPON_COLUMNS, expires: false }} />);
+    expect(screen.getByTestId('coupon-line-SAVE10-type').textContent).toBe('Percentage');
+    expect(screen.getByTestId('coupon-line-FLAT5-type').textContent).toBe('Fixed amount');
+    expect(screen.queryByText(/Expires/)).toBeNull();
+  });
+
   it('shows only the expiry when amount and type are hidden', () => {
     setWindowWidth(390, 844);
     render(<CouponsTable coupons={coupons} columns={{ ...DEFAULT_COUPON_COLUMNS, amount: false, type: false }} />);
