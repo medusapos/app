@@ -29,12 +29,12 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
   };
   const query = search.trim().toLowerCase();
   const shown = query ? tags.filter((tag) => tag.value.toLowerCase().includes(query)) : tags;
-  return <View className={`flex-row items-center gap-1.5 rounded-md px-3 py-1.5 ${selected ? 'bg-primary' : 'bg-muted'}`}>
+  return <View className={`min-h-11 flex-row items-center gap-1.5 rounded-full border px-3 ${selected ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
     <Popover open={open} onOpenChange={openChange}>
       <PopoverTrigger asChild>
         <Pressable testID={copy.id} role="button"
           accessibilityLabel={selected ? `${copy.chosen}: ${selected.value}` : copy.label}>
-          <Text className={`text-sm font-medium ${selected ? 'text-primary-foreground' : 'text-foreground'}`}>
+          <Text className={`text-sm ${selected ? 'text-primary' : 'text-foreground'}`}>
             {selected && copy.titled ? `${copy.chosen}: ${selected.value}` : selected?.value ?? copy.label}
           </Text>
         </Pressable>
@@ -55,7 +55,7 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
       </PopoverContent>
     </Popover>
     {selected ? <Pressable testID={`${copy.id}-remove`} role="button" accessibilityLabel={copy.remove} hitSlop={8}
-      className="text-primary-foreground" onPress={() => onSelect(null)}>
+      className="text-primary" onPress={() => onSelect(null)}>
       <XIcon size={14} />
     </Pressable> : null}
   </View>;

@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { adminToken, backend, cartTab, openArea, signIn, test, variantIdBySku } from './helpers';
 
+// The Sale stays mounted beneath the area with its own pill bar, so the area's pills are read inside the area.
+const area = (page: Page) => page.getByRole('main', { name: 'Products' });
+
 test('the Products area lists the catalogue read-only and finds a variant by SKU', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
@@ -80,22 +83,25 @@ test('the Products area narrows E2E product 4 in place by its Variant option chi
   await expect(chip).toHaveText('Variant');
 });
 
-test('the Products area narrows by category chip and shows each row\'s stock status and category', async ({ page }) => {
+test('the Products area narrows by the Category pill and shows each row\'s stock status and category', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
-  const categories = page.getByRole('radiogroup', { name: 'Categories' });
-  const chip = (name: string) => categories.getByRole('radio', { name, exact: true });
-  for (const name of ['All products', 'Drinks', 'Food']) await expect(chip(name)).toBeVisible();
-  await expect(chip('All products')).toBeChecked();
+  const category = area(page).getByTestId('filter-chip-category');
+  const option = (name: string) => page.getByTestId('filter-chip-category-menu').getByText(name, { exact: true });
+  await expect(category).toHaveText('Category');
   const rows = page.locator('[data-testid^="product-row-"]');
   const first = rows.filter({ hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
   await expect(first).toContainText('Drinks');
   await expect(first.locator('[data-testid^="product-stock-status-"]')).toHaveText('In stock');
-  await chip('Food').click();
+  await category.click();
+  for (const name of ['Drinks', 'Food']) await expect(option(name)).toBeVisible();
+  await option('Food').click();
+  await expect(category).toHaveText('Food');
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   for (const row of await rows.all()) await expect(row).toContainText('E2E product 3');
-  await chip('All products').click();
+  await area(page).getByTestId('filter-chip-category-remove').click();
+  await expect(category).toHaveText('Category');
   await expect(first).toBeVisible();
 });
 
@@ -115,25 +121,25 @@ test('the Products area loads the catalogue itself when opened without the Sale'
 test('the Products area keeps its category across a page load and narrows with an In stock chip that it does not keep', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
-  const categories = page.getByRole('radiogroup', { name: 'Categories' });
-  const chip = (name: string) => categories.getByRole('radio', { name, exact: true });
+  const category = area(page).getByTestId('filter-chip-category');
   const rows = page.locator('[data-testid^="product-row-"]');
-  await chip('Food').click();
-  await expect(chip('Food')).toBeChecked();
+  await category.click();
+  await page.getByTestId('filter-chip-category-menu').getByText('Food', { exact: true }).click();
+  await expect(category).toHaveText('Food');
   // A fresh page load: the category is read back from this device's storage.
   await page.goto('/orders');
   await openArea(page, 'Products');
-  await expect(chip('Food')).toBeChecked();
+  await expect(category).toHaveText('Food');
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(0);
-  const inStock = page.getByRole('button', { name: 'In stock', exact: true });
+  const inStock = area(page).getByTestId('filter-chip-inStock');
   await expect(inStock).toBeVisible();
   await expect(inStock).toHaveAttribute('aria-pressed', 'false');
   await inStock.click();
   await expect(inStock).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
-  await chip('All products').click();
-  await expect(chip('All products')).toBeChecked();
+  await area(page).getByTestId('filter-chip-category-remove').click();
+  await expect(category).toHaveText('Category');
 });
 
 test('the Products area narrows by the Tags chip, keeps the tag across a page load, and its cross takes it off', async ({ page }) => {
@@ -385,7 +391,7 @@ test('the Products area\'s On sale chip narrows the rows to a variant on a Medus
     const rows = page.locator('[data-testid^="product-row-"]');
     const first = rows.filter({ hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
     await expect(first).toBeVisible();
-    const onSale = page.getByRole('button', { name: 'On sale', exact: true });
+    const onSale = area(page).getByTestId('filter-chip-onSale');
     await expect(onSale).toHaveAttribute('aria-pressed', 'false');
     await onSale.click();
     await expect(onSale).toHaveAttribute('aria-pressed', 'true');

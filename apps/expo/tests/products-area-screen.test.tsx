@@ -12,7 +12,7 @@ import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
   PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
-  PRODUCTS_ON_SALE_LABEL, PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, saveProductsAreaCategory, saveProductsAreaTag,
+  PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, loadProductsAreaCategory, saveProductsAreaCategory, saveProductsAreaTag,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
 import { playScanBeep } from '../lib/scan-beep';
@@ -82,7 +82,13 @@ const medusaProducts = [
 const session: Session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
 const sale = (over: Partial<CatalogueSnapshot> = {}): CatalogueSnapshot =>
   ({ owner: 'sale', baseUrl: session.baseUrl, products, traits, currency: 'EUR', status: 'ready', ...over });
-const mount = () => render(<ProductsAreaScreen />);
+// The Category pill's menu renders in a portal.
+const mount = () => render(<><ProductsAreaScreen /><PortalHost /></>);
+// Picks a category from the bar's Category pill.
+const pickCategory = (id: string) => {
+  fireEvent.click(screen.getByTestId('filter-chip-category'));
+  fireEvent.click(screen.getByTestId(`filter-chip-category-${id}`));
+};
 const mountRead = async () => {
   let view!: ReturnType<typeof render>;
   await act(async () => { view = mount(); });
@@ -161,13 +167,13 @@ describe('ProductsAreaScreen', () => {
     mount();
     const search = screen.getByTestId('products-search') as HTMLInputElement;
     fireEvent.change(search, { target: { value: 'hat' } });
-    press('products-in-stock');
-    press('products-on-sale');
+    press('filter-chip-inStock');
+    press('filter-chip-onSale');
     expect(screen.getByTestId('products-no-match').textContent).toBe(PRODUCTS_NONE_MATCH(3, ['“hat”', 'In stock', 'On sale']));
     press('products-clear-filters');
     expect(search.value).toBe('');
     expect(inStock().getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('products-on-sale').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByTestId('products-no-match')).toBeNull();
     expect(rowIds()).toEqual(['p4', 'v1']);
   });
@@ -274,7 +280,7 @@ describe('ProductsAreaScreen', () => {
   const rowIds = () => Array.from(document.querySelectorAll('[data-testid^="product-row-"]'))
     .map((row) => row.getAttribute('data-testid')!.replace('product-row-', '')).sort();
   const press = (testID: string) => fireEvent.click(screen.getByTestId(testID));
-  const inStock = () => screen.getByTestId('products-in-stock');
+  const inStock = () => screen.getByTestId('filter-chip-inStock');
   // This Node's test environment has no working localStorage (as the till-setup case above), so these cases stub one,
   // on Expanded rows.
   const stubStorage = stubExpandedRows;
@@ -284,16 +290,18 @@ describe('ProductsAreaScreen', () => {
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
     mount();
-    press('category-nav-cat_food');
+    pickCategory('cat_food');
+    expect(loadProductsAreaCategory(localStorage, session.baseUrl)).toBe('cat_food');
     cleanup();
     mount();
-    expect(screen.getByTestId('category-nav-cat_food').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
-    press('category-nav-');
+    press('filter-chip-category-remove');
+    expect(loadProductsAreaCategory(localStorage, session.baseUrl)).toBeNull();
     cleanup();
     mount();
-    expect(screen.getByTestId('category-nav-').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
@@ -304,7 +312,7 @@ describe('ProductsAreaScreen', () => {
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
     mount();
-    expect(screen.getByTestId('category-nav-').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
@@ -315,7 +323,7 @@ describe('ProductsAreaScreen', () => {
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
     mount();
-    expect(screen.getByTestId('category-nav-').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
@@ -326,11 +334,11 @@ describe('ProductsAreaScreen', () => {
     publishCatalogue(sale({ products: categorized }));
     mount();
     expect(inStock().getAttribute('aria-pressed')).toBe('false');
-    press('products-in-stock');
+    press('filter-chip-inStock');
     expect(inStock().getAttribute('aria-pressed')).toBe('true');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a']);
-    press('category-nav-cat_food');
+    pickCategory('cat_food');
     expect(rowIds()).toEqual(['p4', 'v4a']);
     fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
     expect(rowIds()).toEqual([]);
@@ -338,7 +346,7 @@ describe('ProductsAreaScreen', () => {
     cleanup();
     mount();
     expect(inStock().getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('category-nav-cat_food').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
     press('product-variations-p4');
     expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
   });
@@ -347,7 +355,7 @@ describe('ProductsAreaScreen', () => {
     sessionState.session = session;
     publishCatalogue(sale({ products: [{ ...products[1], variants: [products[1].variants[1]] }] }));
     mount();
-    press('products-in-stock');
+    press('filter-chip-inStock');
     expect(rowIds()).toEqual([]);
     expect(screen.getByText(PRODUCTS_NONE_MATCH(1, ['In stock']))).toBeTruthy();
   });
@@ -357,7 +365,21 @@ describe('ProductsAreaScreen', () => {
     publishCatalogue(sale());
     mount();
     expect(inStock()).toBeTruthy();
-    expect(screen.queryByTestId('category-nav-')).toBeNull();
+    expect(screen.queryByTestId('filter-chip-category')).toBeNull();
+  });
+
+  it('In Stock and On Sale say aria-pressed true when on and false when off', () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    const pressed = () => ['filter-chip-inStock', 'filter-chip-onSale'].map((id) => screen.getByTestId(id).getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['false', 'false']);
+    press('filter-chip-inStock');
+    expect(pressed()).toEqual(['true', 'false']);
+    press('filter-chip-onSale');
+    expect(pressed()).toEqual(['true', 'true']);
+    press('filter-chip-inStock');
+    expect(pressed()).toEqual(['false', 'true']);
   });
 
   describe('the footer and card', () => {
@@ -382,10 +404,10 @@ describe('ProductsAreaScreen', () => {
       press('product-variations-p4');
       expect(rowIds()).toHaveLength(4);
       expect(footer()).toBe('Showing 3 of 3');
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toHaveLength(3);
       expect(footer()).toBe('Showing 2 of 3');
-      press('category-nav-cat_food');
+      pickCategory('cat_food');
       expect(rowIds()).toHaveLength(2);
       expect(footer()).toBe('Showing 1 of 3');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
@@ -455,13 +477,13 @@ describe('ProductsAreaScreen', () => {
       fireEvent.click(screen.getByTestId('catalogue-sync'));
       expect(syncNow).toHaveBeenCalledTimes(1);
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E' } });
-      fireEvent.click(screen.getByTestId('products-in-stock'));
-      expect(screen.getByTestId('products-in-stock').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(screen.getByTestId('filter-chip-inStock'));
+      expect(screen.getByTestId('filter-chip-inStock').getAttribute('aria-pressed')).toBe('true');
       fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
       fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
       expect(clearAndRefresh).toHaveBeenCalledTimes(1);
       expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('');
-      expect(screen.getByTestId('products-in-stock').getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByTestId('filter-chip-inStock').getAttribute('aria-pressed')).toBe('false');
     });
 
     it('no arrow for a catalogue published without sync and Clear and Refresh', () => {
@@ -493,6 +515,34 @@ describe('ProductsAreaScreen', () => {
       press('products-tags');
       press(`products-tag-${tag.id}`);
     };
+
+    it("wears the bar's pill look: outlined off, tinted when a tag is picked", () => {
+      stubStorage();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      // react-native-web drops Tailwind classes from the DOM, so read the className props of the node's React ancestors;
+      // a node's fiber is the one it was created with, so each state is read on a fresh mount (the tag is kept per store).
+      type Fiber = { memoizedProps?: { className?: unknown } | null; return: Fiber | null };
+      const classes = (node: Element) => {
+        const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+        const found: string[] = [];
+        for (let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[key]; fiber; fiber = fiber.return) {
+          const className = fiber.memoizedProps?.className;
+          if (typeof className === 'string') found.push(className);
+        }
+        return found.join(' | ');
+      };
+      const label = (text: string) => within(chip()).getByText(text);
+      expect(classes(label('Tags'))).toContain('rounded-full border px-3 border-border bg-card');
+      expect(classes(label('Tags'))).toContain('text-sm text-foreground');
+      pick(organic);
+      cleanup();
+      mountTags();
+      expect(classes(label('Organic'))).toContain('rounded-full border px-3 border-primary/30 bg-primary/10');
+      expect(classes(label('Organic'))).toContain('text-sm text-primary');
+      expect(classes(screen.getByTestId('products-tags-remove'))).toContain('text-primary');
+    });
 
     it('on a tablet lists the catalogue\'s tags sorted, and a picked tag narrows the rows and shows on the chip', () => {
       stubStorage();
@@ -545,13 +595,13 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale({ products: tagged }));
       mountTags();
       pick(seasonal);
-      press('category-nav-cat_drinks');
+      pickCategory('cat_drinks');
       expect(rowIds()).toEqual([]);
       expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['Seasonal']))).toBeTruthy();
-      press('category-nav-cat_food');
+      pickCategory('cat_food');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4a', 'v4b', 'v5']);
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toEqual(['p4', 'v4a']);
       expect(footer()).toBe('Showing 1 of 4');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-5' } });
@@ -565,12 +615,12 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale({ products: tagged }));
       mountTags();
       pick(organic);
-      press('category-nav-cat_drinks');
+      pickCategory('cat_drinks');
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'hat' } });
       press('products-clear-filters');
       expect(chip().textContent).toBe('Tags');
       expect(screen.queryByTestId('products-tags-remove')).toBeNull();
-      expect(screen.getByTestId('category-nav-cat_drinks').getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Drinks');
       cleanup();
       mountTags();
       expect(chip().textContent).toBe('Tags');
@@ -721,6 +771,32 @@ describe('ProductsAreaScreen', () => {
       expect(footer()).toBe('Showing 2 of 6');
     });
 
+    it("draws exactly the bar's In Stock, On Sale and Category pills, then the Tags and Collections chips", async () => {
+      stub();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      await screen.findByTestId('products-collections');
+      const pills = Array.from(document.querySelectorAll('[data-testid^="filter-chip-"]'))
+        .map((el) => (el as HTMLElement).dataset.testid!).filter((id) => !/-(remove|menu|search)$/.test(id));
+      expect(pills).toEqual(['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-category']);
+      expect(pills.map((id) => screen.getByTestId(id).textContent)).toEqual(['In Stock', 'On Sale', 'Category']);
+      const row = [...pills, 'products-tags', 'products-collections'].map((id) => screen.getByTestId(id));
+      row.slice(1).forEach((el, i) => expect(row[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+    });
+
+    it('keeps all five filter pills inside the same scroll row', async () => {
+      stub();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      await screen.findByTestId('products-collections');
+      const row = screen.getByTestId('products-filter-row');
+      for (const id of ['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-category', 'products-tags', 'products-collections']) {
+        expect(row.contains(screen.getByTestId(id))).toBe(true);
+      }
+    });
+
     it('narrows together with In stock and the search, and the Tags chip still narrows alone', async () => {
       stub();
       sessionState.session = session;
@@ -734,10 +810,10 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['v5']);
       expect(footer()).toBe('Showing 1 of 6');
       search('');
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toEqual(['v1']);
       expect(footer()).toBe('Showing 1 of 6');
-      press('products-in-stock');
+      press('filter-chip-inStock');
       press('products-collections-remove');
       press('products-tags');
       press('products-tag-tag_seasonal');
@@ -759,9 +835,9 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByText(PRODUCTS_NONE_MATCH(6, ['“E2E-4”', 'Featured']))).toBeTruthy();
       expect(screen.queryByText(PRODUCTS_NONE_MATCH(6, ['Featured']))).toBeNull();
       search('');
-      press('category-nav-cat_food');
+      pickCategory('cat_food');
       expect(rowIds()).toEqual(['v5']);
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toEqual([]);
       expect(screen.getByText(PRODUCTS_NONE_MATCH(6, ['In stock', 'Featured']))).toBeTruthy();
     });
@@ -828,25 +904,24 @@ describe('ProductsAreaScreen', () => {
     ];
     // The tag list renders in a portal.
     const mountSale = () => render(<><ProductsAreaScreen /><PortalHost /></>);
-    const chip = () => screen.getByTestId('products-on-sale');
+    const chip = () => screen.getByTestId('filter-chip-onSale');
     const footer = () => screen.getByTestId('products-footer').textContent;
 
-    it('sits right after In stock, before the category chips, and a press narrows the table to the sale rows and back', () => {
+    it('sits right after In Stock, before the Category pill, and a press narrows the table to the sale rows and back', () => {
       stubStorage();
       sessionState.session = session;
       publishCatalogue(sale({ products: saleDocs }));
       mountSale();
-      expect(chip().getAttribute('aria-label')).toBe(PRODUCTS_ON_SALE_LABEL);
-      expect(chip().textContent).toBe('On sale');
+      expect(chip().textContent).toBe('On Sale');
       expect(inStock().compareDocumentPosition(chip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(chip().compareDocumentPosition(screen.getByTestId('category-nav-')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(chip().compareDocumentPosition(screen.getByTestId('filter-chip-category')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(chip().getAttribute('aria-pressed')).toBe('false');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(chip().getAttribute('aria-pressed')).toBe('true');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4b', 'v5']);
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(chip().getAttribute('aria-pressed')).toBe('false');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
     });
@@ -856,13 +931,13 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: saleDocs }));
       mountSale();
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(footer()).toBe('Showing 3 of 4');
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toEqual(['v1']);
       expect(footer()).toBe('Showing 1 of 4');
-      press('products-in-stock');
-      press('category-nav-cat_food');
+      press('filter-chip-inStock');
+      pickCategory('cat_food');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4b', 'v5']);
       expect(footer()).toBe('Showing 2 of 4');
@@ -880,7 +955,7 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: saleDocs }));
       mountSale();
-      press('products-on-sale');
+      press('filter-chip-onSale');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4b', 'v5']);
       cleanup();
@@ -895,7 +970,7 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale());
       mount();
       expect(chip()).toBeTruthy();
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(rowIds()).toEqual([]);
       expect(screen.getByText(PRODUCTS_NONE_MATCH(3, ['On sale']))).toBeTruthy();
       cleanup();
@@ -903,10 +978,10 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale({ products: [{ ...products[1], variants: [products[1].variants[0],
         { ...products[1].variants[1], prices: onSale(2500, 2000) }] }] }));
       mount();
-      press('products-on-sale');
+      press('filter-chip-onSale');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4b']);
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toEqual([]);
       expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['In stock', 'On sale']))).toBeTruthy();
       fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'hat' } });
@@ -919,7 +994,7 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       publishCatalogue(sale({ products: saleDocs }));
       mountSale();
-      press('products-on-sale');
+      press('filter-chip-onSale');
       press('product-variations-p4');
       expect(Array.from(document.querySelectorAll('[data-testid^="product-list-row-"]')).map((row) => row.getAttribute('data-testid')))
         .toEqual(['product-list-row-v1', 'product-list-row-p4', 'product-list-row-v4b', 'product-list-row-v5']);
@@ -932,7 +1007,7 @@ describe('ProductsAreaScreen', () => {
       sessionState.session = session;
       // The menu renders in a portal.
       await act(async () => { render(<><ProductsAreaScreen /><PortalHost /></>); });
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(chip().getAttribute('aria-pressed')).toBe('true');
       fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
       fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
@@ -1050,7 +1125,7 @@ describe('on a phone', () => {
     expect(listRowIds()).toEqual([]);
     expect(screen.getByText(PRODUCTS_NONE_MATCH(3, ['“hat”']))).toBeTruthy();
     fireEvent.change(screen.getByTestId('products-search'), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('products-in-stock'));
+    fireEvent.click(screen.getByTestId('filter-chip-inStock'));
     openP4();
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a']);
   });
@@ -1210,7 +1285,7 @@ describe('variation sub-rows', () => {
 
   it('the In stock chip narrows p4 to v4a', () => {
     show();
-    fireEvent.click(screen.getByTestId('products-in-stock'));
+    fireEvent.click(screen.getByTestId('filter-chip-inStock'));
     expect(rowIds()).toEqual(['v1', 'p4']);
     expect(toggle().textContent).toBe('1 of 2 variations');
     fireEvent.click(toggle());
@@ -1295,7 +1370,7 @@ describe('the Variations choice', () => {
       openHoodie();
       pick('color', 'Red');
       expect(footer()).toBe('Showing 2 of 4');
-      press('products-in-stock');
+      press('filter-chip-inStock');
       expect(rowIds()).toEqual(['M-Red']);
       expect(footer()).toBe('Showing 1 of 4');
       pick('size', 'S');
@@ -1309,12 +1384,12 @@ describe('the Variations choice', () => {
       openHoodie();
       pick('size', 'M');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(rowIds()).toEqual([]);
       expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['On sale']))).toBeTruthy();
       expect(screen.queryByText(PRODUCTS_NONE_WITH_OPTIONS)).toBeNull();
       expect(screen.getByTestId('products-place-options')).toBeTruthy();
-      press('products-on-sale');
+      press('filter-chip-onSale');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
     });
 
@@ -1404,7 +1479,7 @@ describe('the Variations choice', () => {
   it('in place the In stock chip narrows the variants, and n counts them of the product', () => {
     storage();
     show();
-    press('products-in-stock');
+    press('filter-chip-inStock');
     fireEvent.click(toggle());
     expect(rowIds()).toEqual(['v4a']);
     expect(footer()).toBe('Showing 1 of 2');
@@ -1420,14 +1495,14 @@ describe('the Variations choice', () => {
     expect(rowIds()).toEqual(['v4b']);
     expect(footer()).toBe('Showing 1 of 2');
     // No variant left: the empty-state text, with the back row still shown.
-    press('products-in-stock');
+    press('filter-chip-inStock');
     expect(rowIds()).toEqual([]);
     expect(screen.getByText(PRODUCTS_NONE_MATCH(2, ['“E2E-4B”', 'In stock']))).toBeTruthy();
     expect(screen.getByTestId('products-place-back')).toBeTruthy();
     press('products-place-back');
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
-    expect(screen.getByTestId('products-in-stock').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('filter-chip-inStock').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('on web Escape in place goes back to the list and keeps the search and the chips', () => {
@@ -1435,12 +1510,12 @@ describe('the Variations choice', () => {
     show();
     fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'E2E-4B' } });
     fireEvent.click(toggle());
-    press('products-in-stock');
+    press('filter-chip-inStock');
     expect(screen.getByTestId('products-place')).toBeTruthy();
     act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
-    expect(screen.getByTestId('products-in-stock').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('filter-chip-inStock').getAttribute('aria-pressed')).toBe('true');
     expect(rowIds()).toEqual([]);
   });
 
