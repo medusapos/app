@@ -5,13 +5,15 @@ import { Path } from 'react-native-svg';
 import { Button, createSvgIcon, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
+import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
 import { StripHeightContext } from '../components/store-refused';
+import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
 import { COUPON_LIST_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { useSession } from '../lib/session-context';
-import type { Session } from '../lib/session';
+import { defaultStorage, type Session } from '../lib/session';
 import { readStoreCoupons, type StoreCoupon } from '../lib/store-coupons';
 
 export const LOADING_COUPONS_TEXT = 'Loading coupons…';
@@ -43,6 +45,7 @@ export default function CouponsScreen() {
 }
 
 function CouponsList({ session }: { session: Session }) {
+  const columns = useCouponColumns(defaultStorage(), session.baseUrl);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
   const [reads, setReads] = useState(0);
@@ -104,12 +107,13 @@ function CouponsList({ session }: { session: Session }) {
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>
   </>);
-  else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} /></ScrollView>;
+  else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} columns={columns.settings} /></ScrollView>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search coupons"
         accessibilityLabel="Search coupons" testID="coupons-search" />
+      <CouponColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>
     {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} /></View>}

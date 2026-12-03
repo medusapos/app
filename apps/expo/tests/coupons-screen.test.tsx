@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
@@ -199,5 +199,67 @@ describe('CouponsScreen', () => {
     render(<CouponsScreen />);
     expect(screen.getByText('redirect:/login')).toBeTruthy();
     expect(fetchStub).not.toHaveBeenCalled();
+  });
+});
+
+describe('Coupon Settings', () => {
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); },
+    });
+  });
+  const open = () => fireEvent.click(screen.getByTestId('coupons-settings-button'));
+  const toggleDescription = () => fireEvent.click(screen.getByTestId('coupons-settings-column-description'));
+  const table = () => within(screen.getByTestId('coupons-table'));
+  const list = () => json(listBody([save10, flat5]));
+
+  it('S1 the sliders button opens the Coupon Settings sheet with a switch per column, Code locked on', async () => {
+    await mount(list);
+    open();
+    const sheet = within(screen.getByTestId('coupons-settings-sheet'));
+    expect(sheet.getByText('Coupon Settings')).toBeTruthy();
+    expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
+      ['active', 'code', 'amount', 'type', 'description', 'expires'].map((id) => `coupons-settings-column-${id}`));
+    const code = sheet.getByTestId('coupons-settings-column-code');
+    expect(code.getAttribute('aria-checked')).toBe('true');
+    expect(code.hasAttribute('disabled') || code.getAttribute('aria-disabled') === 'true').toBe(true);
+  });
+
+  it('S2 hiding Description drops its header and cells, and the layout survives a remount', async () => {
+    await mount(list);
+    expect(table().getByText('Description')).toBeTruthy();
+    expect(table().getAllByTestId(/^coupon-cell-.*-description$/)).toHaveLength(2);
+    open();
+    toggleDescription();
+    fireEvent.click(screen.getByTestId('coupons-settings-close'));
+    expect(table().queryByText('Description')).toBeNull();
+    expect(table().queryAllByTestId(/^coupon-cell-.*-description$/)).toHaveLength(0);
+    cleanup();
+    await mount(list);
+    expect(table().queryByText('Description')).toBeNull();
+    expect(table().queryAllByTestId(/^coupon-cell-.*-description$/)).toHaveLength(0);
+  });
+
+  it('S3 Restore Default Settings shows a hidden column again', async () => {
+    await mount(list);
+    open();
+    toggleDescription();
+    expect(table().queryByText('Description')).toBeNull();
+    fireEvent.click(screen.getByTestId('coupons-settings-restore'));
+    expect(table().getByText('Description')).toBeTruthy();
+    expect(table().getAllByTestId(/^coupon-cell-.*-description$/)).toHaveLength(2);
+  });
+
+  it('S4 the button shows while the list loads and when the store has no codes', async () => {
+    promotions.push(() => json(listBody([])));
+    render(<><CouponsScreen /><PortalHost /></>);
+    expect(screen.getByTestId('coupons-loading')).toBeTruthy();
+    expect(screen.getByTestId('coupons-settings-button')).toBeTruthy();
+    await settle();
+    expect(screen.getByTestId('coupons-empty')).toBeTruthy();
+    expect(screen.getByTestId('coupons-settings-button')).toBeTruthy();
   });
 });
