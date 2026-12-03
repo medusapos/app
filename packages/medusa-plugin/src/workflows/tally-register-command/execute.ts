@@ -120,7 +120,7 @@ export async function executeRegisterCommand(container: MedusaContainer, command
         const figures = await loadSessionFigures(container, register.session?.id ?? (payload as RegisterClosureSubmitV3Payload).sessionId)
         if (figures) {
           if (register.session) Object.assign(register.session, { expected: figures.expected, salesCount: figures.salesCount })
-          if (register.closure) Object.assign(register.closure, { expected: figures.expected, variance: figures.variance })
+          if (register.closure && register.closure.expected === undefined) Object.assign(register.closure, { expected: figures.expected, variance: figures.variance })
         }
       }
       const result: RegisterResult = outcome.kind === 'ok' ? { id, status: 'applied', register: outcome.register }
