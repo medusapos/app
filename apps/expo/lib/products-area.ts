@@ -128,8 +128,8 @@ export const PRODUCTS_LOAD_FAILED = 'The catalogue could not load.';
 export const PRODUCTS_EMPTY = 'No products in the catalogue yet.';
 export const PRODUCTS_NONE_MATCH = (total: number, parts: string[]): string =>
   `None of the ${total} product${total === 1 ? '' : 's'} match ${parts.join(', ')}`;
-export const PRODUCTS_IN_STOCK_LABEL = 'In stock';
-export const PRODUCTS_ON_SALE_LABEL = 'On sale';
+export const PRODUCTS_IN_STOCK_LABEL = 'In Stock';
+export const PRODUCTS_ON_SALE_LABEL = 'On Sale';
 export const PRODUCTS_TAGS_LABEL = 'Tags';
 export const PRODUCTS_TAGS_SEARCH = 'Search Tags';
 export const PRODUCTS_TAGS_NONE = 'No tags match.';
