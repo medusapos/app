@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, cartLineQuantity, signIn, test, variantIdBySku } from './helpers';
+import { adminToken, backend, cartLineQuantity, signIn, test, variantIdBySku, wedgeScan } from './helpers';
 import { productTiles } from './helpers';
 
 // v2's pills beside In Stock, Medusa's way (ready item 17, AUDIT 3 · DEMO 02a): On Sale, Tag and Collection narrow the
@@ -70,8 +70,7 @@ test('with Organic on, a wedge scan of E2E-2 adds it to the cart and the grid st
   await pick(page, 'filter-chip-group-tag', 'Organic');
   await expect(tiles(page)).toHaveCount(2);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.type('E2E-2', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
   await expect(tiles(page)).toHaveCount(2);
   await expect(tile(page, 2)).toHaveCount(0);

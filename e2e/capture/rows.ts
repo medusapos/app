@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { productTiles } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -286,8 +286,7 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02f', title: 'Barcode scan on the sale', state: 'Scan toast after a wedge scan of E2E-2', reach: async (page) => {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.type('E2E-2', { delay: 10 });
-    await page.keyboard.press('Enter');
+    await wedgeScan(page, 'E2E-2', { enter: true });
     await expect(page.getByTestId('scan-toast')).toContainText('Added to cart');
   } },
   { id: '02.20', title: 'Camera scanner open', state: 'The Sale with the camera scanner open (stubbed camera)', only: ['desktop'], reach: async (page, size) => {

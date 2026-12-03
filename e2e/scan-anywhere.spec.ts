@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, cartLine, cartLineQuantity, cartTab, openArea, productsTab, signIn, test } from './helpers';
+import { addE2E1, cartLine, cartLineQuantity, cartTab, openArea, productsTab, signIn, test, wedgeScan } from './helpers';
 
 // v2 scans anywhere in the POS (barcode-scanning, shot bs-1): on a non-phone window a keyboard-wedge scan adds with
 // focus on a cart Pressable or on nothing, not only in the search box. Never sells, so E2E-1's shared stock is untouched.
@@ -16,8 +16,7 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await page.getByTestId('quantity-popover-apply').click();
   await expect(page.getByTestId('quantity-popover')).toHaveCount(0);
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
-  await page.keyboard.type('E2E-2', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
   await expect(page.getByTestId('scan-toast')).toContainText('Added to cart');
   await expect(page.getByTestId('scan-toast')).toContainText('E2E product 2');
@@ -25,8 +24,7 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await expect(page.getByTestId('quantity-popover')).toHaveCount(0);
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.type('ZZZ-NOPE', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'ZZZ-NOPE', { enter: true });
   await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
   await expect(page.getByTestId('scan-toast')).toContainText('ZZZ-NOPE — not in this store');
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
@@ -43,8 +41,7 @@ test('a keyboard-wedge scan on Orders fills Search Orders and adds nothing to th
   const search = page.getByTestId('orders-search');
   await expect(search).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.type('E2E-2', { delay: 10 });
-  await page.keyboard.press('Enter');
+  await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(search).toHaveValue('E2E-2');
   await test.info().attach('orders-scan-search.png', { body: await page.screenshot(), contentType: 'image/png' });
 
@@ -65,16 +62,14 @@ test.describe('phone Products view', () => {
     await page.getByTestId('product-tile-E2E product 1').click();
     await expect(cartTab(page)).toHaveAccessibleName(/^Cart, 1 item$/);
     await expect(productsTab(page)).toHaveAttribute('aria-selected', 'true');
-    await page.keyboard.type('E2E-2', { delay: 10 });
-    await page.keyboard.press('Enter');
+    await wedgeScan(page, 'E2E-2', { enter: true });
     await expect(page.getByTestId('scan-toast')).toContainText('Added to cart');
     await expect(page.getByTestId('scan-toast')).toContainText('E2E product 2');
     await expect(cartTab(page)).toHaveAccessibleName(/^Cart, 2 items$/);
     await expect(productsTab(page)).toHaveAttribute('aria-selected', 'true');
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.type('ZZZ-NOPE', { delay: 10 });
-    await page.keyboard.press('Enter');
+    await wedgeScan(page, 'ZZZ-NOPE', { enter: true });
     await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
     await expect(page.getByTestId('scan-toast')).toContainText('ZZZ-NOPE — not in this store');
     await expect(cartTab(page)).toHaveAccessibleName(/^Cart, 2 items$/);
@@ -84,4 +79,31 @@ test.describe('phone Products view', () => {
     await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('1');
     await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
   });
+});
+
+// The wedge scan helper's own proof (#881): CDP stamps reach KeyboardEvent.timeStamp, so the page sees gapMs gaps however
+// slowly the keys are sent.
+test('wedgeScan stamps each key gapMs apart even when the sends are slow', async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => {
+    const seen: { key: string; at: number }[] = [];
+    (window as Window & { __wedgeKeys?: typeof seen }).__wedgeKeys = seen;
+    window.addEventListener('keydown', (event) => seen.push({ key: event.key, at: event.timeStamp }), true);
+  });
+  await wedgeScan(page, 'E2E-2', { gapMs: 10, enter: true, sendPauseMs: 60 });
+  const seen = await page.evaluate(() => (window as Window & { __wedgeKeys?: { key: string; at: number }[] }).__wedgeKeys ?? []);
+  expect(seen.map((k) => k.key)).toEqual(['E', '2', 'E', '-', '2', 'Enter']);
+  const gaps = seen.slice(1).map((k, i) => k.at - seen[i].at);
+  test.info().annotations.push({ type: 'gaps', description: gaps.join(',') });
+  console.log(`wedgeScan gaps: ${gaps.join(',')}`);
+  for (const gap of gaps) expect(Math.abs(gap - 10)).toBeLessThanOrEqual(1);
+});
+
+// CI run 47158119691 made deterministic: slow sends, hardware-stamped keys, nothing focused on the Sale screen.
+test('a wedge scan sent with slow sends still reaches the cart', async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await wedgeScan(page, 'E2E-2', { enter: true, sendPauseMs: 60 });
+  await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
+  await expect(cartLine(page, 'E2E product 2')).toHaveCount(1);
 });
