@@ -84,6 +84,7 @@ it('R7: rejects incomplete corrections and maps an absent approver to null', () 
   for (const entry of [incomplete, { ...correction, id: '1' }, { ...correction, createdAt: 1 },
     { ...correction, actor: 'Ann' }, { ...correction, actor: null }, { ...correction, actor: { name: 'Cashier' } },
     { ...correction, actor: { id: 'u' } }, { ...correction, approver: 'Ben' }, { ...correction, approver: { id: 'u2' } },
+    { ...correction, approver: { name: 'Ben' } },
     { ...withoutReason, approver: null }, { ...correction, figures: null }]) {
     expect(() => toStoreClosure({ ...detail, corrections: [entry] })).toThrow("Couldn't load this closure.");
   }
