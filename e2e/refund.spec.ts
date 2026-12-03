@@ -41,6 +41,10 @@ test('Two refunds on a cash sale: one unit, then the last unit, restocking each;
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThan(totalMinor);
     await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible();
+    // v2's Refunds section and Net Payment (AUDIT 19): one refund, and the exact cash payment less it.
+    await expect(sheet.getByTestId('order-refunds-summary')).toHaveText(/^1 refund · −/);
+    await expect(sheet.getByTestId('order-detail-net-payment')).toBeVisible();
+    expect(minorOf(await sheet.getByTestId('order-detail-net-payment').textContent())).toBe(totalMinor - first);
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity - 1);
 
     // Refund comes back once the store's copy carries the first refund, with what is left of the line.

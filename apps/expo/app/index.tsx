@@ -6,10 +6,10 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, CustomerDropdown, IconButton, Receipt, SyncStatus, Tender, Text as UiText, XIcon,
+  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, Receipt, SyncStatus, Tender, Text as UiText, XIcon,
   DEFAULT_PRODUCT_FILTERS, type ProductFilters,
 } from '@tallyui/components';
-import { ConnectorProvider, ConnectorUnauthorizedError, resolvePrice } from '@tallyui/core';
+import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePrice } from '@tallyui/core';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, useCameraScan, useSaleDisplay, type CatalogueViewState,
@@ -104,6 +104,9 @@ const STATE_LABEL: Record<SyncState, string> = {
 
 // Merchant-facing name of @medusapos/medusa-plugin (#129).
 const PLUGIN_NAME = 'the Medusa POS plugin';
+
+// v2's offline-take question (docs getting-started/offline, off-3), word for word.
+const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when the store is back. If the store refuses it, the sale appears under Needs attention in Orders.';
 
 // TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
 const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
@@ -404,6 +407,24 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useWedgeScan(wedgeActive, scannerSettings, onScan);
   // A device scanner adds only with the Sale cart in front (every layout on `/`), never on an area; Products takes its own scans.
   useDeviceScans(wedgeActive, onScan);
+  // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
+  const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
+  const offlineTakeResolve = useRef<((take: boolean) => void) | null>(null);
+  const settleOfflineTake = (take: boolean) => {
+    const resolve = offlineTakeResolve.current;
+    offlineTakeResolve.current = null;
+    setOfflineTake(null);
+    resolve?.(take);
+  };
+  useEffect(() => () => { offlineTakeResolve.current?.(false); offlineTakeResolve.current = null; }, []);
+  const confirmOfflineTake = ({ methodId, amountMinor }: { methodId: string; amountMinor: number }) => {
+    offlineTakeResolve.current?.(false);
+    return new Promise<boolean>((resolve) => {
+      offlineTakeResolve.current = resolve;
+      setOfflineTake({ amount: formatMoney({ amount: amountMinor, currency: pricing.currency }) ?? String(amountMinor),
+        method: methods.find((method) => method.id === methodId)?.title ?? methodId });
+    });
+  };
   function requestTenderBack() {
     if (sale.saving) return;
     setBackRequest((count) => count + 1);
@@ -432,7 +453,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // The phone uses the header ✕ for Back.
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
-    : <Tender sale={sale} methods={methods} back={!phone} backRequest={backRequest} percentSplit confirmVoid />;
+    // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
+    : <>
+      <Tender sale={sale} methods={methods} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+        offline={!online} beforeTake={online ? undefined : confirmOfflineTake} />
+      <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
+        tone="default" testID="tender-offline-confirm" onConfirm={() => settleOfflineTake(true)}
+        title={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method} while offline?` : ''}
+        description={OFFLINE_TAKE_DESCRIPTION}
+        confirmLabel={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method}` : ''} />
+    </>;
   // The register control (ADR 0017): the header state brings up the gate (on a phone, the cart view, even with an empty
   // cart), or the user sheet, the way to the panel, while the session is open.
   const [panelOpen, setPanelOpen] = useState(false);

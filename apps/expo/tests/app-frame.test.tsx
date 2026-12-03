@@ -352,7 +352,7 @@ describe('About MedusaPOS (DEMO 01.1)', () => {
     vi.mocked(usePathname).mockReturnValue('/');
     return render(<><AppFrame signedIn {...props}><FrameMenuButton /></AppFrame><PortalHost /></>);
   };
-  beforeEach(() => { vi.mocked(readPluginInfoSummary).mockResolvedValue({ contract: 14, version: '1.4.0' }); });
+  beforeEach(() => { vi.mocked(readPluginInfoSummary).mockResolvedValue({ contract: 14, version: '1.4.0', medusaVersion: null }); });
   afterEach(() => { resetPluginSummary(); document.body.innerHTML = ''; });
 
   it('on a wide window the version line, named About MedusaPOS, opens the dialog; Close closes it', () => {

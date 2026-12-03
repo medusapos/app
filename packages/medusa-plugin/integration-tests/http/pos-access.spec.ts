@@ -90,6 +90,13 @@ medusaIntegrationTestRunner({
       expect(response.data.pluginVersion).toBe(require('../../package.json').version)
     })
 
+    it("GET /tally/v1/info carries medusaVersion from the store's @medusajs/medusa", async () => {
+      const headers = await loginWithRoles(['role_super_admin'])
+      const response = await api.get('/tally/v1/info', { headers })
+      expect(response.status).toBe(200)
+      expect(response.data.medusaVersion).toBe(require('@medusajs/medusa/package.json').version)
+    })
+
     it('tally-pos-roles creates POS cashier and POS manager once, with their policies', async () => {
       const exitCode = process.exitCode
       try {
