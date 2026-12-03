@@ -21,8 +21,9 @@ const VISUALLY_HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: '
 // ADR 0009: phone mode below 600 px.
 const PHONE_BREAKPOINT = 600;
 
-export function UserSheet({ session, displayName, initials, storeName, currency, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, paidMinor }: {
+export function UserSheet({ session, displayName, initials, storeName, currency, online, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
+  online: boolean;
   open: boolean; onOpenChange: (open: boolean) => void; onRegister: () => void; onChooseRegister: () => void;
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
   outbox: SwitchWarningInput['outbox']; parkedSales: number; paidMinor: number;
@@ -31,6 +32,7 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // Any session, even a closed one with an unfinished closure: unbinding would strand it.
   const sessionExists = register.session != null;
+  const switchBlocked = !online ? 'Needs the store to switch' : sessionExists ? 'Close the register first' : undefined;
   const { orders } = useOutboxContext();
   const [sales, setSales] = useState<PosOrder[]>([]);
   const filters = useMemo<SalesFilters>(() => ({
@@ -108,11 +110,11 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
           onPress={() => { onOpenChange(false); onRegister(); }}>
           <Text>Pay in · Pay out · Close register</Text><Text>›</Text>
         </Pressable>
-        <Pressable testID="user-sheet-handover" accessibilityRole="button" className="min-h-11 flex-row items-center justify-between gap-2"
+        {online && <Pressable testID="user-sheet-handover" accessibilityRole="button" className="min-h-11 flex-row items-center justify-between gap-2"
           disabled={signOutLocked} accessibilityHint={signOutLocked ? lockMessage : undefined}
           onPress={() => { if (!signOutLocked) { onOpenChange(false); setConfirm('cashier'); } }}>
           <Text>Hand the till to the next cashier</Text><Text>›</Text>
-        </Pressable>
+        </Pressable>}
       </View>}
       {/* As v2 offline: the till's unsent sales (stuck ones included), never till updates or rejected sales. */}
       {outbox.sales.pending > 0 && <View testID="user-sheet-awaiting" className="flex-row items-start gap-2 rounded-md border border-warning bg-warning/15 p-3">
@@ -128,16 +130,16 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
         <View className="min-h-11 flex-row items-center gap-2">
           <Text className="w-32 text-sm text-muted-foreground">Register</Text>
           <Text testID="user-sheet-register-name" className="min-w-0 flex-1" numberOfLines={1}>{registerName ?? boundRegisterId}</Text>
-          <Button testID="user-sheet-register-switch" variant="link" accessibilityLabel="Switch register" disabled={sessionExists}
-            accessibilityHint={sessionExists ? 'Close the register first' : undefined}
+          <Button testID="user-sheet-register-switch" variant="link" accessibilityLabel="Switch register" disabled={!!switchBlocked}
+            accessibilityHint={switchBlocked}
             onPress={() => {
-              if (sessionExists) return;
+              if (switchBlocked) return;
               onOpenChange(false);
               unbind().then(onChooseRegister, (error) => console.warn('Could not unbind the register:', error));
             }}><Text>Switch</Text></Button>
         </View>
         {/* Starts under the name: the label column (w-32) plus the line's gap-2. */}
-        {sessionExists && <Text testID="user-sheet-register-locked" className="ml-34 text-sm text-muted-foreground">Close the register first</Text>}
+        {switchBlocked && <Text testID="user-sheet-register-locked" className="ml-34 text-sm text-muted-foreground">{switchBlocked}</Text>}
       </View> : null}
       <View className="mt-auto border-t border-border">
       <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
