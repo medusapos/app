@@ -203,7 +203,14 @@ describe('CouponsScreen', () => {
 });
 
 describe('Coupon Settings', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); },
+    });
+  });
   const open = () => fireEvent.click(screen.getByTestId('coupons-settings-button'));
   const toggleDescription = () => fireEvent.click(screen.getByTestId('coupons-settings-column-description'));
   const table = () => within(screen.getByTestId('coupons-table'));
