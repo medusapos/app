@@ -379,7 +379,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const camera = useCameraScan({ active: wedgeActive, minChars: scannerSettings.minChars });
   const cameraPermission = useNativeCameraPermission();
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
-  // an area covers the Sale. Hidden where the browser has no BarcodeDetector, as DirectScannerConnection hides.
+  // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
   const cameraOn = useMemo(() => scannerSettings.camera && cameraScanSupported(), [scannerSettings.camera]);
   const onCameraHeightChange = (height: number) => {
     const cameraHeight = Math.round(height);

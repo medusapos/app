@@ -533,6 +533,15 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('register-strip-open-closures').click();
     await expect(page.getByTestId('closures-view')).toBeVisible();
   } },
+  { id: '13c', title: 'Closure recount', state: "Recount sheet over a closure's store panel", reach: async (page) => {
+    await closeRegister(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    const newest = page.getByRole('row').filter({ has: page.getByTestId(/^closure-row-.+-title$/) }).first();
+    await newest.getByRole('button', { name: /^Recount closure #/ }).click();
+    await page.getByTestId('closure-panel-recount').click();
+    await expect(page.getByTestId('recount-sheet')).toBeVisible();
+  } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();

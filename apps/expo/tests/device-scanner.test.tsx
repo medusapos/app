@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { BarcodeScanningSettings } from '@tallyui/components';
+import { PortalHost } from '@tallyui/primitives';
 import { STANDARD_SPP_SERVICE_CLASS_ID, type HidDeviceLike, type HidInputReportEventLike, type HidLike, type SerialLike, type SerialPortLike } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DeviceScannerProvider, DirectScannerConnection } from '../components/device-scanner';
+import { DeviceScannerProvider, useScannerInputSources } from '../components/device-scanner';
 import { loadScannerProfiles } from '../lib/scanner-profiles';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
@@ -56,10 +58,14 @@ function Probe({ onScan }: { onScan: (code: string) => void }) {
   return null;
 }
 
+function ScannerSettings() {
+  return <BarcodeScanningSettings values={{ threshold: 100, minChars: 3, prefix: '', suffix: '' }} onChange={() => {}} inputSources={useScannerInputSources()} />;
+}
+
 async function mount(devices: { hid?: HidLike; serial?: SerialLike }, onScan = vi.fn()) {
   await act(async () => {
     render(<SessionProvider><DeviceScannerProvider {...devices}>
-      <DirectScannerConnection /><Probe onScan={onScan} />
+      <ScannerSettings /><Probe onScan={onScan} /><PortalHost />
     </DeviceScannerProvider></SessionProvider>);
   });
   return onScan;
@@ -67,49 +73,52 @@ async function mount(devices: { hid?: HidLike; serial?: SerialLike }, onScan = v
 
 // Lets the controller's open-then-save chain finish.
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-async function press(name: string) {
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+async function press(testID: string) {
+  await act(async () => { fireEvent.click(screen.getByTestId(testID)); });
   await settle();
 }
 
 describe('Direct scanner connection', () => {
   it('shows nothing where neither WebHID nor Web Serial exists', async () => {
     await mount({});
-    expect(screen.queryByTestId('settings-scanner-direct')).toBeNull();
+    expect(screen.queryByTestId('barcode-input-sources')).toBeNull();
   });
 
   it('connects over USB, saves the profile, delivers its scans, and removes it', async () => {
     const { hid, device, fire } = fakeHid();
     const onScan = await mount({ hid });
-    expect(screen.getByText('None')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Connect over USB' })).toBeNull();
-    await press('Connect a scanner directly (advanced)');
-    expect(screen.queryByRole('button', { name: 'Connect over Bluetooth serial' })).toBeNull();
-    await press('Connect over USB');
+    expect(screen.getByTestId('scanner-no-setup-needed')).toBeTruthy();
+    expect(screen.queryByTestId('hid-connect-button')).toBeNull();
+    await press('scanner-advanced-trigger');
+    expect(screen.queryByTestId('serial-connect-button')).toBeNull();
+    await press('hid-connect-button');
     expect(hid.requestDevice).toHaveBeenCalledWith({ filters: [{ usagePage: 140 }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByText('Test HID Scanner')).toBeTruthy();
-    expect(screen.getByText('Connected')).toBeTruthy();
-    expect(screen.queryByText('None')).toBeNull();
+    expect(screen.queryByTestId('scanner-no-setup-needed')).toBeNull();
     const profiles = loadScannerProfiles(localStorage);
     expect(profiles).toHaveLength(1);
     expect(profiles[0]).toMatchObject({ connectionType: 'hid-pos', deviceName: 'Test HID Scanner' });
+    const row = `scanner-profile-${profiles[0].deviceKey}`;
+    expect(screen.getByTestId(`${row}-status`).textContent).toBe('Connected');
 
     fire('4006381333931');
     expect(onScan).toHaveBeenCalledWith('4006381333931');
 
-    await press('Remove Test HID Scanner');
+    await press(`${row}-menu`);
+    await press(`${row}-remove`);
     expect(device.close).toHaveBeenCalled();
     expect(loadScannerProfiles(localStorage)).toEqual([]);
     expect(screen.queryByText('Test HID Scanner')).toBeNull();
-    expect(screen.getByText('None')).toBeTruthy();
+    expect(screen.getByTestId('scanner-no-setup-needed')).toBeTruthy();
   });
 
   it("drops a HID-POS code shorter than the till's minimum characters", async () => {
     saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, minChars: 6 });
     const { hid, fire } = fakeHid();
     const onScan = await mount({ hid });
-    await press('Connect a scanner directly (advanced)');
-    await press('Connect over USB');
+    await press('scanner-advanced-trigger');
+    await press('hid-connect-button');
     fire('ABCDE');
     expect(onScan).not.toHaveBeenCalled();
     fire('ABCDEF');
@@ -120,10 +129,19 @@ describe('Direct scanner connection', () => {
     saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, prefix: '#' });
     const { serial, port } = fakeSerial('#ABC123\r');
     const onScan = await mount({ serial });
-    await press('Connect a scanner directly (advanced)');
-    await press('Connect over Bluetooth serial');
+    await press('scanner-advanced-trigger');
+    await press('serial-connect-button');
     expect(port.open).toHaveBeenCalledWith({ baudRate: 9600 });
     expect(onScan).toHaveBeenCalledWith('ABC123');
     expect(onScan).toHaveBeenCalledTimes(1);
+  });
+
+  it(`D1 "My scanner isn't in the list" saves a Bluetooth serial profile by service UUID`, async () => {
+    await mount({ serial: fakeSerial('').serial });
+    await press('scanner-advanced-trigger');
+    const serviceUuid = '00001101-0000-1000-8000-00805f9b34fb';
+    fireEvent.change(screen.getByLabelText('Bluetooth service-class UUID'), { target: { value: serviceUuid.toUpperCase() } });
+    await press('bluetooth-service-class-id-add');
+    expect(loadScannerProfiles(localStorage)).toEqual([expect.objectContaining({ connectionType: 'bluetooth-spp', serviceUuid })]);
   });
 });
