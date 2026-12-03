@@ -97,12 +97,12 @@ describe('AppFrame on a wide window', () => {
     }
   });
 
-  it('draws the rail with POS, Products, Orders, Customers, Reports, Health and Settings in that order, and no menu button', () => {
+  it('draws the rail with POS, Products, Orders, Coupons, Customers, Reports, Health and Settings in that order, and no menu button', () => {
     mount('/');
     expect(screen.getByTestId('app-frame')).toBeTruthy();
     expect(screen.getByTestId('nav-rail')).toBeTruthy();
-    expect(navIds()).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
-    expect(['POS', 'Products', 'Orders', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => screen.getByRole('button', { name }).getAttribute('data-testid')))
+    expect(navIds()).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-coupons', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
+    expect(['POS', 'Products', 'Orders', 'Coupons', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => screen.getByRole('button', { name }).getAttribute('data-testid')))
       .toEqual(navIds());
     expect(screen.queryByTestId('frame-menu')).toBeNull();
   });
@@ -181,6 +181,7 @@ describe('AppFrame on a wide window', () => {
 describe('frameStep', () => {
   it('is null to the same area, dismisses to /, pushes from the sale and replaces between areas', () => {
     expect(frameAreaFor('/health')).toBe('health');
+    expect(frameAreaFor('/coupons')).toBe('coupons');
     expect(frameStep('sale', 'health')).toEqual({ method: 'push', href: '/health' });
     expect(frameStep('health', 'settings')).toEqual({ method: 'replace', href: '/settings' });
     expect(frameStep('health', 'sale')).toEqual({ method: 'dismissTo', href: '/' });
@@ -229,13 +230,13 @@ describe('AppFrame on a phone', () => {
     expect(screen.queryByTestId('nav-drawer')).toBeNull();
   });
 
-  it('lists POS, Products, Orders, Customers, Reports, Health and Settings in the drawer in v2\'s order', () => {
+  it('lists POS, Products, Orders, Coupons, Customers, Reports, Health and Settings in the drawer in v2\'s order', () => {
     setWindowWidth(390, 844);
     mount('/');
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const panel = screen.getByTestId('nav-drawer-panel');
-    expect(navIds(panel)).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
-    expect(['POS', 'Products', 'Orders', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => within(panel).getByRole('button', { name }).getAttribute('data-testid')))
+    expect(navIds(panel)).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-coupons', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
+    expect(['POS', 'Products', 'Orders', 'Coupons', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => within(panel).getByRole('button', { name }).getAttribute('data-testid')))
       .toEqual(navIds(panel));
   });
 
@@ -352,7 +353,7 @@ describe('About MedusaPOS (DEMO 01.1)', () => {
     vi.mocked(usePathname).mockReturnValue('/');
     return render(<><AppFrame signedIn {...props}><FrameMenuButton /></AppFrame><PortalHost /></>);
   };
-  beforeEach(() => { vi.mocked(readPluginInfoSummary).mockResolvedValue({ contract: 14, version: '1.4.0' }); });
+  beforeEach(() => { vi.mocked(readPluginInfoSummary).mockResolvedValue({ contract: 14, version: '1.4.0', medusaVersion: null }); });
   afterEach(() => { resetPluginSummary(); document.body.innerHTML = ''; });
 
   it('on a wide window the version line, named About MedusaPOS, opens the dialog; Close closes it', () => {

@@ -62,14 +62,15 @@ export async function readPluginContractVersion(session: Pick<Session, 'baseUrl'
   return (await readPluginInfoSummary(session, fetchImpl, timeoutMs)).contract;
 }
 
-/** Reads both facts from one /info response. A missing `pluginVersion` means a plugin from before the field. */
+/** Reads the facts from one /info response. A missing `pluginVersion` or `medusaVersion` means a plugin from before the field. */
 export async function readPluginInfoSummary(session: Pick<Session, 'baseUrl' | 'token'>, fetchImpl = globalThis.fetch,
-  timeoutMs = 5000): Promise<{ contract: number | null; version: string | null }> {
+  timeoutMs = 5000): Promise<{ contract: number | null; version: string | null; medusaVersion: string | null }> {
   const body = await readInfo(session, fetchImpl, timeoutMs);
-  if (!isRecord(body) || !isRecord(body.contracts)) return { contract: null, version: null };
+  if (!isRecord(body) || !isRecord(body.contracts)) return { contract: null, version: null, medusaVersion: null };
   return {
     contract: typeof body.pluginContract === 'number' && Number.isSafeInteger(body.pluginContract) ? body.pluginContract : 0,
     version: typeof body.pluginVersion === 'string' ? body.pluginVersion.trim() || null : null,
+    medusaVersion: typeof body.medusaVersion === 'string' ? body.medusaVersion.trim() || null : null,
   };
 }
 

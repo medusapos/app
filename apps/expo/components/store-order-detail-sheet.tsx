@@ -12,6 +12,7 @@ import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
 import { DetailLine } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
+import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
 // didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
@@ -34,7 +35,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
-  const { onRefund, refundedMinor, refusal, overlays } = useOrderRefundFlow({ storeOrder: tillSale, refunds,
+  const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: tillSale, refunds,
     tenders: tillSale ? storeOrderTenders(tillSale) : undefined, resetKey: order?.id, roundingUnknown });
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null : !order.clientOrderId ? 'Refund it in Medusa Admin.'
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
@@ -65,13 +66,16 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
           <DetailLine testID="store-order-detail-billing" label="Billing address" value={billing} />
         </View>}
         paymentSlot={<View className="gap-1">
+          {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
+            paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
           {order.payments.map((payment, index) => <View key={payment.id ?? index} className="flex-row justify-between">
             <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKind)}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
-          {refundedMinor !== null ? <Text testID="store-order-detail-refunded" className="text-sm text-foreground">{`Refunded ${money(refundedMinor)}`}</Text> : null}
+          {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
+          <OrderRefundsSection storeOrder={tillSale} pending={pendingRefunds} money={money} testID="store-order-refunds" />
         </View>}
         onRefund={onRefund}
         footerSlot={<View className="flex-row gap-2">
