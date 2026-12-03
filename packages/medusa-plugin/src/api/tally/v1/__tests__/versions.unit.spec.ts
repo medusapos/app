@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { approvalThresholdMinor, DEFAULT_APPROVAL_THRESHOLD_MINOR, LINE_TAX, PLUGIN_CONTRACT, PLUGIN_VERSION, registerVersionAccepted,
+import { approvalThresholdMinor, DEFAULT_APPROVAL_THRESHOLD_MINOR, LINE_TAX, MEDUSA_VERSION, PLUGIN_CONTRACT, PLUGIN_VERSION, registerVersionAccepted,
   SUPPORTED_ORDER_CREATE_VERSIONS, SUPPORTED_ORDER_REFUND_VERSIONS, SUPPORTED_REGISTER_VERSIONS, TAX_ROUNDING } from '../versions'
 import { GET } from '../info/route'
 
@@ -37,6 +37,11 @@ it('PLUGIN_VERSION is the package.json version', () => {
   expect(PLUGIN_VERSION).toMatch(/^\d+\.\d+\.\d+/)
 })
 
+it("MEDUSA_VERSION is the store's @medusajs/medusa version", () => {
+  expect(MEDUSA_VERSION).toBe(require('@medusajs/medusa/package.json').version)
+  expect(MEDUSA_VERSION).toMatch(/^\d+\.\d+\.\d+/)
+})
+
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
 it('V1: advertises plugin contract 15 and order.refund [1, 2] on /info', async () => {
   expect(PLUGIN_CONTRACT).toBe(15)
@@ -44,6 +49,6 @@ it('V1: advertises plugin contract 15 and order.refund [1, 2] on /info', async (
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 15, pluginVersion: PLUGIN_VERSION, cashRounding: true, chargeTaxMode: true,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 15, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1, 2] } }))
 })
