@@ -17,21 +17,24 @@ const lineKey = (lines: readonly { orderLineId: string; quantity: number }[]) =>
 
 /**
  * This till's applied refunds the store's copy does not carry yet. The applied result ids are the plugin's own
- * (`<tally refund id>:<n>`), never the store's refund ids, so a refund is matched by what it refunded: equal line
- * multisets, or, when either side has no lines, the same exact amount. Each store refund
- * matches one record at most, in the records' creation order. A zero refund (stock only) creates no store refund.
+ * (`<tally refund id>:<n>`), never the store's refund ids, so a refund is matched by what it refunded. A record with
+ * lines takes the first free store refund with equal lines, else the first lineless one of its exact amount (every Admin
+ * refund is lineless); a record without lines takes the first of its exact amount. Each store refund matches one record
+ * at most, in the records' creation order. A zero exact refund (stock or rounding only) creates no store refund.
  */
 export function unlandedRefunds(records: readonly PosRefund[], storeRefunds: readonly StoreOrderRefund[]): PosRefund[] {
   const free = storeRefunds.map((refund) => ({ key: lineKey(refund.lines ?? []), amountMinor: refund.amountMinor }));
   return [...records].filter((record) => record.status === 'applied')
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .filter((record) => {
-      if (refundAmount(record) === 0) return false;
+      const exact = exactRefundMinor(record);
+      if (exact === 0) return false;
       const key = lineKey(record.envelope.payload.lines);
-      // Lines on both sides must be equal. When either side has none (connector-medusa drops a store refund's lines it
-      // cannot attach), the store's exact amount must equal the record's exact amount, never its rounded one.
-      const match = free.findIndex((refund) => refund.key !== '[]' && key !== '[]' ? refund.key === key
-        : refund.amountMinor === exactRefundMinor(record));
+      // Equal lines first. Else (connector-medusa drops a store refund's lines it cannot attach) the store's exact amount
+      // must equal the record's exact amount, never its rounded one.
+      const keyed = key === '[]' ? -1 : free.findIndex((refund) => refund.key === key);
+      const match = keyed >= 0 ? keyed : free.findIndex((refund) =>
+        (key === '[]' || refund.key === '[]') && refund.amountMinor === exact);
       if (match < 0) return true;
       free.splice(match, 1);
       return false;

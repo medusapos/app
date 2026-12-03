@@ -170,6 +170,50 @@ describe('OrderRefundsSection', () => {
     expect(unlandedRefunds([record], store.refunds)).toEqual([record]);
   });
 
+  // Rows 18-21 are the spec's combination rows 17-20 of #855 round 2 (row 17 above was taken).
+  it('row 18: a record whose exact amount is 0 (R 2 only) is never unlanded and adds nothing to Refunded', () => {
+    const store = order([]);
+    const pending = unlandedRefunds([pendingRefund(2, [{ orderLineId: 'line_2', quantity: 1 }], '', 2)], store.refunds);
+    expect(pending).toEqual([]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('refunded')).toBe(`−${money(0)}`);
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+  });
+
+  it('row 19: a record with lines takes the keyed store refund over an earlier lineless Admin one of the same amount', () => {
+    // The Admin refund (lineless, 1.00) stays free, so a later record of 1.00 whose store refund lost its lines lands on it.
+    const store = order([{ id: 'refund_admin', amountMinor: 100 },
+      { id: 'refund_01', amountMinor: 100, lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 100, taxMinor: 0 }] }]);
+    const later = { ...pendingRefund(100, [{ orderLineId: 'line_2', quantity: 1 }]), id: 'refund-2', createdAt: '2026-12-01T11:00:00.000Z' };
+    const pending = unlandedRefunds([later, pendingRefund(100, [{ orderLineId: 'line_1', quantity: 1 }])], store.refunds);
+    expect(pending).toEqual([]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('refunded')).toBe(`−${money(200)}`);
+    expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(200)}`);
+    expect(text('order-refunds')).not.toContain('Awaiting store');
+  });
+
+  it('row 20: with only a lineless Admin refund of its exact amount, a record with lines lands on it', () => {
+    const store = order([{ id: 'refund_admin', amountMinor: 100 }]);
+    const pending = unlandedRefunds([pendingRefund(100, [{ orderLineId: 'line_1', quantity: 1 }])], store.refunds);
+    expect(pending).toEqual([]);
+    expect(refunded(store, pending)).toBe(100);
+  });
+
+  it('row 21: a record of exact 2.48 with R 2 and no store refund yet stays pending at −2.48', () => {
+    const record = pendingRefund(250, [{ orderLineId: 'line_2', quantity: 2 }], '', 2);
+    const store = order([]);
+    const pending = unlandedRefunds([record], store.refunds);
+    expect(pending).toEqual([record]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('refunded')).toBe(`−${money(248)}`);
+    expect(text('order-refunds-card-0')).toContain('Awaiting store');
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(248)}`);
+  });
+
   it('Net Payment below zero shows a minus and the absolute amount', () => {
     show(order([watch('refund_01', 1)], 4000), { refundedMinor: 4500 });
     expect(text('net')).toBe(`−${money(500)}`);
