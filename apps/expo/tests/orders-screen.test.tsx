@@ -89,6 +89,7 @@ describe('a barcode scan (Orders)', () => {
       vi.setSystemTime(time); time += 10;
       fireEvent.keyDown(document.body, { key });
     }
+    act(() => { vi.advanceTimersByTime(150); });
   };
 
   beforeEach(() => {

@@ -668,3 +668,41 @@ export async function downloadedPdf(page: Page) {
   expect(picture.dark).toBeLessThanOrEqual(0.5);
   return { bytes, picture, fileName: download.suggestedFilename() };
 }
+
+// A keyboard-wedge scan as a real scanner sends it: key times come from the hardware, not from when the keys are sent.
+// CDP Input.dispatchKeyEvent stamps each key exactly gapMs apart (seconds since epoch), so a slow CI runner cannot stretch
+// a gap past the scan threshold (#881). The stamps end ~100 ms in the past, well inside the app's 1 s event-age window.
+// sendPauseMs only slows the sends, for the helper's own proof test.
+const lastWedgeStampMs = new WeakMap<Page, number>();
+export async function wedgeScan(page: Page, code: string, options: { gapMs?: number; enter?: boolean; sendPauseMs?: number } = {}): Promise<void> {
+  const { gapMs = 10, enter = false, sendPauseMs = 0 } = options;
+  const shifted: Record<string, string> = { '!': 'Digit1', '@': 'Digit2', '#': 'Digit3', '$': 'Digit4', '%': 'Digit5' };
+  const keys = [...code].map((key) => {
+    const upper = key.toUpperCase();
+    if (/^[A-Z]$/.test(upper)) return { key, text: key, code: `Key${upper}`, windowsVirtualKeyCode: upper.charCodeAt(0) };
+    if (/^\d$/.test(key)) return { key, text: key, code: `Digit${key}`, windowsVirtualKeyCode: key.charCodeAt(0) };
+    if (key === '-') return { key, text: key, code: 'Minus', windowsVirtualKeyCode: 189 };
+    if (shifted[key]) return { key, text: key, code: shifted[key], windowsVirtualKeyCode: shifted[key].charCodeAt(5) };
+    return { key, text: key };
+  });
+  if (enter) keys.push({ key: 'Enter', text: '\r', code: 'Enter', windowsVirtualKeyCode: 13 });
+  const session = await page.context().newCDPSession(page);
+  try {
+    // Back-dating would stamp a scan sent soon after another 24-150 ms after it, a broken scan (TU WEDGE_END_OF_SCAN_MS
+    // is 150 ms), or even before it. A scanner's scans follow each other, so wait until this one starts 200 ms after the last.
+    const stampBase = async () => (await page.evaluate(() => Date.now())) - (keys.length - 1) * gapMs - 100;
+    let base = await stampBase();
+    const earliest = (lastWedgeStampMs.get(page) ?? -Infinity) + 200;
+    if (base < earliest) { await page.waitForTimeout(earliest - base); base = await stampBase(); }
+    lastWedgeStampMs.set(page, base + (keys.length - 1) * gapMs);
+    for (const [i, key] of keys.entries()) {
+      const timestamp = (base + i * gapMs) / 1000;
+      for (const type of ['keyDown', 'keyUp'] as const) {
+        await session.send('Input.dispatchKeyEvent', type === 'keyDown' ? { type, timestamp, ...key } : { type, timestamp, key: key.key, code: key.code, windowsVirtualKeyCode: key.windowsVirtualKeyCode });
+        if (sendPauseMs > 0) await page.waitForTimeout(sendPauseMs);
+      }
+    }
+  } finally {
+    await session.detach();
+  }
+}

@@ -2820,6 +2820,8 @@ describe('ProductsScreen device scans', () => {
 // v2 scans anywhere in the POS: on a non-phone window the wedge listener takes a scan wherever focus is, except an
 // editable field (the search box handles its own), and stays off with an area over the Sale or in the tender stage.
 describe('ProductsScreen wedge scan anywhere (wide)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
   afterEach(() => { vi.mocked(usePathname).mockReturnValue('/'); });
@@ -2829,6 +2831,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     const target = document.activeElement ?? document.body;
     for (const key of code) fireEvent.keyDown(target, { key });
     fireEvent.keyDown(target, { key: 'Enter' });
+    act(() => { vi.advanceTimersByTime(150); });
   }
   const blurSearch = () => act(() => { screen.getByRole('searchbox').blur(); });
   const noShirtLine = () => expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
@@ -2948,6 +2951,8 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
 // Row 02f.4: on a phone the Products view takes a wedge scan as the Cart view does, and stays on Products; the search
 // box keeps its own input, and an area over the Sale takes none.
 describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
   afterEach(() => { vi.mocked(usePathname).mockReturnValue('/'); });
@@ -2957,6 +2962,7 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     const target = document.activeElement ?? document.body;
     for (const key of code) fireEvent.keyDown(target, { key });
     fireEvent.keyDown(target, { key: 'Enter' });
+    act(() => { vi.advanceTimersByTime(150); });
   }
   const blurSearch = () => act(() => { screen.getByRole('searchbox').blur(); });
   const productsTab = () => screen.getByRole('tab', { name: 'Products' });
