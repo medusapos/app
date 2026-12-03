@@ -29,7 +29,7 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
   const settingsRef = useRef(settings); settingsRef.current = settings;
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
-    let lastKeyMs = -Infinity, fastPair = false, brokenStartMs: number | undefined;
+    let lastKeyMs = -Infinity, brokenStartMs: number | undefined;
     const detector = createWedgeDetector({
       getSettings: () => {
         const { avgKeyMs: threshold, prefix, suffix } = settingsRef.current;
@@ -43,8 +43,7 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
       const timeMs = keyTimeMs(event);
       if (event.key.length === 1) {
         const gap = timeMs - lastKeyMs, threshold = settingsRef.current.avgKeyMs;
-        if (fastPair && gap >= threshold && gap < WEDGE_END_OF_SCAN_MS) brokenStartMs = timeMs;
-        fastPair = gap < threshold;
+        if (gap >= threshold && gap < WEDGE_END_OF_SCAN_MS) brokenStartMs = timeMs;
         lastKeyMs = timeMs;
       }
       if (detector.handleKey(event.key, timeMs)) {
@@ -74,11 +73,11 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
     const key = event.nativeEvent.key;
     if (MODIFIER_KEYS.has(key)) return;
     if (key === 'Enter') {
-      // Enter ends a field scan; reject a tail that started at a hiccup in a latched burst.
+      // Enter ends a field scan; reject a tail that started at a hiccup after any printable key.
       const { avgKeyMs: threshold, prefix, suffix, minChars } = settingsRef.current;
       const { detectedAsScan, tooShort, code, gaps } = analyzeScanTrace(trace.current, { threshold, prefix, suffix, minChars, gapRule: 'every' });
       const start = gaps.findLastIndex(gap => gap >= threshold);
-      const broken = start >= 2 && gaps[start] < WEDGE_END_OF_SCAN_MS && gaps[start - 1] < threshold;
+      const broken = start >= 1 && gaps[start] < WEDGE_END_OF_SCAN_MS;
       trace.current = [];
       if (detectedAsScan && !tooShort && !broken) onScanRef.current(code);
       return;

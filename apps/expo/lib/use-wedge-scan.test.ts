@@ -77,6 +77,26 @@ describe('wedge scan key timing', () => {
 });
 
 describe('useWedgeScan', () => {
+  it('G8: rejects the tail after a 40 ms gap following the first key', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    keydown('2');
+    vi.advanceTimersByTime(40);
+    type(Array.from('000000000011'), 10, Date.now());
+    vi.advanceTimersByTime(150);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('G10: delivers a clean scan starting 200 ms after a single key', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    keydown('a');
+    vi.advanceTimersByTime(200);
+    type(Array.from('2000000000011'), 10, Date.now());
+    vi.advanceTimersByTime(150);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('2000000000011');
+  });
+
   it.each([
     ['#E2E-2!', 'E2E-2'],
     ['E2E-2', 'E2E-2'],
@@ -439,6 +459,13 @@ describe('useWedgeScanField', () => {
     const onScan = vi.fn(), keyPress = field(onScan);
     press(keyPress, ['#', '2'], 10, 1_000);
     press(keyPress, [...Array.from('000000000011!'), 'Enter'], 10, 1_050);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('G9: rejects the tail after a 40 ms gap following the first key', () => {
+    const onScan = vi.fn(), keyPress = field(onScan);
+    press(keyPress, ['2'], 10, 1_000);
+    press(keyPress, [...Array.from('000000000011'), 'Enter'], 10, 1_040);
     expect(onScan).not.toHaveBeenCalled();
   });
 });
