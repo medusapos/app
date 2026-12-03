@@ -15,6 +15,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 03b | Line qty / price edit | Quantity keypad open on a line | [desktop](03b-desktop.jpg) | [tablet](03b-tablet.jpg) | [phone](03b-phone.jpg) |
 | 03c | Line discount | Price keypad with quick-discount keys (a phone: the quantity popover, it has no price column) | [desktop](03c-desktop.jpg) | [tablet](03c-tablet.jpg) | [phone](03c-phone.jpg) |
 | 03d | Line strip | Edit and Remove revealed on a line | [desktop](03d-desktop.jpg) | [tablet](03d-tablet.jpg) | [phone](03d-phone.jpg) |
+| 03.21 | In-cart count | E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1 | [desktop](03.21-desktop.jpg) | [tablet](03.21-tablet.jpg) | [phone](03.21-phone.jpg) |
 | 04a | Customer picker | Customer picker searching for Ada Lovelace | [desktop](04a-desktop.jpg) | [tablet](04a-tablet.jpg) | [phone](04a-phone.jpg) |
 | 04b | New customer | New-customer form | [desktop](04b-desktop.jpg) | [tablet](04b-tablet.jpg) | [phone](04b-phone.jpg) |
 | 04c | Order note | ⋮ Order details sheet with its Form \| JSON tabs (#511) | [desktop](04c-desktop.jpg) | [tablet](04c-tablet.jpg) | [phone](04c-phone.jpg) |
@@ -59,3 +60,4 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 17c | Phone, tender | Tender | — | — | [phone](17c-phone.jpg) |
 | 18 | Coupons | A €1.00 coupon applied | [desktop](18-desktop.jpg) | [tablet](18-tablet.jpg) | [phone](18-phone.jpg) |
 | 19 | Sale, offline | The Sale offline with one unsent sale | [desktop](19-desktop.jpg) | [tablet](19-tablet.jpg) | [phone](19-phone.jpg) |
+| 32 | Coupons | Coupons area with the store's codes | [desktop](32-desktop.jpg) | [tablet](32-tablet.jpg) | [phone](32-phone.jpg) |

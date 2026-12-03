@@ -1,0 +1,113 @@
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
+import { Redirect, Stack } from 'expo-router';
+import { Path } from 'react-native-svg';
+import { Button, createSvgIcon, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
+import { AppText as Text } from '../components/app-text';
+import { CouponsTable } from '../components/coupons-table';
+import { StripHeightContext } from '../components/store-refused';
+import { COUPON_LIST_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
+import { useSession } from '../lib/session-context';
+import type { Session } from '../lib/session';
+import { readStoreCoupons, type StoreCoupon } from '../lib/store-coupons';
+
+export const LOADING_COUPONS_TEXT = 'Loading coupons…';
+export const PLUGIN_TOO_OLD_TEXT = "This store's MedusaPOS plugin can't list coupons. Update the plugin on the store.";
+export const COUPONS_ERROR_TEXT = "Couldn't load the store's coupons.";
+export const NO_COUPONS_TEXT = 'No active coupons.';
+export const NO_MATCH_TEXT = (query: string) => `No coupons match “${query}”`;
+// Medusa's way: promotions are made in Admin, so the till's list is read-only.
+export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
+
+// lucide refresh-cw, as the catalogue's sync button draws it.
+const RefreshIcon = createSvgIcon('RefreshIcon', () => <><Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <Path d="M21 3v5h-5" /><Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><Path d="M8 16H3v5" /></>);
+
+type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: StoreCoupon[]; truncated: boolean };
+
+// v2's Coupons area, read-only: the store's till-usable promotion codes from GET /tally/v1/promotions (contract 8).
+export default function CouponsScreen() {
+  const { session } = useSession();
+  // No title bar on a wide window; a phone keeps the header for the drawer's Menu.
+  const openMenu = useFrameMenu();
+  if (!session) return <Redirect href="/login" />;
+  return <>
+    <Stack.Screen options={{ title: 'Coupons', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />,
+      headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
+    <CouponsList session={session} />
+  </>;
+}
+
+function CouponsList({ session }: { session: Session }) {
+  const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
+  const [list, setList] = useState<List>({ state: 'loading' });
+  const [reads, setReads] = useState(0);
+  const [query, setQuery] = useState('');
+  const request = useRef(0);
+  // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
+  const topInset = useContext(StripHeightContext);
+  const openMenu = useFrameMenu();
+
+  useEffect(() => {
+    if (contract !== null) return;
+    let live = true;
+    setList({ state: 'loading' });
+    // null is an inconclusive read (offline, a timeout, a non-2xx): an error with Retry, not "plugin too old".
+    readPluginInfoSummary(session).then((summary) => {
+      if (!live) return;
+      if (summary.contract === null) setList({ state: 'error' });
+      else setContract(summary.contract);
+    });
+    return () => { live = false; };
+  }, [contract, session, reads]);
+
+  useEffect(() => {
+    if (contract === null) return;
+    if (contract < COUPON_LIST_PLUGIN_CONTRACT) { setList({ state: 'too-old' }); return; }
+    const current = ++request.current;
+    // A refresh keeps the loaded list on screen until the new one arrives.
+    setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
+    readStoreCoupons(session, contract).then((answer) => {
+      if (current !== request.current) return;
+      setList(answer ? { state: 'ready', ...answer } : { state: 'error' });
+    });
+    return () => { ++request.current; };
+  }, [contract, session, reads]);
+
+  const readAgain = () => setReads((count) => count + 1);
+  const needle = query.trim().toLowerCase();
+  const loaded = list.state === 'ready' ? list.coupons : [];
+  const shown = needle ? loaded.filter((coupon) => coupon.code.toLowerCase().includes(needle) ||
+    (coupon.label ?? '').toLowerCase().includes(needle)) : loaded;
+  const centred = (children: ReactNode) => <View className="flex-1 items-center justify-center gap-2 px-6">{children}</View>;
+
+  let body: ReactNode;
+  if (list.state === 'loading') body = centred(<Text testID="coupons-loading" className="text-sm text-muted-foreground">{LOADING_COUPONS_TEXT}</Text>);
+  else if (list.state === 'too-old') body = centred(<Text testID="coupons-too-old" className="text-center text-sm text-muted-foreground">{PLUGIN_TOO_OLD_TEXT}</Text>);
+  else if (list.state === 'error') body = centred(<>
+    <Text testID="coupons-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>
+    <Button variant="outline" testID="coupons-retry" onPress={readAgain}><ButtonText>Retry</ButtonText></Button>
+  </>);
+  else if (loaded.length === 0) body = centred(<Text testID="coupons-empty" className="text-sm text-muted-foreground">{NO_COUPONS_TEXT}</Text>);
+  else if (shown.length === 0) body = centred(<>
+    <SearchIcon size={32} className="text-muted-foreground" />
+    <Text testID="coupons-no-match" className="text-sm text-foreground">{NO_MATCH_TEXT(query.trim())}</Text>
+  </>);
+  else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} /></ScrollView>;
+
+  return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
+    <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
+      <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search coupons"
+        accessibilityLabel="Search coupons" testID="coupons-search" />
+      {!openMenu && <AreaAccountButton />}
+    </View>
+    {body}
+    {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
+      <Text testID="coupons-admin-note" className="flex-1 text-sm text-muted-foreground">{ADMIN_NOTE_TEXT}</Text>
+      <Text testID="coupons-count" className="text-sm text-muted-foreground">
+        {`Showing ${shown.length} of ${loaded.length}${list.truncated ? '+' : ''}`}</Text>
+      <IconButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" onPress={readAgain}><RefreshIcon /></IconButton>
+    </View>}
+  </View>;
+}

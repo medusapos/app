@@ -318,6 +318,15 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-line-total').first().click();
     await expect(page.getByTestId('cart-line-strip').first()).not.toHaveAttribute('aria-hidden', 'true');
   } },
+  // v2's in-cart count (TU InCartBadge from the sale's lines, e2e/sale-in-cart-count.spec.ts); a phone stays on its Products tab.
+  { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
+    await add(page, 'E2E-1', 'E2E-1');
+    await page.getByText('E2E product 4', { exact: true }).click();
+    await page.getByRole('button', { name: /E2E-4B/ }).click();
+    for (const [n, count] of [[1, 2], [4, 1]]) {
+      await expect(page.getByTestId(`product-tile-E2E product ${n}`).getByLabel(`${count} in cart`, { exact: true })).toBeVisible();
+    }
+  } },
   { id: '04a', title: 'Customer picker', state: 'Customer picker searching for Ada Lovelace', reach: async (page, size) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
@@ -642,5 +651,22 @@ export const rows: CaptureRow[] = [
     await search(page).blur();
     await page.keyboard.press('?');
     await expect(page.getByTestId('shortcuts-sheet')).toBeVisible();
+  } },
+  // AUDIT 32: the read-only Coupons area (Medusa Admin makes the codes), with a percentage and a fixed code.
+  { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: async (page, size) => {
+    const codes = [['SAVE10', { type: 'percentage', value: 10 }], ['FLAT5', { type: 'fixed', value: 5, currency_code: 'eur' }]] as const;
+    for (const [code, method] of codes) {
+      const headers = { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' };
+      const existing = await fetch(`${backend}/admin/promotions?code=${code}`, { headers });
+      if (!existing.ok) throw new Error(`promotion lookup: ${existing.status}`);
+      if (((await existing.json()) as { promotions: unknown[] }).promotions.length > 0) continue;
+      const response = await fetch(`${backend}/admin/promotions`, { method: 'POST', headers,
+        body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+          application_method: { ...method, target_type: 'items', allocation: 'across' } }) });
+      if (!response.ok) throw new Error(`promotion: ${response.status}`);
+    }
+    if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Coupons', exact: true }).click();
+    for (const [code] of codes) await expect(page.getByTestId(`coupon-row-${code}`)).toBeVisible();
   } },
 ];
