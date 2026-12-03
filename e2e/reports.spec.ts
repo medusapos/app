@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
+import { finishClose } from './capture/rows';
 import { adminToken, credentials, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 async function openNewestSale(page: Page) {
@@ -32,6 +33,20 @@ async function refundsShown(page: Page): Promise<{ count: number; amountMinor: n
 // v2's Print summary: the button closes the Sales filter row and prints the period's figures through the print frame.
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('E1: a register recount appears in its closure panel', async ({ page }) => {
+    await signIn(page);
+    await finishClose(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    const newest = page.getByRole('row').filter({ has: page.getByTestId(/^closure-row-.+-title$/) }).first();
+    await newest.getByRole('button', { name: /^Recount closure #/ }).click();
+    await page.getByTestId('closure-panel-recount').click();
+    await page.getByTestId('recount-tender-cash').fill('101.25');
+    await page.getByTestId('recount-reason').fill('E2E recount');
+    await page.getByTestId('recount-save').click();
+    await expect(page.getByTestId(/^closure-panel-correction-\d+$/).filter({ hasText: 'E2E recount' })).toBeVisible();
+  });
 
   test('the cashier menu lists today\'s signed-in cashier and nobody on a day with no sales or sign-ins', async ({ page }) => {
     await signIn(page);

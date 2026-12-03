@@ -25,6 +25,25 @@ const rowIds = () => screen.getAllByTestId(/^earlier-closure-[^-]+$/).map((row) 
 beforeEach(() => { fetchImpl.mockReset(); vi.stubGlobal('fetch', fetchImpl); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it('T1: recounts any fetched store id without opening the closure', async () => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first, second], more: false }));
+  const onRecount = vi.fn(), onOpen = vi.fn();
+  render(<EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx}
+    registerName="Register 1" cashierNames={{}} onRecount={onRecount} onOpen={onOpen} />);
+  for (const entry of [first, second]) {
+    fireEvent.click(await screen.findByTestId(`earlier-closure-${entry.closureId}-recount`));
+    expect(onRecount).toHaveBeenLastCalledWith(entry.closureId);
+  }
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
+it('T2: without the action no earlier row offers recount', async () => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: false }));
+  mount();
+  await screen.findByTestId('earlier-closure-c12');
+  expect(screen.queryAllByTestId(/-recount$/)).toHaveLength(0);
+});
+
 it('lists earlier closures newest first and leaves out today', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first, second], more: false }));
   mount();

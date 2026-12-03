@@ -11,19 +11,20 @@ const PHONE_BREAKPOINT = 600;
 const varianceClass = (varianceMinor: number | null) =>
   varianceMinor === null || varianceMinor === 0 ? 'text-muted-foreground' : varianceMinor < 0 ? 'text-destructive' : 'text-success';
 
-export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, openable, todayLead }: {
+export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, openable, todayLead, onRecount, recountable }: {
   rows: ClosureTableRow[]; ctx: ClosureContext; testID: string; rowTestID: (id: string) => string; today: string;
   onOpen?: (id: string) => void; openable?: (id: string) => boolean;
+  onRecount?: (id: string) => void; recountable?: (id: string) => boolean;
   /** A row shown first under the Today header (Closures' open session); the table draws that header when today has no rows. */
   todayLead?: ReactElement;
 }) {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   if (rows.length === 0 && !todayLead) return null;
   const openFor = (id: string) => onOpen && (openable ? openable(id) : true) ? onOpen : undefined;
-  const pressable = (row: ClosureTableRow, line: ReactElement) => {
+  const pressable = (row: ClosureTableRow, line: ReactElement, className?: string) => {
     const open = openFor(row.id);
     return open ? <Pressable key={row.id} testID={`${rowTestID(row.id)}-open`} accessibilityRole="button"
-      accessibilityLabel={`Open closure #${row.number}`} onPress={() => open(row.id)}>{line}</Pressable> : line;
+      accessibilityLabel={`Open closure #${row.number}`} className={className} onPress={() => open(row.id)}>{line}</Pressable> : line;
   };
   const dayHeader = (group: ClosureDay) => {
     const total = closureDayTotal(group, ctx);
@@ -48,7 +49,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
     const variance = <Text testID={`${id}-variance`} className={`text-right tabular-nums ${varianceClass(row.varianceMinor)}`}>
       {row.varianceMinor === null ? '—' : varianceLabel(row.varianceMinor, ctx)}
     </Text>;
-    return <TableRow key={row.id} testID={id} className="items-center">
+    const cells = <>
       <TableCell className="min-w-0 gap-0.5">
         <Text testID={`${id}-title`} numberOfLines={1} className="text-foreground">{`Closure ${row.number} · ${row.registerName}`}</Text>
         <Text testID={`${id}-detail`} className="text-sm text-muted-foreground">
@@ -63,7 +64,15 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
       {onOpen ? <TableCell className="w-10 flex-none items-end">
         {openFor(row.id) ? <Text className="text-muted-foreground">›</Text> : null}
       </TableCell> : null}
+    </>;
+    if (onRecount && recountable?.(row.id)) return <TableRow key={row.id} testID={id} className="items-center">
+      {pressable(row, cells, 'min-w-0 flex-1 flex-row items-center')}
+      <TableCell className="flex-none">
+        <Pressable testID={`${id}-recount`} accessibilityRole="button" accessibilityLabel={`Recount closure #${row.number}`}
+          className="min-h-11 justify-center" onPress={() => onRecount(row.id)}><Text className="text-foreground">Recount…</Text></Pressable>
+      </TableCell>
     </TableRow>;
+    return pressable(row, <TableRow key={row.id} testID={id} className="items-center">{cells}</TableRow>);
   };
   const days = closureDays(rows);
   // Without a closure today the lead still sits under its own Today header (no total), ahead of the earlier days.
@@ -71,6 +80,6 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
     ? [{ day: today, rows: [], countedMinor: null, varianceMinor: null }, ...days] : days;
   return <Table testID={testID}>
     <TableBody>{groups.flatMap((group) => [dayHeader(group), ...(todayLead && group.day === today ? [<Fragment key="today-lead">{todayLead}</Fragment>] : []),
-      ...group.rows.map((row) => pressable(row, closureRow(row)))])}</TableBody>
+      ...group.rows.map(closureRow)])}</TableBody>
   </Table>;
 }

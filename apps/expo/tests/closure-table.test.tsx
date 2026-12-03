@@ -32,6 +32,23 @@ const mount = () => render(<ClosureTable rows={rows} ctx={ctx} testID="closures"
 
 afterEach(() => { cleanup(); onOpen.mockReset(); viewport.width = 1024; });
 
+it('T1: recount presses only the separate row action', () => {
+  const onRecount = vi.fn();
+  render(<ClosureTable rows={rows} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
+    onOpen={onOpen} onRecount={onRecount} recountable={(id) => id === 'c12'} />);
+  const recount = screen.getByRole('button', { name: 'Recount closure #12' });
+  expect(screen.getByTestId('row-c12-open').contains(recount)).toBe(false);
+  fireEvent.click(recount);
+  expect(onRecount).toHaveBeenCalledWith('c12');
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('row-c11-recount')).toBeNull();
+});
+
+it('T2: without the action no row offers recount', () => {
+  mount();
+  expect(screen.queryAllByTestId(/-recount$/)).toHaveLength(0);
+});
+
 it('shows each closure as a two-line row with the counted total and the result at the right', () => {
   mount();
   const row = within(screen.getByTestId('row-c12'));
