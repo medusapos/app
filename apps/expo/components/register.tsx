@@ -6,7 +6,7 @@ import {
 } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
-  formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type PosOrder, type useRegisterSession, type useSale,
+  formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
 import { printXReport } from '../lib/closure-print';
 import { openerName } from '../lib/open-session';
@@ -155,8 +155,11 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
  * the count (RegisterCount, ADR 0018) while counting, and for its Finish closing card when a session closed but its
  * closure didn't finish. A close here shows the closure sheet.
  */
-export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, children }: {
+export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, printStore, children }: {
   currency: string; storeName?: string; online: boolean; refused: string | null; cartEmpty: boolean; children: ReactNode;
+  /** The Z report's store header, as RegisterClosedSheet's `store`. Given (and on the web), the count's Close reads
+   *  "Close & print" and prints the closure it made. */
+  printStore?: { name: string; address?: string };
   /** The till's open sales (the current one with lines, plus parked ones), warned of on the count; never a gate. */
   openSaleCount: number;
   /** A pill tap's request (`key`) and the last one handled, kept by the screen so a gate that mounts for it (a
@@ -193,7 +196,28 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const approveCount = ({ counted }: { counted: Record<string, number> }) => approve(storeVerified && signedIn && session
     ? storeApproval(signedIn.baseUrl, signedIn.token, session.id, () => register.actions.closureVariance(counted)) : undefined);
   // Both closes go through the provider's close flow, so its sheet and masking outlive this gate (a phone's cart view).
-  const counting = { ...register, actions: { ...register.actions, closeSession: (input: CloseInput) => close.run(input, true) } };
+  // The closure the count's own close resolved with, which is what "Close & print" prints: never
+  // `register.lastClosure` from the render that made `printCount`, which can still be the previous closure.
+  const closed = useRef<Closure | null>(null);
+  const counting = { ...register, actions: { ...register.actions, closeSession: async (input: CloseInput) => {
+    const closure = await close.run(input, true);
+    // The close resolves with an RxDocument; the Z report needs the plain row.
+    closed.current = closure.toJSON() as Closure;
+    return closure;
+  } } };
+  // The close has already happened and the count is going away, so a print failure has nowhere to show: it is
+  // logged, never rethrown. The closure sheet that opens next has its own Print, which retries and shows its own
+  // error. A failed print never undoes or repeats the close.
+  const printCount = Platform.OS === 'web' && printStore ? async () => {
+    const closure = closed.current;
+    closed.current = null;
+    if (!closure) return;
+    try {
+      await printClosure(closure, currency, printStore);
+    } catch (error) {
+      console.warn('Could not print the Z report after the close:', error);
+    }
+  } : undefined;
   // A session closed but whose closure didn't finish (a restart mid-close, #88 review) gets RegisterColumn's own
   // Finish closing card (TallyUI #174), which resumes with the count and approver stored on the session. During a
   // close (`register.closing`, TallyUI #175) the column keeps the count instead, so the card never flashes.
@@ -217,7 +241,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
           <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
         </View> : null}
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
-        <RegisterCount register={counting} currency={currency} approve={approveCount} registerName={registerName ?? undefined}
+        <RegisterCount register={counting} currency={currency} approve={approveCount} onPrint={printCount} registerName={registerName ?? undefined}
           description={description} onCancel={() => {
             setCancelFailed(false);
             register.actions.backToSelling().catch(() => setCancelFailed(true));
