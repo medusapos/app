@@ -2,7 +2,7 @@ import { useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
 import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
-import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
+import { getDeviceId, markAttentionHandled, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
@@ -114,6 +114,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           columns={columns.settings}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
+          onHandled={(id) => localOrders ? markAttentionHandled(localOrders, id) : Promise.resolve(false)}
           formatDate={formatPaidDate} onOpen={setOpenId} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
