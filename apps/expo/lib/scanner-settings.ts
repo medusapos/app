@@ -41,9 +41,9 @@ export function loadScannerSettings(storage: SessionStorage | null, baseUrl: str
 
 /** Throws when `settings` is out of range, so a caller can show a validation message. */
 export function saveScannerSettings(storage: SessionStorage | null, baseUrl: string, settings: ScannerSettings): void {
-  if (!isValidThresholds(settings)) throw new Error(`Average time per key must be a whole number from ${AVG_KEY_MS_RANGE[0]} `
-    + `to ${AVG_KEY_MS_RANGE[1]}, and minimum characters a whole number from ${MIN_CHARS_RANGE[0]} to ${MIN_CHARS_RANGE[1]}. `
-    + 'Prefix and suffix must be at most one character each.');
+  if (!isValidThresholds(settings)) throw new Error(`Barcode Average Time Input Threshold (ms) must be a whole number from ${AVG_KEY_MS_RANGE[0]} `
+    + `to ${AVG_KEY_MS_RANGE[1]}, and Barcode Minimum Length a whole number from ${MIN_CHARS_RANGE[0]} to ${MIN_CHARS_RANGE[1]}. `
+    + 'Barcode Scanner Prefix and Suffix must be at most one character each.');
   if (!isValidSettings(settings)) throw new Error(
     `The camera scanner height must be a whole number from ${CAMERA_HEIGHT_RANGE[0]} to ${CAMERA_HEIGHT_RANGE[1]}.`);
   storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));

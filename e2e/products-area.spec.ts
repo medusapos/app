@@ -408,9 +408,8 @@ async function openProductsWithScanAffixes(page: Page) {
   const phone = (page.viewportSize()?.width ?? 1280) < 768;
   await openArea(page, 'Settings');
   await page.getByTestId(phone ? 'settings-list-scanner' : 'settings-nav-scanner').click();
-  await page.getByLabel('Scanner prefix', { exact: true }).fill('#');
-  await page.getByLabel('Scanner suffix', { exact: true }).fill('!');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByLabel('Barcode Scanner Prefix', { exact: true }).fill('#');
+  await page.getByLabel('Barcode Scanner Suffix', { exact: true }).fill('!');
   const sound = page.getByRole('switch', { name: 'Play a sound on scan' });
   await sound.click();
   await expect(sound).toBeChecked();

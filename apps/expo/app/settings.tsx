@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, 
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
 import { useTillDisplays, useTillPairing } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
@@ -11,7 +11,7 @@ import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
 import { ClearLocalDataSection } from '../components/clear-local-data';
 import { HealthSection } from '../components/health-section';
-import { DirectScannerConnection } from '../components/device-scanner';
+import { useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
 import { FontPicker } from '../components/font-choice';
@@ -421,22 +421,26 @@ function CardReadersSection({ session }: { session: Session }) {
   <PaymentProvidersGroup providers={read.providers ?? []} />
   </>;
 }
+// TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
+const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
-  const { settings, save, reset } = useScannerSettings(defaultStorage(), session.baseUrl);
-  const [avgKeyMsInput, setAvgKeyMsInput] = useState(String(settings.avgKeyMs));
-  const [minCharsInput, setMinCharsInput] = useState(String(settings.minChars));
-  const [prefixInput, setPrefixInput] = useState(settings.prefix);
-  const [suffixInput, setSuffixInput] = useState(settings.suffix);
+  const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [cameraSupported] = useState(cameraScanSupported);
-  function onSave() {
-    try { save({ ...settings, avgKeyMs: Number(avgKeyMsInput), minChars: Number(minCharsInput), prefix: prefixInput, suffix: suffixInput }); setError(null); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
-  }
-  function onReset() {
-    reset(); setAvgKeyMsInput(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
-    setMinCharsInput(String(DEFAULT_SCANNER_SETTINGS.minChars)); setError(null);
-    setPrefixInput(DEFAULT_SCANNER_SETTINGS.prefix); setSuffixInput(DEFAULT_SCANNER_SETTINGS.suffix);
+  const refusedKeys = useRef(new Set<string>());
+  function onChange(changes: Partial<BarcodeScanningValues>) {
+    const { threshold = settings.avgKeyMs, ...patch } = changes;
+    try { save({ ...settings, ...patch, avgKeyMs: threshold }); }
+    catch (err) {
+      for (const key of Object.keys(changes)) {
+        if (DRAFT_KEEPING_FIELDS.has(key)) refusedKeys.current.add(key);
+      }
+      setError(err instanceof Error ? err.message : 'Could not save.'); return;
+    }
+    for (const key of Object.keys(changes)) refusedKeys.current.delete(key);
+    if (!refusedKeys.current.size) setError(null);
   }
   const [testValue, setTestValue] = useState(''), [lastScan, setLastScan] = useState<{ code: string; avgMs: number } | null>(null);
   // Mirrors the wedge listener's own buffer (use-wedge-scan.ts), but on this focused field: it wants an
@@ -460,46 +464,46 @@ function ScannerSection({ session }: { session: Session }) {
     timing.current.buffer += key; timing.current.lastAt = now;
   }
   const counts = lastScan !== null && lastScan.code.length >= settings.minChars && lastScan.avgMs <= settings.avgKeyMs;
-  return <SettingsGroup title="Barcode Scanning" testID="settings-scanner">
-    <View className="gap-4 p-4">
-      <Field accessibilityLabel="Average time per key (ms)" label="Average time per key (ms)" help="A scan is faster than typing. Raise this for slow Bluetooth scanners."
-        value={avgKeyMsInput} onChangeText={setAvgKeyMsInput} keyboardType="number-pad" />
-      <Field accessibilityLabel="Minimum characters" label="Minimum characters" help="Codes shorter than this are treated as typing, not a scan"
-        value={minCharsInput} onChangeText={setMinCharsInput} keyboardType="number-pad" />
-      <Field accessibilityLabel="Scanner prefix" label="Scanner prefix" help="One character your scanner sends before each code. Removed before lookup."
-        value={prefixInput} onChangeText={setPrefixInput} maxLength={1} autoCapitalize="none" autoCorrect={false} />
-      <Field accessibilityLabel="Scanner suffix" label="Scanner suffix" help="One character your scanner sends after each code. Removed before lookup."
-        value={suffixInput} onChangeText={setSuffixInput} maxLength={1} autoCapitalize="none" autoCorrect={false} />
-      {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
-      <View className="flex-row gap-3">
-        <Pressable accessibilityRole="button" onPress={onSave} className={`${buttonClass} bg-primary`}>
-          <Text className="font-semibold text-primary-foreground">Save</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={onReset} className={`${buttonClass} border border-border`}>
-          <Text className="text-foreground">Reset to defaults</Text>
-        </Pressable>
-      </View>
-      <SettingsRow label="Play a sound on scan" className="border-t border-border px-0" action={
+  return <View testID="settings-scanner" className="gap-6">
+    {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
+    <SettingsFlatContext.Provider value={false}>
+    <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
+      onChange={onChange} inputSources={useScannerInputSources()} />
+    {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
+    <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {
+      save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
+        prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
+      refusedKeys.current.clear();
+      setError(null);
+      setResetCount(count => count + 1);
+    }}><TallyText>Reset to defaults</TallyText></Button>
+    <SettingsGroup title="Sound">
+      <SettingsRow label="Play a sound on scan" action={
         <Switch accessibilityLabel="Play a sound on scan" testID="settings-scanner-sound" className="flex-row" checked={settings.playSound} onCheckedChange={(checked) => {
-          try { save({ ...settings, playSound: checked }); setError(null); }
-          catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+          try { save({ ...settings, playSound: checked }); setSwitchError(null); }
+          catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }} />
       } />
-      {cameraSupported ? <SettingsRow label="Use camera" className="border-t border-border px-0"
+    </SettingsGroup>
+    {cameraSupported ? <SettingsGroup title="Camera">
+      <SettingsRow label="Use camera"
         description={`Shows a camera button beside the Sale's search box. The ${Platform.OS === 'web' ? 'browser' : 'device'} asks for the camera the first time.`} action={
         <Switch accessibilityLabel="Use camera to scan barcodes" testID="settings-scanner-camera" className="flex-row" checked={settings.camera} onCheckedChange={(checked) => {
-          try { save({ ...settings, camera: checked }); setError(null); }
-          catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+          try { save({ ...settings, camera: checked }); setSwitchError(null); }
+          catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }} />
-      } /> : null}
-      <DirectScannerConnection />
-      <View className="gap-1 border-t border-border pt-4">
+      } />
+    </SettingsGroup> : null}
+    {switchError ? <Text testID="settings-scanner-switch-error" role="alert" className="text-sm text-destructive">{switchError}</Text> : null}
+    <SettingsGroup title="Barcode Scanning Test">
+      <View className="gap-1 px-4 py-3">
         <Field accessibilityLabel="Test scan here" label="Test scan here" help="Scan a barcode into this field to check it counts as a scan" value={testValue} onChangeText={setTestValue} onKeyPress={onTestKeyPress} />
         {lastScan ? <Text className="text-sm text-muted-foreground">{`Last scan: ${lastScan.code} · ${lastScan.code.length} characters · average ${Math.round(lastScan.avgMs)} ms per key`}</Text> : null}
         {lastScan ? <Text className={`text-sm ${counts ? 'text-foreground' : 'text-destructive'}`}>{counts ? 'Counts as a scan' : 'Too slow / too short'}</Text> : null}
       </View>
-    </View>
-  </SettingsGroup>;
+    </SettingsGroup>
+    </SettingsFlatContext.Provider>
+  </View>;
 }
 
 const SCALE_LABELS: Record<ScaleChoice, string> = { auto: 'Auto', compact: 'Compact', regular: 'Regular', spacious: 'Spacious' };

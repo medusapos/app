@@ -25,7 +25,7 @@ describe('scanner-settings', () => {
 
   it.each(['prefix', 'suffix'])('refuses a two-character %s', (field) => {
     expect(() => saveScannerSettings(fakeStorage(), 'https://a.test', { ...DEFAULT_SCANNER_SETTINGS, [field]: 'AB' }))
-      .toThrow(/Prefix and suffix must be at most one character each/);
+      .toThrow(/Barcode Scanner Prefix and Suffix must be at most one character each/);
   });
 
   it('refuses a non-boolean playSound', () => {
@@ -68,7 +68,7 @@ describe('scanner-settings', () => {
 
   it.each([{ avgKeyMs: 9 }, { minChars: 65 }, { prefix: 'AB' }, { suffix: 'AB' }])('a bad %o names the thresholds, not the camera', (bad) => {
     const save = () => saveScannerSettings(fakeStorage(), 'https://a.test', { ...DEFAULT_SCANNER_SETTINGS, ...bad });
-    expect(save).toThrow(/^Average time per key must be a whole number from 10 to 500, and minimum characters a whole number from 1 to 64\. Prefix and suffix must be at most one character each\.$/);
+    expect(save).toThrow(/^Barcode Average Time Input Threshold \(ms\) must be a whole number from 10 to 500, and Barcode Minimum Length a whole number from 1 to 64\. Barcode Scanner Prefix and Suffix must be at most one character each\.$/);
     expect(save).not.toThrow(/camera/i);
   });
 
