@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import {
-  Button, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Button, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   Text as TableText,
 } from '@tallyui/components';
 import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
@@ -18,6 +18,9 @@ const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the 1160 px table. The row leaves
 // out Billing Address, Cashier and Payment Method; the detail sheet it opens shows all three (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
+
+// Store orders carry metadata.tally_client_id as clientOrderId only when a till created them.
+export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' || !!item.order.clientOrderId;
 
 // v2's Orders table: a row opens the sale. With `onRetry` (the attention table only) each row is followed by a
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
@@ -164,7 +167,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 {columns.customerBilling && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
               </TableCell>}
               {columns.billing && <TableCell testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>}
-              {columns.date && <TableCell testID={`${row}-date`}><Text className="text-foreground">{formatDate(cells.date)}</Text></TableCell>}
+              {columns.date && <TableCell testID={`${row}-date`}>
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="text-foreground">{formatDate(cells.date)}</Text>
+                  {madeAtTill(item) && <View testID={`${row}-pos`} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-muted-foreground">
+                    <CashRegisterIcon size={16} />
+                  </View>}
+                </View>
+              </TableCell>}
               {columns.cashier && <TableCell testID={`${row}-cashier`}><Text className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>}
               {columns.payment && <TableCell testID={`${row}-payment`}><Text className={muted(cells.payment)}>{cells.payment}</Text></TableCell>}
               <TableCell testID={`${row}-total`} className="items-end tabular-nums">

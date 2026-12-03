@@ -933,6 +933,55 @@ describe('Product settings sheet', () => {
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
     });
   });
+
+  // v2's Variations "Open in place" (the stored 'list', the default) is TU's drill on the grid; Popover stays a popover,
+  // and the table view keeps TU's list chooser (AUDIT 3, DEMO 02c).
+  describe('Open in place', () => {
+    const variant = (id: string, value: string) => ({ id, title: value, sku: id.toUpperCase(), options: [{ option_id: 'variant', value }],
+      manage_inventory: true, inventory_quantity: 5, prices: [{ amount: 7, currency_code: 'eur' }] });
+    beforeEach(() => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'mug', title: 'Mug', status: 'published',
+        options: [{ id: 'variant', title: 'Variant', values: [{ value: 'Default' }, { value: 'B' }] }],
+        variants: [variant('mug-default', 'Default'), variant('mug-b', 'B')] }] }));
+    });
+    const drillTiles = () => screen.queryAllByTestId(/^variation-tile-[^-]+-[^-]+$/).map((tile) => tile.dataset.testid);
+
+    it('opens a two-variant product in place: the breadcrumb and a tile per variant, not the list chooser', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Mug'));
+      expect(screen.getByTestId('products-breadcrumb')).toBeTruthy();
+      expect(drillTiles()).toEqual(['variation-tile-mug-default', 'variation-tile-mug-b']);
+      expect(screen.queryByLabelText('Choose variant')).toBeNull();
+    });
+
+    it('adds the pressed variant to the sale, and Back returns to the grid', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Mug'));
+      expect(screen.queryAllByRole('button', { name: /^Edit quantity of / })).toHaveLength(0);
+      fireEvent.click(screen.getByTestId('variation-tile-mug-b'));
+      expect(screen.getAllByRole('button', { name: /^Edit quantity of / }).map((button) => button.getAttribute('aria-label')))
+        .toEqual([expect.stringMatching(/Mug.*B|B.*Mug/)]);
+      fireEvent.click(screen.getByTestId('variations-parent-tile'));
+      expect(screen.queryByTestId('products-breadcrumb')).toBeNull();
+      expect(screen.getByTestId('product-tile-Mug')).toBeTruthy();
+    });
+
+    it('with Popover stored, pressing the product does not open the drill', async () => {
+      localStorage.setItem(settingsKey, JSON.stringify({ variations: 'popover' }));
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Mug'));
+      expect(screen.queryByTestId('products-breadcrumb')).toBeNull();
+      expect(drillTiles()).toEqual([]);
+    });
+
+    it('in the table view, pressing the product row opens the list chooser, not the drill', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('view-toggle-table'));
+      fireEvent.click(screen.getByTestId('product-row-mug'));
+      expect(screen.getByLabelText('Choose variant')).toBeTruthy();
+      expect(screen.queryByTestId('products-breadcrumb')).toBeNull();
+    });
+  });
 });
 
 afterEach(() => {
@@ -1343,7 +1392,9 @@ describe('ProductsScreen live stock', () => {
         ['inv-large', [{ stocked_quantity: 2, reserved_quantity: 2 }]],
       ]) }));
     await mount();
-    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    // The grid opens Shirt in place; the table row opens the list chooser, which shows the as-of time.
+    fireEvent.click(screen.getByTestId('view-toggle-table'));
+    fireEvent.click(screen.getByTestId('product-row-shirt'));
     const asOf = `as of ${formatStockSyncTime(pass)}`;
     expect(screen.getByRole('button', { name: /Small/ }).textContent).toContain(`In Stock · ${asOf}`);
     expect(screen.getByRole('button', { name: /Large/ }).textContent).toContain(`Out of Stock · ${asOf}`);

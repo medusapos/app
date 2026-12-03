@@ -8,9 +8,13 @@ const PRODUCT_4 = 'E2E product 4';
 const PRODUCT_1 = 'E2E product 1';
 
 // The variant chooser only opens for a product with more than one variant (E2E product 4 is the
-// only such fixture product), and is the app's only stock display.
+// only such fixture product). The grid opens it in place (tiles without the as-of time), so the
+// list chooser with "Status · as of" is opened from the table row; back on the grid it stays open,
+// and the product tiles the tests read are there again.
 async function openChooser(page: Page) {
-  await page.getByText(PRODUCT_4, { exact: true }).click();
+  await page.getByTestId('view-toggle').getByTestId('view-toggle-table').click();
+  await page.getByTestId(/^product-row-/).filter({ hasText: PRODUCT_4 }).click();
+  await page.getByTestId('view-toggle').getByTestId('view-toggle-grid').click();
 }
 
 function variantChoice(page: Page) {

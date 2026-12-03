@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { expectSwitchThumbInTrack, signIn, test } from './helpers';
+import { productTiles } from './helpers';
 
 // The catalogue's category nav and grid/table toggle (V2-PARITY, Products and search). The e2e seed puts E2E products
 // 1 and 2 in Drinks and 3 in Food; 4 and 5 have no category. The view is kept per store on this device.
@@ -16,16 +17,16 @@ test.describe('at 1280 × 800', () => {
     await categories(page).getByRole('radio', { name: 'Food', exact: true }).click();
     await expect(tile(page, 'E2E product 3')).toBeVisible();
     await expect(tile(page, 'E2E product 1')).toHaveCount(0);
-    await expect(page.getByTestId(/^product-tile-/)).toHaveCount(1);
+    await expect(productTiles(page)).toHaveCount(1);
     await categories(page).getByRole('radio', { name: 'All products', exact: true }).click();
-    await expect(page.getByTestId(/^product-tile-/)).toHaveCount(5);
+    await expect(productTiles(page)).toHaveCount(5);
 
     // TallyUI 4.0.0's view toggle: one icon button, named for the view a press switches to.
     const view = page.getByTestId('view-toggle');
     await expect(view.getByTestId('view-toggle-table')).toHaveAttribute('aria-label', 'Switch to table view');
     await view.getByTestId('view-toggle-table').click();
     await expect(page.getByTestId('product-table-sort-name')).toBeVisible();
-    await expect(page.getByTestId(/^product-tile-/)).toHaveCount(0);
+    await expect(productTiles(page)).toHaveCount(0);
     await expect(view.getByTestId('view-toggle-grid')).toHaveAttribute('aria-label', 'Switch to grid view');
     await page.reload();
     await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
@@ -44,11 +45,11 @@ test.describe('at 1280 × 800', () => {
     await expect(page.getByTestId('category-tile-all')).toBeVisible();
     await expect(drinks).toContainText('2 products');
     await expect(browse.getByRole('button', { name: 'Food', exact: true })).toBeVisible();
-    await expect(page.getByTestId(/^product-tile-/)).toHaveCount(0);
+    await expect(productTiles(page)).toHaveCount(0);
     await drinks.click();
     await expect(tile(page, 'E2E product 1')).toBeVisible();
     await expect(tile(page, 'E2E product 2')).toBeVisible();
-    await expect(page.getByTestId(/^product-tile-/)).toHaveCount(2);
+    await expect(productTiles(page)).toHaveCount(2);
     await page.getByTestId('category-crumb-root').click();
     await expect(drinks).toBeVisible();
 

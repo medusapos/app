@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { signIn, test } from './helpers';
+import { productTiles } from './helpers';
 
 // v2's catalogue sync arrow on the Sale status line: a tap syncs; a press and hold opens Sync and Clear and Refresh.
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -25,5 +26,5 @@ test('a tap syncs, a press and hold opens the menu, and Clear and Refresh refill
   await expect(page.getByTestId('catalogue-clear-refresh')).toHaveCount(0);
   await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
   for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`product-tile-E2E product ${n}`)).toBeVisible();
-  await expect(page.getByTestId(/^product-tile-/)).toHaveCount(5);
+  await expect(productTiles(page)).toHaveCount(5);
 });

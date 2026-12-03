@@ -2,6 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as base, type BrowserContext, type Locator, type Page, type Request, type Response } from '@playwright/test';
 import { E2E_RUN } from './ports';
 
+// Drill mode adds decorative stack layers with the same test ID prefix as product tiles.
+export function productTiles(page: Page): Locator {
+  return page.getByTestId(/^product-tile-(?!.*-stack(?:-far|-near)?$)/);
+}
+
 // The e2e Medusa store this run talks to (per-checkout port, e2e/ports.ts).
 export const backend = process.env.E2E_BACKEND_URL ?? `http://localhost:${E2E_RUN.backendPort}`;
 export const credentials = { email: process.env.E2E_EMAIL ?? 'e2e@tally.test', password: process.env.E2E_PASSWORD ?? 'e2e-password' };

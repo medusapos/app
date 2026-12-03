@@ -54,6 +54,8 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   await expect(table.getByTestId(`orders-row-${clientId}-billing`)).toHaveText(saleBilling);
   // The date cell reads as v2's, "Today · 04:10", even under the Today header.
   for (const id of [clientId, web.id]) await expect(table.getByTestId(`orders-row-${id}-date`)).toHaveText(/^Today · \d{1,2}[:.]\d{2}/);
+  await expect(table.getByTestId(`orders-row-${clientId}-pos`)).toBeVisible();
+  await expect(table.getByTestId(`orders-row-${web.id}-pos`)).toHaveCount(0);
 
   // One header for today, the device's own calendar day, and it is the last header above each of the two rows.
   const today = await page.evaluate(() => {
