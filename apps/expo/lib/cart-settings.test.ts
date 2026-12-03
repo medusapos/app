@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings, sortCartLines, sortCartOrder, type CartSettings } from './cart-settings';
+import { DEFAULT_CART_SETTINGS, cartColumnOrder, loadCartSettings, saveCartSettings, sortCartLines, sortCartOrder, type CartSettings } from './cart-settings';
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -47,7 +47,8 @@ describe('cart-settings', () => {
       sortItems: 'newest-top' });
   });
 
-  it.each([{ total: { show: 'yes' } }, { subtotal: { show: true } }, { image: { split: true } }, { price: true }, []])(
+  it.each([{ total: { show: 'yes' } }, { subtotal: { show: true } }, { image: { split: true } }, { price: true }, [],
+    { order: ['nope'] }, { order: ['total', 'total'] }, { order: 'total' }, { regularPrice: { onSale: true } }])(
     'keeps the other fields and uses the default columns on invalid stored columns: %j', (columns) => {
       const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns };
       const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify(stored) });
@@ -56,12 +57,26 @@ describe('cart-settings', () => {
     },
   );
 
-  it('round-trips non-default columns, leaving missing flags missing', () => {
+  it('round-trips non-default columns, leaving missing flags and order missing', () => {
     const storage = fakeStorage();
     const settings: CartSettings = { ...DEFAULT_CART_SETTINGS,
       columns: { quantity: { show: true, split: true }, sku: { show: true }, total: { show: false } } };
     saveCartSettings(storage, 'https://a.test', settings);
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
+    expect(loadCartSettings(storage, 'https://a.test').columns).not.toHaveProperty('order');
+  });
+
+  it('round-trips sale display settings and a partial column order', () => {
+    const storage = fakeStorage();
+    const settings: CartSettings = { ...DEFAULT_CART_SETTINGS,
+      columns: { price: { show: true, onSale: false }, regularPrice: { show: true }, order: ['total', 'quantity'] } };
+    saveCartSettings(storage, 'https://a.test', settings);
+    expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
+  });
+
+  it('drops unknown and repeated ids and appends missing columns in default order', () => {
+    expect(cartColumnOrder({ order: ['total', 'nope' as never, 'price', 'total'] }))
+      .toEqual(['total', 'price', 'quantity', 'image', 'name', 'sku', 'regularPrice']);
   });
 
   it('refuses to save invalid columns', () => {

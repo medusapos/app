@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { CartColumnSettings } from '@tallyui/components';
+import type { CartColumnId, CartColumnSettings } from '@tallyui/components';
 import type { SessionStorage } from './session';
 
 export type CartSortItems = 'newest-bottom' | 'newest-top' | 'name' | 'price';
@@ -11,9 +11,9 @@ export type CartSettings = {
 // WCPOS 2 Cart Settings defaults (cart right, open orders at the bottom, quick discounts 5/10/15).
 export const DEFAULT_CART_SETTINGS: CartSettings = {
   cartSide: 'right', openOrders: 'bottom', quickDiscounts: [5, 10, 15],
-  // v2's and TallyUI's column defaults: Qty, Name, Price and Total show; Image, SKU, Split and Name › SKU are off.
+  // Qty, Name, Price and Total show, with On Sale on; Image, SKU, Regular Price, Split and Name › SKU are off.
   columns: { quantity: { show: true, split: false }, image: { show: false }, name: { show: true, sku: false },
-    sku: { show: false }, price: { show: true }, total: { show: true } },
+    sku: { show: false }, price: { show: true, onSale: true }, regularPrice: { show: false }, total: { show: true } },
   // v2's "Automatically show receipt after checkout": on by default.
   autoShowReceipt: true,
   // v2's "Sort items" default since 2026-10-12: newest line first.
@@ -29,13 +29,25 @@ const isValidBase = (v: unknown): v is Omit<CartSettings, 'columns' | 'autoShowR
     && quickDiscounts.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
 };
 
+// Mirrors the default order in TallyUI's cart-columns.tsx.
+export const CART_COLUMN_IDS: CartColumnId[] = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'total'];
+// Mirrors CART_COLUMN_DEFAULT_SHOWN in TallyUI's cart-columns.tsx.
+export const CART_COLUMN_SHOWN: Record<CartColumnId, boolean> = {
+  quantity: true, image: false, name: true, sku: false, price: true, regularPrice: false, total: true,
+};
+// Mirrors cartColumnOrder in TallyUI's cart-columns.tsx.
+export function cartColumnOrder(columns: CartColumnSettings): CartColumnId[] {
+  return [...new Set([...(columns.order ?? []).filter((id) => CART_COLUMN_IDS.includes(id)), ...CART_COLUMN_IDS])];
+}
+
 // Each column's allowed flags; a missing column or flag is left for TallyUI to default.
 const COLUMN_FLAGS: Record<string, string[]> = {
-  quantity: ['show', 'split'], image: ['show'], name: ['show', 'sku'], sku: ['show'], price: ['show'], total: ['show'],
+  quantity: ['show', 'split'], image: ['show'], name: ['show', 'sku'], sku: ['show'], price: ['show', 'onSale'], regularPrice: ['show'], total: ['show'],
 };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isValidColumns = (v: unknown): v is CartColumnSettings => isRecord(v) && Object.entries(v).every(([id, flags]) =>
-  Object.hasOwn(COLUMN_FLAGS, id) && isRecord(flags)
+  id === 'order' ? Array.isArray(flags) && flags.every((column) => CART_COLUMN_IDS.includes(column)) && new Set(flags).size === flags.length
+  : Object.hasOwn(COLUMN_FLAGS, id) && isRecord(flags)
   && Object.entries(flags).every(([flag, on]) => COLUMN_FLAGS[id].includes(flag) && typeof on === 'boolean'));
 const SORT_ITEMS: readonly unknown[] = ['newest-bottom', 'newest-top', 'name', 'price'] satisfies CartSortItems[];
 const isValidSortItems = (v: unknown): v is CartSortItems => SORT_ITEMS.includes(v);
