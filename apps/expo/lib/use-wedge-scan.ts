@@ -6,15 +6,14 @@ import type { ScannerSettings } from './scanner-settings';
 const isEditable = (t: EventTarget | null) => t instanceof HTMLElement
   && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 
-function keyTimeMs(event: { key: string; timeStamp?: number }): number {
+export function keyTimeMs(event: { key: string; timeStamp?: number }): number {
   const age = performance.now() - (event.timeStamp ?? NaN);
   return Date.now() - (age >= 0 && age <= 1000 ? age : 0);
 }
 
-// Only the Settings test-scan field uses the mean gap from the first buffered key to the last. On uneven traces,
-// the scan hooks require every gap to be under the threshold; #880 moves the Settings field to analyzeScanTrace.
-export function averageKeyMs(firstAt: number, lastAt: number, length: number): number {
-  return length > 1 ? (lastAt - firstAt) / (length - 1) : 0;
+export function brokenScanGap(gaps: readonly number[], threshold: number): number | null {
+  const start = gaps.findLastIndex(gap => gap >= threshold);
+  return start >= 1 && gaps[start] < WEDGE_END_OF_SCAN_MS ? gaps[start] : null;
 }
 
 export function stripScanAffixes(raw: string, settings: ScannerSettings): string {
@@ -76,10 +75,9 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
       // Enter ends a field scan; reject a tail that started at a hiccup after any printable key.
       const { avgKeyMs: threshold, prefix, suffix, minChars } = settingsRef.current;
       const { detectedAsScan, tooShort, code, gaps } = analyzeScanTrace(trace.current, { threshold, prefix, suffix, minChars, gapRule: 'every' });
-      const start = gaps.findLastIndex(gap => gap >= threshold);
-      const broken = start >= 1 && gaps[start] < WEDGE_END_OF_SCAN_MS;
+      const broken = brokenScanGap(gaps, threshold);
       trace.current = [];
-      if (detectedAsScan && !tooShort && !broken) onScanRef.current(code);
+      if (detectedAsScan && !tooShort && broken === null) onScanRef.current(code);
       return;
     }
     if (key.length !== 1) { trace.current = []; return; }

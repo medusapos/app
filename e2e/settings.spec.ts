@@ -61,10 +61,10 @@ test('a saved minChars gates the wedge scan, and the test-scan field reports its
   await productsTab(page).click();
   await openSettings(page, 'Barcode Scanning');
   await setMinChars(page, '3');
-  const testField = page.getByLabel('Test scan here', { exact: true });
+  const testField = page.getByLabel('Keypress Event', { exact: true });
   await testField.click();
   await wedgeScan(page, 'E2E-2', { enter: true });
-  await expect(page.getByText('Counts as a scan', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → E2E-2');
   await leaveSettings(page);
 
   await openCart(page);
@@ -78,11 +78,10 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
   await openSettings(page, 'Barcode Scanning');
   await page.getByLabel('Barcode Scanner Prefix', { exact: true }).fill('#');
   await page.getByLabel('Barcode Scanner Suffix', { exact: true }).fill('!');
-  const testField = page.getByLabel('Test scan here', { exact: true });
+  const testField = page.getByLabel('Keypress Event', { exact: true });
   await testField.click();
   await wedgeScan(page, '#E2E-2!', { enter: true });
-  await expect(page.getByText(/^Last scan: E2E-2 · 5 characters/)).toBeVisible();
-  await expect(page.getByText('Counts as a scan', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → E2E-2');
   const sound = page.getByRole('switch', { name: 'Play a sound on scan' });
   await sound.click();
   await expect(sound).toBeChecked();
@@ -90,6 +89,17 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
   await openCart(page);
   await wedgeScan(page, '#E2E-2!', { enter: true });
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
+});
+
+test('the test field keeps focus for a fast scan after a slow attempt', async ({ page }) => {
+  await signIn(page);
+  await openSettings(page, 'Barcode Scanning');
+  await page.getByLabel('Keypress Event', { exact: true }).click();
+  await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
+  await wedgeScan(page, '4006381333931', { enter: true });
+  await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → 4006381333931');
+  await expect(page.getByTestId('barcode-test-history-0-result')).toHaveText('scan');
+  await expect(page.getByTestId('barcode-test-history-1-result')).toHaveText('typing');
 });
 
 // The same minChars is the Products search's minCodeLength (TallyUI #148): below it, Enter does no code lookup.
@@ -366,7 +376,7 @@ test.describe('at 1280 × 800', () => {
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-scanner').click();
     const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
-    for (const label of ['Play a sound on scan', 'Use camera', 'Test scan here']) {
+    for (const label of ['Play a sound on scan', 'Use camera', 'Keypress Event']) {
       const box = (await page.getByText(label, { exact: true }).first().boundingBox())!;
       expect(Math.abs(box.x - threshold.x), label).toBeLessThanOrEqual(2);
     }

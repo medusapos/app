@@ -5,7 +5,7 @@ import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
 import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
-import { useTillDisplays, useTillPairing } from '@tallyui/pos';
+import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
@@ -38,7 +38,7 @@ import { useCashierCustomer } from '../lib/cashier-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { THEME_CHOICES, useThemeChoice } from '../lib/theme-choice';
 import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-choice';
-import { averageKeyMs, stripScanAffixes } from '../lib/use-wedge-scan';
+import { brokenScanGap, keyTimeMs } from '../lib/use-wedge-scan';
 import { playScanBeep } from '../lib/scan-beep';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
 import { tillCashRounding } from '../lib/cash-rounding';
@@ -442,33 +442,46 @@ function ScannerSection({ session }: { session: Session }) {
     for (const key of Object.keys(changes)) refusedKeys.current.delete(key);
     if (!refusedKeys.current.size) setError(null);
   }
-  const [testValue, setTestValue] = useState(''), [lastScan, setLastScan] = useState<{ code: string; avgMs: number } | null>(null);
-  // This focused test field keeps its own buffer and judges speed by the mean gap. The live listener uses
-  // TallyUI's folded average instead, so an uneven trace can get a different verdict (#880).
-  const timing = useRef({ buffer: '', firstAt: 0, lastAt: 0 });
-  function onTestKeyPress(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
-    const key = event.nativeEvent.key, now = Date.now();
-    if (key === 'Enter') {
-      const { buffer, firstAt, lastAt } = timing.current;
-      if (buffer) {
-        const code = stripScanAffixes(buffer, settings), avgMs = averageKeyMs(firstAt, lastAt, buffer.length);
-        setLastScan({ code, avgMs });
-        const counts = code.length >= settings.minChars && avgMs <= settings.avgKeyMs;
-        if (counts && settings.playSound) playScanBeep();
-      }
-      timing.current = { buffer: '', firstAt: 0, lastAt: 0 }; setTestValue('');
-      return;
+  const trace = useRef<TraceKey[]>([]), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latest = useRef(settings); latest.current = settings;
+  const [keyDisplay, setKeyDisplay] = useState(''), [keys, setKeys] = useState<string[]>([]);
+  const [history, setHistory] = useState<TraceAnalysis[]>([]);
+  const analysis = history[0] ?? null;
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function finishTrace() {
+    const { avgKeyMs: threshold, minChars, prefix, suffix, playSound } = latest.current;
+    let result = analyzeScanTrace(trace.current, { threshold, minChars, prefix, suffix, gapRule: 'every' });
+    const printable = trace.current.filter(entry => entry.key.length === 1);
+    const gaps = printable.map((entry, index) => index === 0 ? 0 : entry.timeMs - printable[index - 1].timeMs);
+    const gap = brokenScanGap(gaps, threshold);
+    if (gap !== null) {
+      // 8 ms is TU analyzeScanTrace's THRESHOLD_HEADROOM_MS.
+      const value = Math.ceil(gap + 8);
+      result = { ...result, detectedAsScan: false, code: '', tooShort: false, nearMiss: true, avgGapMs: gap,
+        suggestions: [{ kind: 'raise-threshold', value, settings: { threshold: value } }] };
     }
-    if (key.length !== 1) return;
-    if (!timing.current.buffer) timing.current.firstAt = now;
-    timing.current.buffer += key; timing.current.lastAt = now;
+    setKeys(trace.current.map(entry => entry.key));
+    setHistory(previous => [result, ...previous].slice(0, 5));
+    trace.current = [];
+    if (playSound && result.detectedAsScan && !result.tooShort) playScanBeep();
   }
-  const counts = lastScan !== null && lastScan.code.length >= settings.minChars && lastScan.avgMs <= settings.avgKeyMs;
+  function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
+    clearTimeout(timer.current);
+    const key = event.nativeEvent.key, first = trace.current.length === 0;
+    trace.current.push({ key, timeMs: keyTimeMs(event.nativeEvent) });
+    setKeyDisplay(previous => (first ? '' : previous) + (key === 'Enter' ? '↵' : key.length === 1 ? key : ''));
+    if (key === 'Enter') finishTrace();
+    else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
+  }
   return <View testID="settings-scanner" className="gap-6">
     {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
     <SettingsFlatContext.Provider value={false}>
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
-      onChange={onChange} inputSources={useScannerInputSources()} />
+      onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history, capture: <View className="gap-3 px-4 py-3">
+        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" help="Click or tap here, then scan a barcode."
+          value={keyDisplay} onKeyPress={captureKey} blurOnSubmit={false} submitBehavior="submit" />
+        <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" editable={false} value={analysis?.code ?? ''} />
+      </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
     <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {
       save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
@@ -495,13 +508,6 @@ function ScannerSection({ session }: { session: Session }) {
       } />
     </SettingsGroup> : null}
     {switchError ? <Text testID="settings-scanner-switch-error" role="alert" className="text-sm text-destructive">{switchError}</Text> : null}
-    <SettingsGroup title="Barcode Scanning Test">
-      <View className="gap-1 px-4 py-3">
-        <Field accessibilityLabel="Test scan here" label="Test scan here" help="Scan a barcode into this field to check it counts as a scan" value={testValue} onChangeText={setTestValue} onKeyPress={onTestKeyPress} />
-        {lastScan ? <Text className="text-sm text-muted-foreground">{`Last scan: ${lastScan.code} · ${lastScan.code.length} characters · average ${Math.round(lastScan.avgMs)} ms per key`}</Text> : null}
-        {lastScan ? <Text className={`text-sm ${counts ? 'text-foreground' : 'text-destructive'}`}>{counts ? 'Counts as a scan' : 'Too slow / too short'}</Text> : null}
-      </View>
-    </SettingsGroup>
     </SettingsFlatContext.Provider>
   </View>;
 }
