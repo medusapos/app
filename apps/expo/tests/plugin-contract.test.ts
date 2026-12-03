@@ -74,22 +74,23 @@ describe('readPluginContractVersion', () => {
 });
 
 it('readPluginInfoSummary returns the contract and the trimmed version from one /info read', async () => {
-  const fetchImpl = fetchReturning(json({ contracts: {}, pluginContract: 8, pluginVersion: ' 0.3.0 ' }));
-  expect(await readPluginInfoSummary(session, fetchImpl)).toEqual({ contract: 8, version: '0.3.0' });
+  const fetchImpl = fetchReturning(json({ contracts: {}, pluginContract: 8, pluginVersion: ' 0.3.0 ', medusaVersion: ' 2.21.0 ' }));
+  expect(await readPluginInfoSummary(session, fetchImpl)).toEqual({ contract: 8, version: '0.3.0', medusaVersion: '2.21.0' });
   expect(fetchImpl).toHaveBeenCalledExactlyOnceWith('https://store.test/tally/v1/info', expect.anything());
 });
 
 it.each([
   { contracts: {}, pluginContract: 8 },
-  { contracts: {}, pluginContract: 8, pluginVersion: null },
-  { contracts: {}, pluginContract: 8, pluginVersion: 3 },
-  { contracts: {}, pluginContract: 8, pluginVersion: '' },
-])('readPluginInfoSummary: a missing, null, numeric or empty pluginVersion is null', async (body) => {
-  expect(await readPluginInfoSummary(session, fetchReturning(json(body)))).toEqual({ contract: 8, version: null });
+  { contracts: {}, pluginContract: 8, pluginVersion: null, medusaVersion: null },
+  { contracts: {}, pluginContract: 8, pluginVersion: 3, medusaVersion: 2 },
+  { contracts: {}, pluginContract: 8, pluginVersion: '', medusaVersion: '' },
+  { contracts: {}, pluginContract: 8, pluginVersion: ' ', medusaVersion: ' ' },
+])('readPluginInfoSummary: a missing, null, numeric or empty pluginVersion or medusaVersion is null', async (body) => {
+  expect(await readPluginInfoSummary(session, fetchReturning(json(body)))).toEqual({ contract: 8, version: null, medusaVersion: null });
 });
 
 it.each([
-  json({ contracts: {}, pluginContract: 8, pluginVersion: '0.3.0' }, 500), json({}),
-])('readPluginInfoSummary: a failed read or a non-info body gives both null', async (response) => {
-  expect(await readPluginInfoSummary(session, fetchReturning(response))).toEqual({ contract: null, version: null });
+  json({ contracts: {}, pluginContract: 8, pluginVersion: '0.3.0', medusaVersion: '2.21.0' }, 500), json({}),
+])('readPluginInfoSummary: a failed read or a non-info body gives all null', async (response) => {
+  expect(await readPluginInfoSummary(session, fetchReturning(response))).toEqual({ contract: null, version: null, medusaVersion: null });
 });
