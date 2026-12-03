@@ -5,8 +5,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
-import { Line, Rect } from 'react-native-svg';
-import { ActivityHeartbeatIcon, createSvgIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
+import { Line } from 'react-native-svg';
+import { ActivityHeartbeatIcon, ChartLineIcon, createSvgIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
 import type { Session } from '../lib/session';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
@@ -19,12 +19,9 @@ import { ShortcutsSheet } from './shortcuts-sheet';
 const WIDE_MIN_WIDTH = 768;
 const WIDE_MIN_HEIGHT = 480;
 
-// The app's own: TallyUI has only a line chart (v2's Reports glyph is bars), so this does not follow the Icons choice.
-const ChartIcon = createSvgIcon('ChartIcon', () => <><Line x1={4} y1={20} x2={20} y2={20} /><Rect x={5} y={11} width={3} height={6} />
-  <Rect x={10.5} y={6} width={3} height={11} /><Rect x={16} y={9} width={3} height={8} /></>);
-// The app's own: TallyUI draws this glyph for RegisterBar's menu button but exports no such icon, so it does not follow the Icons choice.
+// TallyUI draws this from the chosen set's `menu` glyph; it does not export a MenuIcon, so this is the fallback render.
 const MenuIcon = createSvgIcon('MenuIcon', () => <><Line x1={4} y1={6} x2={20} y2={6} /><Line x1={4} y1={12} x2={20} y2={12} />
-  <Line x1={4} y1={18} x2={20} y2={18} /></>);
+  <Line x1={4} y1={18} x2={20} y2={18} /></>, 'menu');
 
 export const FRAME_AREAS = [
   // v2's menu labels its first entry "POS" (docs/v2-parity/demo-shots/17-menu-demo-phone.jpg).
@@ -32,7 +29,7 @@ export const FRAME_AREAS = [
   { id: 'products', label: 'Products', href: '/products', Icon: GiftIcon },
   { id: 'orders', label: 'Orders', href: '/orders', Icon: ReceiptIcon },
   { id: 'customers', label: 'Customers', href: '/customers', Icon: UsersIcon },
-  { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartIcon },
+  { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartLineIcon },
   // v2's heartbeat entry, above Settings in the bottom group (AUDIT 27).
   { id: 'health', label: 'Health', href: '/health', Icon: ActivityHeartbeatIcon, group: 'bottom' },
   { id: 'settings', label: 'Settings', href: '/settings', Icon: SettingsIcon, group: 'bottom' },

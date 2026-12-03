@@ -53,6 +53,29 @@ describe('AppFrame icons', () => {
     };
     expect(glyph('phosphor')).not.toBe(glyph('tabler'));
   });
+
+  it('draws the Reports glyph from the chosen icon set', () => {
+    const glyph = (set: IconSetId) => {
+      vi.mocked(usePathname).mockReturnValue('/');
+      const view = render(<IconSetProvider set={ICON_SETS[set]}><AppFrame signedIn><Area /></AppFrame></IconSetProvider>);
+      const html = screen.getByTestId('nav-item-reports').innerHTML;
+      view.unmount();
+      return html;
+    };
+    expect(glyph('phosphor')).not.toBe(glyph('tabler'));
+  });
+
+  it('draws the phone menu button from the chosen icon set', () => {
+    setWindowWidth(390, 844);
+    const glyph = (set: IconSetId) => {
+      vi.mocked(usePathname).mockReturnValue('/');
+      const view = render(<IconSetProvider set={ICON_SETS[set]}><AppFrame signedIn><Area /></AppFrame></IconSetProvider>);
+      const html = screen.getByRole('button', { name: 'Menu' }).innerHTML;
+      view.unmount();
+      return html;
+    };
+    expect(glyph('phosphor')).not.toBe(glyph('tabler'));
+  });
 });
 
 describe('AppFrame on a wide window', () => {
