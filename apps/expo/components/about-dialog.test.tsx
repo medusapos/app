@@ -29,24 +29,29 @@ afterEach(() => {
 
 describe('AboutDialog (DEMO 01.1)', () => {
   it('shows the app version, the platform and, once read on open, the plugin version and contract', async () => {
-    read.mockResolvedValue({ contract: 14, version: '1.4.0' });
+    read.mockResolvedValue({ contract: 14, version: '1.4.0', medusaVersion: '2.21.0' });
     await mount();
     expect(screen.getByText('About MedusaPOS')).toBeTruthy();
     expect(text('about-app-version')).toBe(appVersion);
     expect(text('about-platform')).toBe('Web');
     expect(text('about-plugin-version')).toBe('1.4.0');
+    expect(text('about-medusa-version')).toBe('2.21.0');
     expect(text('about-plugin-contract')).toBe('14');
     expect(read).toHaveBeenCalledExactlyOnceWith(store);
+    const [plugin, medusa, contract] = ['about-plugin-version', 'about-medusa-version', 'about-plugin-contract'].map((id) => screen.getByTestId(id));
+    expect(plugin.compareDocumentPosition(medusa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(medusa.compareDocumentPosition(contract) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it.each([
-    [{ contract: null, version: null }, 'Not reachable', '—'],
-    [{ contract: 3, version: null }, 'Unknown', '3'],
-    [{ contract: 0, version: '0.9.0' }, '0.9.0', '0'],
-  ])('a read answering %o shows %s and %s', async (summary, version, contract) => {
+    [{ contract: null, version: null, medusaVersion: null }, 'Not reachable', 'Not reachable', '—'],
+    [{ contract: 3, version: null, medusaVersion: null }, 'Unknown', 'Unknown', '3'],
+    [{ contract: 0, version: '0.9.0', medusaVersion: '2.20.1' }, '0.9.0', '2.20.1', '0'],
+  ])('a read answering %o shows %s, %s and %s', async (summary, version, medusa, contract) => {
     read.mockResolvedValue(summary);
     await mount();
     expect(text('about-plugin-version')).toBe(version);
+    expect(text('about-medusa-version')).toBe(medusa);
     expect(text('about-plugin-contract')).toBe(contract);
   });
 
@@ -54,11 +59,12 @@ describe('AboutDialog (DEMO 01.1)', () => {
     read.mockReturnValue(new Promise(() => {}));
     await mount();
     expect(text('about-plugin-version')).toBe('Checking…');
+    expect(text('about-medusa-version')).toBe('Checking…');
     expect(text('about-plugin-contract')).toBe('—');
   });
 
   it('Close calls onOpenChange(false); Release Notes opens the releases list in a new tab', async () => {
-    read.mockResolvedValue({ contract: 14, version: '1.4.0' });
+    read.mockResolvedValue({ contract: 14, version: '1.4.0', medusaVersion: '2.21.0' });
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const onOpenChange = await mount();
     fireEvent.click(screen.getByTestId('about-close'));

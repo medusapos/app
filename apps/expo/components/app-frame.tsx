@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import { Line } from 'react-native-svg';
-import { ActivityHeartbeatIcon, ChartLineIcon, createSvgIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
+import { ActivityHeartbeatIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
 import type { Session } from '../lib/session';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
@@ -28,6 +28,8 @@ export const FRAME_AREAS = [
   { id: 'sale', label: 'POS', href: '/', Icon: ShoppingCartIcon },
   { id: 'products', label: 'Products', href: '/products', Icon: GiftIcon },
   { id: 'orders', label: 'Orders', href: '/orders', Icon: ReceiptIcon },
+  // v2's percent glyph between Orders and Customers (AUDIT 32): read-only, Medusa Admin makes the codes.
+  { id: 'coupons', label: 'Coupons', href: '/coupons', Icon: DiscountIcon },
   { id: 'customers', label: 'Customers', href: '/customers', Icon: UsersIcon },
   { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartLineIcon },
   // v2's heartbeat entry, above Settings in the bottom group (AUDIT 27).
@@ -37,7 +39,7 @@ export const FRAME_AREAS = [
 export type FrameAreaId = (typeof FRAME_AREAS)[number]['id'];
 const hrefOf = (id: FrameAreaId) => FRAME_AREAS.find((area) => area.id === id)!.href;
 
-/** The area a pathname is, or null off the seven areas (/login, /demo). */
+/** The area a pathname is, or null off the eight areas (/login, /demo). */
 export function frameAreaFor(pathname: string): FrameAreaId | null {
   return FRAME_AREAS.find((area) => area.href === pathname)?.id ?? null;
 }

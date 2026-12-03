@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
+import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
+import { exactRefundMinor, unlandedRefunds } from '../components/order-refund-flow';
+import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from '../components/order-refunds-section';
+
+// v2's Refunds section (AUDIT 19 · DEMO 10.3): the combination table's rows 2-8, rendered straight from built fixtures.
+const money = (minor: number) => formatMoney({ amount: minor, currency: 'EUR' }) ?? '';
+const line = (id: string, name: string, sku?: string): StoreOrder['lines'][number] => ({ id, name, ...(sku ? { sku } : {}), quantity: 2,
+  subtotalMinor: 8022, subtotalTaxMinor: 978, totalMinor: 8022, taxMinor: 978, soldTotalMinor: 8022, soldTaxMinor: 978 });
+const order = (refunds: StoreOrderRefund[], paidMinor = 9000): StoreOrder => ({
+  id: 'order_1', reference: '1001', clientOrderId: 'sale-1', status: 'completed', placedAt: '2026-12-01T09:00:00.000Z', currency: 'EUR',
+  pricesIncludeTax: false, customer: null, fees: [], shipping: [], coupons: [], taxLines: [], discountMinor: 0, discountTaxMinor: 0,
+  lines: [line('line_1', 'Aim Analog Watch', '24-MG04'), line('line_2', 'Plain strap')], taxMinor: 978, totalMinor: 9000,
+  payments: [{ id: 'pay_1', method: 'pp_system_default', amountMinor: paidMinor }], refunds,
+});
+// A refund of `units` of line_1 at 40.11 + 4.89 tax each.
+const watch = (id: string, units: number, reason?: string): StoreOrderRefund => ({ id, amountMinor: 4500 * units, ...(reason ? { reason } : {}),
+  lines: [{ orderLineId: 'line_1', quantity: units, netMinor: 4011 * units, taxMinor: 489 * units }] });
+const pendingRefund = (totalMinor: number, lines: { orderLineId: string; quantity: number }[], reason = '', cashRoundingMinor?: number): PosRefund => {
+  const createdAt = '2026-12-01T10:00:00.000Z';
+  return { id: 'refund-1', commandId: 'cmd-1', orderId: 'order_1', registerId: 'register-1', sessionId: 'session-1', status: 'applied',
+    createdAt, updatedAt: createdAt,
+    envelope: { id: 'cmd-1', type: 'order.refund', version: 1, attempt: 1, deviceId: 'device-1', createdAt,
+      payload: { clientRefundId: 'refund-1', orderId: 'order_1', registerId: 'register-1', sessionId: 'session-1', createdAt,
+        lines: lines.map((entry) => ({ ...entry, restock: true })), shippingMinor: 0, adjustmentMinor: 0, totalMinor, destination: 'cash', reason,
+        ...(cashRoundingMinor === undefined ? {} : { cashRoundingMinor }) } },
+    result: { totalMinor, byMethod: { cash: totalMinor }, refunds: [{ id: 'tref_1:0', paymentId: 'pay_1', totalMinor, state: 'succeeded' }] },
+  } as PosRefund;
+};
+// The sheet's two pieces: Net Payment from the payments it is given, and the section.
+const show = (store: StoreOrder, { pending = [] as PosRefund[], paidMinor = store.payments[0].amountMinor, refundedMinor = 0, testID = 'order-refunds' } = {}) =>
+  render(<>
+    <NetPaymentRow testID="net" money={money} paidMinor={paidMinor} refundedMinor={refundedMinor} />
+    <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID={testID} />
+  </>);
+const text = (testID: string) => screen.getByTestId(testID).textContent;
+// A till leg, and the till's own sale: one cash leg of 2.50 with R 2 on it (exact 2.48).
+const leg = (id: string, amountMinor: number, status?: PaymentLegStatus): PosOrder['payments'][number] & { status?: PaymentLegStatus } =>
+  ({ id, method: 'cash', amountMinor, ...(status ? { status } : {}) });
+const roundedSale = () => ({ payments: [leg('leg_cash', 250)], cashRoundings: [{ paymentId: 'leg_cash', minor: 2 }] });
+// Refunded as useOrderRefundFlow sums it: the store's refunds, then this till's unlanded records on the exact basis.
+const refunded = (store: StoreOrder, pending: PosRefund[]) =>
+  [...store.refunds.map((refund) => refund.amountMinor), ...pending.map(exactRefundMinor)].reduce((total, amount) => total + amount, 0);
+
+afterEach(cleanup);
+
+describe('OrderRefundsSection', () => {
+  it('renders nothing without store or pending refunds', () => {
+    const { container } = render(<OrderRefundsSection storeOrder={order([])} pending={[]} money={money} testID="order-refunds" />);
+    expect(container.innerHTML).toBe('');
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+  });
+
+  it('row 2: one partial refund with lines: Net, summary, and qty/tax/total from its lines', () => {
+    show(order([watch('refund_01', 1, 'Strap too small')]), { refundedMinor: 4500 });
+    expect(text('net')).toBe(money(4500));
+    expect(text('order-refunds-summary')).toBe(`1 refund · −${money(4500)}`);
+    expect(text('order-refunds-card-0')).toContain('Refund 1');
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(4500)}`);
+    expect(text('order-refunds-card-0-line-0')).toBe(`Aim Analog Watch24-MG04−1−${money(489)}−${money(4011)}`);
+    expect(screen.queryByTestId('order-refunds-card-0-line-1')).toBeNull();
+    expect(screen.queryByTestId('order-refunds-card-1')).toBeNull();
+  });
+
+  it('row 3: a partial refund, then the last units with a reason: both summed, the reason on its card only', () => {
+    show(order([watch('refund_01', 1), watch('refund_02', 1, '  Strap too small ')]), { refundedMinor: 9000 });
+    expect(text('net')).toBe(money(0));
+    expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(9000)}`);
+    expect(screen.queryByTestId('order-refunds-card-0-reason')).toBeNull();
+    expect(text('order-refunds-card-1')).toContain('Refund 2');
+    expect(text('order-refunds-card-1-reason')).toBe('“Strap too small”');
+    expect(text('order-refunds-card-1-amount')).toBe(`−${money(4500)}`);
+  });
+
+  it('row 3b: two refunds leave Net at paid less both', () => {
+    show(order([{ ...watch('refund_01', 1), amountMinor: 600 }, { ...watch('refund_02', 1), amountMinor: 1200 }], 9000), { refundedMinor: 1800 });
+    expect(text('net')).toBe(money(7200));
+    expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(1800)}`);
+  });
+
+  it('row 4: a refund without lines shows its amount and reason and no table', () => {
+    show(order([{ id: 'refund_01', amountMinor: 200, reason: 'Goodwill' }]), { refundedMinor: 200 });
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(200)}`);
+    expect(text('order-refunds-card-0-reason')).toBe('“Goodwill”');
+    expect(screen.queryByTestId('order-refunds-card-0-line-0')).toBeNull();
+    expect(text('order-refunds-card-0')).not.toContain('PRODUCT');
+  });
+
+  it('row 5: a landed refund and one awaiting the store: two cards, the pending rows without money', () => {
+    const pending = pendingRefund(1200, [{ orderLineId: 'line_2', quantity: 1 }, { orderLineId: 'line_9', quantity: 2 }], ' ');
+    show(order([watch('refund_01', 1)]), { pending: [pending], refundedMinor: 5700 });
+    expect(text('net')).toBe(money(3300));
+    expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(5700)}`);
+    expect(text('order-refunds-card-0')).not.toContain('Awaiting store');
+    expect(text('order-refunds-card-1')).toContain('Refund 2');
+    expect(text('order-refunds-card-1')).toContain('Awaiting store');
+    expect(text('order-refunds-card-1-amount')).toBe(`−${money(1200)}`);
+    expect(screen.queryByTestId('order-refunds-card-1-reason')).toBeNull();
+    expect(text('order-refunds-card-1-line-0')).toBe('Plain strap−1——');
+    // No store line matches: the line's id stands in for its name.
+    expect(text('order-refunds-card-1-line-1')).toBe('line_9−2——');
+  });
+
+  it('row 5b: a pending refund alone still shows the section, with its reason', () => {
+    show(order([]), { pending: [pendingRefund(4500, [{ orderLineId: 'line_1', quantity: 1 }], 'Damaged')], refundedMinor: 4500 });
+    expect(text('order-refunds-summary')).toBe(`1 refund · −${money(4500)}`);
+    expect(text('order-refunds-card-0-reason')).toBe('“Damaged”');
+  });
+
+  it('row 6: refunded in full, Net Payment is zero', () => {
+    show(order([watch('refund_01', 2)]), { refundedMinor: 9000 });
+    expect(text('net')).toBe(money(0));
+    expect(text('order-refunds-card-0-line-0')).toBe(`Aim Analog Watch24-MG04−2−${money(978)}−${money(8022)}`);
+  });
+
+  it('row 7: the store sheet names its testIDs under store-order-refunds', () => {
+    show(order([watch('refund_01', 1)]), { refundedMinor: 4500, testID: 'store-order-refunds' });
+    expect(text('store-order-refunds-summary')).toBe(`1 refund · −${money(4500)}`);
+    expect(text('store-order-refunds-card-0-line-0')).toBe(`Aim Analog Watch24-MG04−1−${money(489)}−${money(4011)}`);
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+  });
+
+  it('row 8: a cash-rounded sale refunded to the last unit shows both on the exact basis', () => {
+    // Exact 2.48, paid 2.50 in cash (R 2); the plugin refunds 2.48 and keeps the rounding apart, the record says 2.50 with R 2.
+    const store = { ...order([{ id: 'refund_01', amountMinor: 248, lines: [{ orderLineId: 'line_2', quantity: 2, netMinor: 248, taxMinor: 0 }] }]), totalMinor: 248 };
+    const record = pendingRefund(250, [{ orderLineId: 'line_2', quantity: 2 }], '', 2);
+    const pending = unlandedRefunds([record], store.refunds);
+    expect(pending).toEqual([]);
+    show(store, { paidMinor: exactPaidMinor(roundedSale()), refundedMinor: refunded(store, pending) });
+    expect(text('net')).toBe(money(0));
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(248)}`);
+    expect(text('order-refunds-card-0-line-0')).toBe(`Plain strap−2−${money(0)}−${money(248)}`);
+  });
+
+  it('row 14: a store refund whose lines were dropped lands a record with lines and R on its exact amount', () => {
+    const store = order([{ id: 'refund_01', amountMinor: 248 }]);
+    const pending = unlandedRefunds([pendingRefund(250, [{ orderLineId: 'line_2', quantity: 2 }], '', 2)], store.refunds);
+    expect(pending).toEqual([]);
+    show(store, { pending, paidMinor: exactPaidMinor(roundedSale()), refundedMinor: refunded(store, pending) });
+    expect(text('order-refunds-summary')).toBe(`1 refund · −${money(248)}`);
+    expect(text('order-refunds')).not.toContain('Awaiting store');
+    expect(text('net')).toBe(money(0));
+  });
+
+  it('row 15: two lineless store refunds of 1.00 and one record of 1.00 with lines: it lands on one, nothing counts twice', () => {
+    const store = order([{ id: 'refund_01', amountMinor: 100 }, { id: 'refund_02', amountMinor: 100, lines: [] }]);
+    const pending = unlandedRefunds([pendingRefund(100, [{ orderLineId: 'line_1', quantity: 1 }])], store.refunds);
+    expect(pending).toEqual([]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(200)}`);
+    expect(text('refunded')).toBe(`−${money(200)}`);
+  });
+
+  it('row 16: a voided rounded cash leg subtracts no rounding; the captured card leg is paid', () => {
+    const sale = { payments: [leg('leg_cash', 250, 'voided'), leg('leg_card', 248)], cashRoundings: [{ paymentId: 'leg_cash', minor: 2 }] };
+    expect(exactPaidMinor(sale)).toBe(248);
+    expect(exactPaidMinor(roundedSale())).toBe(248);
+    const store = order([{ id: 'refund_01', amountMinor: 248, lines: [] }]);
+    show(store, { paidMinor: exactPaidMinor(sale), refundedMinor: refunded(store, []) });
+    expect(text('net')).toBe(money(0));
+  });
+
+  it('row 17: a record never lands on a store refund with other lines, whatever the amount', () => {
+    const record = pendingRefund(4500, [{ orderLineId: 'line_1', quantity: 1 }]);
+    const store = order([{ id: 'refund_01', amountMinor: 4500, lines: [{ orderLineId: 'line_2', quantity: 1, netMinor: 4500, taxMinor: 0 }] }]);
+    expect(unlandedRefunds([record], store.refunds)).toEqual([record]);
+  });
+
+  // Rows 18-21 are the spec's combination rows 17-20 of #855 round 2 (row 17 above was taken).
+  it('row 18: a record whose exact amount is 0 (R 2 only) is never unlanded and adds nothing to Refunded', () => {
+    const store = order([]);
+    const pending = unlandedRefunds([pendingRefund(2, [{ orderLineId: 'line_2', quantity: 1 }], '', 2)], store.refunds);
+    expect(pending).toEqual([]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('refunded')).toBe(`−${money(0)}`);
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
+  });
+
+  it('row 19: a record with lines takes the keyed store refund over an earlier lineless Admin one of the same amount', () => {
+    // The Admin refund (lineless, 1.00) stays free, so a later record of 1.00 whose store refund lost its lines lands on it.
+    const store = order([{ id: 'refund_admin', amountMinor: 100 },
+      { id: 'refund_01', amountMinor: 100, lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 100, taxMinor: 0 }] }]);
+    const later = { ...pendingRefund(100, [{ orderLineId: 'line_2', quantity: 1 }]), id: 'refund-2', createdAt: '2026-12-01T11:00:00.000Z' };
+    const pending = unlandedRefunds([later, pendingRefund(100, [{ orderLineId: 'line_1', quantity: 1 }])], store.refunds);
+    expect(pending).toEqual([]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('refunded')).toBe(`−${money(200)}`);
+    expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(200)}`);
+    expect(text('order-refunds')).not.toContain('Awaiting store');
+  });
+
+  it('row 20: with only a lineless Admin refund of its exact amount, a record with lines lands on it', () => {
+    const store = order([{ id: 'refund_admin', amountMinor: 100 }]);
+    const pending = unlandedRefunds([pendingRefund(100, [{ orderLineId: 'line_1', quantity: 1 }])], store.refunds);
+    expect(pending).toEqual([]);
+    expect(refunded(store, pending)).toBe(100);
+  });
+
+  it('row 21: a record of exact 2.48 with R 2 and no store refund yet stays pending at −2.48', () => {
+    const record = pendingRefund(250, [{ orderLineId: 'line_2', quantity: 2 }], '', 2);
+    const store = order([]);
+    const pending = unlandedRefunds([record], store.refunds);
+    expect(pending).toEqual([record]);
+    render(<><RefundRow testID="refunded" money={money} refundedMinor={refunded(store, pending)} />
+      <OrderRefundsSection storeOrder={store} pending={pending} money={money} testID="order-refunds" /></>);
+    expect(text('refunded')).toBe(`−${money(248)}`);
+    expect(text('order-refunds-card-0')).toContain('Awaiting store');
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(248)}`);
+  });
+
+  it('Net Payment below zero shows a minus and the absolute amount', () => {
+    show(order([watch('refund_01', 1)], 4000), { refundedMinor: 4500 });
+    expect(text('net')).toBe(`−${money(500)}`);
+  });
+});

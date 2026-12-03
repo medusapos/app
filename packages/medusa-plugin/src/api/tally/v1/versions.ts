@@ -48,6 +48,16 @@ export const PLUGIN_VERSION: string | null = (() => {
   }
 })()
 
+// The host store's @medusajs/medusa (a peer), advertised on /info as `medusaVersion`: informational, needs no contract bump.
+export const MEDUSA_VERSION: string | null = (() => {
+  try {
+    const { version } = require('@medusajs/medusa/package.json')
+    return typeof version === 'string' && version.length > 0 ? version : null
+  } catch {
+    return null
+  }
+})()
+
 export function approvalThresholdMinor(options: { approvalThresholdMinor?: number }): number {
   const value = options.approvalThresholdMinor
   return Number.isSafeInteger(value) && value! >= 0 ? value! : DEFAULT_APPROVAL_THRESHOLD_MINOR

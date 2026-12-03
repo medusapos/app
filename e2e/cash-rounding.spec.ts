@@ -273,6 +273,8 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     sheet = await openNewestSale(page);
     await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible({ timeout: 15_000 });
     await expect(sheet.getByTestId('order-detail-refund')).toHaveCount(0);
+    // Paid and refunded are both on Medusa's exact basis, so an emptied rounded sale nets to zero (#855).
+    await expect(sheet.getByTestId('order-detail-net-payment')).toHaveText(eur(0));
     await sheet.getByTestId('order-detail-close').click();
 
     // 6. The drawer: the float, the rounded sale, less the refund's cash (its total, R included).

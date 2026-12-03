@@ -29,7 +29,7 @@ function Row({ label, value, testID }: { label: string; value: string; testID: s
   </View>;
 }
 
-// v2's About dialog (DEMO 01.1), Medusa's way: the app and the plugin's /info answer; no licence, no Medusa version yet.
+// v2's About dialog (DEMO 01.1), Medusa's way: the app and the plugin's /info answer, with the store's Medusa version; no licence.
 export function AboutDialog({ open, onOpenChange, store }: { open: boolean; onOpenChange: (open: boolean) => void;
   store: Pick<Session, 'baseUrl' | 'token'> | null }) {
   const summary = usePluginSummary(store);
@@ -40,6 +40,7 @@ export function AboutDialog({ open, onOpenChange, store }: { open: boolean; onOp
     if (open && baseUrl !== undefined && token !== undefined) void refreshPluginSummary({ baseUrl, token });
   }, [open, baseUrl, token]);
   const pluginVersion = !summary ? 'Checking…' : summary.contract === null ? 'Not reachable' : summary.version ?? 'Unknown';
+  const medusaVersion = !summary ? 'Checking…' : summary.contract === null ? 'Not reachable' : summary.medusaVersion ?? 'Unknown';
   const contract = typeof summary?.contract === 'number' ? String(summary.contract) : '—';
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent testID="about-dialog" showClose className="w-full max-w-sm gap-3">
@@ -52,6 +53,7 @@ export function AboutDialog({ open, onOpenChange, store }: { open: boolean; onOp
       <Text className="text-xs uppercase text-muted-foreground">Server</Text>
       <View className="gap-1">
         <Row label="MedusaPOS Plugin" value={pluginVersion} testID="about-plugin-version" />
+        <Row label="Medusa" value={medusaVersion} testID="about-medusa-version" />
         <Row label="Plugin contract" value={contract} testID="about-plugin-contract" />
       </View>
       <View className="flex-row justify-end gap-2 pt-2">
