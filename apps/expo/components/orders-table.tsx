@@ -5,7 +5,7 @@ import {
   Text as TableText,
 } from '@tallyui/components';
 import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
-import type { PosOrder, UseOrderOutboxResult } from '@tallyui/pos';
+import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, ORDER_COLUMNS, type OrderColumnSettings } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
@@ -23,7 +23,9 @@ export const PHONE_BREAKPOINT = 600;
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
 // `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` holds the
 // store orders' addresses by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
+// `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
+  onHandled,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS,
@@ -35,12 +37,15 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
+  onHandled?: (orderId: string) => Promise<boolean>;
 }) {
   const items = useMemo<OrdersRow[]>(() => rows ?? (orders ?? []).map((order) => ({ kind: 'local', key: order.id, order })),
     [rows, orders]);
   // The ref stops a second press before React re-renders; the state disables the button.
   const retrying = useRef(new Set<string>());
   const [retryingIds, setRetryingIds] = useState(new Set<string>());
+  const handling = useRef(new Set<string>());
+  const [handlingIds, setHandlingIds] = useState(new Set<string>());
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   useEffect(() => {
     for (const id of retrying.current) {
@@ -49,6 +54,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       }
     }
     setRetryingIds(new Set(retrying.current));
+    // A stamped sale leaves the rows; a requeue that brings it back finds Handled enabled again.
+    for (const id of handling.current) if (!items.some(({ kind, order }) => kind === 'local' && order.id === id)) handling.current.delete(id);
+    setHandlingIds(new Set(handling.current));
   }, [items]);
   if (items.length === 0) return null;
   const retry = async (id: string) => {
@@ -59,6 +67,15 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     if (requeued === 0) {
       retrying.current.delete(id);
       setRetryingIds(new Set(retrying.current));
+    }
+  };
+  const handled = async (id: string) => {
+    if (!onHandled || handling.current.has(id)) return;
+    handling.current.add(id);
+    setHandlingIds(new Set(handling.current));
+    if (!(await onHandled(id).catch(() => false))) {
+      handling.current.delete(id);
+      setHandlingIds(new Set(handling.current));
     }
   };
   const groups = days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
@@ -72,11 +89,20 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     notices: onRetry && item.kind === 'local' ? item.order : null,
     open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order),
   });
+  // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
+  // the stamp, so neither gets the button.
+  const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && storeOrderLeft(order) === undefined;
   const syncNotices = (order: PosOrder, row: string, retryable: boolean) => <OrderSyncNotices order={order} stuck={stuck}>
-    {retryable ? <Button size="sm" testID={`${row}-retry`} accessibilityLabel="Retry" className="self-start"
-      disabled={retryingIds.has(order.id)} onPress={() => { void retry(order.id); }}>
-      <TableText>Retry</TableText>
-    </Button> : null}
+    {retryable || handleable(order) ? <View className="flex-row gap-2">
+      {retryable ? <Button size="sm" testID={`${row}-retry`} accessibilityLabel="Retry" className="self-start"
+        disabled={retryingIds.has(order.id)} onPress={() => { void retry(order.id); }}>
+        <TableText>Retry</TableText>
+      </Button> : null}
+      {handleable(order) ? <Button size="sm" variant="ghost" testID={`${row}-handled`} accessibilityLabel="Handled"
+        disabled={handlingIds.has(order.id)} onPress={() => { void handled(order.id); }}>
+        <TableText>Handled</TableText>
+      </Button> : null}
+    </View> : null}
   </OrderSyncNotices>;
   // The phone's rows run edge to edge under the screen's padding, with a divider under each, as Products' phone list.
   if (phone) return <View testID={testID} className="-mx-4">{groups.map((group) => <Fragment key={group.day ?? ''}>

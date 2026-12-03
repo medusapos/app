@@ -106,4 +106,20 @@ test('25 sales, 20 offline, land exactly once', async ({ page, context }) => {
   await row.getByRole('button', { name: `Open order ${shortSale.clientOrderId.slice(-8)} · #${shortOrder.display_id}`, exact: true }).click();
   await expect(page.getByTestId('order-detail-sheet')
     .getByText('E2E product 5 x3', { exact: true })).toBeVisible();
+
+  // v2's Handled (AUDIT 18): the cashier has dealt with the sale, so it leaves the band but stays in the store's list.
+  const sheet = page.getByTestId('order-detail-sheet');
+  await sheet.getByTestId('order-detail-close').click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByTestId(`orders-attention-row-${shortSale.clientOrderId}-handled`).click();
+  const attentionHeading = page.getByRole('heading', { name: 'Needs attention', exact: true });
+  await expect(row).toHaveCount(0);
+  await expect(attentionHeading).toHaveCount(0);
+  const listed = page.getByTestId('orders-table').getByTestId(`orders-row-${shortSale.clientOrderId}`);
+  await expect(listed).toBeVisible();
+  // The stamp is the till's own record: it outlasts a reload.
+  await page.reload();
+  await openArea(page, 'Orders');
+  await expect(listed).toBeVisible();
+  await expect(attentionHeading).toHaveCount(0);
 });

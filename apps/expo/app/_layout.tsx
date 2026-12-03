@@ -12,6 +12,7 @@ import { ClearLocalDataGate } from '../components/clear-local-data';
 import { HealthRailBadge } from '../components/health-rail-badge';
 import { DeviceScannerProvider } from '../components/device-scanner';
 import { AppFontProvider } from '../components/font-choice';
+import { AppIconSetProvider } from '../components/icon-choice';
 import { LiveTabGate } from '../components/live-tab-gate';
 import { StorageHealth } from '../components/storage-health';
 import { installLogSinks } from '../lib/logging';
@@ -61,18 +62,18 @@ function GatedApp() {
 export default function RootLayout() {
   // The display device has no login, so it renders outside the till's session and gates.
   if (usePathname() === '/display') return (
-    <AppScale><AppFontProvider><ClearLocalDataGate>
+    <AppScale><AppFontProvider><AppIconSetProvider><ClearLocalDataGate>
       <StatusBar style="auto" /><Slot /><PortalHost />
-    </ClearLocalDataGate></AppFontProvider></AppScale>
+    </ClearLocalDataGate></AppIconSetProvider></AppFontProvider></AppScale>
   );
-  // Above PortalHost so dialogs and sheets get the chosen font too.
+  // Above PortalHost so dialogs and sheets get the chosen font and icons too.
   return (
-    <AppScale><AppFontProvider><ClearLocalDataGate><SessionProvider>
+    <AppScale><AppFontProvider><AppIconSetProvider><ClearLocalDataGate><SessionProvider>
       <StatusBar style="auto" />
       <GatedApp />
       {/* One root host, after navigation and outside every gate (TallyUI's integration doc at 451a0ca): the
           register panel and movement sheet (Dialog) render here, above the screen's header. */}
       <PortalHost />
-    </SessionProvider></ClearLocalDataGate></AppFontProvider></AppScale>
+    </SessionProvider></ClearLocalDataGate></AppIconSetProvider></AppFontProvider></AppScale>
   );
 }
