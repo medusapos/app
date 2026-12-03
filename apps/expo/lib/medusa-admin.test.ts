@@ -16,6 +16,8 @@ describe('medusaAdminUrl', () => {
 
   it.each<[MedusaAdminPage, string]>([
     ['home', 'https://store.test/app'],
+    ['promotions', 'https://store.test/app/promotions'],
+    ['promotionsCreate', 'https://store.test/app/promotions/create'],
     ['store', 'https://store.test/app/settings/store'],
     ['regions', 'https://store.test/app/settings/regions'],
     ['taxRegions', 'https://store.test/app/settings/tax-regions'],
@@ -26,7 +28,7 @@ describe('medusaAdminUrl', () => {
   });
 
   it('has a row above for every page', () => {
-    expect(Object.keys(MEDUSA_ADMIN_PAGES).sort()).toEqual(['home', 'locations', 'regions', 'salesChannels', 'store', 'taxRegions']);
+    expect(Object.keys(MEDUSA_ADMIN_PAGES).sort()).toEqual(['home', 'locations', 'promotions', 'promotionsCreate', 'regions', 'salesChannels', 'store', 'taxRegions']);
   });
 });
 
