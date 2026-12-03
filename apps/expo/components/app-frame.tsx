@@ -3,12 +3,14 @@
 // only by TallyUI's RegisterBar (an unexported hook), which would add a second menu button to the register bar.
 // Navigation is modelled on the Tally Woo app's rail-routes.ts: the stack stays at most Sale plus one area.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import { Line, Rect } from 'react-native-svg';
 import { ActivityHeartbeatIcon, createSvgIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
+import type { Session } from '../lib/session';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
+import { AboutDialog } from './about-dialog';
 import { AccountButton } from './account-button';
 import { ShortcutsSheet } from './shortcuts-sheet';
 
@@ -125,14 +127,18 @@ export function FrameMenuButton() {
 }
 
 // v2's version line at the foot of the rail and the drawer. Sidebar ink, not muted: muted-foreground on the rail's
-// tint is 4.3:1, under AA.
-function VersionLine({ testID, className }: { testID: string; className: string }) {
-  return <Text testID={testID} className={`text-xs text-sidebar-foreground ${className}`} numberOfLines={1}>
-    {`v ${appVersion}`}
-  </Text>;
+// tint is 4.3:1, under AA. A press opens About MedusaPOS, as v2's line opens About WCPOS (DEMO 01.1).
+function VersionLine({ testID, className, onPress }: { testID: string; className: string; onPress: () => void }) {
+  return <Pressable testID={`${testID}-button`} accessibilityRole="button" accessibilityLabel="About MedusaPOS"
+    onPress={onPress} className="hover:opacity-80">
+    <Text testID={testID} className={`text-xs text-sidebar-foreground ${className}`} numberOfLines={1}>
+      {`v ${appVersion}`}
+    </Text>
+  </Pressable>;
 }
 
-export function AppFrame({ signedIn, fallbackAccount, children }: { signedIn: boolean; fallbackAccount?: ReturnType<typeof sessionAccount> | null; children: ReactNode }) {
+export function AppFrame({ signedIn, fallbackAccount, store = null, children }: { signedIn: boolean;
+  fallbackAccount?: ReturnType<typeof sessionAccount> | null; store?: Pick<Session, 'baseUrl' | 'token'> | null; children: ReactNode }) {
   const pathname = usePathname();
   const { width, height } = useWindowDimensions();
   const wide = width >= WIDE_MIN_WIDTH && height >= WIDE_MIN_HEIGHT;
@@ -170,20 +176,26 @@ export function AppFrame({ signedIn, fallbackAccount, children }: { signedIn: bo
   useShortcut('orders.open', shortcuts && active !== 'orders' ? () => navigate('orders') : null);
   useShortcut('help.open', shortcuts ? openHelp : null);
   useShortcutKeys(shortcuts, openHelp, helpOpen, closeHelp);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  if (!active && aboutOpen) setAboutOpen(false);
+  const openAbout = () => setAboutOpen(true);
+  // The drawer closes first, so two modals never stack.
+  const openAboutFromDrawer = () => { setMenuOpen(false); setAboutOpen(true); };
   // One tree whether or not the frame shows, so signing in or out never remounts the Stack under it.
   return <FrameContext.Provider value={state}>
     <View testID={active ? 'app-frame' : undefined} className="flex-1 flex-row bg-background">
       {active && wide ? (
         <View testID="frame-rail" className="z-10">
           <NavRail items={items} activeId={active} onNavigate={navigate} className="flex-1"
-            footer={<VersionLine testID="frame-version" className="pb-2 text-center" />} />
+            footer={<VersionLine testID="frame-version" className="pb-2 text-center" onPress={openAbout} />} />
         </View>
       ) : null}
       <View className="min-w-0 flex-1">{children}</View>
       {/* v2's phone drawer starts on its POS row; the phone header names the store and register (DEMO-PARITY row 17b). */}
       {active && !wide ? <NavDrawer open={menuOpen} onOpenChange={setMenuOpen} items={items} activeId={active}
-        onNavigate={navigate} footer={<VersionLine testID="frame-drawer-version" className="px-5 pb-4" />} /> : null}
+        onNavigate={navigate} footer={<VersionLine testID="frame-drawer-version" className="px-5 pb-4" onPress={openAboutFromDrawer} />} /> : null}
       {shortcuts ? <ShortcutsSheet open={helpOpen} onOpenChange={setHelpOpen} /> : null}
+      {active ? <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} store={store} /> : null}
     </View>
   </FrameContext.Provider>;
 }

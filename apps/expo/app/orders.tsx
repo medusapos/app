@@ -1,12 +1,13 @@
 import { useContext, useMemo, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
 import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
+import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
-import { OrdersTable } from '../components/orders-table';
+import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -16,6 +17,7 @@ import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
 import { formatDate, formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
+import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { orderBillingCell } from '../lib/orders-table';
@@ -39,6 +41,8 @@ export default function OrdersScreen() {
 
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
+  const columns = useOrderColumns(defaultStorage(), session.baseUrl);
+  const { width } = useWindowDimensions();
   const { recent, requeue, flush, state, orders: localOrders } = useOutboxContext();
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
@@ -96,6 +100,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={search} onChangeText={setSearch} placeholder="Search Orders"
         accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
+      {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}
       {!openMenu && <AreaAccountButton />}
     </View>
     <View className="px-4 pb-2">
@@ -106,6 +111,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
+          columns={columns.settings}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           formatDate={formatDate} onOpen={setOpenId} days />
@@ -118,6 +124,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       {rows.length > 0
         ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatDate} onOpen={setOpenId}
+          columns={columns.settings}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />

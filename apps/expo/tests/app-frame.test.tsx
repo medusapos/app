@@ -2,8 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
+import { PortalHost } from '@tallyui/primitives';
 import { AppFrame, AreaAccountButton, FrameMenuButton, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
 import { ICON_SETS, IconSetProvider, type IconSetId } from '@tallyui/components';
+import { readPluginInfoSummary } from '../lib/plugin-contract';
+import { resetPluginSummary } from '../lib/plugin-summary';
 import { version as appVersion } from '../package.json';
 import { setWindowWidth } from './window-width';
 
@@ -11,6 +14,7 @@ vi.mock('expo-router', () => ({
   usePathname: vi.fn(() => '/'),
   router: { push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn() },
 }));
+vi.mock('../lib/plugin-contract', () => ({ readPluginInfoSummary: vi.fn() }));
 
 function Area({ count = 0 }: { count?: number }) {
   useFrameBadge('orders', count);
@@ -316,5 +320,44 @@ describe('the account channel (row 14a)', () => {
   it('outside the frame the publisher does not throw and the area avatar draws nothing', () => {
     expect(() => render(<><Publisher open={vi.fn()} /><AreaAccountButton /></>)).not.toThrow();
     expect(screen.queryByTestId('area-user-menu')).toBeNull();
+  });
+});
+
+describe('About MedusaPOS (DEMO 01.1)', () => {
+  const store = { baseUrl: 'https://store.test', token: 't' };
+  const frame = (props: { store?: typeof store } = {}) => {
+    vi.mocked(usePathname).mockReturnValue('/');
+    return render(<><AppFrame signedIn {...props}><FrameMenuButton /></AppFrame><PortalHost /></>);
+  };
+  beforeEach(() => { vi.mocked(readPluginInfoSummary).mockResolvedValue({ contract: 14, version: '1.4.0' }); });
+  afterEach(() => { resetPluginSummary(); document.body.innerHTML = ''; });
+
+  it('on a wide window the version line, named About MedusaPOS, opens the dialog; Close closes it', () => {
+    frame();
+    expect(screen.queryByTestId('about-dialog')).toBeNull();
+    const line = screen.getByRole('button', { name: 'About MedusaPOS' });
+    expect(line.getAttribute('data-testid')).toBe('frame-version-button');
+    fireEvent.click(line);
+    expect(screen.getByTestId('about-dialog')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('about-close'));
+    expect(screen.queryByTestId('about-dialog')).toBeNull();
+  });
+
+  it('on a phone the drawer\'s version line closes the drawer, then opens the dialog', async () => {
+    setWindowWidth(390, 844);
+    frame();
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    fireEvent.click(screen.getByTestId('frame-drawer-version-button'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    expect(screen.queryByTestId('nav-drawer')).toBeNull();
+    expect(screen.getByTestId('about-dialog')).toBeTruthy();
+  });
+
+  it('with a store, the open dialog shows the plugin version read from /info', async () => {
+    frame({ store });
+    fireEvent.click(screen.getByTestId('frame-version-button'));
+    await act(async () => {});
+    expect(screen.getByTestId('about-plugin-version').textContent).toBe('1.4.0');
+    expect(readPluginInfoSummary).toHaveBeenCalledExactlyOnceWith(store);
   });
 });

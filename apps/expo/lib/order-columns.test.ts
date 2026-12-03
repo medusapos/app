@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_ORDER_COLUMNS, loadOrderColumns, saveOrderColumns } from './order-columns';
+
+function fakeStorage(initial: Record<string, string> = {}) {
+  const store = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+    removeItem: (key: string) => { store.delete(key); },
+  };
+}
+
+const baseUrl = 'https://a.test';
+const key = 'medusapos.order-columns.' + baseUrl;
+
+describe('order-columns', () => {
+  it('starts with every column on except the nested Billing Address', () => {
+    expect(loadOrderColumns(fakeStorage(), baseUrl)).toEqual({
+      status: true, number: true, customer: true, customerBilling: false, billing: true, date: true, cashier: true, payment: true,
+    });
+  });
+
+  it('round-trips a choice even with every switch off', () => {
+    const storage = fakeStorage();
+    const settings = { status: false, number: false, customer: false, customerBilling: false, billing: false, date: false, cashier: false, payment: false };
+    saveOrderColumns(storage, baseUrl, settings);
+    expect(loadOrderColumns(storage, baseUrl)).toEqual(settings);
+  });
+
+  it.each(['{', '[false]', '{"cashier":false,"other":true}', '{"cashier":false,"payment":0}'])('rejects invalid settings: %s', (raw) => {
+    expect(loadOrderColumns(fakeStorage({ [key]: raw }), baseUrl)).toEqual(DEFAULT_ORDER_COLUMNS);
+  });
+
+  it('fills missing keys with their defaults', () => {
+    expect(loadOrderColumns(fakeStorage({ [key]: '{"cashier":false}' }), baseUrl)).toEqual({ ...DEFAULT_ORDER_COLUMNS, cashier: false });
+  });
+
+  it('keeps choices separate per store', () => {
+    const storage = fakeStorage();
+    const settings = { ...DEFAULT_ORDER_COLUMNS, payment: false };
+    saveOrderColumns(storage, baseUrl, settings);
+    expect(loadOrderColumns(storage, 'https://b.test')).toEqual(DEFAULT_ORDER_COLUMNS);
+    expect(loadOrderColumns(storage, baseUrl)).toEqual(settings);
+  });
+});
