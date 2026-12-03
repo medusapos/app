@@ -135,6 +135,8 @@ describe('Refund in the Orders sheet (#569)', () => {
     await submit(form);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(sent()).toMatchObject({ version: 2, payload: { totalMinor: total, adjustmentMinor: 0, destination: 'cash' } });
+    // Row 8: Net Payment is the rounded payment less the refund as sent; nothing is recomputed.
+    await waitFor(() => expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(exact + minor - total)));
     if (partial) expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
     else expect(sent().payload.cashRoundingMinor).toBe(minor);
   });
@@ -165,6 +167,10 @@ describe('Refund in the Orders sheet (#569)', () => {
     sessionState.session = { ...sessionState.session!, capabilities: REFUND_ON };
     render(sheet());
     expect(await screen.findByTestId('order-detail-refund')).toBeTruthy();
+    // Row 1: with no refunds the sheet shows no Net Payment, Refund row or Refunds section.
+    expect(screen.queryByTestId('order-detail-net-payment')).toBeNull();
+    expect(screen.queryByTestId('order-detail-refunded')).toBeNull();
+    expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
 
   it('C2: one unit of a two-unit line sends quantity 1 at its price, to cash, with the trimmed reason, and closes on applied', async () => {
@@ -213,7 +219,9 @@ describe('Refund in the Orders sheet (#569)', () => {
     fireEvent.click(form.getByTestId('refund-confirm'));
     await act(async () => answer());
     await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(1200)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
+    // Row 6: refunded in full, Net Payment is zero.
+    expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(0));
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -277,7 +285,7 @@ describe('Refund in the Orders sheet (#569)', () => {
   it('C7: an earlier refund with lines on the store copy shows the remaining quantity and Previously Refunded', async () => {
     send.mockImplementation(async (batch) => applied(batch, 'tref_2:0'));
     render(sheet({ store: { ...twoUnits, refunds: [unitRefund('refund_01')] } }));
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(1200)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
     const form = await openModal();
     expect(form.getByTestId('refund-remaining-line_1').textContent).toBe('1');
     expect(form.getByTestId('refund-previously-refunded').textContent).toBe(money(-1200));
@@ -289,6 +297,16 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(sent().payload).toMatchObject({ lines: [{ orderLineId: 'line_1', quantity: 1, restock: true }], totalMinor: 1200, adjustmentMinor: 0 });
   });
 
+  it('C7b: Net Payment counts only captured legs and subtracts a partial refund; the section shows its lines', async () => {
+    const failed = { ...order.payments[0], id: 'pay_failed', method: 'external', methodId: 'pp_card', amountMinor: 500, status: 'failed' } as PosOrder['payments'][number];
+    const local: PosOrder = { ...order, payments: [{ ...order.payments[0], amountMinor: 2400 }, failed] };
+    render(sheet({ store: { ...twoUnits, refunds: [unitRefund('refund_01')] }, local }));
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
+    expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(1200));
+    expect(screen.getByTestId('order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
+    expect(screen.getByTestId('order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1−${money(0)}−${money(1200)}`);
+  });
+
   it('C8: a local applied refund not yet on the store copy withholds Refund and counts in Refunded until the copy carries its lines', async () => {
     send.mockImplementation(async (batch) => applied(batch, 'tref_1:0'));
     const view = render(sheet({ store: twoHalves }));
@@ -298,23 +316,23 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(form.getByTestId('refund-total').textContent).toBe(money(600));
     await submit(form);
     await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(600)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(600)}`);
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     // A store refund that is not this one leaves the record unlanded: Refunded adds both.
     view.rerender(sheet({ store: { ...twoHalves, refunds: [{ id: 'refund_00', amountMinor: 100, lines: [] }] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(700)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(700)}`));
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     // The store's refund id is not the result's; its lines match, so the record has landed and is not counted twice.
     view.rerender(sheet({ store: { ...twoHalves, refunds: [unitRefund('refund_01', 600)] } }));
     expect(await screen.findByTestId('order-detail-refund')).toBeTruthy();
-    expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(600)}`);
+    expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(600)}`);
   });
 
   it('C8b: a store refund with different lines does not land the record', async () => {
     // The store copy leaves a unit refundable, so only the unlanded record withholds Refund.
     await record('r1', 1200, [{ orderLineId: 'line_1', quantity: 2, restock: true }]);
     render(sheet({ store: { ...twoHalves, refunds: [unitRefund('refund_01', 600)] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(1800)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(1800)}`));
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
   });
 
@@ -322,10 +340,10 @@ describe('Refund in the Orders sheet (#569)', () => {
     await record('r1', 600, [{ orderLineId: 'line_1', quantity: 1, restock: true }], '2026-11-26T10:00:00.000Z');
     await record('r2', 600, [{ orderLineId: 'line_1', quantity: 1, restock: false }], '2026-11-26T10:05:00.000Z');
     const view = render(sheet({ store: { ...twoHalves, refunds: [unitRefund('refund_01', 600)] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(1200)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(1200)}`));
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     view.rerender(sheet({ store: { ...twoHalves, refunds: [unitRefund('refund_01', 600), unitRefund('refund_02', 600)] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(1200)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(1200)}`));
     // Both landed; nothing is left to refund, so the form is not offered.
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
   });
@@ -333,20 +351,20 @@ describe('Refund in the Orders sheet (#569)', () => {
   it('C8d: a record without lines lands on a store refund without lines of the same amount only', async () => {
     await record('r1', 300, []);
     const view = render(sheet({ store: { ...storeOrder, refunds: [{ id: 'refund_01', amountMinor: 400, lines: [] }] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(700)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(700)}`));
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     view.rerender(sheet({ store: { ...storeOrder, refunds: [{ id: 'refund_01', amountMinor: 300 }] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(300)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(300)}`));
     // lines absent leaves the form unable to price (C9); lines [] is known goodwill, so Refund is offered.
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     view.rerender(sheet({ store: { ...storeOrder, refunds: [{ id: 'refund_01', amountMinor: 300, lines: [] }] } }));
     expect(await screen.findByTestId('order-detail-refund')).toBeTruthy();
-    expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(300)}`);
+    expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(300)}`);
   });
 
   it('C9: an earlier store refund whose lines are unknown offers no Refund', async () => {
     render(sheet({ store: { ...storeOrder, refunds: [{ id: 'r1', amountMinor: 200 }] } }));
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(200)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(200)}`);
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
   });
 
@@ -395,11 +413,11 @@ describe('Refund in the Orders sheet (#569)', () => {
     // Opened again before the store copy carries it, the sale reads Refunded from this till's record and offers no refund.
     view.rerender(sheet({ open: false }));
     view.rerender(sheet());
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(1200)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     // The store copy carries it under Medusa's refund id, not the result's `tref_1:0`: counted once.
     view.rerender(sheet({ store: { ...storeOrder, refunds: [unitRefund('refund_01')] } }));
-    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`Refunded ${money(1200)}`));
+    await waitFor(() => expect(screen.getByTestId('order-detail-refunded').textContent).toBe(`−${money(1200)}`));
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
   });
 
@@ -548,7 +566,7 @@ describe('Refund form across a reread (#636)', () => {
     await act(async () => applyFirst());
     expect(count).toBe(1);
     expect(send.mock.calls.flatMap(([batch]) => batch.map(({ payload }) => payload.clientRefundId))).toEqual([sent().payload.clientRefundId]);
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(120)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(120)}`);
   });
 
   it('R2b: a remounted form resumes the pending refund without a second send', async () => {
@@ -574,7 +592,7 @@ describe('Refund form across a reread (#636)', () => {
     expect(await refunds.count().exec()).toBe(1);
     expect(await screen.findByTestId('order-refund-dialog')).toBeTruthy();
     await act(async () => answerFirst(applied([sent()])));
-    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`Refunded ${money(120)}`);
+    expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(120)}`);
   });
 
   it('R3: a failed reread cannot give the same opening another refund id', async () => {

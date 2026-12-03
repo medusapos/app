@@ -5,7 +5,7 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
+import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import {
   canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, receiptTaxLabel, syncOrder,
 } from '../lib/order-detail';
@@ -22,6 +22,7 @@ import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { printReceiptToNetwork } from '../lib/thermal-printing';
 import { useOrderRefundFlow } from './order-refund-flow';
+import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 
@@ -67,7 +68,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const [syncing, setSyncing] = useState(false);
   // Each sale opens on its detail; keyed on the id, so a live sync-status update keeps the receipt up.
   useEffect(() => { setReprint(false); setTab('view'); }, [order?.id]);
-  const { onRefund, refundedMinor, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
+  const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   useEffect(() => { if (reprint) injectReceiptPrintStyle(); }, [reprint]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
@@ -133,6 +134,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           <View testID="order-detail-notices" className="gap-1"><OrderSyncNotices order={order} stuck={stuck} /></View>
         </View>}
         paymentSlot={<View className="gap-1">
+          {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
+            paidMinor={capturedMinor(order.payments)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
           {order.payments.map((payment) => <View key={payment.id} className="gap-1">
             <View className="flex-row justify-between">
@@ -150,7 +153,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             <Text className="text-sm text-foreground">Refund due</Text>
             <Text className="text-sm text-foreground">{money(refundDueOf(order))}</Text>
           </View> : null}
-          {refundedMinor !== null ? <Text testID="order-detail-refunded" className="text-sm text-foreground">{`Refunded ${money(refundedMinor)}`}</Text> : null}
+          {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
+          <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" />
         </View>}
         onRefund={onRefund}
         footerSlot={<View className="flex-row gap-2">

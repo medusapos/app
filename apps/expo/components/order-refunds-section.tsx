@@ -1,0 +1,90 @@
+import { View } from 'react-native';
+import { Text } from '@tallyui/components';
+import type { StoreOrder } from '@tallyui/core';
+import type { PosRefund } from '@tallyui/pos';
+import { refundAmount } from './order-refund-flow';
+
+type Money = (minor: number) => string;
+// A refund figure, shown negative as v2 does: U+2212 before the formatted absolute amount, never a formatted negative.
+export const minus = (money: Money, minor: number) => `−${money(Math.abs(minor))}`;
+const signed = (money: Money, minor: number) => (minor < 0 ? minus(money, minor) : money(minor));
+
+/** v2's Net Payment, the sheet's first payment row: paid less refunded, never clamped. */
+export function NetPaymentRow({ testID, money, paidMinor, refundedMinor }: { testID: string; money: Money; paidMinor: number; refundedMinor: number }) {
+  return <View className="flex-row justify-between">
+    <Text className="text-sm font-bold text-foreground">Net Payment</Text>
+    <Text testID={testID} className="text-sm font-bold text-foreground">{signed(money, paidMinor - refundedMinor)}</Text>
+  </View>;
+}
+
+/** v2's red Refund row under the payments: the refunded total, negative. */
+export function RefundRow({ testID, money, refundedMinor }: { testID: string; money: Money; refundedMinor: number }) {
+  return <View className="flex-row justify-between">
+    <Text className="text-sm text-destructive">Refund</Text>
+    <Text testID={testID} className="text-sm text-destructive">{minus(money, refundedMinor)}</Text>
+  </View>;
+}
+
+type Card = {
+  amountMinor: number; reason?: string; pending: boolean;
+  lines?: { orderLineId: string; quantity: number; taxMinor?: number; netMinor?: number }[];
+};
+
+/**
+ * v2's Refunds section: one card per refund the store carries, in its order, then one per refund of this till the
+ * store's copy does not carry yet. A pending refund has no money per line on the till, so its TAX and TOTAL read "—".
+ */
+export function OrderRefundsSection({ storeOrder, pending, money, testID }: {
+  storeOrder: StoreOrder | null | undefined; pending: readonly PosRefund[]; money: Money; testID: string;
+}) {
+  const cards: Card[] = [
+    ...(storeOrder?.refunds ?? []).map((refund) => ({ amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false })),
+    ...pending.map((record) => ({ amountMinor: refundAmount(record), reason: record.envelope.payload.reason, pending: true,
+      lines: record.envelope.payload.lines.filter((line) => line.quantity > 0).map(({ orderLineId, quantity }) => ({ orderLineId, quantity })) })),
+  ];
+  if (!cards.length) return null;
+  const sum = cards.reduce((total, card) => total + card.amountMinor, 0);
+  const line = (id: string) => storeOrder?.lines.find((candidate) => candidate.id === id);
+  return <View testID={testID} className="gap-2">
+    <View className="flex-row items-center justify-between">
+      <Text className="text-sm font-semibold text-foreground">Refunds</Text>
+      <Text testID={`${testID}-summary`} className="text-xs text-muted-foreground">
+        {`${cards.length} ${cards.length === 1 ? 'refund' : 'refunds'} · ${minus(money, sum)}`}</Text>
+    </View>
+    {cards.map((card, i) => {
+      const id = `${testID}-card-${i}`;
+      const reason = card.reason?.trim();
+      return <View key={i} testID={id} className="overflow-hidden rounded-md border border-border">
+        <View className="flex-row justify-between bg-destructive/10 p-2">
+          <View>
+            <Text className="text-sm text-foreground">{`Refund ${i + 1}`}</Text>
+            {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
+          </View>
+          <Text testID={`${id}-amount`} className="text-sm font-semibold text-destructive">{minus(money, card.amountMinor)}</Text>
+        </View>
+        {reason ? <Text testID={`${id}-reason`} className="border-t border-border p-2 text-sm italic text-muted-foreground">
+          {`“${reason}”`}</Text> : null}
+        {card.lines?.length ? <View className="gap-1 border-t border-border p-2">
+          <View className="flex-row">
+            <Text className="flex-1 text-xs text-muted-foreground">PRODUCT</Text>
+            <Text className="w-12 text-right text-xs text-muted-foreground">QTY</Text>
+            <Text className="w-20 text-right text-xs text-muted-foreground">TAX</Text>
+            <Text className="w-20 text-right text-xs text-muted-foreground">TOTAL</Text>
+          </View>
+          {card.lines.map((row, j) => {
+            const sold = line(row.orderLineId);
+            return <View key={j} testID={`${id}-line-${j}`} className="flex-row items-center border-t border-border pt-1">
+              <View className="flex-1 flex-row flex-wrap items-center gap-1">
+                <Text className="text-sm text-foreground">{sold?.name ?? row.orderLineId}</Text>
+                {sold?.sku ? <Text className="rounded-sm bg-muted px-1 text-xs text-muted-foreground">{sold.sku}</Text> : null}
+              </View>
+              <Text className="w-12 text-right text-sm text-foreground">{`−${row.quantity}`}</Text>
+              <Text className="w-20 text-right text-sm text-foreground">{row.taxMinor === undefined ? '—' : minus(money, row.taxMinor)}</Text>
+              <Text className="w-20 text-right text-sm text-foreground">{row.netMinor === undefined ? '—' : minus(money, row.netMinor)}</Text>
+            </View>;
+          })}
+        </View> : null}
+      </View>;
+    })}
+  </View>;
+}

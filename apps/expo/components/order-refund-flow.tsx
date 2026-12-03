@@ -7,7 +7,7 @@ import { useSession } from '../lib/session-context';
 import { OrderRefundDialog, useRefundRecords } from './order-refund-dialog';
 import { OrderRefundModal } from './order-refund-modal';
 
-const refundAmount = (record: PosRefund) => record.result?.totalMinor ?? record.envelope.payload.totalMinor;
+export const refundAmount = (record: PosRefund) => record.result?.totalMinor ?? record.envelope.payload.totalMinor;
 // A refund's lines as a multiset of orderLineId × quantity, in a fixed order; restock and net/tax play no part.
 const lineKey = (lines: readonly { orderLineId: string; quantity: number }[]) =>
   JSON.stringify(lines.filter((line) => line.quantity > 0).map((line) => [line.orderLineId, line.quantity]).sort());
@@ -44,7 +44,7 @@ export const refundsOffered = (capabilities?: ServerCapabilities) =>
 export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings, resetKey, roundingUnknown }: {
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection; tenders?: PosOrder['payments'];
   cashRoundings?: PosOrder['cashRoundings']; resetKey?: string; roundingUnknown?: boolean;
-}): { onRefund?: () => void; refundedMinor: number | null; refusal?: Extract<RefundFormInput, { offered: false }>['reason']; overlays: ReactNode } {
+}): { onRefund?: () => void; refundedMinor: number | null; pendingRefunds: PosRefund[]; refusal?: Extract<RefundFormInput, { offered: false }>['reason']; overlays: ReactNode } {
   const { session } = useSession();
   // What is open over the sheet: the refund form, or the dialog that resends a refund sent without a final answer.
   const [refunding, setRefunding] = useState<null | string | PosRefund>(null);
@@ -74,6 +74,6 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
       tenders={tenders} refunds={refunds} resume={refunding} notice={handoff || undefined}
       onClose={() => { setRefunding(null); setHandoff(''); }} /> : null}
   </>;
-  return { onRefund: canRefund ? () => setRefunding(mintUuid()) : undefined, refundedMinor,
+  return { onRefund: canRefund ? () => setRefunding(mintUuid()) : undefined, refundedMinor, pendingRefunds: unlanded,
     refusal: gate && !resume && unlanded.length === 0 && input && !input.offered ? input.reason : undefined, overlays };
 }

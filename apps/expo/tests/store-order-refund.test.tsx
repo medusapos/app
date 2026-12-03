@@ -266,11 +266,24 @@ describe('Refund a sale another till took (row 84)', () => {
       lines: [{ ...sale.lines[0], quantity: 2, subtotalMinor: 2400, totalMinor: 2400, soldTotalMinor: 2400 }] };
     await refunds.insert(record('applied', [{ orderLineId: 'line_1', quantity: 1, restock: true }], 1200));
     const sheet = await openStoreSheet(twoUnits);
-    expect((await sheet.findByTestId('store-order-detail-refunded')).textContent).toBe(`Refunded ${money(1200)}`);
+    expect((await sheet.findByTestId('store-order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
     await waitFor(() => expect(getOrders).toHaveBeenCalled());
     await settled();
     expect(sheet.queryByTestId('order-detail-refund')).toBeNull();
     expect(sheet.queryByTestId('store-order-refund-admin')).toBeNull();
+  });
+
+  it('row 7: a landed refund with lines shows Net Payment from the payments and the Refunds section', async () => {
+    const twoUnits: StoreOrder = { ...sale, totalMinor: 2400, payments: [{ ...sale.payments[0], amountMinor: 2400 }],
+      lines: [{ ...sale.lines[0], quantity: 2, subtotalMinor: 2400, totalMinor: 2400, soldTotalMinor: 2400 }],
+      refunds: [{ id: 'refund_01', amountMinor: 1200, reason: 'Damaged', lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 1200, taxMinor: 0 }] }] };
+    const sheet = await openStoreSheet(twoUnits);
+    expect((await sheet.findByTestId('store-order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
+    expect(sheet.getByTestId('store-order-detail-net-payment').textContent).toBe(money(1200));
+    expect(sheet.getByTestId('store-order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
+    expect(sheet.getByTestId('store-order-refunds-card-0-amount').textContent).toBe(`−${money(1200)}`);
+    expect(sheet.getByTestId('store-order-refunds-card-0-reason').textContent).toBe('“Damaged”');
+    expect(sheet.getByTestId('store-order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1−${money(0)}−${money(1200)}`);
   });
 
   it('below the refund capability nothing is offered', async () => {
