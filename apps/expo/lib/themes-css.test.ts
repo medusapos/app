@@ -27,6 +27,25 @@ function variants(css: string): Map<string, string> {
 }
 const colorNames = (body: string) => new Set([...body.matchAll(/(--color-[a-z0-9-]+)\s*:/g)].map(m => m[1]));
 
+function oklch(body: string, token: string) {
+  const match = body.match(new RegExp(`--color-${token}:\\s*oklch\\(([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)\\)`));
+  if (!match) throw new Error(`Missing OKLCH value for --color-${token}`);
+  return { lightness: Number(match[1]), chroma: Number(match[2]), hue: Number(match[3]) };
+}
+
+function luminance({ lightness, chroma, hue }: ReturnType<typeof oklch>) {
+  const angle = hue * Math.PI / 180;
+  const labA = chroma * Math.cos(angle), labB = chroma * Math.sin(angle);
+  const long = (lightness + 0.3963377774 * labA + 0.2158037573 * labB) ** 3;
+  const medium = (lightness - 0.1055613458 * labA - 0.0638541728 * labB) ** 3;
+  const short = (lightness - 0.0894841775 * labA - 1.291485548 * labB) ** 3;
+  const clamp = (channel: number) => Math.min(1, Math.max(0, channel));
+  const red = clamp(4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short);
+  const green = clamp(-1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short);
+  const blue = clamp(-0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short);
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
 const tokensDark = variants(tokensCss).get('dark');
 const appDark = variants(globalCss).get('dark');
 const expected = new Set([...colorNames(tokensDark ?? ''), ...colorNames(appDark ?? '')]);
@@ -52,5 +71,18 @@ describe('themes.css', () => {
     const missing = [...expected].filter(name => !names.has(name));
     const extra = [...names].filter(name => !expected.has(name));
     expect({ theme, missing, extra }).toEqual({ theme, missing: [], extra: [] });
+  });
+
+  it.each(EXTRA_CHOICES)('%s destructive-text reads at 4.5:1 on muted and accent', (theme) => {
+    const body = extraThemes.get(theme) ?? '';
+    const text = oklch(body, 'destructive-text');
+    const { chroma, hue } = oklch(body, 'destructive');
+    expect(text).toMatchObject({ chroma, hue });
+    const foreground = luminance(text);
+    for (const surface of ['muted', 'accent']) {
+      const background = luminance(oklch(body, surface));
+      const contrast = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      expect(contrast, surface).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

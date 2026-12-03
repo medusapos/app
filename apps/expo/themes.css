@@ -4,6 +4,7 @@
    variables as light and dark; register each name in metro.config.js. No :root
    wrapper as in v2: Uniwind's web build rewrites each theme's first block to a bare
    .name, which under :root would never match the theme class on <html>. */
+/* TallyUI 6.8.0's destructive-text is each theme's destructive, darkened or lightened in 0.01 steps until it reads at 4.5:1 on muted and accent. */
 @layer theme {
   @variant ocean {
     --color-background: oklch(0.19 0.03 230);
@@ -22,6 +23,7 @@
     --color-accent-foreground: oklch(0.94 0.015 200);
     --color-destructive: oklch(0.67 0.2 25);
     --color-destructive-foreground: oklch(0.15 0.02 25);
+    --color-destructive-text: oklch(0.69 0.2 25);
     --color-success: oklch(0.72 0.15 155);
     --color-success-foreground: oklch(0.15 0.04 165);
     --color-warning: oklch(0.78 0.15 75);
@@ -82,6 +84,7 @@
     --color-accent-foreground: oklch(0.95 0.02 50);
     --color-destructive: oklch(0.68 0.2 20);
     --color-destructive-foreground: oklch(0.15 0.02 25);
+    --color-destructive-text: oklch(0.69 0.2 20);
     --color-success: oklch(0.72 0.15 155);
     --color-success-foreground: oklch(0.18 0.05 155);
     --color-warning: oklch(0.78 0.15 75);
@@ -142,6 +145,7 @@
     --color-accent-foreground: oklch(0.95 0 0);
     --color-destructive: oklch(0.66 0.2 25);
     --color-destructive-foreground: oklch(0.15 0.02 25);
+    --color-destructive-text: oklch(0.68 0.2 25);
     --color-success: oklch(0.72 0.15 155);
     --color-success-foreground: oklch(0.12 0 0);
     --color-warning: oklch(0.78 0.15 75);
@@ -202,6 +206,7 @@
     --color-accent-foreground: oklch(0.227 0.016 71);
     --color-destructive: oklch(0.50 0.15 34);
     --color-destructive-foreground: oklch(0.99 0.01 34);
+    --color-destructive-text: oklch(0.50 0.15 34);
     --color-success: oklch(0.50 0.16 155);
     --color-success-foreground: oklch(0.98 0.01 160);
     --color-warning: oklch(0.68 0.16 70);
@@ -262,6 +267,7 @@
     --color-accent-foreground: oklch(0.266 0.012 56);
     --color-destructive: oklch(0.52 0.135 35);
     --color-destructive-foreground: oklch(0.99 0.01 35);
+    --color-destructive-text: oklch(0.52 0.135 35);
     --color-success: oklch(0.50 0.16 155);
     --color-success-foreground: oklch(0.98 0.01 160);
     --color-warning: oklch(0.68 0.16 70);
@@ -322,6 +328,7 @@
     --color-accent-foreground: oklch(0.145 0 0);
     --color-destructive: oklch(0.52 0.22 11);
     --color-destructive-foreground: oklch(0.99 0.01 11);
+    --color-destructive-text: oklch(0.52 0.22 11);
     --color-success: oklch(0.52 0.16 155);
     --color-success-foreground: oklch(0.98 0.01 160);
     --color-warning: oklch(0.68 0.16 70);
@@ -382,6 +389,7 @@
     --color-accent-foreground: oklch(0.232 0.038 290);
     --color-destructive: oklch(0.52 0.21 5);
     --color-destructive-foreground: oklch(0.99 0.01 5);
+    --color-destructive-text: oklch(0.52 0.21 5);
     --color-success: oklch(0.52 0.16 155);
     --color-success-foreground: oklch(0.98 0.01 160);
     --color-warning: oklch(0.68 0.16 70);
