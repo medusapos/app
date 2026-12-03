@@ -642,4 +642,21 @@ export const rows: CaptureRow[] = [
     await page.keyboard.press('?');
     await expect(page.getByTestId('shortcuts-sheet')).toBeVisible();
   } },
+  // AUDIT 32: the read-only Coupons area (Medusa Admin makes the codes), with a percentage and a fixed code.
+  { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: async (page, size) => {
+    const codes = [['SAVE10', { type: 'percentage', value: 10 }], ['FLAT5', { type: 'fixed', value: 5, currency_code: 'eur' }]] as const;
+    for (const [code, method] of codes) {
+      const headers = { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' };
+      const existing = await fetch(`${backend}/admin/promotions?code=${code}`, { headers });
+      if (!existing.ok) throw new Error(`promotion lookup: ${existing.status}`);
+      if (((await existing.json()) as { promotions: unknown[] }).promotions.length > 0) continue;
+      const response = await fetch(`${backend}/admin/promotions`, { method: 'POST', headers,
+        body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+          application_method: { ...method, target_type: 'items', allocation: 'across' } }) });
+      if (!response.ok) throw new Error(`promotion: ${response.status}`);
+    }
+    if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Coupons', exact: true }).click();
+    for (const [code] of codes) await expect(page.getByTestId(`coupon-row-${code}`)).toBeVisible();
+  } },
 ];
