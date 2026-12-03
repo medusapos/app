@@ -267,6 +267,31 @@ describe('SettingsScreen', () => {
     expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(120);
   });
 
+  it('B5 a refused threshold keeps its message when another field saves, until the threshold itself saves', async () => {
+    params.section = 'scanner';
+    await mount();
+    const threshold = screen.getByLabelText('Barcode Average Time Input Threshold (ms)');
+    fireEvent.change(threshold, { target: { value: '5' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ minChars: 6, avgKeyMs: 100 });
+    fireEvent.change(threshold, { target: { value: '120' } });
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 120, minChars: 6 });
+  });
+
+  it('B6 a refused threshold keeps its message when the camera switch is toggled', async () => {
+    params.section = 'scanner';
+    supportedBrowser();
+    await mount();
+    fireEvent.change(screen.getByLabelText('Barcode Average Time Input Threshold (ms)'), { target: { value: '5' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Use camera to scan barcodes' }));
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ camera: true, avgKeyMs: 100 });
+  });
+
   it('a minimum length change saves at once, and sound saves beside it', async () => {
     params.section = 'scanner';
     await mount();

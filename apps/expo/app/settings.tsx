@@ -426,9 +426,16 @@ function ScannerSection({ session }: { session: Session }) {
   const [error, setError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [cameraSupported] = useState(cameraScanSupported);
-  function onChange({ threshold = settings.avgKeyMs, ...patch }: Partial<BarcodeScanningValues>) {
-    try { save({ ...settings, ...patch, avgKeyMs: threshold }); setError(null); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+  const refusedKeys = useRef(new Set<string>());
+  function onChange(changes: Partial<BarcodeScanningValues>) {
+    const { threshold = settings.avgKeyMs, ...patch } = changes;
+    try { save({ ...settings, ...patch, avgKeyMs: threshold }); }
+    catch (err) {
+      for (const key of Object.keys(changes)) refusedKeys.current.add(key);
+      setError(err instanceof Error ? err.message : 'Could not save.'); return;
+    }
+    for (const key of Object.keys(changes)) refusedKeys.current.delete(key);
+    if (!refusedKeys.current.size) setError(null);
   }
   const [testValue, setTestValue] = useState(''), [lastScan, setLastScan] = useState<{ code: string; avgMs: number } | null>(null);
   // Mirrors the wedge listener's own buffer (use-wedge-scan.ts), but on this focused field: it wants an
