@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { activeCouponFilters, couponEndDay, filterCoupons } from '../lib/coupon-filters';
+import type { StoreCoupon } from '../lib/store-coupons';
+
+const percentage: StoreCoupon = { code: 'SAVE10', type: 'percentage', label: null, value: 10, currency: null, endsAt: null };
+const fixed: StoreCoupon = { code: 'FLAT5', type: 'fixed', label: null, value: 500, currency: 'eur', endsAt: '2026-12-31T12:00:00' };
+const expires = { from: '2026-12-30', to: '2026-12-31' };
+
+describe('coupon filters', () => {
+  it('keeps the selected type, or all coupons in order with no filter', () => {
+    const coupons = [percentage, fixed];
+    expect(filterCoupons(coupons, { type: 'percentage' })).toEqual([percentage]);
+    expect(filterCoupons(coupons, { type: 'fixed' })).toEqual([fixed]);
+    expect(filterCoupons(coupons, {})).toEqual(coupons);
+  });
+
+  it('includes both end days in local time and excludes missing or invalid dates', () => {
+    const first = { ...fixed, code: 'FIRST', endsAt: '2026-12-30T00:01:00' };
+    const last = { ...fixed, code: 'LAST', endsAt: '2026-12-31T23:59:00' };
+    const before = { ...fixed, endsAt: '2026-12-29T23:59:00' };
+    const after = { ...fixed, endsAt: '2027-01-01T00:01:00' };
+    const invalid = { ...fixed, endsAt: 'invalid' };
+    expect(couponEndDay(invalid.endsAt)).toBe('');
+    expect(filterCoupons([before, first, percentage, last, after, invalid], { expires })).toEqual([first, last]);
+  });
+
+  it('requires both the selected type and the expiry range to match', () => {
+    const ending = { ...percentage, endsAt: fixed.endsAt };
+    expect(filterCoupons([percentage, fixed, ending], { type: 'percentage', expires })).toEqual([ending]);
+  });
+
+  it('counts each active filter once', () => {
+    expect(activeCouponFilters({})).toBe(0);
+    expect(activeCouponFilters({ expires })).toBe(1);
+    expect(activeCouponFilters({ type: 'fixed' })).toBe(1);
+    expect(activeCouponFilters({ type: 'fixed', expires })).toBe(2);
+  });
+});
