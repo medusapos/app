@@ -12,6 +12,7 @@ import {
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import type { CommandEnvelope, OrderCreatePayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { MAX_BODY_BYTES, MAX_COMMANDS } from '../../src/api/tally/v1/commands/process'
+import { MEDUSA_VERSION } from '../../src/api/tally/v1/versions'
 import { TALLY_LEDGER_MODULE } from '../../src/modules/tally-ledger'
 import type TallyLedgerModuleService from '../../src/modules/tally-ledger/service'
 import { TALLY_REGISTER_MODULE } from '../../src/modules/tally-register'
@@ -149,6 +150,7 @@ medusaIntegrationTestRunner({
           chargeTaxMode: true,
           pluginContract: 15,
           pluginVersion: require('../../package.json').version,
+          medusaVersion: MEDUSA_VERSION,
           customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
         }])
       }
@@ -176,6 +178,7 @@ medusaIntegrationTestRunner({
         chargeTaxMode: true,
         pluginContract: 15,
         pluginVersion: require('../../package.json').version,
+        medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
       })
     })
