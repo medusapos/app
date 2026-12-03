@@ -672,6 +672,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-settings-button').click();
     await expect(page.getByTestId('coupons-settings-sheet')).toBeVisible();
   } },
+  { id: '32d', title: 'Coupons phone rows', state: 'Coupons area on a phone', reach: openCoupons },
 ];
 
 async function openCoupons(page: Page, size: Size) {

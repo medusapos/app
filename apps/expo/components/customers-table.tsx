@@ -30,16 +30,16 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
     accessibilityLabel: [customer.name, customer.email, customer.phone].filter(Boolean).join(', ') });
   // A phone has no sort headers, so its rows keep the opening order.
   if (phone) return <View testID="customers-phone-list">{rows.map((customer) => {
-    const title = customer.name || customer.email || '';
+    const title = customer.name || (columns.email ? customer.email : '') || customer.phone || '';
     const line = `customer-line-${customer.id}`;
     const body = <>
       {columns.avatar ? <Avatar fallback={avatarInitials(customer.name)} tone="primary" size="md" /> : null}
       <View className="min-w-0 flex-1">
         <Text testID={`${line}-name`} numberOfLines={1} className="text-foreground">{title}</Text>
-        {customer.email && customer.email !== title
+        {columns.email && customer.email && customer.email !== title
           ? <Text testID={`${line}-email`} numberOfLines={1} className="text-sm text-muted-foreground">{customer.email}</Text> : null}
       </View>
-      {customer.phone ? <Text testID={`${line}-phone`} className="text-sm text-muted-foreground">{customer.phone}</Text> : null}
+      {customer.phone && customer.phone !== title ? <Text testID={`${line}-phone`} className="shrink-0 text-sm text-muted-foreground">{customer.phone}</Text> : null}
       {onOpen ? <Text className="text-muted-foreground">›</Text> : null}
     </>;
     const className = 'flex-row items-center gap-3 border-b border-border px-4 py-3';
