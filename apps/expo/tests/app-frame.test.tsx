@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
 import { AppFrame, AreaAccountButton, FrameMenuButton, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
+import { ICON_SETS, IconSetProvider, type IconSetId } from '@tallyui/components';
 import { readPluginInfoSummary } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
 import { version as appVersion } from '../package.json';
@@ -39,6 +40,42 @@ afterEach(() => {
   vi.clearAllMocks();
   delete (document.documentElement as { clientWidth?: number }).clientWidth;
   delete (document.documentElement as { clientHeight?: number }).clientHeight;
+});
+
+describe('AppFrame icons', () => {
+  it('draws the rail\'s POS glyph from the chosen icon set', () => {
+    const glyph = (set: IconSetId) => {
+      vi.mocked(usePathname).mockReturnValue('/');
+      const view = render(<IconSetProvider set={ICON_SETS[set]}><AppFrame signedIn><Area /></AppFrame></IconSetProvider>);
+      const html = screen.getByTestId('nav-item-sale').innerHTML;
+      view.unmount();
+      return html;
+    };
+    expect(glyph('phosphor')).not.toBe(glyph('tabler'));
+  });
+
+  it('draws the Reports glyph from the chosen icon set', () => {
+    const glyph = (set: IconSetId) => {
+      vi.mocked(usePathname).mockReturnValue('/');
+      const view = render(<IconSetProvider set={ICON_SETS[set]}><AppFrame signedIn><Area /></AppFrame></IconSetProvider>);
+      const html = screen.getByTestId('nav-item-reports').innerHTML;
+      view.unmount();
+      return html;
+    };
+    expect(glyph('phosphor')).not.toBe(glyph('tabler'));
+  });
+
+  it('draws the phone menu button from the chosen icon set', () => {
+    setWindowWidth(390, 844);
+    const glyph = (set: IconSetId) => {
+      vi.mocked(usePathname).mockReturnValue('/');
+      const view = render(<IconSetProvider set={ICON_SETS[set]}><AppFrame signedIn><Area /></AppFrame></IconSetProvider>);
+      const html = screen.getByRole('button', { name: 'Menu' }).innerHTML;
+      view.unmount();
+      return html;
+    };
+    expect(glyph('phosphor')).not.toBe(glyph('tabler'));
+  });
 });
 
 describe('AppFrame on a wide window', () => {

@@ -1,0 +1,34 @@
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+import { CheckIcon, IconSetProvider, PrinterIcon, RadioGroup, RadioGroupItem, ReceiptIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, Text } from '@tallyui/components';
+import { defaultStorage } from '../lib/session';
+import { ICON_CHOICES, ICON_LABELS, iconSetFor, isIconChoice, useIconChoice } from '../lib/icon-choice';
+
+// v2's preview, with receipt and print for its grid and list glyphs, which TallyUI does not export.
+const PREVIEW = [ShoppingCartIcon, SearchIcon, ReceiptIcon, PrinterIcon, SettingsIcon, CheckIcon];
+
+export function AppIconSetProvider({ children }: { children: ReactNode }) {
+  const { choice } = useIconChoice(defaultStorage());
+  return <IconSetProvider set={iconSetFor(choice)}>{children}</IconSetProvider>;
+}
+
+export function IconPicker() {
+  const { choice, save } = useIconChoice(defaultStorage());
+  return <View testID="settings-icons" className="gap-2 border-t border-border p-4">
+    <Text className="text-base font-semibold text-foreground">Icons</Text>
+    <Text className="text-sm text-muted-foreground">The icon family the app uses on this device. Match theme follows the theme you chose. Saved on this till only.</Text>
+    <Text testID="settings-icons-current" className="text-sm text-muted-foreground">Current icons: {ICON_LABELS[choice]}</Text>
+    <RadioGroup value={choice} aria-label="Icons" className="gap-0"
+      onValueChange={(value) => { if (isIconChoice(value) && value !== choice) save(value); }}>
+      {ICON_CHOICES.map((id) => <View key={id} className="min-h-11 flex-row items-center gap-3 py-2">
+        <RadioGroupItem value={id} testID={`icon-choice-${id}`} aria-label={ICON_LABELS[id]} />
+        <Text className="flex-1 text-sm text-foreground" onPress={() => { if (id !== choice) save(id); }}>{ICON_LABELS[id]}</Text>
+        <IconSetProvider set={iconSetFor(id)}>
+          <View testID={`icon-preview-${id}`} className="flex-row gap-2">
+            {PREVIEW.map((Glyph) => <Glyph key={Glyph.displayName} size={20} className="text-foreground" />)}
+          </View>
+        </IconSetProvider>
+      </View>)}
+    </RadioGroup>
+  </View>;
+}

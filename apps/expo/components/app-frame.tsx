@@ -5,8 +5,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
-import { Circle, Line, Path, Rect } from 'react-native-svg';
-import { ActivityHeartbeatIcon, createSvgIcon, IconButton, NavDrawer, NavRail, Text, type ShellNavItem } from '@tallyui/components';
+import { Line } from 'react-native-svg';
+import { ActivityHeartbeatIcon, ChartLineIcon, createSvgIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
 import type { Session } from '../lib/session';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
@@ -19,35 +19,20 @@ import { ShortcutsSheet } from './shortcuts-sheet';
 const WIDE_MIN_WIDTH = 768;
 const WIDE_MIN_HEIGHT = 480;
 
-const CartIcon = createSvgIcon('CartIcon', () => <><Circle cx={6} cy={19} r={2} /><Circle cx={17} cy={19} r={2} />
-  <Path d="M17 17H6V3H4" /><Path d="M6 5l14 1-1 7H6" /></>);
-// v2's Products glyph, tabler's `gift`.
-const GiftIcon = createSvgIcon('GiftIcon', () => <><Path d="M3 8m0 1a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1z" />
-  <Path d="M12 8l0 13" /><Path d="M19 12v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-7" />
-  <Path d="M7.5 8a2.5 2.5 0 0 1 0 -5a4.8 8 0 0 1 4.5 5a4.8 8 0 0 1 4.5 -5a2.5 2.5 0 0 1 0 5" /></>);
-const ReceiptIcon = createSvgIcon('ReceiptIcon', () => <><Path d="M6 2h12v20l-3-2-3 2-3-2-3 2z" />
-  <Line x1={9} y1={7} x2={15} y2={7} /><Line x1={9} y1={11} x2={15} y2={11} /><Line x1={9} y1={15} x2={13} y2={15} /></>);
-const UsersIcon = createSvgIcon('UsersIcon', () => <><Path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
-  <Path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
-  <Path d="M16 3.13a4 4 0 0 1 0 7.75" /><Path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></>);
-const ChartIcon = createSvgIcon('ChartIcon', () => <><Line x1={4} y1={20} x2={20} y2={20} /><Rect x={5} y={11} width={3} height={6} />
-  <Rect x={10.5} y={6} width={3} height={11} /><Rect x={16} y={9} width={3} height={8} /></>);
-// v2's `settings` glyph (tabler), as the Woo app's rail draws it.
-const GearIcon = createSvgIcon('GearIcon', () => <><Path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37 1 .608 2.296.07 2.572-1.065" /><Path d="M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0" /></>);
-// TallyUI draws this glyph for RegisterBar's menu button but does not export it.
+// TallyUI draws this from the chosen set's `menu` glyph; it does not export a MenuIcon, so this is the fallback render.
 const MenuIcon = createSvgIcon('MenuIcon', () => <><Line x1={4} y1={6} x2={20} y2={6} /><Line x1={4} y1={12} x2={20} y2={12} />
-  <Line x1={4} y1={18} x2={20} y2={18} /></>);
+  <Line x1={4} y1={18} x2={20} y2={18} /></>, 'menu');
 
 export const FRAME_AREAS = [
   // v2's menu labels its first entry "POS" (docs/v2-parity/demo-shots/17-menu-demo-phone.jpg).
-  { id: 'sale', label: 'POS', href: '/', Icon: CartIcon },
+  { id: 'sale', label: 'POS', href: '/', Icon: ShoppingCartIcon },
   { id: 'products', label: 'Products', href: '/products', Icon: GiftIcon },
   { id: 'orders', label: 'Orders', href: '/orders', Icon: ReceiptIcon },
   { id: 'customers', label: 'Customers', href: '/customers', Icon: UsersIcon },
-  { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartIcon },
+  { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartLineIcon },
   // v2's heartbeat entry, above Settings in the bottom group (AUDIT 27).
   { id: 'health', label: 'Health', href: '/health', Icon: ActivityHeartbeatIcon, group: 'bottom' },
-  { id: 'settings', label: 'Settings', href: '/settings', Icon: GearIcon, group: 'bottom' },
+  { id: 'settings', label: 'Settings', href: '/settings', Icon: SettingsIcon, group: 'bottom' },
 ] as const;
 export type FrameAreaId = (typeof FRAME_AREAS)[number]['id'];
 const hrefOf = (id: FrameAreaId) => FRAME_AREAS.find((area) => area.id === id)!.href;
