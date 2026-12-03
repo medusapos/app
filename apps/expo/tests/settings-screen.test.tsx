@@ -253,7 +253,21 @@ describe('SettingsScreen', () => {
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' });
   });
 
-  it('a threshold change saves at once, and sound saves beside it', async () => {
+  it('B4 a refused threshold keeps its message when a switch is toggled, and nothing is saved', async () => {
+    params.section = 'scanner';
+    await mount();
+    const threshold = screen.getByLabelText('Barcode Average Time Input Threshold (ms)');
+    fireEvent.change(threshold, { target: { value: '5' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 100, playSound: true });
+    fireEvent.change(threshold, { target: { value: '120' } });
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+    expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(120);
+  });
+
+  it('a minimum length change saves at once, and sound saves beside it', async () => {
     params.section = 'scanner';
     await mount();
     fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });

@@ -424,6 +424,7 @@ function CardReadersSection({ session }: { session: Session }) {
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
   const [error, setError] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [cameraSupported] = useState(cameraScanSupported);
   function onChange({ threshold = settings.avgKeyMs, ...patch }: Partial<BarcodeScanningValues>) {
     try { save({ ...settings, ...patch, avgKeyMs: threshold }); setError(null); }
@@ -460,8 +461,8 @@ function ScannerSection({ session }: { session: Session }) {
     <SettingsGroup title="Sound">
       <SettingsRow label="Play a sound on scan" action={
         <Switch accessibilityLabel="Play a sound on scan" testID="settings-scanner-sound" className="flex-row" checked={settings.playSound} onCheckedChange={(checked) => {
-          try { save({ ...settings, playSound: checked }); setError(null); }
-          catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+          try { save({ ...settings, playSound: checked }); setSwitchError(null); }
+          catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }} />
       } />
     </SettingsGroup>
@@ -469,11 +470,12 @@ function ScannerSection({ session }: { session: Session }) {
       <SettingsRow label="Use camera"
         description={`Shows a camera button beside the Sale's search box. The ${Platform.OS === 'web' ? 'browser' : 'device'} asks for the camera the first time.`} action={
         <Switch accessibilityLabel="Use camera to scan barcodes" testID="settings-scanner-camera" className="flex-row" checked={settings.camera} onCheckedChange={(checked) => {
-          try { save({ ...settings, camera: checked }); setError(null); }
-          catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+          try { save({ ...settings, camera: checked }); setSwitchError(null); }
+          catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }} />
       } />
     </SettingsGroup> : null}
+    {switchError ? <Text testID="settings-scanner-switch-error" role="alert" className="text-sm text-destructive">{switchError}</Text> : null}
     <SettingsGroup title="Barcode Scanning Test">
       <View className="gap-1 px-4 py-3">
         <Field accessibilityLabel="Test scan here" label="Test scan here" help="Scan a barcode into this field to check it counts as a scan" value={testValue} onChangeText={setTestValue} onKeyPress={onTestKeyPress} />
