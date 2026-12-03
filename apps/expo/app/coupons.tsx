@@ -93,6 +93,9 @@ function CouponsList({ session }: { session: Session }) {
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text testID="coupons-no-match" className="text-sm text-foreground">{NO_MATCH_TEXT(query.trim())}</Text>
+    <Button variant="ghost" size="sm" testID="coupons-clear-search" onPress={() => setQuery('')}>
+      <ButtonText className="text-muted-foreground">Clear search</ButtonText>
+    </Button>
   </>);
   else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} /></ScrollView>;
 

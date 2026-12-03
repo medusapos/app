@@ -41,6 +41,8 @@ vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
 const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
 beforeEach(() => {
+  // The table, not the phone rows, unless a test narrows the window.
+  setWindowWidth(1024, 768);
   vi.useFakeTimers();
   searchCustomers.mockReset().mockResolvedValue([]);
   updateCustomer.mockReset().mockImplementation(async (_context, _id, patch) => ({ ...ada, ...patch }));

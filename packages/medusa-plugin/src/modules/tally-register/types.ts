@@ -69,7 +69,20 @@ export interface StoredClosure {
   order_ids: string[]; movement_ids: string[]
   store_key: string | null; device_name: string | null; opened_by: string | null
   opening_float_minor: number | string | null
+  expected?: Record<string, number> | null; variance?: Record<string, number> | null
 }
+
+export interface StoredClosureCorrection {
+  sequence: number; correction_id: string; type: string; actor_id: string; actor_name: string
+  approver_id: string | null; approver_name: string | null; reason: string; created_at: string
+  figures: { counted: Record<string, number>; variance: Record<string, number> }
+}
+
+export type AppendRecountInput = {
+  closureId: string; correctionId: string; counted: Record<string, number>; reason: string
+  actorId: string; actorName: string; approverId: string | null; approverName: string | null
+}
+export type AppendRecountResult = 'ok' | 'replay' | 'conflict' | 'not_found'
 
 export type RegisterCounters = {
   lastClosureNumber: number; perpetualSalesTotalMinor: number; perpetualRefundsTotalMinor: number

@@ -43,12 +43,12 @@ it("MEDUSA_VERSION is the store's @medusajs/medusa version", () => {
 })
 
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
-it('V1: advertises plugin contract 15 and order.refund [1, 2] on /info', async () => {
-  expect(PLUGIN_CONTRACT).toBe(15)
+it('V1: advertises plugin contract 16 and order.refund [1, 2] on /info', async () => {
+  expect(PLUGIN_CONTRACT).toBe(16)
   expect(SUPPORTED_ORDER_REFUND_VERSIONS).toEqual([1, 2])
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 15, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 16, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1, 2] } }))
 })
