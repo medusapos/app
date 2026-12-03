@@ -286,6 +286,17 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(sheet.getByTestId('store-order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1−${money(0)}−${money(1200)}`);
   });
 
+  it('row 11: the exact capture 2.48 with an emptying refund of 2.50 (R 2) awaiting the store: Net 0.00, Refund −2.48', async () => {
+    const rounded: StoreOrder = { ...sale, cashRoundingMinor: 2, totalMinor: 248, payments: [{ ...sale.payments[0], amountMinor: 248 }],
+      lines: [{ ...sale.lines[0], subtotalMinor: 248, totalMinor: 248, soldTotalMinor: 248 }] };
+    const emptying = record('applied', [{ orderLineId: 'line_1', quantity: 1, restock: true }], 250);
+    await refunds.insert({ ...emptying, envelope: { ...emptying.envelope, payload: { ...emptying.envelope.payload, cashRoundingMinor: 2 } } } as PosRefund);
+    const sheet = await openStoreSheet(rounded);
+    expect((await sheet.findByTestId('store-order-detail-refunded')).textContent).toBe(`−${money(248)}`);
+    expect(sheet.getByTestId('store-order-detail-net-payment').textContent).toBe(money(0));
+    expect(sheet.getByTestId('store-order-refunds-card-0-amount').textContent).toBe(`−${money(248)}`);
+  });
+
   it('below the refund capability nothing is offered', async () => {
     for (const capabilities of [{ orderRefund: 0, pluginContract: 7 }, { orderRefund: 1, pluginContract: 6 }] as ServerCapabilities[]) {
       sessionState.session = { ...sessionState.session!, capabilities };

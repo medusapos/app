@@ -64,12 +64,15 @@ const twoHalves: StoreOrder = { ...storeOrder, lines: [{ ...storeOrder.lines[0],
 const unitRefund = (id: string, amountMinor = 1200, quantity = 1): StoreOrderRefund => ({ id, amountMinor,
   lines: [{ orderLineId: 'line_1', quantity, netMinor: amountMinor, taxMinor: 0 }] });
 // An applied record of this till, written straight into pos_refunds.
-const record = async (id: string, totalMinor: number, lines: OrderRefundEnvelope['payload']['lines'], createdAt = '2026-11-26T10:00:00.000Z') => {
+const record = async (id: string, totalMinor: number, lines: OrderRefundEnvelope['payload']['lines'], createdAt = '2026-11-26T10:00:00.000Z',
+  { cashRoundingMinor, withResult = true }: { cashRoundingMinor?: number; withResult?: boolean } = {}) => {
   const payload = { clientRefundId: id, orderId: 'order_1', lines, shippingMinor: 0, adjustmentMinor: lines.length ? 0 : totalMinor, totalMinor,
-    destination: 'cash', reason: 'Damaged', registerId: 'register-1', sessionId: 'session-1', createdAt } as OrderRefundEnvelope['payload'];
+    destination: 'cash', reason: 'Damaged', registerId: 'register-1', sessionId: 'session-1', createdAt,
+    ...(cashRoundingMinor === undefined ? {} : { cashRoundingMinor }) } as OrderRefundEnvelope['payload'];
   await refunds.insert({ id, commandId: `cmd-${id}`, orderId: 'order_1', sessionId: 'session-1', registerId: 'register-1',
     envelope: { id: `cmd-${id}`, type: 'order.refund', version: 1, attempt: 1, deviceId: 'device-1', createdAt, payload } as OrderRefundEnvelope,
-    status: 'applied', result: { totalMinor, byMethod: { cash: totalMinor }, refunds: [{ id: `tref_${id}:0`, paymentId: 'pay_1', totalMinor, state: 'succeeded' }] },
+    status: 'applied', ...(withResult ? { result: { totalMinor, byMethod: { cash: totalMinor },
+      refunds: [{ id: `tref_${id}:0`, paymentId: 'pay_1', totalMinor, state: 'succeeded' }] } } : {}),
     createdAt, updatedAt: createdAt });
 };
 const applied = (batch: OrderRefundEnvelope[], refundId = 'tref_1:0'): TransportOutcome => {
@@ -135,8 +138,8 @@ describe('Refund in the Orders sheet (#569)', () => {
     await submit(form);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(sent()).toMatchObject({ version: 2, payload: { totalMinor: total, adjustmentMinor: 0, destination: 'cash' } });
-    // Row 8: Net Payment is the rounded payment less the refund as sent; nothing is recomputed.
-    await waitFor(() => expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(exact + minor - total)));
+    // Row 8: Net Payment is the exact capture less the refund on the exact basis (as sent, less its own rounding).
+    await waitFor(() => expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(exact - (partial ? total : total - minor))));
     if (partial) expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
     else expect(sent().payload.cashRoundingMinor).toBe(minor);
   });
@@ -878,5 +881,57 @@ describe('Resume and records (#642)', () => {
     expect(send).toHaveBeenCalledTimes(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Net Payment and refunds on the exact basis (#855)', () => {
+  // Exact 2.48 (or 2.52 with R −2), taken as 2.50 in cash on the till; the store's copy holds the exact capture.
+  const rounded = (exact: number, minor: number) => ({
+    store: { ...storeOrder, totalMinor: exact, cashRoundingMinor: minor, payments: [{ ...storeOrder.payments[0], amountMinor: exact }],
+      lines: [{ ...storeOrder.lines[0], quantity: 2, subtotalMinor: exact, totalMinor: exact, soldTotalMinor: exact }] } as StoreOrder,
+    local: { ...order, payments: [{ ...order.payments[0], amountMinor: exact + minor }], cashRoundings: [{ paymentId: order.payments[0].id, minor }] },
+  });
+  const every = [{ orderLineId: 'line_1', quantity: 2, restock: true }];
+  const figures = () => [screen.getByTestId('order-detail-net-payment').textContent, screen.getByTestId('order-detail-refunded').textContent];
+
+  it('row 9: an emptying refund awaiting the store: Net 0.00, Refund and its card −2.48', async () => {
+    const { store, local } = rounded(248, 2);
+    await record('r1', 250, every, undefined, { cashRoundingMinor: 2, withResult: false });
+    render(sheet({ store, local }));
+    await waitFor(() => expect(figures()).toEqual([money(0), `−${money(248)}`]));
+    expect(screen.getByTestId('order-refunds-card-0-amount').textContent).toBe(`−${money(248)}`);
+    expect(screen.getByTestId('order-refunds-card-0').textContent).toContain('Awaiting store');
+  });
+
+  it('row 10: the same refund landed (store 2.48, result 2.50): Net 0.00, one card, nothing awaiting', async () => {
+    const { store, local } = rounded(248, 2);
+    await record('r1', 250, every, undefined, { cashRoundingMinor: 2 });
+    render(sheet({ local, store: { ...store, refunds: [unitRefund('refund_01', 248, 2)] } }));
+    await waitFor(() => expect(figures()).toEqual([money(0), `−${money(248)}`]));
+    expect(screen.getByTestId('order-refunds-summary').textContent).toBe(`1 refund · −${money(248)}`);
+    expect(screen.queryByTestId('order-refunds-card-1')).toBeNull();
+    expect(screen.getByTestId('order-refunds').textContent).not.toContain('Awaiting store');
+  });
+
+  it('row 12: a partial refund of 1.00 without rounding on the rounded sale: Net 1.48 pending and landed', async () => {
+    const { store, local } = rounded(248, 2);
+    await record('r1', 100, [{ orderLineId: 'line_1', quantity: 1, restock: true }]);
+    const view = render(sheet({ store, local }));
+    await waitFor(() => expect(figures()).toEqual([money(148), `−${money(100)}`]));
+    expect(screen.getByTestId('order-refunds').textContent).toContain('Awaiting store');
+    view.rerender(sheet({ local, store: { ...store, refunds: [unitRefund('refund_01', 100)] } }));
+    await waitFor(() => expect(screen.getByTestId('order-refunds').textContent).not.toContain('Awaiting store'));
+    expect(figures()).toEqual([money(148), `−${money(100)}`]);
+  });
+
+  it('row 13: rounding −2 (2.52 taken as 2.50), emptied: Net 0.00 and Refund −2.52 pending and landed', async () => {
+    const { store, local } = rounded(252, -2);
+    await record('r1', 250, every, undefined, { cashRoundingMinor: -2 });
+    const view = render(sheet({ store, local }));
+    await waitFor(() => expect(figures()).toEqual([money(0), `−${money(252)}`]));
+    expect(screen.getByTestId('order-refunds').textContent).toContain('Awaiting store');
+    view.rerender(sheet({ local, store: { ...store, refunds: [unitRefund('refund_01', 252, 2)] } }));
+    await waitFor(() => expect(screen.getByTestId('order-refunds').textContent).not.toContain('Awaiting store'));
+    expect(figures()).toEqual([money(0), `−${money(252)}`]);
   });
 });

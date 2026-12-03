@@ -5,7 +5,7 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
+import { buildReceiptDataFromPosOrder, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import {
   canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, receiptTaxLabel, syncOrder,
 } from '../lib/order-detail';
@@ -22,7 +22,7 @@ import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { printReceiptToNetwork } from '../lib/thermal-printing';
 import { useOrderRefundFlow } from './order-refund-flow';
-import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 
@@ -135,7 +135,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View>}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
-            paidMinor={capturedMinor(order.payments)} /> : null}
+            paidMinor={exactPaidMinor(order)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
           {order.payments.map((payment) => <View key={payment.id} className="gap-1">
             <View className="flex-row justify-between">

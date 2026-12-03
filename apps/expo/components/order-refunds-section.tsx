@@ -1,13 +1,25 @@
 import { View } from 'react-native';
 import { Text } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
-import type { PosRefund } from '@tallyui/pos';
-import { refundAmount } from './order-refund-flow';
+import { capturedMinor, countsTowardPaid, type PaymentLegStatus, type PosOrder, type PosRefund } from '@tallyui/pos';
+import { exactRefundMinor } from './order-refund-flow';
 
 type Money = (minor: number) => string;
 // A refund figure, shown negative as v2 does: U+2212 before the formatted absolute amount, never a formatted negative.
 export const minus = (money: Money, minor: number) => `−${money(Math.abs(minor))}`;
 const signed = (money: Money, minor: number) => (minor < 0 ? minus(money, minor) : money(minor));
+
+/**
+ * A till sale's paid on Medusa's exact basis, the basis its refunds are on: the captured legs less the cash rounding
+ * (ADR-094) of each leg that counts. A voided or failed leg's rounding was never taken, so it is not subtracted.
+ * PosOrderPayment does not declare the leg's status that capturedMinor reads; it is typed here so countsTowardPaid can too.
+ */
+export function exactPaidMinor(order: { payments: readonly (PosOrder['payments'][number] & { status?: PaymentLegStatus })[];
+  cashRoundings?: PosOrder['cashRoundings'] }): number {
+  const counted = new Set(order.payments.filter(countsTowardPaid).map((leg) => leg.id));
+  return capturedMinor(order.payments)
+    - (order.cashRoundings ?? []).reduce((total, rounding) => total + (counted.has(rounding.paymentId) ? rounding.minor : 0), 0);
+}
 
 /** v2's Net Payment, the sheet's first payment row: paid less refunded, never clamped. */
 export function NetPaymentRow({ testID, money, paidMinor, refundedMinor }: { testID: string; money: Money; paidMinor: number; refundedMinor: number }) {
@@ -39,7 +51,7 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID }: {
 }) {
   const cards: Card[] = [
     ...(storeOrder?.refunds ?? []).map((refund) => ({ amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false })),
-    ...pending.map((record) => ({ amountMinor: refundAmount(record), reason: record.envelope.payload.reason, pending: true,
+    ...pending.map((record) => ({ amountMinor: exactRefundMinor(record), reason: record.envelope.payload.reason, pending: true,
       lines: record.envelope.payload.lines.filter((line) => line.quantity > 0).map(({ orderLineId, quantity }) => ({ orderLineId, quantity })) })),
   ];
   if (!cards.length) return null;

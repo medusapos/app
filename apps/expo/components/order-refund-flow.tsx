@@ -8,6 +8,9 @@ import { OrderRefundDialog, useRefundRecords } from './order-refund-dialog';
 import { OrderRefundModal } from './order-refund-modal';
 
 export const refundAmount = (record: PosRefund) => record.result?.totalMinor ?? record.envelope.payload.totalMinor;
+// The refund on Medusa's exact basis: the store refunds exact money and the plugin keeps the cash rounding apart
+// (ADR-094), while the till's total counts it.
+export const exactRefundMinor = (record: PosRefund) => refundAmount(record) - (record.envelope.payload.cashRoundingMinor ?? 0);
 // A refund's lines as a multiset of orderLineId × quantity, in a fixed order; restock and net/tax play no part.
 const lineKey = (lines: readonly { orderLineId: string; quantity: number }[]) =>
   JSON.stringify(lines.filter((line) => line.quantity > 0).map((line) => [line.orderLineId, line.quantity]).sort());
@@ -15,7 +18,7 @@ const lineKey = (lines: readonly { orderLineId: string; quantity: number }[]) =>
 /**
  * This till's applied refunds the store's copy does not carry yet. The applied result ids are the plugin's own
  * (`<tally refund id>:<n>`), never the store's refund ids, so a refund is matched by what it refunded: equal line
- * multisets, or, for a refund without lines, a store refund without lines of the same amount. Each store refund
+ * multisets, or, when either side has no lines, the same exact amount. Each store refund
  * matches one record at most, in the records' creation order. A zero refund (stock only) creates no store refund.
  */
 export function unlandedRefunds(records: readonly PosRefund[], storeRefunds: readonly StoreOrderRefund[]): PosRefund[] {
@@ -25,7 +28,10 @@ export function unlandedRefunds(records: readonly PosRefund[], storeRefunds: rea
     .filter((record) => {
       if (refundAmount(record) === 0) return false;
       const key = lineKey(record.envelope.payload.lines);
-      const match = free.findIndex((refund) => refund.key === key && (key !== '[]' || refund.amountMinor === refundAmount(record)));
+      // Lines on both sides must be equal. When either side has none (connector-medusa drops a store refund's lines it
+      // cannot attach), the store's exact amount must equal the record's exact amount, never its rounded one.
+      const match = free.findIndex((refund) => refund.key !== '[]' && key !== '[]' ? refund.key === key
+        : refund.amountMinor === exactRefundMinor(record));
       if (match < 0) return true;
       free.splice(match, 1);
       return false;
@@ -64,7 +70,7 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   // A refund sent without a final answer opens again on its own envelope when its sale does; never over the open form,
   // whose own send is pending until it answers.
   useEffect(() => { if (canResume && resume) setRefunding((open) => open ?? resume); }, [resetKey, resume?.id, canResume]);
-  const refundedParts = [...(storeOrder?.refunds.map((refund) => refund.amountMinor) ?? []), ...unlanded.map(refundAmount)];
+  const refundedParts = [...(storeOrder?.refunds.map((refund) => refund.amountMinor) ?? []), ...unlanded.map(exactRefundMinor)];
   const refundedMinor = refundedParts.length ? refundedParts.reduce((total, amount) => total + amount, 0) : null;
   const overlays = <>
     {typeof refunding === 'string' && tenders && storeOrder && refunds && input?.offered ? <OrderRefundModal order={storeOrder} clientRefundId={refunding}
