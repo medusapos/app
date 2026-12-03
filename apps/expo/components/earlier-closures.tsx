@@ -10,11 +10,12 @@ import { ClosureTable } from './closure-table';
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen,
-  hideIds, quietWhenEmpty,
+  hideIds, quietWhenEmpty, onRecount,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
   hideIds?: string[]; quietWhenEmpty?: boolean;
+  onRecount?: (storeClosureId: string) => void;
   from?: string; to?: string; cashierId?: string | null; heading?: string | null; onCashiers?: (ids: string[]) => void;
   /** Told how many rows are loaded, whenever they change (Closures' session count). */
   onCount?: (count: number) => void;
@@ -88,6 +89,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     {loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
     <ClosureTable testID="earlier-closures-table" rowTestID={(id) => `earlier-closure-${id}`} ctx={ctx} today={today}
       rows={rows.map((r) => historyTableRow(r, registerName, cashierNames))}
+      onRecount={onRecount} recountable={() => true}
       openable={onOpen ? (id) => opened(id) !== null : undefined}
       onOpen={onOpen ? (id) => { const closure = opened(id); if (closure) onOpen(closure); } : undefined} />
     {!loading && rows.length === 0 && !error ? <Text testID="earlier-closures-empty" className="text-foreground">

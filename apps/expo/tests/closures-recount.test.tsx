@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { PortalHost } from '@tallyui/primitives';
+import type { Closure } from '@tallyui/pos';
+import { ClosuresView } from '../components/closures-view';
+import { closureContext } from '../components/register-close';
+import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
+import { useOutboxContext } from '../lib/outbox-context';
+import type { RegisterContextValue } from '../lib/register-context';
+import { localDay } from '../lib/reports';
+import { SessionProvider } from '../lib/session-context';
+import { useNetworkOnline } from '../lib/use-network-online';
+
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('expo-router', () => ({ router: { push: vi.fn() }, usePathname: () => '/reports' }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn() }));
+
+afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
+
+async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending') {
+  const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
+  const store = await openOrderStore(session.baseUrl);
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
+  vi.mocked(useNetworkOnline).mockReturnValue(online);
+  const today = localDay(new Date()), timestamp = new Date().toISOString();
+  const local: Closure = { id: 'local', session_id: 'session', register_id: 'reg', store_key: session.baseUrl, business_day: today,
+    number: 2, opened_at: timestamp, closed_at: timestamp, counted: { cash: 1000 }, till_expected: { cash: 1000 },
+    expected: { cash: 1000 }, variance: { cash: 0 }, period_sales_total_minor: 0, period_refunds_total_minor: 0,
+    perpetual_sales_total_minor: 0, perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0,
+    software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], print_count: 0 };
+  await registerCollections(store.orders).closures.bulkUpsert([{ ...local, server_closure_id: 'stored' }, { ...local, id: 'pending', number: 3 }]);
+  if (syncStatus) {
+    await registerCollections(store.orders).closures.bulkUpsert([{ ...local, id: 'applied', number: 4 }]);
+    await registerCollections(store.orders).commands.bulkUpsert([{ key: 'closure.submit:applied', registerId: 'reg', seq: 1,
+      commandId: 'close-applied', type: 'register.closure.submit', version: 1, payload: { closureId: 'applied' },
+      createdAt: timestamp, updatedAt: timestamp, syncStatus }]);
+  }
+  const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt: timestamp, closedAt: timestamp,
+    businessDay: today, periodSalesTotalMinor: 0, tillExpected: { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
+  const corrections = [{ id: 1, correctionId: 'first', type: 'recount', createdAt: timestamp, actor: { id: 'admin', name: 'Admin' },
+    approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } }];
+  const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).startsWith(`${session.baseUrl}/tally/v1/registers/reg/closures?`)) return Response.json({ closures: [earlier], more: false });
+    const root = `${session.baseUrl}/tally/v1/closures/`;
+    const closureId = String(url).slice(root.length).split('/')[0];
+    if (!['stored', 'applied', 'earlier'].includes(closureId)) return Response.json({}, { status: 404 });
+    if (String(url) === `${root}${closureId}/recount` && init?.method === 'POST') {
+      const { counted, reason, correctionId } = JSON.parse(String(init.body));
+      corrections.push({ ...corrections[0], id: 2, correctionId, reason, figures: { counted, variance: { cash: 125 } } });
+    } else if (String(url) !== `${root}${closureId}`) return Response.json({}, { status: 404 });
+    return Response.json({ closure: { ...earlier, closureId, number: closureId === 'applied' ? 4 : closureId === 'stored' ? 2 : 1,
+      correctionsCount: corrections.length, corrections } });
+  });
+  vi.stubGlobal('fetch', fetchImpl);
+  const register = { session: null, expected: {}, salesCount: 0 } as RegisterContextValue['register'];
+  render(<SessionProvider><ClosuresView session={session} registers={[{ id: 'reg', name: 'Till' }]} register={register}
+    boundRegisterId="reg" ctx={closureContext('EUR', { name: 'Shop' })} currency="EUR" storeName="Shop" today={today} onBack={vi.fn()} />
+    <PortalHost /></SessionProvider>);
+  await screen.findByTestId('closure-row-local');
+  await screen.findByTestId('closure-row-pending');
+  await screen.findByTestId('earlier-closure-earlier');
+  return fetchImpl;
+}
+
+it('V1: contract 15 offers no row recounts', async () => {
+  await mount(15);
+  expect(screen.queryAllByTestId(/-recount$/)).toHaveLength(0);
+});
+
+it('V2: contract 16 offers recount only for closures held by the store', async () => {
+  await mount(16);
+  expect(screen.getByTestId('closure-row-local-recount')).toBeTruthy();
+  expect(screen.getByTestId('earlier-closure-earlier-recount')).toBeTruthy();
+  expect(screen.queryByTestId('closure-row-pending-recount')).toBeNull();
+});
+
+it('V3: an earlier row opens the store panel with its correction', async () => {
+  await mount(16);
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
+  expect(await screen.findByTestId('closure-panel')).toBeTruthy();
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
+  expect((await screen.findByTestId('closure-panel-correction-1')).textContent).toContain('First count');
+});
+
+it('V4: the panel explains that recount needs a connection', async () => {
+  await mount(16, false);
+  fireEvent.click(screen.getByTestId('closure-row-local-recount'));
+  expect(await screen.findByTestId('closure-panel-recount-offline')).toBeTruthy();
+});
+
+it('V5: saves counted minor units and refetches the new correction', async () => {
+  const fetchImpl = await mount(16);
+  fireEvent.click(screen.getByTestId('closure-row-local-recount'));
+  await screen.findByTestId('closure-panel-correction-1');
+  fireEvent.click(screen.getByTestId('closure-panel-recount'));
+  await screen.findByTestId('recount-sheet');
+  fireEvent.change(screen.getByTestId('recount-tender-cash'), { target: { value: '11.25' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'Second count' } });
+  fireEvent.click(screen.getByTestId('recount-save'));
+  expect((await screen.findByTestId('closure-panel-correction-2')).textContent).toContain('Second count');
+  const calls = fetchImpl.mock.calls.filter(([url]) => String(url).includes('/closures/stored'));
+  expect(calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST', 'GET']);
+  expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ counted: { cash: 1125 }, reason: 'Second count', correctionId: expect.any(String) });
+});
+
+it('V6: an applied close command opens the store panel with the local closure id', async () => {
+  const fetchImpl = await mount(16, true, 'applied');
+  fireEvent.click(await screen.findByTestId('closure-row-applied-recount'));
+  await screen.findByTestId('closure-panel-correction-1');
+  const calls = fetchImpl.mock.calls.filter(([url]) => String(url) === 'https://recount.test/tally/v1/closures/applied');
+  expect(calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET']);
+});
+
+it('V7: a pending close command offers no recount', async () => {
+  await mount(16, true, 'pending');
+  await screen.findByTestId('closure-row-applied');
+  expect(screen.queryByTestId('closure-row-applied-recount')).toBeNull();
+});
+
+it('V8: closing the store panel removes it', async () => {
+  await mount(16);
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
+  await screen.findByTestId('closure-panel');
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  expect(screen.queryByTestId('closure-panel')).toBeNull();
+});

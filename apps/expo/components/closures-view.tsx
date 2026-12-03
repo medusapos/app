@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
-import { ClosureSheet, createSvgIcon, IconButton } from '@tallyui/components';
-import { exportCsv, presetRange, selectClosureRows, watchFresh, type Closure, type ClosureContext } from '@tallyui/pos';
+import { ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
+import type { SyncContext } from '@tallyui/core';
+import { exportCsv, presetRange, selectClosureRows, useClosureRecount, useStoreClosure, watchFresh, type Closure, type ClosureContext } from '@tallyui/pos';
 import { AreaAccountButton, useFrameMenu } from './app-frame';
 import { ClosureFiltersBar, ClosureRegisterSelect } from './closure-filters';
 import { ClosureTable } from './closure-table';
@@ -12,6 +13,9 @@ import { OpenSessionRow } from './closures-open-session';
 import { ClosuresTabs, type ClosuresTab } from './closures-tabs';
 import { EarlierClosures } from './earlier-closures';
 import { printClosure } from './register-close';
+import { withClosureReads } from '../lib/closure-reads';
+import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { loadApprovers } from '../lib/approval';
 import type { ClosureHistoryEntry } from '../lib/closure-history';
 import { printXReport } from '../lib/closure-print';
@@ -32,7 +36,16 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   storeAddress?: string; today: string; onBack: () => void;
 }) {
   const { orders } = useOutboxContext();
+  const connector = useMemo(() => withClosureReads(createPosConnector(), session.capabilities?.pluginContract), [session.capabilities?.pluginContract]);
+  const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
+    headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
+  const { recount } = useClosureRecount(connector, context);
+  const online = useNetworkOnline();
+  const [recountTarget, setRecountTarget] = useState<{ id: string; scope: string } | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const state = useStoreClosure(connector, context, recountTarget ? { id: recountTarget.id } : null);
   const [closures, setClosures] = useState<Closure[]>([]);
+  const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set());
   const [exportError, setExportError] = useState(false);
   const [opened, setOpened] = useState<{ closure: Closure; frozen: boolean } | null>(null);
   const [closureFilters, setClosureFilters] = useState<ClosureFilters>(() => ({
@@ -50,6 +63,23 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     return () => subscription.unsubscribe();
   }, [orders]);
 
+  useEffect(() => {
+    if (!orders) return;
+    const subscription = watchFresh(registerCollections(orders).commands, { selector: { type: 'register.closure.submit' } }).subscribe((commands) => {
+      const ids = new Set<string>();
+      for (const { key, payload, syncStatus } of commands) {
+        if (syncStatus !== 'applied') continue;
+        const id = (key.startsWith('closure.submit:') && key.slice('closure.submit:'.length)) || payload.closureId;
+        if (typeof id === 'string') ids.add(id);
+      }
+      setAppliedIds(ids);
+    });
+    return () => subscription.unsubscribe();
+  }, [orders]);
+
+  function storeIdOf(row: Closure): string | null {
+    return row.server_closure_id || (appliedIds.has(row.id) ? row.id : null);
+  }
   const scope = closureScopeFor({ today, boundRegisterId, storeKey: session.baseUrl });
   const rows = selectClosureRows(closures, scope, 'device');
   const registerNames = Object.fromEntries(registers.map((r) => [r.id, r.name]));
@@ -107,6 +137,14 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       today={today} rows={[]} todayLead={openRow} /> : <Text testID="closures-open-empty">No open session</Text>
       : !showsToday ? null : shownRows.length === 0 && !(tab === 'all' && openRow) ? <Text testID="closures-empty">No closures yet today</Text>
       : <ClosureTable testID="closures-table" rowTestID={(id) => `closure-row-${id}`} ctx={ctx} today={today}
+        recountable={(id) => shownRows.some((row) => row.id === id && storeIdOf(row) !== null)}
+        onRecount={recount ? (id) => {
+          const row = shownRows.find((entry) => entry.id === id);
+          if (!row) return;
+          const storeId = storeIdOf(row);
+          if (storeId !== null) setRecountTarget({ id: storeId,
+            scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}` });
+        } : undefined}
         rows={shownRows.map((row) => closureTableRow(row, registerNames))} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);
           if (closure) setOpened({ closure, frozen: true });
@@ -115,7 +153,16 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
+      onRecount={recount ? (id) => {
+        const row = earlierRows.find((entry) => entry.closureId === id);
+        if (row) setRecountTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
+      } : undefined}
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
+    {recountTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={recountTarget.scope}
+      onRecount={recount ? () => setSheetOpen(true) : undefined} onClose={() => { setRecountTarget(null); setSheetOpen(false); }} /> : null}
+    {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
+      cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={() => state.refetch()}
+      onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
     {opened ? <ClosureSheet currency={currency} onDone={() => setOpened(null)}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
       onPrint={Platform.OS === 'web' && opened.frozen
