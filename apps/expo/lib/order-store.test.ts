@@ -14,7 +14,9 @@ import {
 } from '@tallyui/pos';
 import {
   carryOverOrders, closeOrderStores, draftsCollection, openOrderStore, ORDER_STORE_CLOSE_WAIT_MS, orderDatabaseName, refundsCollection, registerCollections,
+  requestMetricsOf,
 } from './order-store';
+import { REQUEST_METRICS_COLLECTION } from '@tallyui/database';
 import { BUILT_IN_PRINTER, printerProfilesOf } from './printers';
 
 // ensureRegister, observed: the real one runs.
@@ -58,6 +60,15 @@ describe('order store', () => {
     try {
       expect((await reopened.orders.findOne(order.id).exec())?.toJSON()).toEqual(order);
     } finally { await reopened.close(); }
+  });
+
+  it('opens the request metrics collection beside the orders', async () => {
+    const store = await openOrderStore('https://metrics.test');
+    try {
+      const collection = requestMetricsOf(store.orders);
+      expect(collection).toBeDefined();
+      expect(collection?.name).toBe(REQUEST_METRICS_COLLECTION);
+    } finally { await store.close(); }
   });
 
   it('closes an open store and a still-opening store, and removes them', async () => {
