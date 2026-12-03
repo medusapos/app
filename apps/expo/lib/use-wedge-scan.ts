@@ -7,7 +7,7 @@ const isEditable = (t: EventTarget | null) => t instanceof HTMLElement
   && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 
 // Only the Settings test-scan field uses the mean gap from the first buffered key to the last. On uneven traces,
-// TallyUI's live folded average can give a different verdict; #880 moves the field to analyzeScanTrace.
+// the scan hooks require every gap to be under the threshold; #880 moves the Settings field to analyzeScanTrace.
 export function averageKeyMs(firstAt: number, lastAt: number, length: number): number {
   return length > 1 ? (lastAt - firstAt) / (length - 1) : 0;
 }
@@ -27,12 +27,13 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
     const detector = createWedgeDetector({
       getSettings: () => {
         const { avgKeyMs: threshold, prefix, suffix } = settingsRef.current;
-        return { threshold, prefix, suffix, gapRule: 'folded' };
+        return { threshold, prefix, suffix, gapRule: 'every' };
       },
       onScan: code => { if (code.length >= settingsRef.current.minChars) onScanRef.current(code); },
     });
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditable(event.target) || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      if (isEditable(event.target) || event.metaKey || event.repeat) return;
+      if ((event.ctrlKey || event.altKey) && !event.getModifierState?.('AltGraph')) return;
       if (detector.handleKey(event.key)) {
         // A tapped Pressable keeps focus and activates on Enter. Stop swallowed keys during capture, before the
         // target's handler runs, so the scan's Enter cannot also press the button.
@@ -62,7 +63,7 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
     if (key === 'Enter') {
       // Enter ends a field scan: TallyUI's analyzeScanTrace judges the whole buffered trace.
       const { avgKeyMs: threshold, prefix, suffix, minChars } = settingsRef.current;
-      const { detectedAsScan, tooShort, code } = analyzeScanTrace(trace.current, { threshold, prefix, suffix, minChars });
+      const { detectedAsScan, tooShort, code } = analyzeScanTrace(trace.current, { threshold, prefix, suffix, minChars, gapRule: 'every' });
       trace.current = [];
       if (detectedAsScan && !tooShort) onScanRef.current(code);
       return;

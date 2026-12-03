@@ -135,18 +135,75 @@ describe('useWedgeScan', () => {
     expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
   });
 
-  it('keeps the latch across a slower gap and stops printable keys and Tab before the target', () => {
+  it('ends the burst on a slow gap and lets C and Tab reach the target', () => {
     const onScan = vi.fn(), targetKey = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
     type(['A', 'B'], 10, 1_000);
     vi.advanceTimersByTime(100);
     document.body.addEventListener('keydown', targetKey);
     try {
-      for (const key of ['C', 'Tab']) expect(keydown(key).defaultPrevented).toBe(true);
-      expect(targetKey).not.toHaveBeenCalled();
+      for (const key of ['C', 'Tab']) expect(keydown(key).defaultPrevented).toBe(false);
+      expect(targetKey.mock.calls.map(([event]) => event.key)).toEqual(['C', 'Tab']);
       vi.advanceTimersByTime(150);
-      expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
+      expect(onScan).not.toHaveBeenCalled();
     } finally { document.body.removeEventListener('keydown', targetKey); }
+  });
+
+  it('R1: does not scan hello typed with one rollover gap', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    [0, 110, 15, 100, 100].forEach((gap, index) => {
+      vi.advanceTimersByTime(gap);
+      keydown('hello'[index]);
+    });
+    vi.advanceTimersByTime(150);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('R3: delivers the whole uneven scanner burst after settle', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    [0, 5, 12, 8, 15, 6, 10, 9].forEach((gap, index) => {
+      vi.advanceTimersByTime(gap);
+      keydown('12345678'[index]);
+    });
+    vi.advanceTimersByTime(149);
+    expect(onScan).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('12345678');
+  });
+
+  it('R4: drops a rollover pair below minChars on Enter', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    type(['a', 'b', 'Enter'], 15, 1_000);
+    vi.advanceTimersByTime(150);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it.each([24, 60])('R5: judges the same jittery scan at a store threshold of %i ms', threshold => {
+    const onScan = vi.fn(), store = `https://jitter-${threshold}.test`;
+    if (threshold === 60) saveScannerSettings(sessionStorage, store, { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60 });
+    renderHook(() => useWedgeScan(true, loadScannerSettings(sessionStorage, store), onScan));
+    [0, 20, 55, 30, 45].forEach((gap, index) => {
+      vi.advanceTimersByTime(gap);
+      keydown('12345'[index]);
+    });
+    vi.advanceTimersByTime(150);
+    if (threshold === 60) expect(onScan).toHaveBeenCalledExactlyOnceWith('12345');
+    else expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('R6: includes an AltGraph character reported with Ctrl and Alt', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    keydown('A');
+    vi.advanceTimersByTime(10);
+    keydown('@', document.body, { ctrlKey: true, altKey: true, modifierAltGraph: true });
+    vi.advanceTimersByTime(10);
+    keydown('B');
+    vi.advanceTimersByTime(150);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('A@B');
   });
 
   it.each(['ctrlKey', 'metaKey', 'altKey', 'repeat'])('W6: skips %s before detection', flag => {
@@ -253,11 +310,39 @@ describe('useWedgeScanField', () => {
     expect(onScan).not.toHaveBeenCalled();
   });
 
-  it('keeps a latched field scan even when a later gap raises the straight average above threshold', () => {
+  it('breaks a field scan when a later gap exceeds the threshold', () => {
     const onScan = vi.fn(), keyPress = field(onScan);
     press(keyPress, ['A', 'B'], 10, 1_000);
     press(keyPress, ['C', 'Enter'], 10, 1_110);
-    expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('R2: does not scan shirt typed with one rollover gap before Enter', () => {
+    const onScan = vi.fn(), keyPress = field(onScan);
+    [0, 100, 100, 15, 100].forEach((gap, index) => {
+      vi.advanceTimersByTime(gap);
+      keyPress('shirt'[index]);
+    });
+    vi.advanceTimersByTime(100);
+    keyPress('Enter');
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('R3: delivers the whole uneven scanner burst on Enter', () => {
+    const onScan = vi.fn(), keyPress = field(onScan);
+    [0, 5, 12, 8, 15, 6, 10, 9].forEach((gap, index) => {
+      vi.advanceTimersByTime(gap);
+      keyPress('12345678'[index]);
+    });
+    expect(onScan).not.toHaveBeenCalled();
+    keyPress('Enter');
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('12345678');
+  });
+
+  it('R4: drops a field rollover pair below minChars on Enter', () => {
+    const onScan = vi.fn();
+    press(field(onScan), ['a', 'b', 'Enter'], 15, 1_000);
+    expect(onScan).not.toHaveBeenCalled();
   });
 
   it('ignores Shift between the characters', () => {
