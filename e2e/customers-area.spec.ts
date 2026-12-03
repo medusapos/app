@@ -222,3 +222,23 @@ test('the Customers settings sheet\'s switch thumbs sit inside their tracks, at 
   await page.getByTestId('customers-settings-close').click();
   await expect(page.getByTestId('customers-settings-sheet')).not.toBeVisible();
 });
+
+test('on a phone the Customers area lists rows, not a wide table, and a row opens the editor', async ({ page }) => {
+  const token = await adminToken();
+  const email = `phone-${crypto.randomUUID()}@example.com`;
+  const id = await createAdminCustomer(token, email, 'Ada', 'Lovelace');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-search').fill(email);
+  const row = page.getByTestId('customers-phone-list').getByTestId(`customer-row-${id}`);
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Ada Lovelace');
+  await expect(row).toContainText(email);
+  await expect(page.getByTestId('customers-table')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const box = await row.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  await row.click();
+  await expect(page.getByTestId('customer-editor')).toBeVisible();
+});

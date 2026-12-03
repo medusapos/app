@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Customer } from '@tallyui/core';
 import { CustomersTable } from '../components/customers-table';
 import { DEFAULT_CUSTOMER_COLUMNS } from '../lib/customer-columns';
 import { formatShortDay } from '../lib/format-date';
+import { setWindowWidth } from './window-width';
 
 const ada: Customer = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
 const grace: Customer = { id: 'grace', name: 'Grace Hopper' };
+// The table, not the phone rows, unless a test narrows the window.
+beforeEach(() => { setWindowWidth(1024, 768); });
 afterEach(() => { cleanup(); });
 // Input order mia, ben, zoe, cal differs from the first-name, last-name and email orders; cal has no last name.
 const mia: Customer = { id: 'mia', name: 'Mia Young', firstName: 'Mia', lastName: 'Young', email: 'bee@example.com' };
@@ -194,5 +197,55 @@ describe('Date created column', () => {
     fireEvent.click(sortHeader('createdAt'));
     expect(rowOrder()).toEqual(['zoe', 'mia', 'ben', 'cal']);
     expect(ariaSort('createdAt')).toBe('descending');
+  });
+});
+
+describe('on a phone', () => {
+  const noName: Customer = { id: 'nn', name: '', email: 'solo@example.com' };
+  const noPhone: Customer = { id: 'np', name: 'Nia Park', email: 'nia@example.com' };
+  beforeEach(() => { setWindowWidth(390, 844); });
+
+  it('lists rows, not the table: name, email and phone, and a press opens the customer', () => {
+    const onOpen = vi.fn();
+    render(<CustomersTable customers={[ada]} onOpen={onOpen} />);
+    const list = screen.getByTestId('customers-phone-list');
+    expect(screen.queryByTestId('customers-table')).toBeNull();
+    const row = within(list).getByTestId('customer-row-ada');
+    for (const text of ['Ada Lovelace', 'ada@example.com', '+44 1', '›', 'AL']) expect(within(row).getByText(text)).toBeTruthy();
+    expect(within(row).getByTestId('customer-line-ada-phone').textContent).toBe('+44 1');
+    expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 1')).toBe(row);
+    expect(row.getAttribute('role')).toBe('button');
+    fireEvent.click(row);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
+  });
+
+  it('shows the email once for a customer with no name, and no phone text without a phone', () => {
+    render(<CustomersTable customers={[noName, noPhone]} />);
+    expect(screen.getAllByText('solo@example.com')).toHaveLength(1);
+    expect(screen.getByTestId('customer-line-nn-name').textContent).toBe('solo@example.com');
+    expect(screen.queryByTestId('customer-line-nn-email')).toBeNull();
+    expect(screen.getByTestId('customer-line-np-name').textContent).toBe('Nia Park');
+    expect(screen.getByTestId('customer-line-np-email').textContent).toBe('nia@example.com');
+    expect(screen.queryByTestId('customer-line-np-phone')).toBeNull();
+    expect(screen.getByTestId('customer-row-nn').textContent).toBe('solo@example.com');
+    expect(screen.getByTestId('customer-row-np').textContent).toBe('NPNia Parknia@example.com');
+    expect(screen.queryByText('›')).toBeNull();
+  });
+
+  it('leaves the avatar out when the Avatar column is off', () => {
+    render(<CustomersTable customers={[ada]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, avatar: false }} />);
+    expect(within(screen.getByTestId('customer-row-ada')).queryByText('AL')).toBeNull();
+  });
+
+  it('keeps the opening Last name order', () => {
+    render(<CustomersTable customers={unsorted} />);
+    expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
+  });
+
+  it('draws the table again on a wide window', () => {
+    setWindowWidth(1024, 768);
+    render(<CustomersTable customers={[ada]} />);
+    expect(screen.getByTestId('customers-table')).toBeTruthy();
+    expect(screen.queryByTestId('customers-phone-list')).toBeNull();
   });
 });
