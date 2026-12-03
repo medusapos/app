@@ -238,6 +238,15 @@ describe('on a phone', () => {
     expect(screen.queryByTestId('customer-line-p-phone')).toBeNull();
   });
 
+  it('titles a nameless customer by phone when the Email column is off', () => {
+    const customer: Customer = { id: 'ne', name: '', email: 'ne@example.com', phone: '+1 777' };
+    render(<CustomersTable customers={[customer]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, email: false }} />);
+    expect(screen.getByTestId('customer-line-ne-name').textContent).toBe('+1 777');
+    expect(screen.queryByTestId('customer-line-ne-phone')).toBeNull();
+    expect(screen.queryByTestId('customer-line-ne-email')).toBeNull();
+    expect(screen.getByTestId('customer-row-ne').textContent).not.toContain('ne@example.com');
+  });
+
   it('leaves the email line out when the Email column is off', () => {
     render(<CustomersTable customers={[ada]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, email: false }} />);
     expect(screen.queryByTestId('customer-line-ada-email')).toBeNull();
