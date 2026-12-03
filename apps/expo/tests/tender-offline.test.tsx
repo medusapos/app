@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+// v2's offline tender (docs getting-started/offline off-2/off-3): the tiles say "Offline" and a take asks first.
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import ProductsScreen from '../app/index';
+import { openOrderStore } from '../lib/order-store';
+import { useOutboxContext } from '../lib/outbox-context';
+import { useRegister } from '../lib/register-context';
+import { useSession } from '../lib/session-context';
+import { sessionFixture } from './session-fixture';
+import { fetchStoreSettings } from '../lib/store-settings';
+import { useReplicatedProducts } from '../lib/use-replicated-products';
+import { capabilities, storeSettings } from './pos-connector-mock';
+import { openRegisterFixture } from './register-fixture';
+import { pickMethod, take, tenderBalance, tenderLegs } from './tender-pane';
+import { setWindowWidth } from './window-width';
+
+vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
+vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
+vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
+vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
+vi.mock('../lib/register-context', async (original) => ({
+  ...await original<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
+}));
+vi.mock('../lib/store-settings', async (original) => ({
+  ...await original<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
+}));
+
+const DESCRIPTION = 'The sale is held on this device and sent when the store is back. If the store refuses it, the sale appears under Needs attention in Orders.';
+let store: Awaited<ReturnType<typeof openOrderStore>>;
+
+function products(state: 'offline' | 'synced') {
+  vi.mocked(useReplicatedProducts).mockReturnValue({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+    variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }],
+    state, error: null, lastSyncedAt: null, stockOverlay: undefined, lastStockCheckAt: null,
+    reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
+}
+
+beforeEach(async () => {
+  setWindowWidth(1280);
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } });
+  const session = { baseUrl: `https://offline-${crypto.randomUUID()}.test`, email: 'admin@store.test', token: 'jwt',
+    capabilities: { orderCreate: 4, taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const } } };
+  vi.mocked(useSession).mockReturnValue(sessionFixture(session));
+  capabilities.mockResolvedValue(session.capabilities);
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1' } });
+  vi.mocked(fetchStoreSettings).mockResolvedValue({ storeName: 'Test shop', currency: 'EUR',
+    location: { id: 'loc', name: 'Main', countryCode: 'dk' } });
+  vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
+  store = await openOrderStore(session.baseUrl);
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders, record: vi.fn(), state: { pending: 0, sending: false },
+    recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn() });
+});
+afterEach(async () => {
+  cleanup(); await store.close(); vi.unstubAllGlobals(); vi.resetAllMocks();
+});
+
+/** Shirt €12.00 + 25% tax: €15.00 to pay, at the tender with Cash picked. */
+async function checkout(state: 'offline' | 'synced') {
+  products(state);
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  expect(tenderBalance()).toBe('€15.00');
+  pickMethod('cash');
+}
+
+async function takeAndAsk() {
+  await act(async () => { take(); });
+  return screen.findByTestId('tender-offline-confirm');
+}
+
+it('offline: the tiles say Offline and a cash take asks first, taking nothing yet', async () => {
+  await checkout('offline');
+  expect(screen.getByTestId('tender-method-cash-offline')).toBeTruthy();
+  expect(screen.getByTestId('tender-method-external-offline')).toBeTruthy();
+  const dialog = await takeAndAsk();
+  expect(dialog.textContent).toContain('Take €15.00 in Cash while offline?');
+  expect(dialog.textContent).toContain(DESCRIPTION);
+  expect(screen.getByTestId('tender-offline-confirm-confirm').textContent).toBe('Take €15.00 in Cash');
+  expect(screen.getByTestId('tender-offline-confirm-cancel').textContent).toBe('Cancel');
+  expect(tenderLegs()).toEqual([]);
+  expect(tenderBalance()).toBe('€15.00');
+}, 15000);
+
+it('offline: Cancel closes the question and takes nothing', async () => {
+  await checkout('offline');
+  await takeAndAsk();
+  await act(async () => { fireEvent.click(screen.getByTestId('tender-offline-confirm-cancel')); });
+  await waitFor(() => expect(screen.queryByTestId('tender-offline-confirm')).toBeNull());
+  expect(tenderLegs()).toEqual([]);
+  expect(tenderBalance()).toBe('€15.00');
+  expect(screen.getByTestId('tender-complete')).toHaveProperty('disabled', true);
+}, 15000);
+
+it('offline: confirm takes the leg as an online take would', async () => {
+  await checkout('offline');
+  await takeAndAsk();
+  await act(async () => { fireEvent.click(screen.getByTestId('tender-offline-confirm-confirm')); });
+  await waitFor(() => expect(tenderLegs()).toEqual(['Cash €15.00']));
+  expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
+  expect(screen.getByTestId('tender-complete')).toHaveProperty('disabled', false);
+}, 15000);
+
+it('online: no Offline marks, and a take records the leg with no question', async () => {
+  await checkout('synced');
+  expect(screen.queryByTestId('tender-method-cash-offline')).toBeNull();
+  expect(screen.queryByTestId('tender-method-external-offline')).toBeNull();
+  await act(async () => { take(); });
+  await waitFor(() => expect(tenderLegs()).toEqual(['Cash €15.00']));
+  expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
+}, 15000);

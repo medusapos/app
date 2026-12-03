@@ -15,7 +15,7 @@ import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-pro
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { takeLeg } from './tender-pane';
+import { confirmOfflineTake, takeLeg } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
@@ -102,6 +102,7 @@ it('leads an offline exact cash sale with "Awaiting store", then the normal paid
   syncState('offline');
   await startTender();
   takeLeg('cash', '24.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   expect(screen.getByTestId('paid-awaiting-figure').textContent).toBe('Paid €24.00');
@@ -120,6 +121,7 @@ it('keeps the change as the headline while awaiting, and hands back to the sent 
   syncState('offline');
   await startTender();
   takeLeg('cash', '30.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   expect(screen.getByTestId('paid-awaiting-figure').textContent).toBe('Change €6.00');
@@ -152,6 +154,7 @@ it('shows it on a phone too', async () => {
   syncState('offline');
   await startTender();
   takeLeg('cash', '24.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   expect(status()).toBe('Awaiting store · Cash');
@@ -162,7 +165,9 @@ it('names a card terminal part and a cash part in payment order', async () => {
   syncState('offline');
   await startTender();
   takeLeg('external', '10.00');
+  await confirmOfflineTake();
   takeLeg('cash', '14.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   expect(status()).toBe('Awaiting store · Card terminal + Cash · 2 payments');
@@ -173,7 +178,9 @@ it('names a method once when two payments use it, then counts the payments', asy
   syncState('offline');
   await startTender();
   takeLeg('external', '10.00');
+  await confirmOfflineTake();
   takeLeg('external', '14.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   expect(status()).toBe('Awaiting store · Card terminal · 2 payments');
@@ -184,7 +191,9 @@ it('keeps the change as the headline and counts the payments when two cash payme
   syncState('offline');
   await startTender();
   takeLeg('cash', '10.00');
+  await confirmOfflineTake();
   takeLeg('cash', '20.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   expect(screen.getByTestId('paid-awaiting-figure').textContent).toBe('Change €6.00');
@@ -196,6 +205,7 @@ it('the paid summary marks an awaiting cash payment Captured and Recorded offlin
   syncState('offline');
   await startTender();
   takeLeg('cash', '24.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   const id = order.payments[0].id;
@@ -216,7 +226,9 @@ it('marks each payment of an awaiting split sale Recorded offline', async () => 
   syncState('offline');
   await startTender();
   takeLeg('external', '10.00');
+  await confirmOfflineTake();
   takeLeg('cash', '14.00');
+  await confirmOfflineTake();
   const order = await complete();
   await outboxNow(order, 'pending');
   const summary = within(screen.getByTestId('paid-summary'));
