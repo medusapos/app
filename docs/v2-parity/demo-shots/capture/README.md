@@ -38,6 +38,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 09f | Closure (Z) | Closure sheet after closing | [desktop](09f-desktop.jpg) | [tablet](09f-tablet.jpg) | [phone](09f-phone.jpg) |
 | 10 | Orders | Orders after two sales | [desktop](10-desktop.jpg) | [tablet](10-tablet.jpg) | [phone](10-phone.jpg) |
 | 11 | Customers | Customers searched to Ada Lovelace | [desktop](11-desktop.jpg) | [tablet](11-tablet.jpg) | [phone](11-phone.jpg) |
+| 11.1 | Customers, load failed | Customers when the customer list request fails; Retry shown | [desktop](11.1-desktop.jpg) | [tablet](11.1-tablet.jpg) | [phone](11.1-phone.jpg) |
 | 12 | Products | Products area | [desktop](12-desktop.jpg) | [tablet](12-tablet.jpg) | [phone](12-phone.jpg) |
 | 13 | Reports | Reports after a sale | [desktop](13-desktop.jpg) | [tablet](13-tablet.jpg) | [phone](13-phone.jpg) |
 | 13b | Closure history | Closures view after a close | [desktop](13b-desktop.jpg) | [tablet](13b-tablet.jpg) | [phone](13b-phone.jpg) |

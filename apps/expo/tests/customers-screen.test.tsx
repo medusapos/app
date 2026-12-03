@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage } from '@tallyui/core';
 import type { Session } from '../lib/session';
-import CustomersScreen, { LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
+import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { setWindowWidth } from './window-width';
@@ -208,6 +208,7 @@ describe('CustomersScreen', () => {
     typeQuery('nobody');
     await debounce();
     expect(screen.getByText(NO_MATCH_TEXT('nobody'))).toBeTruthy();
+    expect(screen.queryByTestId('customers-retry')).toBeNull();
     const clearSearch = screen.getByTestId('customers-clear-search');
     expect(clearSearch).toBeTruthy();
     fireEvent.click(clearSearch);
@@ -223,6 +224,19 @@ describe('CustomersScreen', () => {
     await debounce();
     expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
     expect(screen.queryByTestId('customers-clear-search')).toBeNull();
+  });
+
+  it('retries a failed search with the same query', async () => {
+    searchCustomers.mockRejectedValueOnce(new Error('search failed')).mockResolvedValueOnce([ada]);
+    render(<CustomersScreen />);
+    typeQuery('ada');
+    await debounce();
+    expect(screen.getByRole('alert').textContent).toBe(SEARCH_ERROR_TEXT);
+    fireEvent.click(screen.getByTestId('customers-retry'));
+    expect(screen.getByText(SEARCHING_TEXT)).toBeTruthy();
+    await debounce();
+    expect(searchCustomers).toHaveBeenNthCalledWith(2, context, 'ada', { limit: CUSTOMERS_PAGE_SIZE });
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
   });
 
   it('reports unauthorized credentials to the session', async () => {
@@ -269,6 +283,44 @@ describe('with searchCustomersPage', () => {
     expect(searchCustomers).not.toHaveBeenCalled();
     expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada'), screen.getByTestId('customer-row-grace')]);
     expect(count()).toBe('Showing 2 of 120');
+  });
+
+  it('retries the first page after a network failure', async () => {
+    searchCustomersPage.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'))
+      .mockResolvedValueOnce({ customers: [ada] });
+    render(<CustomersScreen />);
+    await debounce();
+    expect(screen.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+    const retry = screen.getByRole('button', { name: 'Retry loading customers' });
+    expect(retry).toBe(screen.getByTestId('customers-retry'));
+    expect(retry.textContent).toBe('Retry');
+    fireEvent.click(retry);
+    expect(screen.queryByTestId('customers-retry')).toBeNull();
+    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    expect(searchCustomersPage).toHaveBeenNthCalledWith(2, context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    expect(screen.queryByTestId('customers-retry')).toBeNull();
+  });
+
+  it('offers Retry again if the first page still fails', async () => {
+    searchCustomersPage.mockRejectedValue(new Error('load failed'));
+    render(<CustomersScreen />);
+    await debounce();
+    fireEvent.click(screen.getByTestId('customers-retry'));
+    expect(screen.queryByTestId('customers-retry')).toBeNull();
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('customers-retry')).toBeTruthy();
+  });
+
+  it('does not offer Retry for an empty store', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [] });
+    render(<CustomersScreen />);
+    await debounce();
+    expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('customers-retry')).toBeNull();
   });
 
   it('keeps the count outside the scrolling rows and Load more inside', async () => {
