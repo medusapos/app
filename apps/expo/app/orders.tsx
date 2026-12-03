@@ -15,7 +15,7 @@ import { useSession } from '../lib/session-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
-import { formatDate, formatPaidDate } from '../lib/format-date';
+import { formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
@@ -114,7 +114,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           columns={columns.settings}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
-          formatDate={formatDate} onOpen={setOpenId} days />
+          formatDate={formatPaidDate} onOpen={setOpenId} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
         <Text role="alert" className="text-sm text-muted-foreground">
@@ -123,7 +123,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
       </View> : null}
       {rows.length > 0
-        ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatDate} onOpen={setOpenId}
+        ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={setOpenId}
           columns={columns.settings}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}

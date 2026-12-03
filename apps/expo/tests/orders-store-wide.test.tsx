@@ -10,7 +10,7 @@ import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
 import { useOutboxContext } from '../lib/outbox-context';
-import { formatDate } from '../lib/format-date';
+import { formatDate, formatPaidDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { router } from 'expo-router';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -127,7 +127,7 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(cell('order_2', 'status')).toBe('On hold');
     expect(cell('order_2', 'number')).toBe('#1002');
     expect(cell('order_2', 'customer')).toBe('Ada Lovelace');
-    expect(cell('order_2', 'date')).toBe(formatDate(newer.placedAt));
+    expect(cell('order_2', 'date')).toBe(formatPaidDate(newer.placedAt));
     expect(cell('order_2', 'cashier')).toBe('—');
     expect(cell('order_2', 'payment')).toBe('Card reader');
     expect(cell('order_2', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
