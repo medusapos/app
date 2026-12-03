@@ -21,6 +21,61 @@ function type(chars: string[], gapMs: number, startAt: number, target?: EventTar
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+describe('wedge scan key timing', () => {
+  const settings = { ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' };
+  const barcode = '2000000000011';
+  const burst = (mode: 'late handler' | 'real gap', send: (event: KeyboardEvent) => void) => {
+    let timeStamp = performance.now();
+    Array.from(`#${barcode}!`).forEach((key, index) => {
+      if (index) timeStamp += mode === 'real gap' && index === 7 ? 40 : 10;
+      vi.advanceTimersByTime(Math.max(0, timeStamp - performance.now()));
+      if (mode === 'late handler' && index === 7) vi.advanceTimersByTime(40);
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+      send(event);
+    });
+  };
+  const dispatch = (event: KeyboardEvent) => document.body.dispatchEvent(event);
+
+  it('G1: the listener delivers the full code when a handler runs late', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, settings, onScan));
+    burst('late handler', dispatch);
+    vi.advanceTimersByTime(150);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith(barcode);
+  });
+
+  it('G2: the listener does not deliver the tail after a real hiccup', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, settings, onScan));
+    burst('real gap', dispatch);
+    vi.advanceTimersByTime(150);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['G3', 'real gap'], ['G4', 'late handler'],
+  ] as const)('%s: the field judges a %s by nativeEvent.timeStamp', (_, mode) => {
+    const onScan = vi.fn();
+    const { result } = renderHook(() => useWedgeScanField(settings, onScan));
+    const press = (nativeEvent: TextInputKeyPressEventData) => result.current({ nativeEvent } as NativeSyntheticEvent<TextInputKeyPressEventData>);
+    burst(mode, press);
+    press(new KeyboardEvent('keydown', { key: 'Enter' }));
+    if (mode === 'real gap') expect(onScan).not.toHaveBeenCalled();
+    else expect(onScan).toHaveBeenCalledExactlyOnceWith(barcode);
+  });
+
+  it('G5: the listener delivers a clean scan after 150 ms of quiet following a hiccup', () => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, settings, onScan));
+    burst('real gap', dispatch);
+    vi.advanceTimersByTime(150);
+    type(Array.from('#12345678!'), 10, Date.now());
+    vi.advanceTimersByTime(150);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('12345678');
+  });
+});
+
 describe('useWedgeScan', () => {
   it.each([
     ['#E2E-2!', 'E2E-2'],
@@ -371,5 +426,12 @@ describe('useWedgeScanField', () => {
     const stale = press(keyPress, ['a', 'b'], 300, 1_000);
     press(keyPress, [...Array.from('E2E-2'), 'Enter'], 10, stale + 600);
     expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
+  });
+
+  it('G6: delivers a clean scan starting 200 ms after a fast pair', () => {
+    const onScan = vi.fn(), keyPress = field(onScan);
+    press(keyPress, ['a', 'b'], 10, 1_000);
+    press(keyPress, [...Array.from('12345678'), 'Enter'], 10, 1_210);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('12345678');
   });
 });
