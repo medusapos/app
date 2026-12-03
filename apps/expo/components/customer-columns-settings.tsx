@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
 import { CUSTOMER_COLUMNS, type useCustomerColumns } from '../lib/customer-columns';
+import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 
 export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
   <Line x1={3} y1={6} x2={21} y2={6} /><Circle cx={8} cy={6} r={2} />
@@ -11,8 +12,9 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 </>);
 
 // v2's customers table settings sheet: which columns the table shows.
-export function CustomerColumnsButton({ settings, save, reset }: ReturnType<typeof useCustomerColumns>) {
+export function CustomerColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useCustomerColumns>) {
   const [open, setOpen] = useState(false);
+  const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   const shown = CUSTOMER_COLUMNS.filter(({ id }) => settings[id]).length;
   return <>
     <IconButton testID="customers-settings-button" accessibilityLabel="Customer settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
@@ -26,11 +28,20 @@ export function CustomerColumnsButton({ settings, save, reset }: ReturnType<type
         </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
           <Text>Columns</Text>
-          {CUSTOMER_COLUMNS.map(({ id, label }) => {
+          {order.map((id) => {
+            const { label } = CUSTOMER_COLUMNS.find((column) => column.id === id)!;
+            const moving = drag?.id === id;
             const testID = `customers-settings-column-${id}`;
             const last = settings[id] && shown === 1;
-            return <View key={id} className="flex-row items-center justify-between gap-2">
-              <Label nativeID={`${testID}-label`}>{label}</Label>
+            return <View key={id} className={`flex-row items-center gap-2${moving ? ' bg-card' : ''}`}
+              style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
+              onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
+              <View testID={`customers-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
+                className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
+                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                <GripVerticalIcon size={16} />
+              </View>
+              <Label className="flex-1" nativeID={`${testID}-label`}>{label}</Label>
               {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
                   items-center would center the thumb and the "on" translate would push it past the track. */}
               <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={last}

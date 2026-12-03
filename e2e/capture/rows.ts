@@ -178,7 +178,7 @@ async function stripeReader(page: Page): Promise<() => Promise<void>> {
 }
 
 async function customer(email: string) {
-  await createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
+  return createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
 }
 
 // Picks Browse by: Categories in the sheet. Rows share this page's storage and the shot is taken after reach
@@ -558,6 +558,40 @@ export const rows: CaptureRow[] = [
     } finally {
       await page.unroute(customers);
     }
+  } },
+  { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-settings-button').click();
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-11.2-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-11.2-restored', '1');
+    }, `medusapos.customer-column-order.${backend.replace(/\/+$/, '')}`);
+    const email = page.getByTestId('customers-settings-drag-email');
+    await email.scrollIntoViewIfNeeded();
+    const from = await email.boundingBox();
+    const to = await page.getByTestId('customers-settings-drag-firstName').boundingBox();
+    if (!from || !to) throw new Error('drag handles not laid out');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.getByTestId(/^customers-settings-drag-/).nth(2)).toHaveAttribute('data-testid', 'customers-settings-drag-email');
+  } },
+  { id: '11.3', title: 'Customers, shipping address shown', state: 'Customers searched to a customer with a default shipping address', only: ['desktop', 'tablet'], reach: async (page) => {
+    const email = `shipping-${crypto.randomUUID()}@example.com`;
+    const id = await customer(email);
+    await admin('POST', `/admin/customers/${id}/addresses`, { address_1: '1 Old St', city: 'London', postal_code: 'N1 1AA',
+      country_code: 'gb', is_default_shipping: true });
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-settings-button').click();
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-11.3-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-11.3-restored', '1');
+    }, `medusapos.customer-columns.${backend.replace(/\/+$/, '')}`);
+    await page.getByTestId('customers-settings-column-shipping').click();
+    await page.getByTestId('customers-settings-close').click();
+    await page.getByTestId('customers-search').fill(email);
+    await expect(page.getByTestId(`customer-cell-${id}-shipping`).getByText('1 Old St')).toBeVisible();
   } },
   { id: '12', title: 'Products', state: 'Products area', reach: async (page) => {
     await openArea(page, 'Products');

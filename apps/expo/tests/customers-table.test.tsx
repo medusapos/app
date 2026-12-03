@@ -23,6 +23,32 @@ const sortHeader = (field: string) => screen.getByTestId(`customers-sort-${field
 const ariaSort = (field: string) => sortHeader(field).closest('[aria-sort]')?.getAttribute('aria-sort');
 
 describe('CustomersTable', () => {
+  it('orders all eight headers and cells together, ahead of the chevron', () => {
+    render(<CustomersTable customers={[ada]} onOpen={vi.fn()} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }}
+      order={['email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt']} />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
+      .toEqual(['Email', '', 'ID', 'First name', 'Last name ▲', 'Billing address', 'Shipping address', 'Date created', '']);
+    const cells = within(screen.getByTestId('customer-row-ada')).getAllByRole('cell');
+    expect(cells.map((cell) => cell.dataset.testid?.replace('customer-cell-ada-', '')))
+      .toEqual(['email', 'avatar', 'id', 'first', 'last', 'billing', 'shipping', 'created', undefined]);
+    expect(cells.at(-1)?.textContent).toBe('›');
+  });
+
+  it('shows the customer ID and separate shipping lines, leaving missing shipping empty', () => {
+    render(<CustomersTable customers={[{ ...ada, shipping: { address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' } }, grace]}
+      columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }} />);
+    expect(screen.getByTestId('customer-cell-ada-id').textContent).toBe('ada');
+    expect(Array.from(screen.getByTestId('customer-cell-ada-shipping').children, (line) => line.textContent))
+      .toEqual(['1 Old St', 'N1 1AA London', 'GB']);
+    expect(screen.getByTestId('customer-cell-grace-shipping').textContent).toBe('');
+  });
+
+  it('keeps the existing header order without ID or Shipping address by default', () => {
+    render(<CustomersTable customers={[ada]} />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
+      .toEqual(['', 'First name', 'Last name ▲', 'Email', 'Billing address', 'Date created']);
+  });
+
   it("shows v2's header row: First name, Last name, Email, Billing address", () => {
     render(<CustomersTable customers={[ada]} />);
     const text = screen.getByTestId('customers-table').textContent ?? '';
