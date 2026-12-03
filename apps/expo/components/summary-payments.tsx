@@ -37,8 +37,16 @@ export function SummaryPayments({ currency, payments, totalMinor, paidMinor, rem
     <Text className="font-semibold text-foreground">Payments</Text>
     {payments.map(payment => <View key={payment.id} testID={`summary-payment-${payment.id}`} className="gap-1">
       <View className="flex-row items-center gap-3">
-        <OrderSummaryLine className="flex-1" label={payment.label} amount={money(payment.amountMinor)} />
-        {payment.status !== undefined && <View className="flex-row items-center gap-1">
+        {payment.status === 'voided' ? <View className="flex-1 flex-row items-center justify-between">
+          {/* v2's cancelled row: label and amount struck through (class for web, style for native, as TU's ledger). */}
+          <Text testID={`summary-payment-${payment.id}-label`} style={{ textDecorationLine: 'line-through' }}
+            className="text-sm text-muted-foreground line-through">{payment.label}</Text>
+          <Text testID={`summary-payment-${payment.id}-amount`} style={{ textDecorationLine: 'line-through' }}
+            className="text-sm line-through">{money(payment.amountMinor)}</Text>
+        </View> : <OrderSummaryLine className="flex-1" label={payment.label} amount={money(payment.amountMinor)} />}
+        {payment.status === 'voided' ? <Text testID={`summary-payment-${payment.id}-status`}
+          className="text-sm text-muted-foreground">{t('pos_checkout.cancelled')}</Text>
+          : payment.status !== undefined && <View className="flex-row items-center gap-1">
           <View className={`h-2 w-2 rounded-full ${STATUS_TONE[payment.status]}`} />
           <Text testID={`summary-payment-${payment.id}-status`}
             className="text-sm text-foreground">{t(`pos_checkout.status_${payment.status}`)}</Text>
