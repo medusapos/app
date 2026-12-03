@@ -661,6 +661,11 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-search').fill('ZZZ');
     await expect(page.getByTestId('coupons-clear-search')).toBeVisible();
   } },
+  { id: '32b', title: 'Coupons Discount Type', state: 'Coupons with the Discount Type menu open', reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-filter-type').click();
+    await expect(page.getByTestId('coupons-filter-type-menu')).toBeVisible();
+  } },
 ];
 
 async function openCoupons(page: Page, size: Size) {
