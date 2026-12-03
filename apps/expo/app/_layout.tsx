@@ -16,6 +16,7 @@ import { AppIconSetProvider } from '../components/icon-choice';
 import { LiveTabGate } from '../components/live-tab-gate';
 import { StorageHealth } from '../components/storage-health';
 import { installLogSinks } from '../lib/logging';
+import { installRequestMetering } from '../lib/request-metrics';
 import { defaultStorage } from '../lib/session';
 import { loadThemeChoice, subscribeThemeChoice } from '../lib/theme-choice';
 import { SessionProvider, useSession } from '../lib/session-context';
@@ -29,6 +30,8 @@ Uniwind.setTheme(loadThemeChoice(defaultStorage()));
 subscribeThemeChoice((choice) => Uniwind.setTheme(choice));
 // Once at app start: the sale and outbox loggers' warn and error reach the console.
 installLogSinks();
+// Counts this till's requests to its store for Health › Performance; requests to other hosts pass through.
+installRequestMetering();
 
 // Needs SessionProvider above it, so it is its own component under RootLayout.
 function GatedApp() {
