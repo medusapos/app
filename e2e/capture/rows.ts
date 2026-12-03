@@ -511,6 +511,20 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
   } },
+  { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const date = page.getByTestId('orders-settings-drag-date');
+    await date.scrollIntoViewIfNeeded();
+    const from = await date.boundingBox();
+    const to = await page.getByTestId('orders-settings-drag-status').boundingBox();
+    if (!from || !to) throw new Error('drag handles not laid out');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.getByTestId(/^orders-settings-drag-/).first()).toHaveAttribute('data-testid', 'orders-settings-drag-date');
+  } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);

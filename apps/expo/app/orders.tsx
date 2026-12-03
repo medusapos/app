@@ -111,7 +111,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
-          columns={columns.settings}
+          columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onHandled={(id) => localOrders ? markAttentionHandled(localOrders, id) : Promise.resolve(false)}
@@ -125,7 +125,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       {rows.length > 0
         ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={setOpenId}
-          columns={columns.settings}
+          columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />
