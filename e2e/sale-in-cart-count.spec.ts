@@ -30,10 +30,14 @@ test('a tile shows how many of its product the open sale holds, and loses the co
   await expect(badge(page, ONE).getByText('2', { exact: true })).toBeVisible();
   await expect(badge(page, TWO)).toHaveCount(0);
 
-  // E2E product 4 has two variants, so its tile opens the variant chooser.
+  // E2E product 4 has two variants, so its tile opens them in place (v2's "Open in place"); B is the tile whose chips read B.
   await tile(page, FOUR).click();
-  await page.getByRole('button', { name: /E2E-4B/ }).click();
+  const variantB = page.locator('[data-testid^="variation-tile-"]')
+    .filter({ has: page.locator('[data-testid$="-chips"]').getByText('B', { exact: true }) });
+  await variantB.click();
   await expect(lines(page, FOUR)).toHaveCount(1);
+  await expect(variantB.getByLabel(/^\d+ in cart$/)).toHaveAccessibleName('1 in cart');
+  await page.getByTestId('variations-parent-tile').click();
   await expect(badge(page, FOUR)).toHaveAccessibleName('1 in cart');
   await expect(badge(page, FOUR).getByText('1', { exact: true })).toBeVisible();
 

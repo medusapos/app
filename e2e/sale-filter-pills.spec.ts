@@ -1,11 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 import { adminToken, backend, cartLineQuantity, signIn, test, variantIdBySku } from './helpers';
+import { productTiles } from './helpers';
 
 // v2's pills beside In Stock, Medusa's way (ready item 17, AUDIT 3 · DEMO 02a): On Sale, Tag and Collection narrow the
 // Sale's grid by sale price lists, product tags and product collections. The seed tags products 1 and 3 Organic and puts
 // product 2 in the Featured collection. Picks are kept in this browser context's storage only, so none reaches another
 // spec; nothing here sells, so E2E-1's shared stock is untouched.
-const tiles = (page: Page) => page.getByTestId(/^product-tile-/);
+const tiles = productTiles;
 const tile = (page: Page, n: number) => page.getByTestId(`product-tile-E2E product ${n}`);
 async function pick(page: Page, chip: string, label: string) {
   await page.getByTestId(chip).click();

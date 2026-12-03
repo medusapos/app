@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -13,7 +14,7 @@ export type CaptureRow = {
 
 const phone = (size: Size) => size === 'phone';
 const search = (page: Page) => page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
-const tiles = (page: Page) => page.getByTestId(/^product-tile-/);
+const tiles = productTiles;
 const headerState = (page: Page) => page.getByTestId('header-register-state');
 const nothing = async () => {};
 
@@ -248,7 +249,7 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02c', title: 'Variable product', state: 'Variant chooser open on E2E product 4', reach: async (page) => {
     await page.getByText('E2E product 4', { exact: true }).click();
-    await expect(page.getByRole('button', { name: /E2E-4B/ })).toBeVisible();
+    await expect(page.locator('[data-testid^="variation-tile-"]').first()).toBeVisible();
   } },
   { id: '02d', title: 'Product display settings', state: 'Product display settings open, scrolled to Tile Fields', reach: async (page) => {
     await page.getByTestId('product-settings-button').click();
@@ -322,7 +323,9 @@ export const rows: CaptureRow[] = [
   { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
     await add(page, 'E2E-1', 'E2E-1');
     await page.getByText('E2E product 4', { exact: true }).click();
-    await page.getByRole('button', { name: /E2E-4B/ }).click();
+    await page.locator('[data-testid^="variation-tile-"]')
+      .filter({ has: page.locator('[data-testid$="-chips"]').getByText('B', { exact: true }) }).click();
+    await page.getByTestId('variations-parent-tile').click();
     for (const [n, count] of [[1, 2], [4, 1]]) {
       await expect(page.getByTestId(`product-tile-E2E product ${n}`).getByLabel(`${count} in cart`, { exact: true })).toBeVisible();
     }
