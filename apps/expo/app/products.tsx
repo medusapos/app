@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import {
-  Button, Card, CategoryNav, ChevronDownIcon, Loader, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, Loader, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { Cashier, ProductEdit } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
@@ -340,30 +340,25 @@ export default function ProductsAreaScreen() {
       }} />}
       {!openMenu && <AreaAccountButton />}
     </View>
-    {/* In stock and On sale lead, as in v2's chip row, Tags and Collections last; the category and tag are kept per store, no chip is. */}
-    {ready ? <View className="flex-row items-center pl-4">
-      <View className="flex-row gap-2 py-2">
-        <Pressable testID="products-in-stock" role="button" aria-pressed={inStockOnly} accessibilityLabel={PRODUCTS_IN_STOCK_LABEL}
-          onPress={() => setInStockOnly((on) => !on)} className={`rounded-md px-3 py-1.5 ${inStockOnly ? 'bg-primary' : 'bg-muted'}`}>
-          <Text className={`text-sm font-medium ${inStockOnly ? 'text-primary-foreground' : 'text-foreground'}`}>
-            {PRODUCTS_IN_STOCK_LABEL}
-          </Text>
-        </Pressable>
-        <Pressable testID="products-on-sale" role="button" aria-pressed={onSaleOnly} accessibilityLabel={PRODUCTS_ON_SALE_LABEL}
-          onPress={() => setOnSaleOnly((on) => !on)} className={`rounded-md px-3 py-1.5 ${onSaleOnly ? 'bg-primary' : 'bg-muted'}`}>
-          <Text className={`text-sm font-medium ${onSaleOnly ? 'text-primary-foreground' : 'text-foreground'}`}>
-            {PRODUCTS_ON_SALE_LABEL}
-          </Text>
-        </Pressable>
+    {/* v2's pill bar: In Stock, On Sale and Category, then Tags and Collections; the category and tag are kept per store, no
+      toggle is. The whole row scrolls sideways. */}
+    {ready ? <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="products-filter-row"
+      style={{ flexGrow: 0 }} contentContainerClassName="flex-row items-center gap-2 px-4 py-2">
+      <View style={{ flexShrink: 0 }}>
+        <ProductFilterBar chips={['inStock', 'onSale', 'category']} value={{ inStock: inStockOnly, featured: false, onSale: onSaleOnly }}
+          onChange={(next) => {
+            setInStockOnly(next.inStock);
+            setOnSaleOnly(next.onSale);
+          }}
+          terms={categories.length ? { category: {
+            options: categories.map((category) => ({ value: category.id, label: category.name })), value: activeId ?? undefined,
+            onChange: (id) => {
+              setCategoryId(id ?? null);
+              saveProductsAreaCategory(defaultStorage(), session.baseUrl, id ?? null);
+            },
+          } } : undefined} />
       </View>
-      {/* A style, not a class: react-native-web's ScrollView base style grows, and its atomic class beats Tailwind's grow-0. */}
-      {categories.length ? <CategoryNav className="min-w-0" style={{ flexGrow: 0 }} testID="products-categories"
-        categories={[{ id: '', name: 'All products' }, ...categories]} selectedId={activeId ?? ''}
-        onSelect={(id) => {
-          setCategoryId(id === '' ? null : id);
-          saveProductsAreaCategory(defaultStorage(), session.baseUrl, id === '' ? null : id);
-        }} /> : null}
-      {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2 py-2 pr-4 pl-2">
+      {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2">
         {tags.length ? <ProductsTagsChip tags={tags} selectedId={activeTagId} onSelect={(id) => {
           setTagId(id);
           saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
@@ -371,7 +366,7 @@ export default function ProductsAreaScreen() {
         {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId} onSelect={setCollectionId}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
-    </View> : null}
+    </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
     </View>
