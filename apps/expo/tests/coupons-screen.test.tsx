@@ -81,6 +81,25 @@ describe('CouponsScreen', () => {
     expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('zzz'));
   });
 
+  it('clears a no-match search and restores both coupons and the count', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    search('zzz');
+    expect(rows()).toEqual([]);
+    const clear = screen.getByTestId('coupons-clear-search');
+    expect(clear.textContent).toBe('Clear search');
+    fireEvent.click(clear);
+    expect((screen.getByTestId('coupons-search') as HTMLInputElement).value).toBe('');
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    expect(footer()).toBe('Showing 2 of 2');
+  });
+
+  it('does not offer Clear search for the full list or a matching search', async () => {
+    await mount(() => json(listBody([save10, flat5])));
+    expect(screen.queryByTestId('coupons-clear-search')).toBeNull();
+    search('ten');
+    expect(screen.queryByTestId('coupons-clear-search')).toBeNull();
+  });
+
   it('says so when the store has no active codes', async () => {
     await mount(() => json(listBody([])));
     expect(screen.getByTestId('coupons-empty').textContent).toBe(NO_COUPONS_TEXT);
