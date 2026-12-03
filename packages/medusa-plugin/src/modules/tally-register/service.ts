@@ -293,10 +293,12 @@ export default class TallyRegisterModuleService extends MedusaService({
         if (closure) return { kind: 'conflict', code: 'register_closure_exists', data: { closureId: closure.id } }
         let approval: { id: string; approved_by: string } | undefined
         let server: number | undefined
+        let expected: Record<string, number> | undefined
+        let variance: Record<string, number> | undefined
         if (v3) {
           // ADR 0023 amendment (2026-11-22): with every sale synced the server's own expected figures decide; else the till's.
-          const expected = (await p.serverExpected?.()) ?? p.tillExpected
-          const variance = Object.fromEntries(Object.entries(p.counted).map(([k, v]) => [k, v - (expected[k] ?? 0)]))
+          expected = (await p.serverExpected?.()) ?? p.tillExpected
+          variance = Object.fromEntries(Object.entries(p.counted).map(([k, v]) => [k, v - (expected![k] ?? 0)]))
           const thresholdMinor = p.thresholdMinor!
           // A counted without cash counts as 0 cash, so leaving it out never skips the gate.
           const over = Math.abs((p.counted.cash ?? 0) - (expected.cash ?? 0)) > thresholdMinor
@@ -323,13 +325,14 @@ export default class TallyRegisterModuleService extends MedusaService({
           ? await em.execute(`insert into tally_register_closure
             (id, session_id, register_id, number, business_day, opened_at, closed_at, closed_by, approved_by,
              till_expected, counted, period_sales_total_minor, period_refunds_total_minor, perpetual_sales_total_minor,
-             perpetual_refunds_total_minor, unsynced_count, unsynced_total_minor, software_version, order_ids, movement_ids, approval_id, till_period_refunds_total_minor)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)
+             perpetual_refunds_total_minor, unsynced_count, unsynced_total_minor, software_version, order_ids, movement_ids, approval_id, till_period_refunds_total_minor, expected, variance)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?::jsonb, ?::jsonb)
             on conflict do nothing returning id`,
           [p.closureId, p.sessionId, p.registerId, p.number, p.businessDay ?? null, p.openedAt, p.closedAt, p.closedBy ?? null,
             approval ? approval.approved_by : p.approvedBy ?? null, JSON.stringify(p.tillExpected), JSON.stringify(p.counted), p.periodSalesTotalMinor,
             refunds.period, p.perpetualSalesTotalMinor, refunds.perpetual, p.unsyncedCount, p.unsyncedTotalMinor,
-            p.softwareVersion, JSON.stringify(p.orderIds), JSON.stringify(p.movementIds), approval?.id ?? null, refunds.till]) : []
+            p.softwareVersion, JSON.stringify(p.orderIds), JSON.stringify(p.movementIds), approval?.id ?? null, refunds.till,
+            expected === undefined ? null : JSON.stringify(expected), variance === undefined ? null : JSON.stringify(variance)]) : []
         if (inserted.length) {
           await em.execute(`update tally_register set last_closure_number = ?,
             perpetual_sales_total_minor = greatest(perpetual_sales_total_minor, ?),
