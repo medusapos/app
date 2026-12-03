@@ -1,5 +1,6 @@
 import type { SessionStorage } from './session';
 
+// Keep known ids in stored order without repeats; insert missing columns at their default indices.
 export function loadColumnOrder<Id extends string>(storage: SessionStorage | null, key: string, defaults: Id[]): Id[] {
   try {
     const value: unknown = JSON.parse(storage?.getItem(key) ?? 'null');
@@ -17,6 +18,7 @@ export function moveColumn<Id extends string>(order: Id[], id: Id, to: number): 
   return next;
 }
 
+// A dragged row lands after every other row whose centre its moved centre has passed.
 export function columnDropIndex(rows: { y: number; height: number }[], from: number, dy: number): number {
   const centre = rows[from].y + rows[from].height / 2 + dy;
   return rows.filter((row, index) => index !== from && row.y + row.height / 2 < centre).length;
