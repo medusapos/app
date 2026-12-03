@@ -434,4 +434,11 @@ describe('useWedgeScanField', () => {
     press(keyPress, [...Array.from('12345678'), 'Enter'], 10, 1_210);
     expect(onScan).toHaveBeenCalledExactlyOnceWith('12345678');
   });
+
+  it('G7: rejects the tail after a 40 ms gap following the first two keys', () => {
+    const onScan = vi.fn(), keyPress = field(onScan);
+    press(keyPress, ['#', '2'], 10, 1_000);
+    press(keyPress, [...Array.from('000000000011!'), 'Enter'], 10, 1_050);
+    expect(onScan).not.toHaveBeenCalled();
+  });
 });
