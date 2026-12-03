@@ -153,9 +153,9 @@ describe('SettingsScreen', () => {
         .toEqual(['settings-nav-store', 'settings-nav-tax', 'settings-nav-printing', 'settings-nav-card-readers', 'settings-nav-scanner',
           'settings-nav-theme', 'settings-nav-register', 'settings-nav-health', 'settings-nav-danger']);
       expect(screen.getByTestId('settings-store')).toBeTruthy();
-      expect(screen.queryByLabelText('Minimum characters')).toBeNull();
+      expect(screen.queryByLabelText('Barcode Minimum Length')).toBeNull();
       fireEvent.click(screen.getByTestId('settings-nav-scanner'));
-      expect(screen.getByLabelText('Minimum characters')).toBeTruthy();
+      expect(screen.getByLabelText('Barcode Minimum Length')).toBeTruthy();
       expect(screen.getByTestId('settings-nav-scanner').getAttribute('aria-selected')).toBe('true');
       expect(screen.queryByTestId('settings-store')).toBeNull();
     } finally {
@@ -220,41 +220,47 @@ describe('SettingsScreen', () => {
   it('shows the saved values on open', async () => {
     params.section = 'scanner';
     await mount();
-    expect((screen.getByLabelText('Average time per key (ms)') as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
-    expect((screen.getByLabelText('Minimum characters') as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.minChars));
+    expect((screen.getByLabelText('Barcode Average Time Input Threshold (ms)') as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
+    expect((screen.getByLabelText('Barcode Minimum Length') as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.minChars));
   });
 
-  it('saves valid values, keeping the last valid save when a later one is refused', async () => {
+  it('B1 an out-of-range value shows the range message and is not saved', async () => {
     params.section = 'scanner';
     await mount();
-    fireEvent.change(screen.getByLabelText('Average time per key (ms)'), { target: { value: '60' } });
-    fireEvent.change(screen.getByLabelText('Minimum characters'), { target: { value: '6' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 6 });
+    fireEvent.change(screen.getByLabelText('Barcode Average Time Input Threshold (ms)'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '0' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 3 });
 
-    fireEvent.change(screen.getByLabelText('Minimum characters'), { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByText(/whole number/)).toBeTruthy();
-    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 6 });
+    fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '5' } });
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 5 });
+  });
+
+  it('B2 a two-character prefix is refused and not saved', async () => {
+    params.section = 'scanner';
+    await mount();
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '##' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/at most one character/);
+    expect(loadScannerSettings(localStorage, baseUrl).prefix).toBe('');
   });
 
   it('saves scanner prefix and suffix', async () => {
     params.section = 'scanner';
     await mount();
-    fireEvent.change(screen.getByLabelText('Scanner prefix'), { target: { value: '#' } });
-    fireEvent.change(screen.getByLabelText('Scanner suffix'), { target: { value: '!' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '#' } });
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Suffix'), { target: { value: '!' } });
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' });
   });
 
-  it('saves sound immediately while leaving an unsaved threshold unsaved', async () => {
+  it('a threshold change saves at once, and sound saves beside it', async () => {
     params.section = 'scanner';
     await mount();
-    fireEvent.change(screen.getByLabelText('Minimum characters'), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
-    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, playSound: true });
+    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, minChars: 6, playSound: true });
     expect(screen.getByTestId('settings-scanner-sound').getAttribute('aria-checked')).toBe('true');
-    expect((screen.getByLabelText('Minimum characters') as HTMLInputElement).value).toBe('6');
+    expect((screen.getByLabelText('Barcode Minimum Length') as HTMLInputElement).value).toBe('6');
   });
 
   // jsdom has no camera API or BarcodeDetector: the camera tests stub a supported browser.
@@ -271,8 +277,7 @@ describe('SettingsScreen', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Use camera to scan barcodes' }));
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, camera: true });
     expect(screen.getByTestId('settings-scanner-camera').getAttribute('aria-checked')).toBe('true');
-    fireEvent.change(screen.getByLabelText('Minimum characters'), { target: { value: '6' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, camera: true, minChars: 6 });
   });
 
@@ -300,9 +305,8 @@ describe('SettingsScreen', () => {
   it('reports the stripped test scan with timing from the raw buffer', async () => {
     params.section = 'scanner';
     await mount();
-    fireEvent.change(screen.getByLabelText('Scanner prefix'), { target: { value: '#' } });
-    fireEvent.change(screen.getByLabelText('Scanner suffix'), { target: { value: '!' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '#' } });
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Suffix'), { target: { value: '!' } });
     const field = screen.getByLabelText('Test scan here');
     vi.useFakeTimers();
     for (const [index, key] of ['#', 'A', 'B', 'C', '!'].entries()) {
@@ -313,22 +317,21 @@ describe('SettingsScreen', () => {
     expect(screen.getByText('Counts as a scan')).toBeTruthy();
   });
 
-  it('resets to defaults', async () => {
+  it("B3 the section draws v2's Scanning, Sound and Barcode Scanning Test groups and no Save or Reset button", async () => {
     params.section = 'scanner';
     await mount();
-    fireEvent.change(screen.getByLabelText('Minimum characters'), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
-    expect((screen.getByLabelText('Minimum characters') as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.minChars));
-    expect(loadScannerSettings(localStorage, baseUrl)).toEqual(DEFAULT_SCANNER_SETTINGS);
+    expect(screen.getByText('Scanning')).toBeTruthy();
+    expect(screen.getByText('Sound')).toBeTruthy();
+    expect(screen.getByText('Barcode Scanning Test')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset to defaults' })).toBeNull();
   });
 
   it('a save updates every other mounted reader live, the way the wedge listener reads it', async () => {
     params.section = 'scanner';
     await mount(<><SettingsScreen /><Reader label="reader" /></>);
     expect(screen.getByLabelText('reader').textContent).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
-    fireEvent.change(screen.getByLabelText('Average time per key (ms)'), { target: { value: '42' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByLabelText('Barcode Average Time Input Threshold (ms)'), { target: { value: '42' } });
     expect(screen.getByLabelText('reader').textContent).toBe('42');
   });
 
@@ -377,10 +380,9 @@ describe('SettingsScreen', () => {
     expect(screen.getByText('Too slow / too short')).toBeTruthy();
   });
 
-  it('shows help text for minimum characters and the test field', async () => {
+  it('shows help text for the test field', async () => {
     params.section = 'scanner';
     await mount();
-    expect(screen.getByText('Codes shorter than this are treated as typing, not a scan')).toBeTruthy();
     expect(screen.getByText('Scan a barcode into this field to check it counts as a scan')).toBeTruthy();
   });
 

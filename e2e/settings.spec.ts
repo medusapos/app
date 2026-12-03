@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { cameraStub } from './capture/rows';
 import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test } from './helpers';
 
 // Settings → Scanner (ADR 0016): minChars gates the phone-cart wedge listener, and the test-scan
@@ -24,8 +25,7 @@ async function leaveSettings(page: Page) {
 }
 
 async function setMinChars(page: Page, value: string) {
-  await page.getByLabel('Minimum characters', { exact: true }).fill(value);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByLabel('Barcode Minimum Length', { exact: true }).fill(value);
 }
 
 async function openCart(page: Page) {
@@ -78,9 +78,8 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
   await signIn(page);
   await addE2E1(page);
   await openSettings(page, 'Barcode Scanning');
-  await page.getByLabel('Scanner prefix', { exact: true }).fill('#');
-  await page.getByLabel('Scanner suffix', { exact: true }).fill('!');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByLabel('Barcode Scanner Prefix', { exact: true }).fill('#');
+  await page.getByLabel('Barcode Scanner Suffix', { exact: true }).fill('!');
   const testField = page.getByLabel('Test scan here', { exact: true });
   await testField.pressSequentially('#E2E-2!', { delay: 10 });
   await testField.press('Enter');
@@ -364,22 +363,37 @@ test.describe('at 1280 × 800', () => {
     expect(bordered).toEqual([]);
   });
 
-  // Desktop Chromium has WebHID and Web Serial, so "Direct connection" renders; its value sits in the switch's column.
-  test('Barcode Scanning\'s "Direct connection" value starts in the same column as "Play a sound on scan"\'s switch', async ({ page }) => {
+  test("G1: Barcode Scanning's Sound, Camera and test labels start on the same left line as TU's Scanning labels", async ({ page }) => {
+    await page.addInitScript(cameraStub, { code: '2000000000022', denied: false });
     await signIn(page);
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-scanner').click();
-    const direct = page.getByTestId('settings-section-card').getByTestId('settings-scanner-direct');
-    await direct.scrollIntoViewIfNeeded();
-    const label = (await direct.getByText('Direct connection', { exact: true }).boundingBox())!;
-    const button = direct.getByRole('button', { name: 'Connect a scanner directly (advanced)' });
-    const buttonBox = (await button.boundingBox())!;
-    expect(buttonBox.x, 'the button starts after its label').toBeGreaterThanOrEqual(label.x + label.width);
-    expect(buttonBox.x - label.x, 'the button sits beside its label').toBeLessThanOrEqual(320);
-    // The value (the "None" note, then the button) starts where the switch above it does.
-    const value = (await button.locator('xpath=..').boundingBox())!;
-    const sound = (await page.getByTestId('settings-scanner-sound').boundingBox())!;
-    expect(Math.abs(value.x - sound.x), 'the value starts in the switch\'s column').toBeLessThanOrEqual(4);
+    const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
+    for (const label of ['Play a sound on scan', 'Use camera', 'Test scan here']) {
+      const box = (await page.getByText(label, { exact: true }).first().boundingBox())!;
+      expect(Math.abs(box.x - threshold.x), label).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test("Barcode Scanning's Direct connection opens v2's right-hand sheet with USB and Bluetooth serial", async ({ page }) => {
+    await signIn(page);
+    await openArea(page, 'Settings');
+    await page.getByTestId('settings-nav-scanner').click();
+    await expect(page.getByTestId('barcode-input-sources')).toContainText('No setup needed for most scanners.');
+    await page.getByTestId('scanner-advanced-trigger').click();
+    const sheet = page.getByTestId('scanner-advanced-content');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('hid-connect-button')).toBeVisible();
+    await expect(sheet.getByTestId('serial-connect-button')).toBeVisible();
+    await expect(async () => {
+      const box = (await sheet.boundingBox())!;
+      const width = page.viewportSize()!.width;
+      expect(box).not.toBeNull();
+      expect(Math.abs(box.x + box.width - width)).toBeLessThanOrEqual(2);
+      expect(box.x).toBeGreaterThan(width / 2);
+    }).toPass({ timeout: 5000 });
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(sheet).toBeHidden();
   });
 });
 
@@ -603,5 +617,18 @@ classic.describe('with a classic scrollbar', () => {
     expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
     expect(fit.left).toBeGreaterThanOrEqual(0);
     expect(fit.right).toBeLessThanOrEqual(390);
+  });
+});
+
+test.describe('at 390 × 844', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("G2: Barcode Scanning's Sound label starts on the same left line as TU's Scanning labels", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page);
+    await page.getByTestId('settings-list-scanner').click();
+    const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
+    const sound = (await page.getByText('Play a sound on scan', { exact: true }).first().boundingBox())!;
+    expect(Math.abs(sound.x - threshold.x)).toBeLessThanOrEqual(2);
   });
 });
