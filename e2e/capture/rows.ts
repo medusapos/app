@@ -248,7 +248,7 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02c', title: 'Variable product', state: 'Variant chooser open on E2E product 4', reach: async (page) => {
     await page.getByText('E2E product 4', { exact: true }).click();
-    await expect(page.getByRole('button', { name: /E2E-4B/ })).toBeVisible();
+    await expect(page.locator('[data-testid^="variation-tile-"]').first()).toBeVisible();
   } },
   { id: '02d', title: 'Product display settings', state: 'Product display settings open, scrolled to Tile Fields', reach: async (page) => {
     await page.getByTestId('product-settings-button').click();
@@ -322,7 +322,9 @@ export const rows: CaptureRow[] = [
   { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
     await add(page, 'E2E-1', 'E2E-1');
     await page.getByText('E2E product 4', { exact: true }).click();
-    await page.getByRole('button', { name: /E2E-4B/ }).click();
+    await page.locator('[data-testid^="variation-tile-"]')
+      .filter({ has: page.locator('[data-testid$="-chips"]').getByText('B', { exact: true }) }).click();
+    await page.getByTestId('variations-parent-tile').click();
     for (const [n, count] of [[1, 2], [4, 1]]) {
       await expect(page.getByTestId(`product-tile-E2E product ${n}`).getByLabel(`${count} in cart`, { exact: true })).toBeVisible();
     }
