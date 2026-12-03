@@ -7,17 +7,17 @@ import {
 import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import type { PosOrder, UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
+import { DEFAULT_ORDER_COLUMNS, ORDER_COLUMNS, type OrderColumnSettings } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { groupOrderRowsByDay, orderBillingCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
-const HEADS = ['Status', 'Order Number', 'Customer', 'Billing Address', 'Date Created', 'Cashier', 'Payment Method', 'Total'];
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
 const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', Total: 'items-end' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the 1160 px table. The row leaves
 // out Billing Address, Cashier and Payment Method; the detail sheet it opens shows all three (orders.tsx hands it the address).
-const PHONE_BREAKPOINT = 600;
+export const PHONE_BREAKPOINT = 600;
 
 // v2's Orders table: a row opens the sale. With `onRetry` (the attention table only) each row is followed by a
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
@@ -26,7 +26,9 @@ const PHONE_BREAKPOINT = 600;
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   cashierNames,
   paymentKinds,
+  columns = DEFAULT_ORDER_COLUMNS,
   billing = NO_BILLING, days }: {
+  columns?: OrderColumnSettings;
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; days?: boolean;
   paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
@@ -107,10 +109,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
+  const heads = ORDER_COLUMNS.filter(({ id, parent }) => !parent && columns[id]).map(({ label }) => label).concat('Total');
   return <ScrollView horizontal contentContainerClassName="grow">
     <Table testID={testID} className="min-w-[1160px] w-full">
       <TableHeader><TableRow>
-        {HEADS.map((label) => <TableHead key={label} className={HEAD_CLASS[label]}>
+        {heads.map((label) => <TableHead key={label} className={HEAD_CLASS[label]}>
           <TableText className={label === 'Total' ? 'text-right' : undefined}>{label}</TableText>
         </TableHead>)}
         <TableHead className="w-10 flex-none" />
@@ -129,13 +132,15 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
               onPress={open} className="flex-1 flex-row">
-              <TableCell testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>
-              <TableCell testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>
-              <TableCell testID={`${row}-customer`}><Text className="text-foreground">{cells.customer}</Text></TableCell>
-              <TableCell testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>
-              <TableCell testID={`${row}-date`}><Text className="text-foreground">{formatDate(cells.date)}</Text></TableCell>
-              <TableCell testID={`${row}-cashier`}><Text className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>
-              <TableCell testID={`${row}-payment`}><Text className={muted(cells.payment)}>{cells.payment}</Text></TableCell>
+              {columns.status && <TableCell testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>}
+              {columns.number && <TableCell testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>}
+              {columns.customer && <TableCell testID={`${row}-customer`}><Text className="text-foreground">{cells.customer}</Text>
+                {columns.customerBilling && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
+              </TableCell>}
+              {columns.billing && <TableCell testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>}
+              {columns.date && <TableCell testID={`${row}-date`}><Text className="text-foreground">{formatDate(cells.date)}</Text></TableCell>}
+              {columns.cashier && <TableCell testID={`${row}-cashier`}><Text className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>}
+              {columns.payment && <TableCell testID={`${row}-payment`}><Text className={muted(cells.payment)}>{cells.payment}</Text></TableCell>}
               <TableCell testID={`${row}-total`} className="items-end tabular-nums">
                 <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
               </TableCell>
