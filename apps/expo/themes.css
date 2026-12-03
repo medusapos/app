@@ -3,8 +3,8 @@
    v2's destructive. Uniwind requires every theme to define the same
    variables as light and dark; register each name in metro.config.js. No :root
    wrapper as in v2: Uniwind's web build rewrites each theme's first block to a bare
-   .name, which under :root would never match the theme class on <html>. */
-/* TallyUI 6.8.0's destructive-text is each theme's destructive, darkened or lightened in 0.01 steps until it reads at 4.5:1 on muted and accent. */
+   .name, which under :root would never match the theme class on <html>.
+   TallyUI 6.8.0's destructive-text is each theme's destructive, darkened or lightened in 0.01 steps until it reads at 4.5:1 on muted and accent. */
 @layer theme {
   @variant ocean {
     --color-background: oklch(0.19 0.03 230);
