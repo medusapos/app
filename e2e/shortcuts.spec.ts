@@ -13,9 +13,14 @@ test.describe('at 1280 × 800', () => {
     await signIn(page);
     await page.keyboard.press('?');
     await expect(sheet(page)).toBeVisible();
-    const box = (await sheet(page).boundingBox())!;
-    const width = page.viewportSize()!.width;
-    expect(Math.abs(box.x + box.width - width) <= 2 && Math.abs(box.y) <= 2 && box.x > width / 2).toBe(true);
+    await expect(async () => {
+      const box = (await sheet(page).boundingBox())!;
+      const width = page.viewportSize()!.width;
+      expect(box).not.toBeNull();
+      expect(Math.abs(box.x + box.width - width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(box.y)).toBeLessThanOrEqual(2);
+      expect(box.x).toBeGreaterThan(width / 2);
+    }).toPass({ timeout: 5000 });
     await expect(sheet(page).getByText('Keyboard shortcuts', { exact: true }).first()).toBeVisible();
     for (const id of ['search.focus', 'sale.new', 'checkout.open', 'cart.previous', 'cart.next', 'discount.open',
       'sale.void', 'orders.open', 'help.open', 'escape']) {
