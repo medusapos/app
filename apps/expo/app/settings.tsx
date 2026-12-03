@@ -15,6 +15,7 @@ import { DirectScannerConnection } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
 import { FontPicker } from '../components/font-choice';
+import { IconPicker } from '../components/icon-choice';
 import { PrintersGroup } from '../components/printers-group';
 import { PaymentProvidersGroup } from '../components/payment-providers-group';
 import { ReceiptTemplatesGroup } from '../components/receipt-templates';
@@ -523,6 +524,7 @@ function ThemeSection() {
         </ToggleGroupItem>)}
       </ToggleGroup>
     </View>
+    <IconPicker />
     <FontPicker />
   </SettingsGroup>;
 }
