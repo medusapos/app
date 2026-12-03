@@ -10,7 +10,7 @@ export type ScannerSettings = {
 const CAMERA_HEIGHT_RANGE = [96, 480] as const;
 const CAMERA_DEFAULT_HEIGHT = 176;
 
-// WCPOS's default is 24 ms, a per-store setting there (barcode_scanning_avg_time_input_threshold).
+// Since 2026-12-03, unsaved stores use v2's 24 ms; saved thresholds stay unchanged. The old 100 ms default was for slow Bluetooth HID scanners.
 // Medusa SKUs such as "E2E-2" are shorter than WCPOS's default minimum of 8.
 // Prefix/suffix follow v2's single-key-at-the-edge rule, via TallyUI's stripBoundary.
 export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = { avgKeyMs: 24, minChars: 3, prefix: '', suffix: '', playSound: false,

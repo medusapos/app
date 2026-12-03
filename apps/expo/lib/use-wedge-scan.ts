@@ -6,6 +6,8 @@ import type { ScannerSettings } from './scanner-settings';
 const isEditable = (t: EventTarget | null) => t instanceof HTMLElement
   && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 
+// Only the Settings test-scan field uses the mean gap from the first buffered key to the last. On uneven traces,
+// TallyUI's live folded average can give a different verdict; #880 moves the field to analyzeScanTrace.
 export function averageKeyMs(firstAt: number, lastAt: number, length: number): number {
   return length > 1 ? (lastAt - firstAt) / (length - 1) : 0;
 }
@@ -14,6 +16,9 @@ export function stripScanAffixes(raw: string, settings: ScannerSettings): string
   return stripBoundary(Array.from(raw), { threshold: settings.avgKeyMs, prefix: settings.prefix, suffix: settings.suffix });
 }
 
+// Listen for keyboard-wedge scans on document only while active; native is a no-op. On web, ignore editable
+// targets, modifier shortcuts and key repeats. TallyUI delivers the burst once it settles, with or without Enter;
+// settings.minChars applies after the detector strips the prefix and suffix.
 export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan: (code: string) => void): void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
   const settingsRef = useRef(settings); settingsRef.current = settings;
@@ -29,6 +34,8 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditable(event.target) || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
       if (detector.handleKey(event.key)) {
+        // A tapped Pressable keeps focus and activates on Enter. Stop swallowed keys during capture, before the
+        // target's handler runs, so the scan's Enter cannot also press the button.
         event.preventDefault();
         event.stopPropagation();
       }
@@ -53,6 +60,7 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
     const key = event.nativeEvent.key;
     if (MODIFIER_KEYS.has(key)) return;
     if (key === 'Enter') {
+      // Enter ends a field scan: TallyUI's analyzeScanTrace judges the whole buffered trace.
       const { avgKeyMs: threshold, prefix, suffix, minChars } = settingsRef.current;
       const { detectedAsScan, tooShort, code } = analyzeScanTrace(trace.current, { threshold, prefix, suffix, minChars });
       trace.current = [];
