@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { columnDropIndex, loadColumnOrder, moveColumn } from './column-order';
 import type { SessionStorage } from './session';
 
 // The Products table's optional columns, in v2's order (Image first); the Product (name) column always shows.
@@ -47,28 +48,13 @@ const ORDER_PREFIX = 'medusapos.products-area-column-order.';
 
 // Known ids in stored order, without repeats; a missing one (a column added later) goes back at its default index.
 export function loadProductsAreaColumnOrder(storage: SessionStorage | null, baseUrl: string): ProductsAreaOrderedColumn[] {
-  try {
-    const value: unknown = JSON.parse(storage?.getItem(ORDER_PREFIX + baseUrl) ?? 'null');
-    if (!Array.isArray(value)) return DEFAULT_PRODUCTS_AREA_COLUMN_ORDER;
-    const order = DEFAULT_PRODUCTS_AREA_COLUMN_ORDER.filter((id) => value.includes(id))
-      .sort((a, b) => value.indexOf(a) - value.indexOf(b));
-    DEFAULT_PRODUCTS_AREA_COLUMN_ORDER.forEach((id, index) => { if (!order.includes(id)) order.splice(index, 0, id); });
-    return order;
-  } catch { return DEFAULT_PRODUCTS_AREA_COLUMN_ORDER; }
+  return loadColumnOrder(storage, ORDER_PREFIX + baseUrl, DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
 }
 
-export function moveProductsAreaColumn(order: ProductsAreaOrderedColumn[], id: ProductsAreaOrderedColumn, to: number): ProductsAreaOrderedColumn[] {
-  if (!order.includes(id)) return order;
-  const next = order.filter((other) => other !== id);
-  next.splice(Math.max(0, Math.min(to, order.length - 1)), 0, id);
-  return next;
-}
+export const moveProductsAreaColumn = moveColumn<ProductsAreaOrderedColumn>;
 
 // A dragged row lands after every other row whose centre its moved centre has passed.
-export function productsAreaDropIndex(rows: { y: number; height: number }[], from: number, dy: number): number {
-  const centre = rows[from].y + rows[from].height / 2 + dy;
-  return rows.filter((row, index) => index !== from && row.y + row.height / 2 < centre).length;
-}
+export const productsAreaDropIndex = columnDropIndex;
 
 const listeners = new Set<() => void>();
 export function useProductsAreaColumns(storage: SessionStorage | null, baseUrl: string): {

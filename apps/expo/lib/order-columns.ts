@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
 export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'billing' | 'date' | 'cashier' | 'payment';
@@ -13,6 +14,9 @@ export const DEFAULT_ORDER_COLUMNS: OrderColumnSettings = {
   status: true, number: true, customer: true, customerBilling: false, billing: true, date: true, cashier: true, payment: true,
 };
 const PREFIX = 'medusapos.order-columns.';
+const ORDER_PREFIX = 'medusapos.order-column-order.';
+export type OrderedColumn = Exclude<OrderColumn, 'customerBilling'>;
+export const DEFAULT_ORDER_COLUMN_ORDER = ORDER_COLUMNS.map(({ id }) => id).filter((id): id is OrderedColumn => id !== 'customerBilling');
 
 export function loadOrderColumns(storage: SessionStorage | null, baseUrl: string): OrderColumnSettings {
   try {
@@ -30,13 +34,21 @@ export function saveOrderColumns(storage: SessionStorage | null, baseUrl: string
 const listeners = new Set<() => void>();
 export function useOrderColumns(storage: SessionStorage | null, baseUrl: string) {
   const [settings, setSettings] = useState(() => loadOrderColumns(storage, baseUrl));
+  const [order, setOrder] = useState(() => loadColumnOrder(storage, ORDER_PREFIX + baseUrl, DEFAULT_ORDER_COLUMN_ORDER));
   useEffect(() => {
-    const reload = () => setSettings(loadOrderColumns(storage, baseUrl));
+    const reload = () => {
+      setSettings(loadOrderColumns(storage, baseUrl));
+      setOrder(loadColumnOrder(storage, ORDER_PREFIX + baseUrl, DEFAULT_ORDER_COLUMN_ORDER));
+    };
     reload(); listeners.add(reload);
     return () => { listeners.delete(reload); };
   }, [storage, baseUrl]);
   const save = useCallback((next: OrderColumnSettings) => {
     saveOrderColumns(storage, baseUrl, next); listeners.forEach((listener) => listener());
   }, [storage, baseUrl]);
-  return { settings, save, reset: useCallback(() => save(DEFAULT_ORDER_COLUMNS), [save]) };
+  const saveOrder = useCallback((next: OrderedColumn[]) => {
+    storage?.setItem(ORDER_PREFIX + baseUrl, JSON.stringify(next)); listeners.forEach((listener) => listener());
+  }, [storage, baseUrl]);
+  const reset = useCallback(() => { save(DEFAULT_ORDER_COLUMNS); saveOrder(DEFAULT_ORDER_COLUMN_ORDER); }, [save, saveOrder]);
+  return { settings, save, order, saveOrder, reset };
 }

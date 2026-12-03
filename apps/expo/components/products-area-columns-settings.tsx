@@ -1,22 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
-import { Circle } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
-import {
-  moveProductsAreaColumn, PRODUCTS_AREA_COLUMNS, PRODUCTS_AREA_PRODUCT_LINES, productsAreaDropIndex, type ProductsAreaOrderedColumn,
-  type useProductsAreaColumns,
-} from '../lib/products-area-columns';
+import { useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
+import { PRODUCTS_AREA_COLUMNS, PRODUCTS_AREA_PRODUCT_LINES, type useProductsAreaColumns } from '../lib/products-area-columns';
+import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './product-settings';
-
-// v2's six-dot handle (Tabler grip-vertical); TallyUI's GripIcon is two lines.
-const GripVerticalIcon = createSvgIcon('GripVerticalIcon', () => <>
-  <Circle cx={9} cy={5} r={1} /><Circle cx={15} cy={5} r={1} />
-  <Circle cx={9} cy={12} r={1} /><Circle cx={15} cy={12} r={1} />
-  <Circle cx={9} cy={19} r={1} /><Circle cx={15} cy={19} r={1} />
-</>);
-
-// v2 lifts the moving row above its neighbours during a drag.
-const DRAG_ROW_SHADOW = '0 4px 12px rgba(0, 0, 0, 0.15)';
 
 function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
   testID: string; label: string; checked: boolean; onCheckedChange: (on: boolean) => void; className?: string;
@@ -35,35 +22,7 @@ function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
 export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOrder, variations, onVariationsChange }:
   ReturnType<typeof useProductsAreaColumns> & { variations: 'list' | 'popover'; onVariationsChange: (variations: 'list' | 'popover') => void }) {
   const [open, setOpen] = useState(false);
-  // Web pointer drag, as TallyUI's camera resize handle: the row follows the pointer and the order is saved on release,
-  // from the rows' laid-out boxes (transforms leave layout alone). Closing the sheet or unmounting ends a drag.
-  const boxes = useRef<Partial<Record<ProductsAreaOrderedColumn, { y: number; height: number }>>>({});
-  const [drag, setDrag] = useState<{ id: ProductsAreaOrderedColumn; dy: number } | null>(null);
-  const dragCleanup = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => dragCleanup.current?.(), [open]);
-  const startDrag = (id: ProductsAreaOrderedColumn, startY: number) => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    dragCleanup.current?.();
-    let dy = 0;
-    setDrag({ id, dy });
-    const move = (event: PointerEvent) => { dy = event.clientY - startY; setDrag({ id, dy }); };
-    const end = () => {
-      dragCleanup.current?.();
-      const from = order.indexOf(id);
-      const target = productsAreaDropIndex(order.map((other) => boxes.current[other] ?? { y: 0, height: 0 }), from, dy);
-      if (target !== from) saveOrder(moveProductsAreaColumn(order, id, target));
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-    dragCleanup.current = () => {
-      dragCleanup.current = undefined;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-      setDrag(null);
-    };
-  };
+  const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   return <>
     <IconButton testID="products-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
     <Dialog open={open} onOpenChange={setOpen}>

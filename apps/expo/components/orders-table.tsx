@@ -7,7 +7,7 @@ import {
 import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
-import { DEFAULT_ORDER_COLUMNS, ORDER_COLUMNS, type OrderColumnSettings } from '../lib/order-columns';
+import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { groupOrderRowsByDay, orderBillingCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
@@ -31,9 +31,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onHandled,
   cashierNames,
   paymentKinds,
-  columns = DEFAULT_ORDER_COLUMNS,
+  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
   billing = NO_BILLING, days }: {
-  columns?: OrderColumnSettings;
+  columns?: OrderColumnSettings; order?: OrderedColumn[];
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; days?: boolean;
   paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
@@ -138,7 +138,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
-  const heads = ORDER_COLUMNS.filter(({ id, parent }) => !parent && columns[id]).map(({ label }) => label).concat('Total');
+  const visible = order.filter((id) => columns[id]);
+  const heads = visible.map((id) => ORDER_COLUMNS.find((column) => column.id === id)!.label).concat('Total');
   return <ScrollView horizontal contentContainerClassName="grow">
     <Table testID={testID} className="min-w-[1160px] w-full">
       <TableHeader><TableRow>
@@ -161,22 +162,24 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
               onPress={open} className="flex-1 flex-row">
-              {columns.status && <TableCell testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>}
-              {columns.number && <TableCell testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>}
-              {columns.customer && <TableCell testID={`${row}-customer`}><Text className="text-foreground">{cells.customer}</Text>
+              {visible.map((id) => { switch (id) {
+              case 'status': return <TableCell key={id} testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>;
+              case 'number': return <TableCell key={id} testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>;
+              case 'customer': return <TableCell key={id} testID={`${row}-customer`}><Text className="text-foreground">{cells.customer}</Text>
                 {columns.customerBilling && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
-              </TableCell>}
-              {columns.billing && <TableCell testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>}
-              {columns.date && <TableCell testID={`${row}-date`}>
+              </TableCell>;
+              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>;
+              case 'date': return <TableCell key={id} testID={`${row}-date`}>
                 <View className="flex-row items-center justify-between gap-2">
                   <Text className="text-foreground">{formatDate(cells.date)}</Text>
                   {madeAtTill(item) && <View testID={`${row}-pos`} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-muted-foreground">
                     <CashRegisterIcon size={16} />
                   </View>}
                 </View>
-              </TableCell>}
-              {columns.cashier && <TableCell testID={`${row}-cashier`}><Text className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>}
-              {columns.payment && <TableCell testID={`${row}-payment`}><Text className={muted(cells.payment)}>{cells.payment}</Text></TableCell>}
+              </TableCell>;
+              case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
+              case 'payment': return <TableCell key={id} testID={`${row}-payment`}><Text className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
+              } })}
               <TableCell testID={`${row}-total`} className="items-end tabular-nums">
                 <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
               </TableCell>
