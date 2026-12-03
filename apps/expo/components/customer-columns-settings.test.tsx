@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CustomersScreen from '../app/customers';
+import { setWindowWidth } from '../tests/window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn() }));
 vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null } }));
@@ -20,6 +21,7 @@ const heads = () => screen.getAllByRole('columnheader').map((head) => head.textC
 
 // A fresh store per test; jsdom here has no localStorage of its own.
 beforeEach(() => {
+  setWindowWidth(1024, 768);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
