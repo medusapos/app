@@ -4,7 +4,7 @@ import { Circle, Line } from 'react-native-svg';
 import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
 import { CUSTOMER_COLUMNS, type useCustomerColumns } from '../lib/customer-columns';
 
-const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
+export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
   <Line x1={3} y1={6} x2={21} y2={6} /><Circle cx={8} cy={6} r={2} />
   <Line x1={3} y1={12} x2={21} y2={12} /><Circle cx={16} cy={12} r={2} />
   <Line x1={3} y1={18} x2={21} y2={18} /><Circle cx={8} cy={18} r={2} />
