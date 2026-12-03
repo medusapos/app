@@ -1,6 +1,7 @@
 // Drives TallyUI 3.14.0's tender pane (@tallyui/components src/sale/tender-pane.tsx, WCPOS v2's) and reads its cart line,
 // as a cashier would: method tiles, the keypad, quick-cash chips, Take, then Complete.
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expect } from 'vitest';
 
 export const tenderPane = () => within(screen.getByTestId('tender-pane'));
 /**
@@ -31,6 +32,13 @@ export function takeLeg(method: 'cash' | 'external', amount: string) {
   pickMethod(method);
   keyIn(amount);
   take();
+}
+
+/** An offline take asks first (v2's "Take … while offline?", #856): confirm it, then wait for the dialog to go. */
+export async function confirmOfflineTake() {
+  await screen.findByTestId('tender-offline-confirm');
+  await act(async () => { fireEvent.click(screen.getByTestId('tender-offline-confirm-confirm')); });
+  await waitFor(() => expect(screen.queryByTestId('tender-offline-confirm')).toBeNull());
 }
 
 /** The ledger's payment legs as "<method title> <amount>", e.g. "Card terminal €15.00" (each leg's status and time left out). */
