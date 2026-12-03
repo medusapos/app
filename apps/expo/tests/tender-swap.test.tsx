@@ -136,7 +136,7 @@ it('on a phone the tender stays full height with no order summary', async () => 
 
 /** The tender summary's payment rows (each `summary-payment-<id>`, not its -status or -tendered parts). */
 const summaryRows = () => within(screen.getByTestId('tender-summary-payments')).queryAllByTestId(/^summary-payment-/)
-  .filter((row) => !/-(status|tendered)$/.test(row.getAttribute('data-testid')!));
+  .filter((row) => !/-(label|amount|status|tendered)$/.test(row.getAttribute('data-testid')!));
 const openTender = async (width = 1280) => {
   setWindowWidth(width);
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
@@ -251,7 +251,7 @@ it('an overpaid cash payment shows Paid at the total, Remaining €0.00 and the 
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
-it('with no payment, or only a cancelled one, the tender summary has no Payments block', async () => {
+it('with no payment the tender summary has no Payments block; a cancelled one stays listed as v2\'s', async () => {
   await openTender();
   const summary = within(screen.getByTestId('tender-order-summary'));
   expect(summary.queryByTestId('tender-summary-payments')).toBeNull();
@@ -261,6 +261,12 @@ it('with no payment, or only a cancelled one, the tender summary has no Payments
   expect(summary.getByTestId('tender-summary-payments')).toBeTruthy();
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
-  expect(summary.queryByTestId('tender-summary-payments')).toBeNull();
-  expect(summary.getByTestId('tender-summary-totals').textContent).toContain('Total');
+  expect(summary.getByTestId('tender-summary-payments')).toBeTruthy();
+  const rows = summaryRows();
+  expect(rows).toHaveLength(1);
+  expect(summary.getByTestId(`${rows[0].getAttribute('data-testid')}-status`).textContent).toBe('Cancelled');
+  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€0.00');
+  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€24.00');
+  expect(summary.getAllByTestId('summary-total')).toHaveLength(1);
+  expect(summary.getByTestId('tender-summary-totals').textContent!.match(/Total/g)).toHaveLength(1);
 }, 15000);

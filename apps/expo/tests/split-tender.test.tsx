@@ -41,6 +41,12 @@ const add = () => fireEvent.click(screen.getByTestId('product-tile-Shirt'));
 const headline = () => screen.getByTestId('tender-headline').textContent;
 /** The ledger's payment legs (each row's testID; its status and Cancel payment ids end -status and -void). */
 const legs = () => screen.queryAllByTestId(/^tender-leg-/).filter((row) => !/-(status|void)$/.test(row.getAttribute('data-testid')!));
+/** The tender summary's payment rows (their label, amount, status and tendered ids end -label, -amount, -status, -tendered). */
+const summaryRows = () => within(screen.getByTestId('tender-summary-payments')).queryAllByTestId(/^summary-payment-/)
+  .filter((row) => !/-(label|amount|status|tendered)$/.test(row.getAttribute('data-testid')!));
+/** Struck through as TU's ledger draws a voided leg: react-native-web writes textDecorationLine as text-decoration. */
+const expectStruck = (element: HTMLElement, struck: boolean) =>
+  expect(/line-through/.test(element.style.textDecoration)).toBe(struck);
 beforeEach(async () => {
   setWindowWidth(1280);
   const data = new Map<string, string>();
@@ -174,6 +180,20 @@ it('voids only the card leg and keeps the cash leg', async () => {
   const cash = legs().find((row) => row.contains(ledger.getByText('Cash')))!;
   expect(within(cash).getByTestId(/-status$/).textContent).toBe('Captured');
   expect(tenderBalance()).toBe('€19.00');
+  // The summary lists both: the card row Cancelled and struck, the cash row as before; Paid is the cash leg only.
+  const summary = within(screen.getByTestId('tender-order-summary'));
+  const rows = summaryRows();
+  expect(rows).toHaveLength(2);
+  const cardRow = rows.find((row) => row.textContent!.includes('Card terminal'))!.getAttribute('data-testid');
+  const cashRow = rows.find((row) => row.textContent!.includes('Cash'))!.getAttribute('data-testid');
+  expect(summary.getByTestId(`${cardRow}-status`).textContent).toBe('Cancelled');
+  expectStruck(summary.getByTestId(`${cardRow}-label`), true);
+  expectStruck(summary.getByTestId(`${cardRow}-amount`), true);
+  expect(summary.getByTestId(`${cashRow}-status`).textContent).not.toBe('Cancelled');
+  expect(summary.queryByTestId(`${cashRow}-label`)).toBeNull();
+  expectStruck(within(summary.getByTestId(cashRow!)).getByText('Cash'), false);
+  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€5.00');
+  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€19.00');
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
@@ -244,6 +264,18 @@ it('removing a tender restores the balance due', async () => {
   expect(screen.getByTestId(/^tender-leg-.*-status$/).textContent).toBe('Cancelled');
   expect(screen.getByTestId('tender-complete').getAttribute('aria-disabled')).toBe('true');
   expect(record).not.toHaveBeenCalled();
+  // v2's summary keeps the cancelled payment, struck through, and counts nothing for it under Paid.
+  const summary = within(screen.getByTestId('tender-order-summary'));
+  const [row] = summaryRows();
+  expect(summaryRows()).toHaveLength(1);
+  const rowId = row.getAttribute('data-testid');
+  expect(summary.getByTestId(`${rowId}-status`).textContent).toBe('Cancelled');
+  expectStruck(summary.getByTestId(`${rowId}-label`), true);
+  expectStruck(summary.getByTestId(`${rowId}-amount`), true);
+  expect(summary.getByTestId(`${rowId}-amount`).textContent).toBe('€10.00');
+  expect(summary.getByTestId('summary-paid').textContent).toContain('€0.00');
+  expect(summary.getByTestId('summary-remaining').textContent).toContain('€24.00');
+  expect(summary.getAllByTestId('summary-total')).toHaveLength(1);
 });
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
