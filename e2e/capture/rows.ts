@@ -653,7 +653,15 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('shortcuts-sheet')).toBeVisible();
   } },
   // AUDIT 32: the read-only Coupons area (Medusa Admin makes the codes), with a percentage and a fixed code.
-  { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: async (page, size) => {
+  { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: openCoupons },
+  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has', reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-search').fill('ZZZ');
+    await expect(page.getByTestId('coupons-clear-search')).toBeVisible();
+  } },
+];
+
+async function openCoupons(page: Page, size: Size) {
     const codes = [['SAVE10', { type: 'percentage', value: 10 }], ['FLAT5', { type: 'fixed', value: 5, currency_code: 'eur' }]] as const;
     for (const [code, method] of codes) {
       const headers = { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' };
@@ -668,5 +676,4 @@ export const rows: CaptureRow[] = [
     if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Coupons', exact: true }).click();
     for (const [code] of codes) await expect(page.getByTestId(`coupon-row-${code}`)).toBeVisible();
-  } },
-];
+}
