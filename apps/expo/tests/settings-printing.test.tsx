@@ -312,12 +312,21 @@ describe('Settings › Printing › Printers', () => {
     expect(within(group).getByText('Devices receipts can be sent to.')).toBeTruthy();
     const row = within(group).getByTestId('settings-printer-system');
     expect(within(row).getByText('Print dialog')).toBeTruthy();
-    expect(within(row).getByText('Built-in')).toBeTruthy();
+    expect(within(row).getByText('Print dialog · built-in')).toBeTruthy();
+    expect(within(row).getByTestId('settings-printer-system-default').textContent).toBe('Default');
+    expect(within(row).queryByText('Built-in')).toBeNull();
     expect(within(row).getByRole('button', { name: 'Test print Print dialog' }).textContent).toBe('Test print');
     expect(within(group).queryByTestId('settings-printer-system-print-status')).toBeNull();
     expect(screen.queryByText(/Add printer/i)).toBeNull();
     expect(screen.queryByLabelText(/Add printer/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /Add printer/i })).toBeNull();
+  });
+
+  it('shows the system icon and a single default badge with only the built-in printer', async () => {
+    const group = within(await openPrinting());
+    expect(group.getByTestId('settings-printer-system-icon')).toBeTruthy();
+    expect(group.getByTestId('settings-printer-system-default')).toBeTruthy();
+    expect(group.getAllByTestId(/-default$/)).toHaveLength(1);
   });
 
   it('Test print prints a test page through the built-in printer and says how it went', async () => {
@@ -393,6 +402,24 @@ describe('Settings › Printing › Printers, network printers', () => {
     return screen.getByTestId('settings-printers');
   }
   const saved = async () => (await printers.find().exec()).map((doc) => doc.toJSON() as PrinterProfile).filter((doc) => !doc.isBuiltIn);
+
+  it('shows the default badge on the default network printer, beside its printer details', async () => {
+    await printers.insert(counter);
+    const group = within(await openPrinting());
+    const row = within(await group.findByTestId('settings-printer-counter'));
+    expect(row.getByTestId('settings-printer-counter-default')).toBeTruthy();
+    expect(group.queryByTestId('settings-printer-system-default')).toBeNull();
+    expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
+    expect(row.getByTestId('settings-printer-counter-icon')).toBeTruthy();
+  });
+
+  it('keeps the default badge on the built-in printer when the network printer is not default', async () => {
+    await printers.insert({ ...counter, isDefault: false });
+    const group = within(await openPrinting());
+    const row = within(await group.findByTestId('settings-printer-counter'));
+    expect(group.getAllByTestId(/-default$/)).toEqual([group.getByTestId('settings-printer-system-default')]);
+    expect(row.queryByTestId('settings-printer-counter-default')).toBeNull();
+  });
 
   it('each receipt template chooses its own printer, kept per store for the paid screen', async () => {
     await printers.insert(counter);
@@ -473,7 +500,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await printers.insert(counter);
     await openPrinting();
     const row = within(await screen.findByTestId('settings-printer-counter'));
-    expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer · Default')).toBeTruthy();
+    expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
     fireEvent.click(row.getByRole('button', { name: 'Edit Counter' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Edit printer')).toBeTruthy();

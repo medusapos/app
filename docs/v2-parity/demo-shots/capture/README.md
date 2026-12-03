@@ -38,11 +38,13 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 09f | Closure (Z) | Closure sheet after closing | [desktop](09f-desktop.jpg) | [tablet](09f-tablet.jpg) | [phone](09f-phone.jpg) |
 | 10 | Orders | Orders after two sales | [desktop](10-desktop.jpg) | [tablet](10-tablet.jpg) | [phone](10-phone.jpg) |
 | 11 | Customers | Customers searched to Ada Lovelace | [desktop](11-desktop.jpg) | [tablet](11-tablet.jpg) | [phone](11-phone.jpg) |
+| 11.1 | Customers, load failed | Customers when the customer list request fails; Retry shown | [desktop](11.1-desktop.jpg) | [tablet](11.1-tablet.jpg) | [phone](11.1-phone.jpg) |
 | 12 | Products | Products area | [desktop](12-desktop.jpg) | [tablet](12-tablet.jpg) | [phone](12-phone.jpg) |
 | 13 | Reports | Reports after a sale | [desktop](13-desktop.jpg) | [tablet](13-tablet.jpg) | [phone](13-phone.jpg) |
 | 13b | Closure history | Closures view after a close | [desktop](13b-desktop.jpg) | [tablet](13b-tablet.jpg) | [phone](13b-phone.jpg) |
 | 14a | Navigation (rail / header) | The Sale shell (a phone: its header) | [desktop](14a-desktop.jpg) | [tablet](14a-tablet.jpg) | [phone](14a-phone.jpg) |
 | 14b | User menu | User sheet open | [desktop](14b-desktop.jpg) | [tablet](14b-tablet.jpg) | [phone](14b-phone.jpg) |
+| 14b.offline | User menu, offline | User sheet open while offline | [desktop](14b.offline-desktop.jpg) | [tablet](14b.offline-tablet.jpg) | [phone](14b.offline-phone.jpg) |
 | 14c | Notifications | — | skipped: N/A: WCPOS notification service; Medusa has no cashier inbox | — | — |
 | 14d | Online / sync status | Offline header state | [desktop](14d-desktop.jpg) | [tablet](14d-tablet.jpg) | [phone](14d-phone.jpg) |
 | 14e | Store health | — | skipped: N/A: WordPress/WooCommerce plugin health | — | — |

@@ -550,6 +550,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customers-search').fill(email);
     await expect(page.getByLabel(`Ada Lovelace, ${email}`, { exact: true })).toBeVisible();
   } },
+  { id: '11.1', title: 'Customers, load failed', state: 'Customers when the customer list request fails; Retry shown', reach: async (page) => {
+    const customers = (url: URL) => url.pathname.endsWith('/admin/customers');
+    await page.route(customers, route => route.request().method() === 'GET' ? route.abort() : route.continue());
+    try {
+      await openArea(page, 'Customers');
+      await expect(page.getByTestId('customers-retry')).toBeVisible();
+    } finally {
+      await page.unroute(customers);
+    }
+  } },
   { id: '12', title: 'Products', state: 'Products area', reach: async (page) => {
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-footer')).toBeVisible();
@@ -602,6 +612,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
   { id: '14b', title: 'User menu', state: 'User sheet open', reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('user-sheet')).toBeVisible();
+  } },
+  { id: '14b.offline', title: 'User menu, offline', state: 'User sheet open while offline', reach: async (page) => {
+    await page.context().setOffline(true);
+    await expect(headerState(page)).toHaveText('Offline');
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('user-sheet')).toBeVisible();
   } },

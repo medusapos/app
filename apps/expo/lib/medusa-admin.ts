@@ -6,6 +6,8 @@ const MEDUSA_ADMIN_BASE_PATH = '/app';
 // Medusa Admin (`@medusajs/dashboard`) routes, each under the Admin's `/app` base. The one place these paths live.
 export const MEDUSA_ADMIN_PAGES = {
   home: '',
+  promotions: '/promotions',
+  promotionsCreate: '/promotions/create',
   store: '/settings/store',
   regions: '/settings/regions',
   taxRegions: '/settings/tax-regions',
