@@ -421,6 +421,8 @@ function CardReadersSection({ session }: { session: Session }) {
   <PaymentProvidersGroup providers={read.providers ?? []} />
   </>;
 }
+// TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
+const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
   const [error, setError] = useState<string | null>(null);
@@ -431,7 +433,9 @@ function ScannerSection({ session }: { session: Session }) {
     const { threshold = settings.avgKeyMs, ...patch } = changes;
     try { save({ ...settings, ...patch, avgKeyMs: threshold }); }
     catch (err) {
-      for (const key of Object.keys(changes)) refusedKeys.current.add(key);
+      for (const key of Object.keys(changes)) {
+        if (DRAFT_KEEPING_FIELDS.has(key)) refusedKeys.current.add(key);
+      }
       setError(err instanceof Error ? err.message : 'Could not save.'); return;
     }
     for (const key of Object.keys(changes)) refusedKeys.current.delete(key);

@@ -292,6 +292,33 @@ describe('SettingsScreen', () => {
     expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ camera: true, avgKeyMs: 100 });
   });
 
+  it('B7 the message stays until both refused count fields save', async () => {
+    params.section = 'scanner';
+    await mount();
+    const threshold = screen.getByLabelText('Barcode Average Time Input Threshold (ms)');
+    const minimumLength = screen.getByLabelText('Barcode Minimum Length');
+    fireEvent.change(threshold, { target: { value: '5' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    fireEvent.change(minimumLength, { target: { value: '0' } });
+    fireEvent.change(threshold, { target: { value: '120' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 120, minChars: 3 });
+    fireEvent.change(minimumLength, { target: { value: '5' } });
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+    expect(loadScannerSettings(localStorage, baseUrl).minChars).toBe(5);
+  });
+
+  it('B8 saving minimum length clears a refused prefix message', async () => {
+    params.section = 'scanner';
+    await mount();
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '##' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/at most one character/);
+    expect(loadScannerSettings(localStorage, baseUrl).prefix).toBe('');
+    fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ minChars: 6, prefix: '' });
+  });
+
   it('a minimum length change saves at once, and sound saves beside it', async () => {
     params.section = 'scanner';
     await mount();
