@@ -13,6 +13,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { formatDate, formatPaidDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { router } from 'expo-router';
+import { madeAtTill } from '../components/orders-table';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_TEXT }
   from '../app/orders';
@@ -144,6 +145,30 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-row-order_9')).toBeNull();
     expect(cell(mine.id, 'number')).toBe(orderReference(mine));
     expect(openButtons()).toEqual([`Open order ${orderReference(mine)}`, 'Open order #1008']);
+  });
+
+  it("P1 the date cell carries v2's POS badge on the till's own sale and another till's order, and none on a web order", async () => {
+    const mine = sale('Red hat', 'applied');
+    withSales(mine);
+    const other = storeOrder(8, { clientOrderId: 'other-till-sale' });
+    const web = storeOrder(7);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: mine.id }), other, web]));
+    await mount();
+    for (const id of [mine.id, other.id]) {
+      const date = within(screen.getByTestId(`orders-row-${id}-date`));
+      expect(date.getByRole('img', { name: 'Made at the POS' })).toBe(date.getByTestId(`orders-row-${id}-pos`));
+    }
+    expect(screen.queryByTestId(`orders-row-${web.id}-pos`)).toBeNull();
+    expect(cell(mine.id, 'date')).toBe(formatPaidDate(mine.createdAt));
+    expect(cell(other.id, 'date')).toBe(formatPaidDate(other.placedAt));
+    expect(cell(web.id, 'date')).toBe(formatPaidDate(web.placedAt));
+  });
+
+  it('P2 madeAtTill: a local row, a store row with clientOrderId, a store row without', () => {
+    const mine = sale('Red hat', 'applied');
+    expect(madeAtTill({ kind: 'local', key: mine.id, order: mine })).toBe(true);
+    expect(madeAtTill({ kind: 'store', key: 'order_8', order: storeOrder(8, { clientOrderId: 'other-till-sale' }) })).toBe(true);
+    expect(madeAtTill({ kind: 'store', key: 'order_7', order: storeOrder(7) })).toBe(false);
   });
 
   it('a sale not yet in the store is above the store\'s orders, and its arrival reads page 1 again', async () => {
