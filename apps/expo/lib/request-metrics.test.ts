@@ -4,7 +4,7 @@ import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxD
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
-import { addRequestMetricsCollection, createRequestMetrics, persistRequestMetrics } from '@tallyui/database';
+import { addRequestMetricsCollection, createRequestMetrics, persistRequestMetrics, REQUEST_METRICS_HOUR_MS, type RequestMetricsCollection } from '@tallyui/database';
 import type { PosOrder } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installRequestMetering, requestMetricsFor, useRequestMetrics, useRequestMetricsPersistence } from './request-metrics';
@@ -87,12 +87,47 @@ describe('installRequestMetering', () => {
     expect(original).toHaveBeenCalledTimes(1);
     expect(requestMetricsFor(base).buckets()).toMatchObject([{ requests: 1 }]);
   });
+
+  it('passes a relative URL straight through with the same arguments and counts nothing', async () => {
+    const base = freshBase();
+    requestMetricsFor(base);
+    const response = new Response('x');
+    const { target, original } = fakeTarget(async () => response);
+    const init = { method: 'GET' };
+    await expect(target.fetch('/local', init)).resolves.toBe(response);
+    expect(original.mock.lastCall).toEqual(['/local', init]);
+    expect(requestMetricsFor(base).buckets()).toEqual([]);
+  });
+
+  it('leaves a target without fetch alone, and wraps it once a fetch is assigned', async () => {
+    const base = freshBase();
+    requestMetricsFor(base);
+    const target = {} as { fetch: typeof fetch };
+    installRequestMetering(target);
+    expect('fetch' in target).toBe(false);
+    const original = vi.fn(async () => new Response('x'));
+    target.fetch = original as unknown as typeof fetch;
+    installRequestMetering(target);
+    expect(target.fetch).not.toBe(original);
+    await target.fetch(`${base}/x`);
+    expect(original).toHaveBeenCalledTimes(1);
+    expect(requestMetricsFor(base).buckets()).toMatchObject([{ requests: 1 }]);
+  });
 });
 
 describe('requestMetricsFor', () => {
   it('gives a base URL with and without a trailing slash one metrics object', () => {
     const base = freshBase();
     expect(requestMetricsFor(`${base}/`)).toBe(requestMetricsFor(base));
+  });
+
+  it('gives a typed host case and default port one canonical store, and counts its requests however they are written', async () => {
+    const metrics = requestMetricsFor('https://Store.Example.com:443/');
+    expect(requestMetricsFor('https://store.example.com')).toBe(metrics);
+    const { target } = fakeTarget(async () => new Response('x'));
+    await target.fetch(new URL('https://STORE.example.com/tally/v1/info'));
+    await target.fetch('https://STORE.example.com:443/tally/v1/info');
+    expect(metrics.buckets()).toMatchObject([{ requests: 2 }]);
   });
 });
 
@@ -150,6 +185,69 @@ describe('useRequestMetricsPersistence', () => {
     second.unmount();
     await waitFor(async () => expect((await collection.find().exec()).map((row) => row.toJSON().requests)).toEqual([1]));
     expect(requestMetricsFor(base).buckets()[0].requests).toBe(1);
+  });
+
+  const storedRequests = async (collection: RequestMetricsCollection) => (await collection.find().exec()).map((row) => row.toJSON().requests);
+  const liveRequests = (base: string) => requestMetricsFor(base).buckets()[0]?.requests;
+  async function storeHour(collection: RequestMetricsCollection, requests: number) {
+    const hourStartMs = Math.floor(Date.now() / REQUEST_METRICS_HOUR_MS) * REQUEST_METRICS_HOUR_MS;
+    await collection.insert({ hour: String(hourStartMs), hourStartMs, requests, bytes: 0, durationTotalMs: 0, durationCount: requests, errors: 0 });
+  }
+
+  it('a remount takes a higher count another writer stored meanwhile, and never writes its lower one over it', async () => {
+    const { collection, orders } = await ordersWithCollection();
+    const base = freshBase();
+    const { target } = fakeTarget(async () => new Response('x'));
+    const first = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await target.fetch(`${base}/x`);
+    await target.fetch(`${base}/x`);
+    first.unmount();
+    await waitFor(async () => expect(await storedRequests(collection)).toEqual([2]));
+    const row = (await collection.find().exec())[0].toJSON();
+    await collection.upsert({ ...row, requests: 9 }); // tab B saved the same hour
+    const second = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await waitFor(() => expect(liveRequests(base)).toBe(9));
+    second.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await storedRequests(collection)).toEqual([9]);
+    expect(liveRequests(base)).toBe(9);
+  });
+
+  it('a failed first read leaves the store unhydrated, so the next start takes the stored rows in full', async () => {
+    const { collection, orders } = await ordersWithCollection();
+    await storeHour(collection, 5);
+    const base = freshBase();
+    const { target } = fakeTarget(async () => new Response('x'));
+    vi.spyOn(collection, 'find').mockImplementationOnce(() => ({ exec: () => Promise.reject(new Error('closing')) }) as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const first = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await target.fetch(`${base}/x`);
+    first.unmount();
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    warn.mockRestore();
+    const second = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await waitFor(() => expect(liveRequests(base)).toBe(6));
+    second.unmount();
+    await waitFor(async () => expect(await storedRequests(collection)).toEqual([6]));
+    expect(liveRequests(base)).toBe(6);
+  });
+
+  it('a remount after more requests still does not double the stored hour', async () => {
+    const { collection, orders } = await ordersWithCollection();
+    await storeHour(collection, 4);
+    const base = freshBase();
+    const { target } = fakeTarget(async () => new Response('x'));
+    const first = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await waitFor(() => expect(liveRequests(base)).toBe(4));
+    await target.fetch(`${base}/x`);
+    first.unmount();
+    await waitFor(async () => expect(await storedRequests(collection)).toEqual([5]));
+    const second = renderHook(() => useRequestMetricsPersistence(base, orders));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await target.fetch(`${base}/x`);
+    second.unmount();
+    await waitFor(async () => expect(await storedRequests(collection)).toEqual([6]));
+    expect(liveRequests(base)).toBe(6);
   });
 });
 
