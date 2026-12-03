@@ -53,6 +53,40 @@ const footer = () => screen.getByTestId('coupons-count').textContent;
 const search = (value: string) => fireEvent.change(screen.getByTestId('coupons-search'), { target: { value } });
 
 describe('CouponsScreen', () => {
+  describe('Medusa Admin links', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('A1 opens promotion creation from the ready list', async () => {
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      await mount(() => json(listBody([save10])));
+      expect(screen.getByTestId('coupons-list')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('coupons-add'));
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(`${sessionState.session!.baseUrl}/app/promotions/create`, '_blank', 'noopener,noreferrer');
+    });
+
+    it('A2 opens the promotions list beside the unchanged Admin note', async () => {
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      await mount(() => json(listBody([save10])));
+      fireEvent.click(screen.getByTestId('coupons-admin-link'));
+      expect(open).toHaveBeenCalledWith(`${sessionState.session!.baseUrl}/app/promotions`, '_blank', 'noopener,noreferrer');
+      expect(screen.getByTestId('coupons-admin-note').textContent).toBe(ADMIN_NOTE_TEXT);
+    });
+
+    it('A3 shows Add while loading and opens promotion creation even on contract 7', async () => {
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      sessionState.session!.capabilities = undefined;
+      info = () => json({ contracts: {}, pluginContract: 7 });
+      render(<><CouponsScreen /><PortalHost /></>);
+      expect(screen.getByTestId('coupons-loading')).toBeTruthy();
+      expect(screen.getByTestId('coupons-add')).toBeTruthy();
+      await settle();
+      expect(screen.getByTestId('coupons-too-old')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('coupons-add'));
+      expect(open).toHaveBeenCalledWith(`${sessionState.session!.baseUrl}/app/promotions/create`, '_blank', 'noopener,noreferrer');
+    });
+  });
+
   it('lists the route\'s codes in its order, with each cell, the count and the Admin note', async () => {
     await mount(() => json(listBody([save10, flat5])));
     expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
