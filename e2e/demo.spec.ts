@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { openRegister, openRegisterPanel, test } from './helpers';
+import { productTiles } from './helpers';
 
 const products = /Up to date · \d[\d,.  ]* products/;
 const timeout = process.env.E2E_BACKEND_URL !== undefined ? 5 * 60_000 : undefined;
@@ -49,8 +50,8 @@ test('signed in as the demo cashier, each What to try action has its control', a
   await expect(page.getByTestId('register-picker-row-register-1')).toHaveCount(0);
   const applied = await openRegister(page, undefined, true, false);
   expect(applied?.payload.registerId).toMatch(/^demo-/);
-  await expect(page.getByTestId(/^product-tile-/).first()).toBeVisible();
-  await page.getByTestId(/^product-tile-/).first().click();
+  await expect(productTiles(page).first()).toBeVisible();
+  await productTiles(page).first().click();
   await expect(page.getByTestId('cart-footer')).toBeVisible();
   await expect(page.getByTestId('register-bar-open-panel')).toBeVisible();
   await openRegisterPanel(page);

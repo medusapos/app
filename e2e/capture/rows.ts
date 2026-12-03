@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -13,7 +14,7 @@ export type CaptureRow = {
 
 const phone = (size: Size) => size === 'phone';
 const search = (page: Page) => page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
-const tiles = (page: Page) => page.getByTestId(/^product-tile-/);
+const tiles = productTiles;
 const headerState = (page: Page) => page.getByTestId('header-register-state');
 const nothing = async () => {};
 
