@@ -13,8 +13,9 @@ export function TenderOrderSummary({ order, taxLabel }: {
   const money = (amount: number) => ({ amount, currency: order.currency });
   const { totals, rounding } = buildReceiptData(order, { storeName: '' });
   const taxRows = totals.taxLines.map((line) => ({ label: taxLabel(line.ratePpm), amount: money(line.amountMinor) }));
-  // Once a part payment is taken, v2's summary lists it under Payments with Total, Paid and Remaining (voided legs left out).
-  const legs = order.payments.filter((payment) => legStatus(payment) !== 'voided');
+  // Once a part payment is taken, v2's summary lists it under Payments with Total, Paid and Remaining. A cancelled
+  // (voided) leg stays listed, struck through as v2's and TU's ledger; Paid and Remaining are TU's, captured legs only.
+  const legs = order.payments;
   return <View testID="tender-order-summary" className="flex-1 min-h-0">
     <Text testID="tender-summary-customer" className="border-b border-border px-3 py-3 text-foreground">
       Customer: {order.customer?.name ?? 'Guest'}
