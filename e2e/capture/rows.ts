@@ -380,6 +380,24 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-button').click();
     await expect(page.getByTestId('cart-settings-sheet')).toBeVisible();
   } },
+  { id: '05d.1', title: 'Cart settings columns', state: 'Columns section in Cart Settings', reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-settings-button').click();
+    const grip = page.getByTestId('cart-settings-drag-total');
+    await grip.scrollIntoViewIfNeeded();
+    await expect(grip).toBeInViewport();
+  } },
+  { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
+    const undo = await saleOnE2E3();
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
+      await add(page, 'E2E-3');
+      const regular = page.getByLabel('Regular price €4.25');
+      await expect(regular).toBeVisible();
+      await expect(regular).toHaveCSS('text-decoration-line', 'line-through');
+    } finally { await undo(); }
+  } },
   { id: '06a', title: 'Tender, cash', state: 'Cash tender open', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -583,6 +601,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
   { id: '14b', title: 'User menu', state: 'User sheet open', reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('user-sheet')).toBeVisible();
+  } },
+  { id: '14b.offline', title: 'User menu, offline', state: 'User sheet open while offline', reach: async (page) => {
+    await page.context().setOffline(true);
+    await expect(headerState(page)).toHaveText('Offline');
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('user-sheet')).toBeVisible();
   } },

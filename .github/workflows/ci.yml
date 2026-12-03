@@ -53,7 +53,8 @@ jobs:
   e2e:
     name: End-to-end (web)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # #863: a green run takes ~25 min, and a slow apt mirror can stretch `playwright install --with-deps` to ~12 min.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17

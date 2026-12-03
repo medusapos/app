@@ -1084,7 +1084,9 @@ describe('ProductsScreen cart settings', () => {
   const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
   const column = (id: string) => screen.getByTestId(`cart-settings-column-${id}`);
   const DEFAULT_SWITCHES = { quantity: 'true', 'quantity-split': 'false', image: 'false', name: 'true', 'name-sku': 'false',
-    sku: 'false', price: 'true', total: 'true' };
+    sku: 'false', price: 'true', 'price-onSale': 'true', regularPrice: 'false', total: 'true' };
+  const defaultOrder = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'total'];
+  const gripOrder = () => screen.getAllByTestId(/^cart-settings-drag-/).map((grip) => grip.dataset.testid!.replace('cart-settings-drag-', ''));
   const switches = () => Object.fromEntries(Object.keys(DEFAULT_SWITCHES).map((id) => [id, column(id).getAttribute('aria-checked')]));
 
   it('shows the Columns switches with v2 defaults', async () => {
@@ -1092,6 +1094,41 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     expect(screen.getByText('Columns')).toBeTruthy();
     expect(switches()).toEqual(DEFAULT_SWITCHES);
+    expect(gripOrder()).toEqual(defaultOrder);
+  });
+
+  it('uses the saved order for the groups and the cart heads', async () => {
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, columns: { order: ['total', 'price'] } });
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(gripOrder()).toEqual(['total', 'price', 'quantity', 'image', 'name', 'sku', 'regularPrice']);
+    expect(heads()).toEqual(['Total', 'Price', 'Qty', 'Item']);
+  });
+
+  it('adds the Regular Price head and saves the switch', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(heads()).not.toContain('Regular Price');
+    fireEvent.click(column('regularPrice'));
+    expect(heads()).toContain('Regular Price');
+    expect(loadCartSettings(localStorage, 'https://store.test').columns.regularPrice).toEqual({ show: true });
+  });
+
+  it('strikes the regular price of a sale line until On Sale is switched off', async () => {
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, columns: { price: { show: true } } });
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+      variants: [{ id: 'blue', sku: 'BLUE', calculated_price: { currency_code: 'eur', original_amount: 12, calculated_amount: 8,
+        is_original_price_tax_inclusive: false, is_calculated_price_tax_inclusive: false, calculated_price: { price_list_type: 'sale' } } }] }] }));
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(within(cartLine('Shirt')).getByLabelText('Regular price €12.00').style.textDecoration).toContain('line-through');
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(column('price-onSale').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(column('price-onSale'));
+    expect(within(cartLine('Shirt')).queryByText('€12.00')).toBeNull();
+    expect(loadCartSettings(localStorage, 'https://store.test').columns.price).toEqual({ show: true, onSale: false });
   });
 
   it('shows a SKU column and hides the Total column, and saves both', async () => {
@@ -1119,16 +1156,19 @@ describe('ProductsScreen cart settings', () => {
   });
 
   it('restores the default columns', async () => {
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, columns: { ...DEFAULT_CART_SETTINGS.columns, order: ['total'] } });
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
-    const defaults = heads();
+    const defaults = ['Qty', 'Item', 'Price', 'Total'];
     fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(gripOrder()[0]).toBe('total');
     fireEvent.click(column('image'));
     fireEvent.click(column('price'));
     expect(heads()).not.toEqual(defaults);
     fireEvent.click(screen.getByTestId('cart-settings-restore'));
     expect(heads()).toEqual(defaults);
     expect(switches()).toEqual(DEFAULT_SWITCHES);
+    expect(gripOrder()).toEqual(defaultOrder);
   });
 
   const sheetSide = () => screen.getByTestId('cart-settings-sheet').getAttribute('data-side');

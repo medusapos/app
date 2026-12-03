@@ -1,16 +1,18 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
-import { Path } from 'react-native-svg';
+import { Line, Path } from 'react-native-svg';
 import { Button, createSvgIcon, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
 import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
+import { ExternalLinkIcon } from '../components/external-link-icon';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
+import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { COUPON_LIST_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { useSession } from '../lib/session-context';
 import { defaultStorage, type Session } from '../lib/session';
@@ -25,6 +27,7 @@ export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
+const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} y2={19} /><Line x1={5} y1={12} x2={19} y2={12} /></>);
 // lucide refresh-cw, as the catalogue's sync button draws it.
 const RefreshIcon = createSvgIcon('RefreshIcon', () => <><Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
   <Path d="M21 3v5h-5" /><Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><Path d="M8 16H3v5" /></>);
@@ -113,13 +116,22 @@ function CouponsList({ session }: { session: Session }) {
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search coupons"
         accessibilityLabel="Search coupons" testID="coupons-search" />
+      <IconButton testID="coupons-add" accessibilityLabel="Add coupon in Medusa Admin"
+        onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl, 'promotionsCreate'))}><PlusIcon /></IconButton>
       <CouponColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>
     {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} /></View>}
     {body}
     {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
-      <Text testID="coupons-admin-note" className="flex-1 text-sm text-muted-foreground">{ADMIN_NOTE_TEXT}</Text>
+      <View className="flex-1 flex-row items-center gap-2">
+        <Text testID="coupons-admin-note" className="text-sm text-muted-foreground">{ADMIN_NOTE_TEXT}</Text>
+        <Pressable testID="coupons-admin-link" accessibilityRole="link" accessibilityLabel="Open coupons in Medusa Admin"
+          className="-my-3 min-h-11 flex-row items-center gap-1" onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl, 'promotions'))}>
+          <Text className="text-sm text-primary">Open</Text>
+          <ExternalLinkIcon size={14} className="text-primary" />
+        </Pressable>
+      </View>
       <Text testID="coupons-count" className="text-sm text-muted-foreground">
         {`Showing ${shown.length} of ${loaded.length}${list.truncated ? '+' : ''}`}</Text>
       <IconButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" onPress={readAgain}><RefreshIcon /></IconButton>

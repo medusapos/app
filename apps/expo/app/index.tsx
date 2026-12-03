@@ -742,6 +742,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       ) }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen && (sheetFromArea || sale.stage.kind !== 'receipt')} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
+        online={online}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
         open={userSheetOpen && (sheetFromArea || sale.stage.kind !== 'receipt')} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
         onChooseRegister={sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate}

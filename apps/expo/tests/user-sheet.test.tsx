@@ -448,6 +448,32 @@ it('disables hand-over and sign-out while a save locks sign-out', async () => {
 
 const noSession = () => vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, session: null } });
 
+it.each(['open', 'none'])('blocks register switching offline (session: %s)', async (session) => {
+  if (session === 'none') noSession();
+  vi.mocked(useReplicatedProducts).mockReturnValue({ products: [], state: 'offline', error: null, lastSyncedAt: null,
+    stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(), unlisted: undefined, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() });
+  await mount();
+  expect(screen.getByTestId('header-register-state').textContent).toBe('Offline');
+  open();
+  expect(screen.queryByTestId('user-sheet-handover')).toBeNull();
+  if (session === 'open') {
+    expect(within(screen.getByTestId('user-sheet-register')).getByText('Pay in · Pay out · Close register')).toBeTruthy();
+    expect(screen.getByTestId('user-sheet-sign-out').textContent).toBe('Sign out');
+  }
+  expect(screen.getByTestId('user-sheet-register-locked').textContent).toBe('Needs the store to switch');
+  const button = screen.getByTestId('user-sheet-register-switch');
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(useRegister().unbind).not.toHaveBeenCalled();
+  expect(screen.getByTestId('user-sheet')).toBeTruthy();
+});
+
+it('allows hand-over online but requires the open register to close before switching', async () => {
+  await mount(); open();
+  expect(screen.getByTestId('user-sheet-handover').getAttribute('aria-disabled')).not.toBe('true');
+  expect(screen.getByTestId('user-sheet-register-locked').textContent).toBe('Close the register first');
+});
+
 it('shows the bound register with Switch disabled while its session is open', async () => {
   await mount(); open();
   const row = within(screen.getByTestId('user-sheet-register-row'));
