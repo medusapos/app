@@ -5,8 +5,10 @@ import { Path } from 'react-native-svg';
 import { Button, createSvgIcon, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
+import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
 import { StripHeightContext } from '../components/store-refused';
+import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
 import { COUPON_LIST_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { useSession } from '../lib/session-context';
 import type { Session } from '../lib/session';
@@ -17,6 +19,7 @@ export const PLUGIN_TOO_OLD_TEXT = "This store's MedusaPOS plugin can't list cou
 export const COUPONS_ERROR_TEXT = "Couldn't load the store's coupons.";
 export const NO_COUPONS_TEXT = 'No active coupons.';
 export const NO_MATCH_TEXT = (query: string) => `No coupons match “${query}”`;
+export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
@@ -44,6 +47,7 @@ function CouponsList({ session }: { session: Session }) {
   const [list, setList] = useState<List>({ state: 'loading' });
   const [reads, setReads] = useState(0);
   const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<CouponFilters>({});
   const request = useRef(0);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
@@ -78,8 +82,10 @@ function CouponsList({ session }: { session: Session }) {
   const readAgain = () => setReads((count) => count + 1);
   const needle = query.trim().toLowerCase();
   const loaded = list.state === 'ready' ? list.coupons : [];
-  const shown = needle ? loaded.filter((coupon) => coupon.code.toLowerCase().includes(needle) ||
+  const searched = needle ? loaded.filter((coupon) => coupon.code.toLowerCase().includes(needle) ||
     (coupon.label ?? '').toLowerCase().includes(needle)) : loaded;
+  const shown = filterCoupons(searched, filters);
+  const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className="flex-1 items-center justify-center gap-2 px-6">{children}</View>;
 
   let body: ReactNode;
@@ -92,9 +98,10 @@ function CouponsList({ session }: { session: Session }) {
   else if (loaded.length === 0) body = centred(<Text testID="coupons-empty" className="text-sm text-muted-foreground">{NO_COUPONS_TEXT}</Text>);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
-    <Text testID="coupons-no-match" className="text-sm text-foreground">{NO_MATCH_TEXT(query.trim())}</Text>
-    <Button variant="ghost" size="sm" testID="coupons-clear-search" onPress={() => setQuery('')}>
-      <ButtonText className="text-muted-foreground">Clear search</ButtonText>
+    <Text testID="coupons-no-match" className="text-sm text-foreground">{filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
+    <Button variant="ghost" size="sm" testID={filtered ? 'coupons-clear-filters' : 'coupons-clear-search'}
+      onPress={() => { setQuery(''); if (filtered) setFilters({}); }}>
+      <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>
   </>);
   else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} /></ScrollView>;
@@ -105,6 +112,7 @@ function CouponsList({ session }: { session: Session }) {
         accessibilityLabel="Search coupons" testID="coupons-search" />
       {!openMenu && <AreaAccountButton />}
     </View>
+    {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} /></View>}
     {body}
     {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
       <Text testID="coupons-admin-note" className="flex-1 text-sm text-muted-foreground">{ADMIN_NOTE_TEXT}</Text>

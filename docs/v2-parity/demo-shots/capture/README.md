@@ -63,3 +63,4 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 20 | Keyboard shortcuts | Help sheet open over the Sale | [desktop](20-desktop.jpg) | [tablet](20-tablet.jpg) | [phone](20-phone.jpg) |
 | 32 | Coupons | Coupons area with the store's codes | [desktop](32-desktop.jpg) | [tablet](32-tablet.jpg) | [phone](32-phone.jpg) |
 | 32a | Coupons no match | Coupons searched to a code no coupon has | [desktop](32a-desktop.jpg) | [tablet](32a-tablet.jpg) | [phone](32a-phone.jpg) |
+| 32b | Coupons Discount Type | Coupons with the Discount Type menu open | [desktop](32b-desktop.jpg) | [tablet](32b-tablet.jpg) | [phone](32b-phone.jpg) |
