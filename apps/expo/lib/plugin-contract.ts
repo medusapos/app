@@ -24,6 +24,8 @@ export const CLOSURE_FLOAT_PLUGIN_CONTRACT = 9;
 export const CASH_ROUNDING_REFUND_PLUGIN_CONTRACT = 10;
 // GET /tally/v1/permissions says whether the user may edit product prices (row 78).
 export const PRODUCT_EDIT_PLUGIN_CONTRACT = 12;
+// GET /tally/v1/closures/{id} and its recount route (AUDIT 17); only Reports' closure Recount needs it (PR B).
+export const CLOSURE_RECOUNT_PLUGIN_CONTRACT = 16;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(

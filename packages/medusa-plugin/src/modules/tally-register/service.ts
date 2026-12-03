@@ -8,11 +8,14 @@ import { TallyRegisterSessionAlias } from './models/tally-register-session-alias
 import { TallyRegisterMovement } from './models/tally-register-movement'
 import { TallyRegisterClosure } from './models/tally-register-closure'
 import { TallyRegisterApproval } from './models/tally-register-approval'
+import { TallyRegisterClosureCorrection } from './models/tally-register-closure-correction'
+import { recountVariance, sameRecount } from '../../api/tally/v1/closures/recount'
 import { sessionTakesMoney } from './session-open'
 import type {
   RegisterCommandResult, RegisterCounters, RegisterOutcome, RegisterSessionOpenInput,
   RegisterSessionTransitionInput, RegisterMovementRecordInput, RegisterMovementVoidInput,
   RegisterClosureSubmitInput, RegisterSessionStatus, AdmitApprovalResult, IssueApprovalResult, StoredClosure,
+  StoredClosureCorrection, AppendRecountInput, AppendRecountResult,
 } from './types'
 
 // A proof lives for 15 minutes (ADR 0023).
@@ -31,9 +34,24 @@ const COUNTER_STATE = `select ${COUNTERS} as counters from tally_register r wher
 const SESSION_STATE = `select json_build_object('id', s.id, 'status', s.status) as session,
   ${COUNTERS} as counters from tally_register_session s join tally_register r on r.id = s.register_id where s.id = ?`
 
+// A stored closure with its session's opening fields, as one json object (StoredClosure).
+const CLOSURE_JSON = `json_build_object(
+      'id', c.id, 'session_id', c.session_id, 'register_id', c.register_id, 'number', c.number,
+      'business_day', c.business_day, 'opened_at', c.opened_at, 'closed_at', c.closed_at,
+      'closed_by', c.closed_by, 'approved_by', c.approved_by, 'approval_id', c.approval_id,
+      'till_expected', c.till_expected, 'counted', c.counted,
+      'period_sales_total_minor', c.period_sales_total_minor, 'period_refunds_total_minor', c.period_refunds_total_minor,
+      'perpetual_sales_total_minor', c.perpetual_sales_total_minor, 'perpetual_refunds_total_minor', c.perpetual_refunds_total_minor,
+      'till_period_refunds_total_minor', c.till_period_refunds_total_minor,
+      'unsynced_count', c.unsynced_count, 'unsynced_total_minor', c.unsynced_total_minor, 'software_version', c.software_version,
+      'order_ids', c.order_ids, 'movement_ids', c.movement_ids,
+      'opening_float_minor', s.counted_float_minor,
+      'store_key', s.store_key, 'device_name', s.device_name, 'opened_by', s.opened_by,
+      'expected', c.expected, 'variance', c.variance)`
+
 export default class TallyRegisterModuleService extends MedusaService({
   TallyRegister, TallyRegisterSession, TallyRegisterSessionAlias, TallyRegisterMovement, TallyRegisterClosure,
-  TallyRegisterApproval,
+  TallyRegisterApproval, TallyRegisterClosureCorrection,
 }) {
   // Assumes READ COMMITTED: the failure counts are read after the advisory locks are taken, so each statement sees
   // the rows a writer committed while this one waited on the locks.
@@ -392,20 +410,58 @@ export default class TallyRegisterModuleService extends MedusaService({
     if (from !== undefined) { clauses.push('coalesce(c.business_day, substr(c.opened_at, 1, 10)) >= ?'); bindings.push(from) }
     if (to !== undefined) { clauses.push('coalesce(c.business_day, substr(c.opened_at, 1, 10)) <= ?'); bindings.push(to) }
     if (cashier !== undefined) { clauses.push('c.closed_by = ?'); bindings.push(cashier) }
-    const rows = await em.execute<{ closure: StoredClosure }[]>(`select json_build_object(
-      'id', c.id, 'session_id', c.session_id, 'register_id', c.register_id, 'number', c.number,
-      'business_day', c.business_day, 'opened_at', c.opened_at, 'closed_at', c.closed_at,
-      'closed_by', c.closed_by, 'approved_by', c.approved_by, 'approval_id', c.approval_id,
-      'till_expected', c.till_expected, 'counted', c.counted,
-      'period_sales_total_minor', c.period_sales_total_minor, 'period_refunds_total_minor', c.period_refunds_total_minor,
-      'perpetual_sales_total_minor', c.perpetual_sales_total_minor, 'perpetual_refunds_total_minor', c.perpetual_refunds_total_minor,
-      'till_period_refunds_total_minor', c.till_period_refunds_total_minor,
-      'unsynced_count', c.unsynced_count, 'unsynced_total_minor', c.unsynced_total_minor, 'software_version', c.software_version,
-      'order_ids', c.order_ids, 'movement_ids', c.movement_ids,
-      'opening_float_minor', s.counted_float_minor,
-      'store_key', s.store_key, 'device_name', s.device_name, 'opened_by', s.opened_by) as closure
+    const rows = await em.execute<{ closure: StoredClosure }[]>(`select ${CLOSURE_JSON} as closure
       from tally_register_closure c left join tally_register_session s on s.id = c.session_id
       where ${clauses.join(' and ')} order by c.number desc limit ?`, [...bindings, limit + 1])
     return { closures: rows.slice(0, limit).map(r => r.closure), more: rows.length > limit }
+  }
+
+  @InjectManager()
+  async getClosureWithCorrections(id: string, @MedusaContext() sharedContext: Context = {}):
+    Promise<(StoredClosure & { corrections: StoredClosureCorrection[] }) | null> {
+    return (sharedContext.manager as EntityManager).transactional(async em => {
+      const [row] = await em.execute<{ closure: StoredClosure }[]>(`select ${CLOSURE_JSON} as closure from tally_register_closure c
+        left join tally_register_session s on s.id = c.session_id where c.id = ? and c.deleted_at is null`, [id])
+      if (!row) return null
+      const corrections = await em.execute<StoredClosureCorrection[]>(`select sequence, correction_id, type, actor_id, actor_name,
+        approver_id, approver_name, reason, figures, created_at from tally_register_closure_correction
+        where closure_id = ? and deleted_at is null order by sequence`, [id])
+      return { ...row.closure, corrections }
+    })
+  }
+
+  // Appends a recount; the closure row is locked but never changed (ADR-093: corrections are appended).
+  @InjectManager()
+  async appendRecount(p: AppendRecountInput, @MedusaContext() sharedContext: Context = {}): Promise<AppendRecountResult> {
+    const em = sharedContext.manager as EntityManager
+    try {
+      return await em.transactional(async (em): Promise<AppendRecountResult> => {
+        const [closure] = await em.execute<Pick<StoredClosure, 'till_expected' | 'expected'>[]>(`select till_expected, expected from tally_register_closure
+          where id = ? and deleted_at is null for update`, [p.closureId])
+        if (!closure) return 'not_found'
+        const prior = await this.recountReplay(p, em)
+        if (prior) return prior
+        await em.execute(`insert into tally_register_closure_correction (id, closure_id, sequence, correction_id, type,
+          actor_id, actor_name, approver_id, approver_name, reason, figures)
+          select ?, ?, coalesce(max(sequence), 0) + 1, ?, 'recount', ?, ?, ?, ?, ?, ?::jsonb
+          from tally_register_closure_correction where closure_id = ?`,
+        [`rcor_${randomUUID()}`, p.closureId, p.correctionId, p.actorId, p.actorName, p.approverId, p.approverName, p.reason,
+          JSON.stringify({ counted: p.counted, variance: recountVariance(p.counted, closure) }), p.closureId])
+        return 'ok'
+      })
+    } catch (error) {
+      // A concurrent duplicate of this correctionId won the insert: answer it as a replay or a conflict.
+      const code = (error as { code?: string })?.code
+      if (code !== '23505' && (error as Error)?.name !== 'UniqueConstraintViolationException') throw error
+      const prior = await this.recountReplay(p, em)
+      if (prior) return prior
+      throw error
+    }
+  }
+
+  private async recountReplay(p: AppendRecountInput, em: EntityManager): Promise<'replay' | 'conflict' | undefined> {
+    const [prior] = await em.execute<StoredClosureCorrection[]>(`select figures, reason from tally_register_closure_correction
+      where closure_id = ? and correction_id = ?`, [p.closureId, p.correctionId])
+    return prior ? (sameRecount(prior, p) ? 'replay' : 'conflict') : undefined
   }
 }
