@@ -29,7 +29,7 @@ import { defaultStorage, type Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
-import { useScannerSettings } from '../lib/scanner-settings';
+import { DEFAULT_SCANNER_SETTINGS, useScannerSettings } from '../lib/scanner-settings';
 import { usePrintingSettings } from '../lib/printing-settings';
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { useTillName } from '../lib/till-name';
@@ -425,6 +425,7 @@ function CardReadersSection({ session }: { session: Session }) {
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [cameraSupported] = useState(cameraScanSupported);
@@ -466,9 +467,16 @@ function ScannerSection({ session }: { session: Session }) {
   return <View testID="settings-scanner" className="gap-6">
     {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
     <SettingsFlatContext.Provider value={false}>
-    <BarcodeScanningSettings values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
+    <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
       onChange={onChange} inputSources={useScannerInputSources()} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}
+    <Button variant="outline" className="min-h-11" accessibilityRole="button" testID="settings-scanner-reset" onPress={() => {
+      save({ ...settings, avgKeyMs: DEFAULT_SCANNER_SETTINGS.avgKeyMs, minChars: DEFAULT_SCANNER_SETTINGS.minChars,
+        prefix: DEFAULT_SCANNER_SETTINGS.prefix, suffix: DEFAULT_SCANNER_SETTINGS.suffix });
+      refusedKeys.current.clear();
+      setError(null);
+      setResetCount(count => count + 1);
+    }}><TallyText>Reset to defaults</TallyText></Button>
     <SettingsGroup title="Sound">
       <SettingsRow label="Play a sound on scan" action={
         <Switch accessibilityLabel="Play a sound on scan" testID="settings-scanner-sound" className="flex-row" checked={settings.playSound} onCheckedChange={(checked) => {

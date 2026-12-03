@@ -319,6 +319,35 @@ describe('SettingsScreen', () => {
     expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ minChars: 6, prefix: '' });
   });
 
+  it('B9 resetting clears a refused draft and restores scanning defaults without changing sound', async () => {
+    params.section = 'scanner';
+    await mount();
+    const thresholdLabel = 'Barcode Average Time Input Threshold (ms)';
+    fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '42' } });
+    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '#' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ avgKeyMs: 42, prefix: '#', playSound: true });
+    fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '5' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect((screen.getByLabelText(thresholdLabel) as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
+    expect((screen.getByLabelText('Barcode Scanner Prefix') as HTMLInputElement).value).toBe('');
+    expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, playSound: true });
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+  });
+
+  it('B10 resetting clears a refused threshold draft when the stored threshold is already the default', async () => {
+    params.section = 'scanner';
+    await mount();
+    const thresholdLabel = 'Barcode Average Time Input Threshold (ms)';
+    fireEvent.change(screen.getByLabelText(thresholdLabel), { target: { value: '5' } });
+    expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
+    expect((screen.getByLabelText(thresholdLabel) as HTMLInputElement).value).toBe('5');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect((screen.getByLabelText(thresholdLabel) as HTMLInputElement).value).toBe(String(DEFAULT_SCANNER_SETTINGS.avgKeyMs));
+    expect(screen.queryByTestId('settings-scanner-error')).toBeNull();
+  });
+
   it('a minimum length change saves at once, and sound saves beside it', async () => {
     params.section = 'scanner';
     await mount();
@@ -383,14 +412,14 @@ describe('SettingsScreen', () => {
     expect(screen.getByText('Counts as a scan')).toBeTruthy();
   });
 
-  it("B3 the section draws v2's Scanning, Sound and Barcode Scanning Test groups and no Save or Reset button", async () => {
+  it("B3 the section draws v2's Scanning, Sound and Barcode Scanning Test groups and no Save button", async () => {
     params.section = 'scanner';
     await mount();
     expect(screen.getByText('Scanning')).toBeTruthy();
     expect(screen.getByText('Sound')).toBeTruthy();
     expect(screen.getByText('Barcode Scanning Test')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reset to defaults' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset to defaults' })).toBeTruthy();
   });
 
   it('a save updates every other mounted reader live, the way the wedge listener reads it', async () => {
