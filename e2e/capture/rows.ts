@@ -318,6 +318,15 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-line-total').first().click();
     await expect(page.getByTestId('cart-line-strip').first()).not.toHaveAttribute('aria-hidden', 'true');
   } },
+  // v2's in-cart count (TU InCartBadge from the sale's lines, e2e/sale-in-cart-count.spec.ts); a phone stays on its Products tab.
+  { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
+    await add(page, 'E2E-1', 'E2E-1');
+    await page.getByText('E2E product 4', { exact: true }).click();
+    await page.getByRole('button', { name: /E2E-4B/ }).click();
+    for (const [n, count] of [[1, 2], [4, 1]]) {
+      await expect(page.getByTestId(`product-tile-E2E product ${n}`).getByLabel(`${count} in cart`, { exact: true })).toBeVisible();
+    }
+  } },
   { id: '04a', title: 'Customer picker', state: 'Customer picker searching for Ada Lovelace', reach: async (page, size) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
