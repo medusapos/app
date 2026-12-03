@@ -1,73 +1,82 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeSyntheticEvent, TextInputKeyPressEventData } from 'react-native';
-import { DEFAULT_SCANNER_SETTINGS, type ScannerSettings } from './scanner-settings';
-import { scanCode, stripScanAffixes, useWedgeScan, useWedgeScanField, WEDGE_STALE_GAP_MS } from './use-wedge-scan';
+import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, type ScannerSettings } from './scanner-settings';
+import { stripScanAffixes, useWedgeScan, useWedgeScanField } from './use-wedge-scan';
 
-function keydown(key: string, target: EventTarget = document.body): KeyboardEvent {
-  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+function keydown(key: string, target: EventTarget = document.body, init?: KeyboardEventInit): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
   target.dispatchEvent(event);
   return event;
 }
 
 // Dispatches one keydown per char, `gapMs` apart, starting at `startAt`; returns the time after the last one.
 function type(chars: string[], gapMs: number, startAt: number, target?: EventTarget): number {
-  let t = startAt;
-  for (const key of chars) { vi.setSystemTime(t); keydown(key, target); t += gapMs; }
-  return t;
+  vi.setSystemTime(startAt);
+  chars.forEach((key, index) => { if (index) vi.advanceTimersByTime(gapMs); keydown(key, target); });
+  return Date.now() + gapMs;
 }
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('useWedgeScan', () => {
   it.each([
     ['#E2E-2!', 'E2E-2'],
     ['E2E-2', 'E2E-2'],
     ['A#B', 'A#B'],
-  ])('strips only configured edge keys from %s', (raw, code) => {
+  ])('W7: strips only configured edge keys from %s', (raw, code) => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, { ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' }, onScan));
     type(Array.from(raw), 10, 1_000);
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).toHaveBeenCalledExactlyOnceWith(code);
   });
 
-  it('checks minChars after stripping and leaves a short Enter alone', () => {
+  it('checks minChars after stripping but still prevents a latched Enter', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, { ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!', minChars: 3 }, onScan));
     type(Array.from('#AB!'), 10, 1_000);
-    expect(keydown('Enter').defaultPrevented).toBe(false);
+    expect(keydown('Enter').defaultPrevented).toBe(true);
+    vi.advanceTimersByTime(150);
     expect(onScan).not.toHaveBeenCalled();
   });
 
-  it('uses raw timing and the latest settings when Enter arrives', () => {
+  it('W8: uses the new threshold for the next burst and latest affixes at settle', () => {
     const onScan = vi.fn();
     const { rerender } = renderHook(({ settings }) => useWedgeScan(true, settings, onScan), {
       initialProps: { settings: DEFAULT_SCANNER_SETTINGS },
     });
-    type(Array.from('#ABC!'), 80, 1_000);
-    rerender({ settings: { ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' } });
+    type(Array.from('slow'), 80, 1_000);
+    vi.advanceTimersByTime(150);
+    expect(onScan).not.toHaveBeenCalled();
+    rerender({ settings: { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100 } });
+    type(Array.from('#ABC!'), 80, 2_000);
+    rerender({ settings: { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100, prefix: '#', suffix: '!' } });
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
   });
 
-  it('fires with the code on Enter when keys average avgKeyMs or less', () => {
+  it('W1: prevents a latched Enter and delivers its scan only once', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
-    const t = type(['E', '2', 'E', '-', '2'], DEFAULT_SCANNER_SETTINGS.avgKeyMs - 10, 1_000);
+    const t = type(['E', '2', 'E', '-', '2'], 10, 1_000);
     vi.setSystemTime(t);
-    keydown('Enter');
-    expect(onScan).toHaveBeenCalledWith('E2E-2');
+    expect(keydown('Enter').defaultPrevented).toBe(true);
+    vi.advanceTimersByTime(300);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
   });
 
-  it('does not fire when the average gap is clearly slow', () => {
+  it('W3: neither prevents nor scans slow keys', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
-    const t = type(['A', 'B', 'C', 'D'], 150, 1_000);
-    vi.setSystemTime(t);
-    keydown('Enter');
+    for (const key of ['A', 'B', 'C', 'D', 'Enter']) {
+      expect(keydown(key).defaultPrevented).toBe(false);
+      vi.advanceTimersByTime(150);
+    }
     expect(onScan).not.toHaveBeenCalled();
   });
 
@@ -78,6 +87,7 @@ describe('useWedgeScan', () => {
     const t = type(['A', 'B', 'C', 'D'], 50, 1_000);
     vi.setSystemTime(t);
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).not.toHaveBeenCalled();
   });
 
@@ -88,10 +98,11 @@ describe('useWedgeScan', () => {
     const t = type(['A', 'B', 'C'], 5, 1_000);
     vi.setSystemTime(t);
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).not.toHaveBeenCalled();
   });
 
-  it('ignores keys targeting an editable element', () => {
+  it('W5: ignores keys targeting an editable element', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
     const input = document.createElement('input');
@@ -99,60 +110,105 @@ describe('useWedgeScan', () => {
     const t = type(['E', '2', 'E'], 5, 1_000, input);
     vi.setSystemTime(t);
     keydown('Enter', input);
+    vi.advanceTimersByTime(150);
     expect(onScan).not.toHaveBeenCalled();
     input.remove();
   });
 
-  it('does not fire with fewer than 3 characters', () => {
+  it('W4: does not fire with fewer than 3 characters', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
     const t = type(['A', 'B'], 5, 1_000);
     vi.setSystemTime(t);
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).not.toHaveBeenCalled();
   });
 
-  it('prevents default on a qualifying scan\'s Enter, so a focused button never also activates', () => {
+  it('W2: delivers without Enter only after 150 ms of quiet', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
-    const t = type(['E', '2', 'E'], 5, 1_000);
-    vi.setSystemTime(t);
-    const event = keydown('Enter');
-    expect(onScan).toHaveBeenCalledWith('E2E');
-    expect(event.defaultPrevented).toBe(true);
-  });
-
-  it('leaves a non-qualifying Enter alone', () => {
-    const onScan = vi.fn();
-    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
-    const t = type(['A', 'B'], 5, 1_000);
-    vi.setSystemTime(t);
-    const event = keydown('Enter');
+    type(Array.from('E2E-2'), 10, 1_000);
+    vi.advanceTimersByTime(149);
     expect(onScan).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
   });
 
-  it('resets the buffer after a gap over WEDGE_STALE_GAP_MS', () => {
+  it('keeps the latch across a slower gap and stops printable keys and Tab before the target', () => {
+    const onScan = vi.fn(), targetKey = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    type(['A', 'B'], 10, 1_000);
+    vi.advanceTimersByTime(100);
+    document.body.addEventListener('keydown', targetKey);
+    try {
+      for (const key of ['C', 'Tab']) expect(keydown(key).defaultPrevented).toBe(true);
+      expect(targetKey).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(150);
+      expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
+    } finally { document.body.removeEventListener('keydown', targetKey); }
+  });
+
+  it.each(['ctrlKey', 'metaKey', 'altKey', 'repeat'])('W6: skips %s before detection', flag => {
+    const onScan = vi.fn();
+    renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
+    for (const key of ['A', 'B', 'C', 'Enter']) {
+      expect(keydown(key, document.body, { [flag]: true }).defaultPrevented).toBe(false);
+      vi.advanceTimersByTime(10);
+    }
+    vi.advanceTimersByTime(150);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('resets the buffer after the previous burst settles', () => {
     const onScan = vi.fn();
     renderHook(() => useWedgeScan(true, DEFAULT_SCANNER_SETTINGS, onScan));
     const stale = type(['X', 'X'], 5, 1_000);
-    const t = type(['E', '2', 'E'], 5, stale + WEDGE_STALE_GAP_MS + 100);
+    vi.advanceTimersByTime(600);
+    const t = type(['E', '2', 'E'], 5, stale + 600);
     vi.setSystemTime(t);
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).toHaveBeenCalledWith('E2E');
   });
 
-  it('removes the listener when the hook becomes inactive', () => {
+  it.each(['inactive', 'unmount'])('W9: removes the listener and cancels pending delivery on %s', teardown => {
     const onScan = vi.fn();
     const removeSpy = vi.spyOn(document, 'removeEventListener');
-    const { rerender } = renderHook(({ active }) => useWedgeScan(active, DEFAULT_SCANNER_SETTINGS, onScan), { initialProps: { active: true } });
-    rerender({ active: false });
+    const { rerender, unmount } = renderHook(({ active }) => useWedgeScan(active, DEFAULT_SCANNER_SETTINGS, onScan), { initialProps: { active: true } });
+    type(Array.from('ABC'), 5, 500);
+    if (teardown === 'unmount') unmount(); else rerender({ active: false });
     expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function), true);
     const t = type(['E', '2', 'E'], 5, 1_000);
     vi.setSystemTime(t);
     keydown('Enter');
+    vi.advanceTimersByTime(150);
     expect(onScan).not.toHaveBeenCalled();
     removeSpy.mockRestore();
+  });
+
+  it.each([['W10', 24], ['W11', 100]] as const)('%s: judges 50 ms typing at the loaded threshold %i', (_, threshold) => {
+    const onScan = vi.fn(), store = `https://store-${threshold}.test`;
+    expect(DEFAULT_SCANNER_SETTINGS.avgKeyMs).toBe(24);
+    if (threshold === 100) saveScannerSettings(sessionStorage, store, { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100 });
+    const settings = loadScannerSettings(sessionStorage, store);
+    expect(settings.avgKeyMs).toBe(threshold);
+    renderHook(() => useWedgeScan(true, settings, onScan));
+    type(Array.from('abcd'), 50, 1_000);
+    vi.advanceTimersByTime(150);
+    if (threshold === 100) expect(onScan).toHaveBeenCalledExactlyOnceWith('abcd');
+    else expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('W12: lets a stored 300 ms threshold extend the settle', () => {
+    const onScan = vi.fn(), store = 'https://store-300.test';
+    saveScannerSettings(sessionStorage, store, { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 300 });
+    renderHook(() => useWedgeScan(true, loadScannerSettings(sessionStorage, store), onScan));
+    type(Array.from('ABC'), 10, 1_000);
+    vi.advanceTimersByTime(200);
+    expect(onScan).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(250);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
   });
 });
 
@@ -170,22 +226,6 @@ describe('stripScanAffixes', () => {
   });
 });
 
-describe('scanCode', () => {
-  const settings: ScannerSettings = { ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' };
-
-  it('gives the stripped code for a fast buffer', () => {
-    expect(scanCode('#E2E-2!', 1_000, 1_060, settings)).toBe('E2E-2');
-  });
-
-  it('gives null for a buffer slower than avgKeyMs', () => {
-    expect(scanCode('#E2E-2!', 1_000, 1_000 + 6 * 200, settings)).toBeNull();
-  });
-
-  it('gives null for a code shorter than minChars after stripping', () => {
-    expect(scanCode('#AB!', 1_000, 1_030, settings)).toBeNull();
-  });
-});
-
 describe('useWedgeScanField', () => {
   const settings: ScannerSettings = { ...DEFAULT_SCANNER_SETTINGS, prefix: '#', suffix: '!' };
   const field = (onScan: (code: string) => void) => {
@@ -199,18 +239,25 @@ describe('useWedgeScanField', () => {
     return t;
   };
 
-  it('calls onScan once with the stripped code for a fast buffer and Enter', () => {
+  it('F1: calls onScan once with the stripped code for a fast buffer and Enter', () => {
     const onScan = vi.fn();
     const keyPress = field(onScan);
     press(keyPress, [...Array.from('#E2E-2!'), 'Enter'], 10, 1_000);
     expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
   });
 
-  it('does not call onScan for keys slower than avgKeyMs', () => {
+  it('F2: does not call onScan for keys slower than avgKeyMs', () => {
     const onScan = vi.fn();
     const keyPress = field(onScan);
     press(keyPress, [...Array.from('#E2E-2!'), 'Enter'], 200, 1_000);
     expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('keeps a latched field scan even when a later gap raises the straight average above threshold', () => {
+    const onScan = vi.fn(), keyPress = field(onScan);
+    press(keyPress, ['A', 'B'], 10, 1_000);
+    press(keyPress, ['C', 'Enter'], 10, 1_110);
+    expect(onScan).toHaveBeenCalledExactlyOnceWith('ABC');
   });
 
   it('ignores Shift between the characters', () => {
@@ -220,18 +267,24 @@ describe('useWedgeScanField', () => {
     expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
   });
 
-  it('empties the buffer on Backspace, so an edit never turns into a scan', () => {
+  it('F3: empties the buffer on Backspace, so an edit never turns into a scan', () => {
     const onScan = vi.fn();
     const keyPress = field(onScan);
     press(keyPress, [...Array.from('shirx'), 'Backspace', 't', 'Enter'], 10, 1_000);
     expect(onScan).not.toHaveBeenCalled();
   });
 
-  it('drops the keys before a gap over WEDGE_STALE_GAP_MS', () => {
+  it('does not emit a stripped code below minChars (F4)', () => {
+    const onScan = vi.fn();
+    press(field(onScan), [...Array.from('#AB!'), 'Enter'], 10, 1_000);
+    expect(onScan).not.toHaveBeenCalled();
+  });
+
+  it('drops earlier slow keys before a fast burst', () => {
     const onScan = vi.fn();
     const keyPress = field(onScan);
     const stale = press(keyPress, ['a', 'b'], 300, 1_000);
-    press(keyPress, [...Array.from('E2E-2'), 'Enter'], 10, stale + WEDGE_STALE_GAP_MS + 100);
+    press(keyPress, [...Array.from('E2E-2'), 'Enter'], 10, stale + 600);
     expect(onScan).toHaveBeenCalledExactlyOnceWith('E2E-2');
   });
 });

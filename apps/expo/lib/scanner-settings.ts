@@ -10,11 +10,10 @@ export type ScannerSettings = {
 const CAMERA_HEIGHT_RANGE = [96, 480] as const;
 const CAMERA_DEFAULT_HEIGHT = 176;
 
-// 100 ms average: Bluetooth HID scanners can send 60-100 ms per key. In the cart view nothing is focused, so a fast human typing a code and Enter wants the same result.
 // WCPOS's default is 24 ms, a per-store setting there (barcode_scanning_avg_time_input_threshold).
 // Medusa SKUs such as "E2E-2" are shorter than WCPOS's default minimum of 8.
 // Prefix/suffix follow v2's single-key-at-the-edge rule, via TallyUI's stripBoundary.
-export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = { avgKeyMs: 100, minChars: 3, prefix: '', suffix: '', playSound: false,
+export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = { avgKeyMs: 24, minChars: 3, prefix: '', suffix: '', playSound: false,
   camera: false, cameraHeight: CAMERA_DEFAULT_HEIGHT };
 
 const PREFIX = 'medusapos.scanner.';
