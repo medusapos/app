@@ -90,6 +90,31 @@ medusaIntegrationTestRunner({
       expect(Number(order.total)).toBe(sale.payload.totalMinor / 100)
     })
 
+    it('a NUL or a lone surrogate in an address is cleaned and the sale applies', async () => {
+      const baseline = await appliedOrder(command())
+      const billing = { country: 'DK', address1: 'Nygade\0 1', city: 'Copenhagen' }
+      const shipping = { country: 'DK', city: 'Aar\0hus', address1: 'x\ud800' }
+      const sale = command({ billing, shipping }), order = await appliedOrder(sale)
+      expect(order.billing_address).toMatchObject({ country_code: 'dk', address_1: 'Nygade 1', city: 'Copenhagen' })
+      expect(order.shipping_address).toMatchObject(store)
+      expect(order.metadata!.tally_customer_shipping).toEqual({ country: 'DK', city: 'Aarhus', address1: 'x\uFFFD' })
+      expect(Number(order.tax_total)).toBe(Number(baseline.tax_total))
+      expect(Number(order.total)).toBe(sale.payload.totalMinor / 100)
+    })
+
+    it('a billing field over 255 characters keeps the whole billing in metadata and the sale applies', async () => {
+      const baseline = await appliedOrder(command())
+      const billing = { country: 'DK', address1: 'a'.repeat(300), city: 'Copenhagen' }
+      const shipping = { country: 'DK', address2: 'b'.repeat(300) }
+      const sale = command({ billing, shipping }), order = await appliedOrder(sale)
+      expect(order.billing_address).toMatchObject(store)
+      expect(order.shipping_address).toMatchObject(store)
+      expect(order.metadata!.tally_customer_billing).toEqual(billing)
+      expect(order.metadata!.tally_customer_shipping).toEqual(shipping)
+      expect(Number(order.tax_total)).toBe(Number(baseline.tax_total))
+      expect(Number(order.total)).toBe(sale.payload.totalMinor / 100)
+    })
+
     it('a billing country outside the region stays in metadata', async () => {
       const billing = { country: 'US', city: 'Boston', postcode: '02108' }
       const order = await appliedOrder(command({ billing }))

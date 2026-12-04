@@ -269,10 +269,7 @@ function payloadStringErrors(payload: unknown, bounds: boolean): string[] {
   const fields: [string, unknown, number][] = ['clientOrderId', 'createdAt', 'currency', 'registerId', 'cashierRef', 'locationId']
     .map(key => [key, value[key], 255])
   const customer = value.customer as Record<string, unknown> | null | undefined
-  for (const kind of ['billing', 'shipping']) {
-    const address = customer?.[kind] as Record<string, unknown> | null | undefined
-    for (const key of ADDRESS_FIELDS.keys()) fields.push([`customer.${kind}.${key}`, address?.[key], 255])
-  }
+  // Address text is cleaned by plan.ts, never refused (#902).
   fields.push(['customer.email', customer?.email, 254], ['customer.customerId', customer?.customerId, 0], ['sessionId', value.sessionId, 0],
     ['note', value.note, 0])
   for (const field of ['lines', 'payments']) {
