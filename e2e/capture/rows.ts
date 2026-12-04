@@ -809,6 +809,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('closure-panel-recount').click();
     await expect(page.getByTestId('recount-sheet')).toBeVisible();
   } },
+  { id: '13b.7', title: 'Closure history: corrected', state: 'Closures view after a close and one recount: the newest closure shows the Corrected chip',
+    only: ['tablet'], reach: async (page) => {
+    await closeRegister(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    const newest = page.getByRole('row').filter({ has: page.getByTestId(/^closure-row-.+-title$/) }).first();
+    const corrected = page.getByTestId(`${await newest.getAttribute('data-testid')}-corrected`);
+    await newest.getByRole('button', { name: /^Recount closure #/ }).click();
+    await page.getByTestId('closure-panel-recount').click();
+    await expect(page.getByTestId('recount-sheet')).toBeVisible();
+    await page.getByTestId('recount-tender-cash').fill('101.25');
+    await page.getByTestId('recount-reason').fill('Capture recount');
+    await page.getByTestId('recount-save').click();
+    await expect(page.getByTestId(/^closure-panel-correction-\d+$/).filter({ hasText: 'Capture recount' })).toBeVisible();
+    await expect(corrected).toHaveText('Corrected');
+  } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();
