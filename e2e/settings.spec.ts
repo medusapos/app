@@ -361,15 +361,15 @@ test.describe('at 1280 × 800', () => {
     }
   });
 
-  // Row 15a: v2's General, flat rows in the one section card, each value in a column right after its label.
-  test('General\'s groups are flat in the section card, each value starting within 320 px of its label', async ({ page }) => {
+  // Row 15a: v2's General has flat rows in one section card, with inline values and a right-aligned cashier switch.
+  test('General\'s groups are flat in the section card, with inline values within 320 px of their labels and the cashier switch at the right edge', async ({ page }) => {
     await signIn(page);
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-store').click();
     const card = page.getByTestId('settings-section-card');
     const rows = [['Store name', 'settings-store-name'], ['Currency', 'settings-store-currency'],
       ['Stock location', 'settings-store-location'], ['Sales channel', 'settings-store-sales-channel'],
-      ['Default customer', 'settings-default-customer-field'], ['Default customer is cashier', 'settings-default-customer-is-cashier'],
+      ['Default customer', 'settings-default-customer-field'],
       ['Symbol', 'settings-currency-symbol'], ['Symbol position', 'settings-currency-position'],
       ['Thousands separator', 'settings-currency-thousands'], ['Decimal separator', 'settings-currency-decimal'],
       ['Number of decimals', 'settings-currency-decimals'], ['Example', 'settings-currency-example'], ['Send feedback', 'settings-feedback-link']];
@@ -381,6 +381,11 @@ test.describe('at 1280 × 800', () => {
     }
     const cardBox = (await card.boundingBox())!;
     const rightEdge = cardBox.x + cardBox.width - 16;
+    const cashierLabel = 'Default customer is cashier';
+    const cashierLabelBox = (await card.getByText(cashierLabel, { exact: true }).boundingBox())!;
+    const cashierSwitch = (await card.getByTestId('settings-default-customer-is-cashier').boundingBox())!;
+    expect(Math.abs(cashierSwitch.x + cashierSwitch.width - rightEdge), `${cashierLabel}: the switch sits at the card's right edge`).toBeLessThanOrEqual(24);
+    expect(cashierSwitch.x - cashierLabelBox.x, `${cashierLabel}: the switch starts more than 320 px from its label`).toBeGreaterThan(320);
     for (const row of ['name', 'currency', 'location', 'sales-channel']) {
       const open = (await card.getByTestId(`settings-store-${row}-admin`).boundingBox())!;
       const source = (await card.getByTestId(`settings-store-${row}-admin-source`).boundingBox())!;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import {
-  Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
+  Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
@@ -157,16 +157,14 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" />
         </View>}
         onRefund={onRefund}
-        footerSlot={<View className="flex-row gap-2">
-          {canSyncOrder(order) ? <Button variant="outline" className="flex-1" testID="order-detail-sync" disabled={syncing}
-            onPress={() => {
-              setSyncing(true);
-              // A failed send shows in the outbox's own state, so the sheet ignores the rejection.
-              syncOrder({ flush: onFlush, requeue: onRetry }, order).catch(() => {}).finally(() => setSyncing(false));
-            }}><Text>Sync</Text></Button> : null}
-          <Button variant="outline" className="flex-1" testID="order-detail-close" onPress={onClose}><Text>Close</Text></Button>
-          <Button variant="outline" className="flex-1" testID="order-detail-receipt" onPress={() => setReprint(true)}><Text>Receipt</Text></Button>
-        </View>} />
+        onSync={canSyncOrder(order) ? () => {
+          setSyncing(true);
+          // A failed send shows in the outbox's own state, so the sheet ignores the rejection.
+          syncOrder({ flush: onFlush, requeue: onRetry }, order).catch(() => {}).finally(() => setSyncing(false));
+        } : undefined}
+        syncDisabled={syncing}
+        onClose={onClose}
+        onReceipt={() => setReprint(true)} />
       </TabsContent>
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
