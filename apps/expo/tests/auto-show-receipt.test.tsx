@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// v2's Cart Settings "Automatically show receipt after checkout" (row 05d.3), with Settings › Printing's auto-print.
+// v2's Cart Settings "Automatically show receipt after checkout" (row 05d.3) and auto-print switch.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import type { PosOrder } from '@tallyui/pos';
@@ -8,7 +8,7 @@ import ProductsScreen from '../app/index';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
-import { savePrintingSettings } from '../lib/printing-settings';
+import { loadPrintingSettings, savePrintingSettings } from '../lib/printing-settings';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
@@ -113,6 +113,48 @@ it('turns the switch off in Cart Settings, saves it, and then skips the receipt'
   await sellShirt();
   await expectNextSale();
   expect(record).toHaveBeenCalledOnce();
+}, 15000);
+
+it('a till with auto-print on before the move still has it on: Cart Settings reads on and a checkout prints', async () => {
+  savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByTestId('cart-settings-close'));
+  await sellShirt();
+  await waitFor(() => expect(print).toHaveBeenCalledOnce());
+}, 15000);
+
+it('toggling auto-print in Cart Settings changes the setting the print path reads', async () => {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  const toggle = screen.getByTestId('cart-settings-auto-print-receipt');
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(toggle);
+  expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(true);
+  fireEvent.click(screen.getByTestId('cart-settings-close'));
+  await sellShirt();
+  await waitFor(() => expect(print).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  fireEvent.click(screen.getByTestId('cart-settings-auto-print-receipt'));
+  expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(false);
+  fireEvent.click(screen.getByTestId('cart-settings-close'));
+  await sellShirt();
+  await screen.findByRole('button', { name: 'New sale' });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(print).toHaveBeenCalledOnce();
+}, 15000);
+
+it('Restore Default Settings leaves auto-print as it is', async () => {
+  savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  fireEvent.click(screen.getByTestId('cart-settings-restore'));
+  expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('true');
+  expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(true);
 }, 15000);
 
 it('with auto-show off and auto-print on, prints once from the receipt and then starts the next sale', async () => {

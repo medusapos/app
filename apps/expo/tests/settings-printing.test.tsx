@@ -10,7 +10,6 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { addPrinterProfileCollection, PrintError, SYSTEM_PRINTER_ID, type PosOrder, type PrinterProfile, type PrinterProfileCollection } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { loadPrintingSettings } from '../lib/printing-settings';
 import { BUILT_IN_PRINTER, PRINTER_REFUSALS, printTestPage } from '../lib/printers';
 import { printTestReceipt } from '../lib/thermal-printing';
 import { loadReceiptPrinter, printReceiptPage, saveReceiptPrinter } from '../lib/receipt-templates';
@@ -38,7 +37,7 @@ vi.mock('expo-router', () => ({
   </> },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// Settings' Danger zone imports the approval dialog, which reads the locale.
+// Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 // A printer's Test print, observed; the rest of the module (profiles, test page) stays real.
 vi.mock('../lib/printers', async (importOriginal) => ({
@@ -92,21 +91,24 @@ describe('Settings › Printing', () => {
     expect(printing.textContent).toBe('Printing');
     expect(follows(screen.getByTestId('settings-nav-tax'), printing)).toBe(true);
     expect(follows(printing, screen.getByTestId('settings-nav-card-readers'))).toBe(true);
-    expect(screen.queryByTestId('settings-printing')).toBeNull();
+    expect(screen.queryByTestId('settings-printers')).toBeNull();
     fireEvent.click(printing);
-    expect(screen.getByTestId('settings-printing')).toBeTruthy();
+    expect(screen.getByTestId('settings-printers')).toBeTruthy();
   });
 
-  it('saves the auto-print switch on this till', async () => {
+  it('Printing has no auto-print switch and opens on Printers', async () => {
     setWindowWidth(1280, 800);
     await mount();
     fireEvent.click(screen.getByTestId('settings-nav-printing'));
-    expect(screen.getByRole('switch', { name: 'Automatically print receipt after checkout', checked: false })).toBeTruthy();
-    fireEvent.click(screen.getByRole('switch', { name: 'Automatically print receipt after checkout' }));
-    expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(true);
-    expect(screen.getByRole('switch', { name: 'Automatically print receipt after checkout', checked: true })).toBeTruthy();
-    fireEvent.click(screen.getByRole('switch', { name: 'Automatically print receipt after checkout' }));
-    expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(false);
+    expect(screen.queryByRole('switch', { name: 'Automatically print receipt after checkout' })).toBeNull();
+    expect(screen.queryByTestId('settings-printing')).toBeNull();
+    expect(screen.queryByTestId('settings-printing-method')).toBeNull();
+    expect(screen.queryByText('Print method')).toBeNull();
+    const printers = screen.getByTestId('settings-printers');
+    const templates = screen.getByTestId('settings-receipt-templates');
+    expect(follows(printers, templates)).toBe(true);
+    expect(within(printers).queryByTestId('settings-group-divider')).toBeNull();
+    expect(within(templates).getAllByTestId('settings-group-divider')).toHaveLength(1);
   });
 
   it('on a phone lists Printing between Tax and Card readers', async () => {
@@ -118,29 +120,6 @@ describe('Settings › Printing', () => {
     expect(follows(printing, screen.getByTestId('settings-list-card-readers'))).toBe(true);
   });
 
-  it('names the print dialog as the print method under the auto-print switch', async () => {
-    setWindowWidth(1280, 800);
-    await mount();
-    fireEvent.click(screen.getByTestId('settings-nav-printing'));
-    const method = screen.getByTestId('settings-printing-method');
-    expect(method.textContent).toBe('Print dialog (browser)');
-    expect(screen.getByText('Print method')).toBeTruthy();
-    expect(follows(screen.getByRole('switch', { name: 'Automatically print receipt after checkout' }), method)).toBe(true);
-    expect(screen.queryByRole('switch', { name: 'Print method' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Print method' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'Print method' })).toBeNull();
-  });
-
-  it('says no print method on a native till', async () => {
-    const original = Platform.OS;
-    Platform.OS = 'ios';
-    try {
-      setWindowWidth(390, 844);
-      params.section = 'printing';
-      await mount();
-      expect(screen.getByTestId('settings-printing-method').textContent).toBe('Not available on this device');
-    } finally { Platform.OS = original; }
-  });
 });
 
 describe('Settings › Printing › Receipt templates', () => {
@@ -154,12 +133,11 @@ describe('Settings › Printing › Receipt templates', () => {
     return screen.findByTestId('receipt-template-preview');
   }
 
-  it('on a wide window lists the three templates under the Printing group, each going to the print dialog', async () => {
+  it('on a wide window lists the three templates under Printers, each going to the print dialog', async () => {
     setWindowWidth(1280, 800);
     await mount();
     fireEvent.click(screen.getByTestId('settings-nav-printing'));
     const group = screen.getByTestId('settings-receipt-templates');
-    expect(follows(screen.getByTestId('settings-printing'), group)).toBe(true);
     expect(within(group).getByText('Receipt templates')).toBeTruthy();
     const rows = templateIds.map((id) => within(group).getByTestId(`settings-receipt-template-${id}`));
     expect(follows(rows[0]!, rows[1]!) && follows(rows[1]!, rows[2]!)).toBe(true);
@@ -304,9 +282,8 @@ describe('Settings › Printing › Printers', () => {
     return screen.getByTestId('settings-printers');
   }
 
-  it('on a wide window lists the built-in print dialog between Printing and Receipt templates, with no Add printer until the till\'s store opens', async () => {
+  it('on a wide window lists the built-in print dialog first, above Receipt templates, with no Add printer until the till\'s store opens', async () => {
     const group = await openPrinting();
-    expect(follows(screen.getByTestId('settings-printing'), group)).toBe(true);
     expect(follows(group, screen.getByTestId('settings-receipt-templates'))).toBe(true);
     expect(within(group).getByText('Printers')).toBeTruthy();
     expect(within(group).getByText('Devices receipts can be sent to.')).toBeTruthy();

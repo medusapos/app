@@ -20,7 +20,7 @@ export const RECENT_LOG_LIMIT = 200;
 export const RECENT_INFO_LIMIT = 200;
 // The data part of a log line is cut here, so one large payload cannot swamp a support message.
 const DATA_TEXT_LIMIT = 1000;
-// The kept log: one device-wide key under `medusapos.`, so Settings › Danger zone › Clear local data wipes it.
+// The kept log: one device-wide key under `medusapos.`, so Settings › General › Clear All Local Data wipes it.
 export const RECENT_LOGS_KEY = 'medusapos.logs';
 
 /** Warn to `console.warn` and error to `console.error`, with the scope, message and data. Never throws. */
