@@ -61,6 +61,26 @@ it('phone rows lead with a non-Active status, add Used n / m and keep the ›', 
 });
 
 describe('CouponsTable', () => {
+  it('keeps the heads and shows emptyState under them when there are no rows', () => {
+    setWindowWidth(1024, 768);
+    render(<CouponsTable coupons={[]} emptyState={<span>No coupons</span>} />);
+    const table = within(screen.getByTestId('coupons-table'));
+    expect(table.getByRole('columnheader', { name: 'Code' })).toBeTruthy();
+    expect(within(table.getByTestId('coupons-table-empty')).getByText('No coupons')).toBeTruthy();
+  });
+
+  it('returns nothing with no rows and no emptyState', () => {
+    setWindowWidth(1024, 768);
+    expect(render(<CouponsTable coupons={[]} />).container.firstChild).toBeNull();
+  });
+
+  it('shows only emptyState on a phone', () => {
+    setWindowWidth(390, 844);
+    const { container } = render(<CouponsTable coupons={[]} emptyState={<span>No coupons</span>} />);
+    expect(container.firstChild).toBe(screen.getByText('No coupons'));
+    expect(screen.queryByTestId('coupons-table')).toBeNull();
+  });
+
   it('shows phone rows in route order with their type, expiry and amount', () => {
     setWindowWidth(390, 844);
     render(<CouponsTable coupons={coupons} />);

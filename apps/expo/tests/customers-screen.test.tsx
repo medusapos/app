@@ -275,6 +275,74 @@ describe('with searchCustomersPage', () => {
   });
   afterEach(() => { paging.enabled = false; });
 
+  it('puts the table in a bordered card on a wide window', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    const card = within(screen.getByTestId('customers-table-card'));
+    expect(within(card.getByTestId('customers-table')).getByTestId('customer-row-ada')).toBeTruthy();
+    expect(card.queryByTestId('customers-footer')).toBeNull();
+  });
+
+  it('keeps the heads in the card on a no-match, with Clear search inside', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [], total: 0 });
+    render(<CustomersScreen />);
+    typeQuery('nobody');
+    await debounce();
+    const card = within(screen.getByTestId('customers-table-card'));
+    expect(card.getByTestId('customers-sort-lastName')).toBeTruthy();
+    expect(card.getByTestId('customers-no-match').textContent).toBe(NO_MATCH_TEXT('nobody'));
+    expect(card.getByTestId('customers-clear-search')).toBeTruthy();
+    expect(within(screen.getByTestId('customers-footer')).getByTestId('customers-count').textContent).toBe('Showing 0 of 0');
+  });
+
+  it('shows Retry inside the card when the first page fails', async () => {
+    searchCustomersPage.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+    render(<CustomersScreen />);
+    await debounce();
+    const card = within(screen.getByTestId('customers-table-card'));
+    expect(card.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+    expect(card.getByRole('button', { name: 'Retry loading customers' })).toBe(card.getByTestId('customers-retry'));
+  });
+
+  it('has no card on a phone', async () => {
+    setWindowWidth(390, 844);
+    render(<CustomersScreen />);
+    await debounce();
+    expect(screen.getByTestId('customers-phone-list')).toBeTruthy();
+    expect(screen.queryByTestId('customers-table-card')).toBeNull();
+    expect(within(screen.getByTestId('customers-footer')).getByTestId('customers-refresh')).toBeTruthy();
+  });
+
+  it('refresh re-reads the first page and keeps the rows until it answers', async () => {
+    render(<CustomersScreen />);
+    typeQuery(' a ');
+    await debounce();
+    searchCustomersPage.mockResolvedValueOnce({ customers: [{ id: 'nia', name: 'Nia' }], total: 120 });
+    await loadMore();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 2 });
+    let resolveRefresh!: (page: CustomerPage) => void;
+    searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { resolveRefresh = resolve; }));
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    expect(screen.getByTestId('customer-row-nia')).toBeTruthy();
+    expect(count()).toBe('Showing 3 of 120');
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
+    expect(screen.getAllByTestId(/^customer-row-/)).toHaveLength(3);
+    await act(async () => { resolveRefresh({ customers: [ada], total: 18 }); });
+    expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada')]);
+    expect(count()).toBe('Showing 1 of 18');
+    await loadMore();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 2 });
+  });
+
+  it('shows the footer and refresh while a message shows', () => {
+    render(<CustomersScreen />);
+    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    const footer = within(screen.getByTestId('customers-footer'));
+    expect(footer.getByRole('button', { name: 'Refresh customers' })).toBe(footer.getByTestId('customers-refresh'));
+    expect(footer.queryByTestId('customers-count')).toBeNull();
+  });
+
   it('loads the first page on open with the store count', async () => {
     render(<CustomersScreen />);
     expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
@@ -337,7 +405,7 @@ describe('with searchCustomersPage', () => {
     render(<CustomersScreen />);
     await debounce();
     expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
-    expect(screen.queryByTestId('customers-count')).toBeNull();
+    expect(count()).toBe('Showing 0 of 0');
     expect(screen.queryByTestId('customers-load-more')).toBeNull();
     typeQuery('nobody');
     await debounce();

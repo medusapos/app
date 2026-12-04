@@ -604,6 +604,11 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customers-search').fill(email);
     await expect(page.getByTestId(`customer-cell-${id}-shipping`).getByText('1 Old St')).toBeVisible();
   } },
+  { id: '11.4', title: 'Customers no match', state: 'Customers searched to a name no customer has; heads and the foot stay', reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-search').fill('zzz-no-such-customer');
+    await expect(page.getByTestId('customers-clear-search')).toBeVisible();
+  } },
   { id: '12', title: 'Products', state: 'Products area', reach: async (page) => {
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-footer')).toBeVisible();

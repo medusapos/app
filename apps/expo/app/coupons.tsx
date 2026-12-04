@@ -1,14 +1,15 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
 import { Line, Path } from 'react-native-svg';
-import { Button, createSvgIcon, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Card, createSvgIcon, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
 import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
 import { ExternalLinkIcon } from '../components/external-link-icon';
+import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
@@ -49,6 +50,7 @@ export default function CouponsScreen() {
 }
 
 function CouponsList({ session }: { session: Session }) {
+  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const columns = useCouponColumns(defaultStorage(), session.baseUrl);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
@@ -93,9 +95,9 @@ function CouponsList({ session }: { session: Session }) {
     (coupon.label ?? '').toLowerCase().includes(needle)) : loaded;
   const shown = filterCoupons(searched, filters);
   const filtered = activeCouponFilters(filters) > 0;
-  const centred = (children: ReactNode) => <View className="flex-1 items-center justify-center gap-2 px-6">{children}</View>;
+  const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
 
-  let body: ReactNode;
+  let body: ReactNode = null;
   const allCodes = contract !== null && contract >= COUPON_STATUS_PLUGIN_CONTRACT;
   if (list.state === 'loading') body = centred(<Text testID="coupons-loading" className="text-sm text-muted-foreground">{LOADING_COUPONS_TEXT}</Text>);
   else if (list.state === 'too-old') body = centred(<Text testID="coupons-too-old" className="text-center text-sm text-muted-foreground">{PLUGIN_TOO_OLD_TEXT}</Text>);
@@ -112,7 +114,7 @@ function CouponsList({ session }: { session: Session }) {
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>
   </>);
-  else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
+  const table = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
     onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} /></ScrollView>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
@@ -125,7 +127,7 @@ function CouponsList({ session }: { session: Session }) {
       {!openMenu && <AreaAccountButton />}
     </View>
     {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} showStatus={allCodes} /></View>}
-    {body}
+    {phone ? body ?? table : <Card testID="coupons-table-card" className="mx-4 flex-1 overflow-hidden">{table}</Card>}
     {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
       <View className="flex-1 flex-row items-center gap-2">
         <Text testID="coupons-admin-note" className="text-sm text-muted-foreground">{ADMIN_NOTE_TEXT}</Text>

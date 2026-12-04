@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import {
   Avatar, avatarInitials, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
@@ -17,12 +17,13 @@ export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc
 
 // v2's customers table, with a multi-line billing address. Below PHONE_BREAKPOINT it is v2's phone list instead: one row
 // per customer, avatar, name over email, phone at the right, as Products' and Orders' phone rows.
-export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS, order = DEFAULT_CUSTOMER_COLUMN_ORDER }: {
+export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS, order = DEFAULT_CUSTOMER_COLUMN_ORDER, emptyState }: {
+  emptyState?: ReactNode;
   customers: Customer[]; onOpen?: (customer: Customer) => void; columns?: CustomerColumnSettings; order?: CustomerColumn[];
 }) {
   const [sort, setSort] = useState<ProductSort | null>(DEFAULT_CUSTOMER_SORT);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  if (customers.length === 0) return null;
+  if (customers.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   // Never sort by a column the cashier has hidden.
   const activeSort = sort && columns[sort.field as SortField] ? sort : null;
   const rows = sortProducts(customers, activeSort, (customer, field) => customer[field as SortField]);
@@ -71,7 +72,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         } })}
         {onOpen ? <TableHead className="w-10 flex-none" /> : null}
       </TableRow></TableHeader>
-      <TableBody>{rows.map((customer) => {
+      <TableBody>{rows.length === 0 ? <View testID="customers-table-empty" className="items-center py-10">{emptyState}</View> : rows.map((customer) => {
         const props = { ...rowProps(customer), className: 'flex-1 flex-row items-center' };
         const cell = `customer-cell-${customer.id}`;
         const cells = <>
