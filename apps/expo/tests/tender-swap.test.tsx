@@ -5,6 +5,7 @@ import { type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { saveDefaultCustomer } from '../lib/default-customer';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -85,10 +86,24 @@ it("at 1280 the tender takes the catalogue's side and a read-only order summary 
   const totals = within(summary).getByTestId('tender-summary-totals');
   expect(totals.textContent).toContain('Total');
   expect(totals.textContent).toContain('€24.00');
-  expect(within(summary).getByTestId('tender-summary-customer').textContent).toBe('Customer: Guest');
+  const title = within(summary).getByTestId('tender-summary-title');
+  expect(within(summary).getAllByRole('heading')[0]).toBe(title);
+  expect(title.textContent).toMatch(/^\S{8} · Guest · Today · \d{1,2}:\d{2}/);
+  expect(within(summary).queryByTestId('tender-summary-customer')).toBeNull();
   expect(within(summary).queryByRole('button')).toBeNull();
   expect(within(summary).queryByTestId('cart-checkout')).toBeNull();
   expect(slot.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("the tender summary title names the sale's customer", async () => {
+  saveDefaultCustomer(localStorage, useSession().session!.baseUrl, { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' });
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+  add();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  const title = screen.getByTestId('tender-summary-title');
+  expect(title.textContent).toContain(' · Ada Lovelace · Today · ');
+  expect(title.textContent).not.toContain(' · Guest · ');
 });
 
 it('Back returns the catalogue and the editable cart', async () => {
