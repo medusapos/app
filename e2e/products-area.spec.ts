@@ -189,6 +189,32 @@ test('the Products area narrows by the Collections chip, and its cross takes it 
   await expect(rows.filter({ hasText: 'E2E product 1' }).first()).toBeVisible();
 });
 
+test('the Products area\'s Tags and Collections pills open from a tap on the pill\'s edge, and the cross keeps its own target', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await openArea(page, 'Products');
+  for (const [id, label, value] of [
+    ['products-tags', 'Tags', 'Organic'],
+    ['products-collections', 'Collections', 'Featured'],
+  ]) {
+    const trigger = page.getByTestId(id);
+    const menu = page.getByTestId(`${id}-menu`);
+    await expect(trigger).toHaveText(label);
+    const box = await trigger.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    await page.mouse.click(box!.x + 4, box!.y + 4);
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await trigger.click();
+    await menu.getByRole('radio', { name: value, exact: true }).click();
+    await expect(trigger).toHaveText(value);
+    await page.getByTestId(`${id}-remove`).click();
+    await expect(trigger).toHaveText(label);
+    await expect(menu).toHaveCount(0);
+  }
+});
+
 test('on a phone the Products area lists two-line rows, not the table, and finds a variant by SKU', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await signIn(page);
