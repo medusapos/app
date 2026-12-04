@@ -20,6 +20,7 @@ test('JSON shows the sale under the same reference without RxDB internals', asyn
   const json = sheet.getByTestId('order-detail-json');
   await expect(json).toBeVisible();
   await json.getByTestId('order-detail-json-toggle-root.lines').click();
+  await expect(json.getByTestId('order-detail-json-copy-root.lines')).toBeVisible();
   await json.getByTestId('order-detail-json-toggle-root.lines.0').click();
   await expect(json).toContainText('E2E product 2');
   await expect(json).not.toContainText('_rev');
