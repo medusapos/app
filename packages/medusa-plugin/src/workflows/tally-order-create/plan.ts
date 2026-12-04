@@ -1,4 +1,4 @@
-import type { OrderCreatePayload, CommandWarning } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { OrderAddress, OrderCreatePayload, CommandWarning } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import type { OrderCreatePayloadV3 } from './fiscal-figures'
 import { cashRoundingError, cashRoundingIncrementMinor, cashRoundingMinor, exactTotalMinor } from './cash-rounding'
 import { currencyDecimals, minorToMajor } from './money'
@@ -54,6 +54,13 @@ export type OrderCreatePlan = {
     shipping_methods?: Array<{ name: string; amount: string; is_tax_inclusive: boolean
       metadata: { tally_shipping_uuid: string; tally_method_id?: string } }>
   }
+}
+
+// Medusa Admin's address fields are short; a longer field keeps billing in metadata (desk ruling 2026-12-04, #902).
+const ADDRESS_FIELD_MAX = 255
+
+function cleanAddress(address: OrderAddress): OrderAddress {
+  return Object.fromEntries(Object.entries(address).map(([key, text]) => [key, text.replace(/\0/g, '').replace(/\p{Cs}/gu, '\uFFFD')]))
 }
 
 export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, orderCreateVersion = 1):
@@ -132,9 +139,10 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
     if (rejection !== null) return { ok: false, rejection }
   }
 
-  const billing = orderCreateVersion >= 11 ? payload.customer?.billing : undefined
+  const billing = orderCreateVersion >= 11 && payload.customer?.billing ? cleanAddress(payload.customer.billing) : undefined
   const country = billing?.country?.toLowerCase()
-  const customerBilling = billing && country && ctx.region.country_codes.some(code => code.toLowerCase() === country) ? {
+  const customerBilling = billing && country && ctx.region.country_codes.some(code => code.toLowerCase() === country)
+    && Object.values(billing).every(text => text.length <= ADDRESS_FIELD_MAX) ? {
     country_code: country,
     ...(billing.firstName && { first_name: billing.firstName }), ...(billing.lastName && { last_name: billing.lastName }),
     ...(billing.company && { company: billing.company }), ...(billing.phone && { phone: billing.phone }),
@@ -165,7 +173,7 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
         metadata: {
           tally_client_id: payload.clientOrderId,
           ...(billing && !customerBilling ? { tally_customer_billing: billing } : {}),
-          ...(orderCreateVersion >= 11 && payload.customer?.shipping ? { tally_customer_shipping: payload.customer.shipping } : {}),
+          ...(orderCreateVersion >= 11 && payload.customer?.shipping ? { tally_customer_shipping: cleanAddress(payload.customer.shipping) } : {}),
           // Version 7: the sale's note, shown in Medusa Admin's order Metadata (ADR 0024).
           ...(payload.note !== undefined ? { tally_note: payload.note } : {}),
           tally_created_at: payload.createdAt,

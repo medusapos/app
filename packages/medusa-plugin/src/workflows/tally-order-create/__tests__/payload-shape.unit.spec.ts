@@ -557,15 +557,12 @@ describe('version 11 informational addresses', () => {
     expect(payloadShapeErrors({ ...payload, customer: { [kind]: [] } }, 11)).toEqual([`payload.customer.${kind}: expected an object`])
   })
 
-  it.each(['billing', 'shipping'])('checks %s address strings and accepts 255 characters', kind => {
+  it.each(['billing', 'shipping'])('checks %s address values are strings and refuses no text', kind => {
     const withCity = (city: unknown) => ({ ...payload, customer: { [kind]: { city } } })
-    const prefix = `payload.customer.${kind}.city: expected `
-    expect(payloadShapeErrors(withCity(123), 11)).toEqual([prefix + 'a string'])
-    expect(payloadShapeErrors(withCity('a'.repeat(256)), 11)).toEqual([prefix + 'at most 255 characters'])
-    expect(payloadShapeErrors(withCity('a'.repeat(255)), 11)).toEqual([])
-    for (const [text, expected] of [['a\0b', 'no NUL character'], ['a\ud800', 'well-formed text']]) {
-      expect(payloadShapeErrors(withCity(text), 11)).toEqual([prefix + expected])
-      expect(payloadNulErrors(withCity(text))).toEqual([prefix + expected])
+    expect(payloadShapeErrors(withCity(123), 11)).toEqual([`payload.customer.${kind}.city: expected a string`])
+    for (const text of ['a'.repeat(256), 'a\0b', 'a\ud800']) {
+      expect(payloadShapeErrors(withCity(text), 11)).toEqual([])
+      expect(payloadNulErrors(withCity(text))).toEqual([])
     }
   })
 })
