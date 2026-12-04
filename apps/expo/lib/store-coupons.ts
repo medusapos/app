@@ -1,9 +1,14 @@
-import { COUPON_LIST_PLUGIN_CONTRACT } from './plugin-contract';
+import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders } from './pos-connector';
 import type { Session } from './session';
 
 export type StoreCoupon = {
   code: string; label: string | null; type: 'percentage' | 'fixed'; value: number; currency: string | null; endsAt: string | null;
+};
+
+export type CouponListing = StoreCoupon & {
+  id: string | null; status: 'draft' | 'active' | 'inactive'; startsAt: string | null;
+  usage: { used: number; limit: number | null } | null; usable: boolean;
 };
 
 function isCoupon(row: unknown): row is StoreCoupon {
@@ -17,20 +22,39 @@ function isCoupon(row: unknown): row is StoreCoupon {
 export async function readStoreCoupons(session: Pick<Session, 'baseUrl' | 'token'>, pluginContract: number,
   currency?: string, fetchImpl = globalThis.fetch, timeoutMs = 5000): Promise<{ coupons: StoreCoupon[]; truncated: boolean } | null> {
   if (pluginContract < COUPON_LIST_PLUGIN_CONTRACT) return null;
+  const query = () => currency === undefined ? '' : `?currency=${encodeURIComponent(currency)}`;
+  return readCoupons(session, query, fetchImpl, timeoutMs, rows => rows.filter(isCoupon).map(({ code, label, type, value, currency, endsAt }) =>
+    ({ code, label, type, value, currency, endsAt })));
+}
+
+export async function readCouponListing(session: Pick<Session, 'baseUrl' | 'token'>, pluginContract: number,
+  fetchImpl = globalThis.fetch, timeoutMs = 5000): Promise<{ coupons: CouponListing[]; truncated: boolean } | null> {
+  if (pluginContract < COUPON_STATUS_PLUGIN_CONTRACT) {
+    const list = await readStoreCoupons(session, pluginContract, undefined, fetchImpl, timeoutMs);
+    return list && { ...list, coupons: list.coupons.map(coupon => ({ ...coupon, id: null, status: 'active', startsAt: null, usage: null, usable: true })) };
+  }
+  return readCoupons(session, () => '?all=true', fetchImpl, timeoutMs, rows => rows.filter(isCoupon).flatMap(row => {
+    const { code, label, type, value, currency, endsAt, id, status, startsAt, usage, usable } = row as CouponListing;
+    if (typeof id !== 'string' || (status !== 'draft' && status !== 'active' && status !== 'inactive') ||
+      (startsAt !== null && typeof startsAt !== 'string') || typeof usable !== 'boolean' ||
+      (usage !== null && (typeof usage !== 'object' || !Number.isFinite(usage.used) || (usage.limit !== null && !Number.isFinite(usage.limit))))) return [];
+    return [{ code, label, type, value, currency, endsAt, id, status, startsAt, usage: usage && { used: usage.used, limit: usage.limit }, usable }];
+  }));
+}
+
+async function readCoupons<T>(session: Pick<Session, 'baseUrl' | 'token'>, query: () => string, fetchImpl: typeof fetch,
+  timeoutMs: number, select: (rows: unknown[]) => T[]): Promise<{ coupons: T[]; truncated: boolean } | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const query = currency === undefined ? '' : `?currency=${encodeURIComponent(currency)}`;
     const body = await Promise.race([
-      fetchImpl(`${session.baseUrl}/tally/v1/promotions${query}`, { method: 'GET', headers: authHeaders(session.token), signal: controller.signal })
+      fetchImpl(`${session.baseUrl}/tally/v1/promotions${query()}`, { method: 'GET', headers: authHeaders(session.token), signal: controller.signal })
         .then(response => response.ok ? response.json() : null),
       new Promise<null>(resolve => { timer = setTimeout(() => { controller.abort(); resolve(null); }, timeoutMs); }),
     ]);
     if (!body || typeof body !== 'object' || typeof body.limit !== 'number' || typeof body.truncated !== 'boolean' ||
       !Array.isArray(body.coupons)) return null;
-    const coupons = body.coupons.filter(isCoupon).map(({ code, label, type, value, currency, endsAt }: StoreCoupon) =>
-      ({ code, label, type, value, currency, endsAt }));
-    return { coupons, truncated: body.truncated };
+    return { coupons: select(body.coupons), truncated: body.truncated };
   } catch {
     return null;
   } finally { clearTimeout(timer); }

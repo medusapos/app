@@ -12,6 +12,10 @@ const older = "The store's plugin is older than this app expects. Update it to u
 const signIn = 'Sign in again so waiting changes can send.';
 
 describe('healthReadiness', () => {
+  it.each([15, 16])('a contract-%i plugin is out of date', contract => {
+    expect(healthReadiness({ contract }, outbox())).toEqual({ state: 'warning', reasons: [older] });
+  });
+
   it('checking until /info has been read', () => {
     expect(healthReadiness(null, outbox({ sales: { ...empty, pending: 2 } }))).toEqual({ state: 'checking' });
   });

@@ -53,8 +53,44 @@ const footer = () => screen.getByTestId('coupons-count').textContent;
 const search = (value: string) => fireEvent.change(screen.getByTestId('coupons-search'), { target: { value } });
 
 describe('CouponsScreen', () => {
+  const inactive = { ...save10, id: 'promo_1', status: 'inactive', startsAt: null, usage: { used: 1, limit: 100 }, usable: false };
+  const contract17 = () => {
+    sessionState.session!.capabilities!.pluginContract = 17;
+    info = () => json({ contracts: {}, pluginContract: 17 });
+  };
+
+  it('on contract 17 the area asks for all=true and lists inactive and expired codes with their status and usage', async () => {
+    contract17();
+    await mount(() => json(listBody([inactive, { ...inactive, code: 'ENDED', id: 'promo_2', status: 'active', usage: { used: 5, limit: 5 } }])));
+    expect(fetchStub).toHaveBeenCalledWith('https://store.test/tally/v1/promotions?all=true', expect.anything());
+    expect([cell('SAVE10', 'active'), cell('SAVE10', 'usage')]).toEqual(['Inactive', '1 / 100']);
+    expect([cell('ENDED', 'active'), cell('ENDED', 'usage')]).toEqual(['Expired', '5 / 5']);
+  });
+
+  it('on contract 17 an empty store says No coupons.', async () => {
+    contract17();
+    await mount(() => json(listBody([])));
+    expect(screen.getByTestId('coupons-empty').textContent).toBe('No coupons.');
+  });
+
+  it('on contract 8 the area still reads the till list with no › and no usage', async () => {
+    await mount(() => json(listBody([save10])));
+    expect(fetchStub).toHaveBeenCalledWith('https://store.test/tally/v1/promotions', expect.anything());
+    expect(cell('SAVE10', 'active')).toBe('Active');
+    expect(screen.queryByTestId('coupon-open-SAVE10')).toBeNull();
+    expect(screen.queryByTestId('coupon-cell-SAVE10-usage')).toBeNull();
+  });
+
   describe('Medusa Admin links', () => {
     afterEach(() => vi.restoreAllMocks());
+
+    it('the › opens the promotion in Medusa Admin', async () => {
+      contract17();
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      await mount(() => json(listBody([inactive])));
+      fireEvent.click(screen.getByTestId('coupon-open-SAVE10'));
+      expect(open).toHaveBeenCalledWith('https://store.test/app/promotions/promo_1', '_blank', 'noopener,noreferrer');
+    });
 
     it('A1 opens promotion creation from the ready list', async () => {
       const open = vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -258,7 +294,7 @@ describe('Coupon Settings', () => {
     const sheet = within(screen.getByTestId('coupons-settings-sheet'));
     expect(sheet.getByText('Coupon Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['active', 'code', 'amount', 'type', 'description', 'expires'].map((id) => `coupons-settings-column-${id}`));
+      ['active', 'code', 'amount', 'type', 'description', 'usage', 'expires'].map((id) => `coupons-settings-column-${id}`));
     const code = sheet.getByTestId('coupons-settings-column-code');
     expect(code.getAttribute('aria-checked')).toBe('true');
     expect(code.hasAttribute('disabled') || code.getAttribute('aria-disabled') === 'true').toBe(true);
