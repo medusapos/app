@@ -349,6 +349,54 @@ describe('the register on the sale screen', () => {
     await startCount();
     expect((await screen.findByTestId('count-open-carts')).textContent).toBe('1 cart still open · it stays open after the close');
   });
+
+  it('shows no unsent-sales note when the session has no sales', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await startCount();
+    expect(screen.queryByTestId('count-unsent-sales')).toBeNull();
+  });
+
+  it('shows two pending sales above the count amount without an alert, and Close still closes', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await screen.findByRole('button', { name: 'Open register panel' });
+    for (let sale = 0; sale < 2; sale++) {
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      await payByCard();
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+      await act(async () => { fireEvent.click(button('New sale')); });
+    }
+    const count = await startCount();
+    const note = await screen.findByTestId('count-unsent-sales');
+    expect(note.textContent).toBe('2 sales not yet on the server — the closure will record them');
+    expect(note.hasAttribute('role')).toBe(false);
+    expect(note.compareDocumentPosition(count.getByTestId('count-amount')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await closeWith(count, '100.00');
+    await screen.findByTestId('closure-sheet');
+    expect((await sessions().findOne(session.id).exec())!.status).toBe('closed');
+  });
+
+  it('removes applied sales from the note and ignores a pending sale of another session', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await screen.findByRole('button', { name: 'Open register panel' });
+    for (let sale = 0; sale < 2; sale++) {
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      await payByCard();
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+      await act(async () => { fireEvent.click(button('New sale')); });
+    }
+    const [first, second] = await store.orders.find().exec();
+    await act(async () => {
+      await store.orders.insert({ ...first.toMutableJSON(), id: 'other-sale', sessionId: 'other-session', syncStatus: 'pending' });
+      await first.incrementalPatch({ syncStatus: 'applied' });
+    });
+    await startCount();
+    expect((await screen.findByTestId('count-unsent-sales')).textContent).toBe('1 sale not yet on the server — the closure will record it');
+    await act(async () => { await second.incrementalPatch({ syncStatus: 'applied' }); });
+    await waitFor(() => expect(screen.queryByTestId('count-unsent-sales')).toBeNull());
+  });
 });
 
 // Registers part B (ADR 0018): the count, the closure sheet, the last closure's figures and the approval gate.
