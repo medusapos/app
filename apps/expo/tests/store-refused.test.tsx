@@ -6,7 +6,7 @@ import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
-import { OutboxStrip } from '../components/store-refused';
+import { OutboxStrip, StoreRefused } from '../components/store-refused';
 
 let outbox: ReturnType<typeof useOutboxContext>;
 let sequence = 0;
@@ -18,10 +18,10 @@ function sale() {
   builder.addPayment({ method: 'cash', amountMinor: 1200 });
   return finalizeOrder(builder.getSnapshot(), { registerId: 'register-1' });
 }
-function mount(signedIn = true) {
+function mount(signedIn = true, children = <OutboxStrip><Harness /></OutboxStrip>) {
   if (signedIn) saveSession(localStorage, { baseUrl: `https://refused-${++sequence}.test`, email: 'cashier@test.com',
     token: `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 86400 }))}.signature` });
-  render(<SessionProvider><OutboxProvider><OutboxStrip><Harness /></OutboxStrip></OutboxProvider></SessionProvider>);
+  return render(<SessionProvider><OutboxProvider>{children}</OutboxProvider></SessionProvider>);
 }
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -39,6 +39,17 @@ afterEach(async () => {
   cleanup();
   if (db) await waitFor(() => expect(db.closed).toBe(true));
   vi.unstubAllGlobals();
+});
+
+it('sets the header title only for a refusal and resets it on unmount', async () => {
+  const setOptions = vi.fn();
+  const { unmount } = mount(true, <><StoreRefused header={{ setOptions }} /><Harness /></>);
+  await waitFor(() => expect(outbox.orders).not.toBeNull());
+  expect(setOptions).not.toHaveBeenCalled();
+  await act(async () => { await outbox.record(sale()); });
+  await waitFor(() => expect(setOptions).toHaveBeenLastCalledWith({ headerTitle: expect.any(Function) }));
+  unmount();
+  expect(setOptions).toHaveBeenLastCalledWith({ headerTitle: undefined });
 });
 
 it('keeps refused sales pending, explains the refusal, and sends them when Try again succeeds', async () => {

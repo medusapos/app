@@ -28,8 +28,9 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
     </Pressable>
   </View>, [state.pending]);
   useEffect(() => {
-    if (!header) return;
-    header.setOptions({ headerTitle: session && state.authRequired && !expanded ? () => strip : undefined });
+    // A screen may set its own headerTitle when the strip isn't showing.
+    if (!header || !session || !state.authRequired || expanded) return;
+    header.setOptions({ headerTitle: () => strip });
     return () => header.setOptions({ headerTitle: undefined });
   }, [header, session, state.authRequired, expanded, strip]);
   if (!session || !state.authRequired || (header && !expanded)) return null;

@@ -121,8 +121,8 @@ export default function SettingsScreen() {
   </ScrollView>;
   return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" contentContainerClassName="px-4 pb-6"
     contentContainerStyle={{ paddingTop: 16 + topInset }}>
-    {/* Keep the tab label but hide the default text when the strips reset headerTitle. Their custom titles ignore this style. */}
-    <Stack.Screen options={{ title: opened.label, headerTitle: '', headerTitleStyle: { color: 'transparent' }, headerShown: true,
+    {/* The card carries the section name; the tab keeps it as its title. */}
+    <Stack.Screen options={{ title: opened.label, headerTitle: '', headerShown: true,
       headerLeft: () => <SettingsBackButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <SectionCard label={opened.label}>
       <SettingsStackedContext.Provider value={true}>{opened.element}</SettingsStackedContext.Provider>

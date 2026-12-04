@@ -22,10 +22,10 @@ vi.mock('expo-router', () => ({
   router: { replace: vi.fn(), navigate: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), back: vi.fn(), canGoBack: vi.fn(() => false) },
   usePathname: () => '/settings',
   useLocalSearchParams: () => params,
-  Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string; headerTitleStyle?: { color?: string };
+  Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string;
     headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) => <>
     <div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}
-      data-header-title={options.headerTitle} data-title-color={options.headerTitleStyle?.color}>
+      data-header-title={options.headerTitle}>
       {options.headerLeft?.()}</div>
     <div data-testid="header-right">{options.headerRight?.()}</div>
   </> },
@@ -123,7 +123,7 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     for (const id of SECTION_TEST_IDS.filter((id) => id !== 'settings-tax')) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByTestId('settings-list')).toBeNull();
     const headerLeft = screen.getByTestId('header-left');
-    expect(headerLeft.dataset).toMatchObject({ title: 'Tax', headerTitle: '', titleColor: 'transparent' });
+    expect(headerLeft.dataset).toMatchObject({ title: 'Tax', headerTitle: '' });
     expect(headerLeft.dataset.headerShown).toBe('true');
     const back = within(headerLeft).getByTestId('settings-back');
     expect(back.textContent).toBe('Settings');
