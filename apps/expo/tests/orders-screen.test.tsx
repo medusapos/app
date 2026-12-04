@@ -243,7 +243,9 @@ describe('order detail (row 10)', () => {
     expect(sheet.getByTestId('order-detail-tab-view')).toBeTruthy();
     expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
     fireEvent.click(sheet.getByTestId('order-detail-tab-json'));
-    const record = JSON.parse(sheet.getByTestId('order-detail-json').textContent!);
+    expect(sheet.getByTestId('order-detail-json-toggle-root')).toBeTruthy();
+    fireEvent.click(sheet.getByTestId('order-detail-json-mode'));
+    const record = JSON.parse(sheet.getByTestId('order-detail-json-raw').textContent!);
     expect(record.id).toBe(order.id);
     expect(record.lines[0].name).toBe(order.lines[0].name);
     expect(sheet.queryByText('Blue shirt x1')).toBeNull();

@@ -203,7 +203,9 @@ it('the JSON tab shows the open sale as JSON, read-only', async () => {
   openOrderDetails();
   fireEvent.change(field(), { target: { value: 'table 12' } });
   fireEvent.click(screen.getByTestId('cart-order-tab-json'));
-  const sale = JSON.parse(screen.getByTestId('cart-order-json').textContent!);
+  expect(screen.getByTestId('cart-order-json-toggle-root')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('cart-order-json-mode'));
+  const sale = JSON.parse(screen.getByTestId('cart-order-json-raw').textContent!);
   expect(sale.note).toBe('table 12');
   expect(sale.lineItems).toHaveLength(1);
   expect(screen.queryByTestId('cart-note-field')).toBeNull();
