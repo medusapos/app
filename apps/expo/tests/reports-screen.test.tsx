@@ -841,6 +841,38 @@ describe('ReportsScreen', () => {
     fireEvent.click(screen.getByTestId('card-orders-open'));
     expect(within(screen.getByTestId('report-sheet')).getAllByRole('checkbox', { checked: true })).toHaveLength(3);
   });
+
+  it('a period or cashier change counts left-out orders again', async () => {
+    await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
+    await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+    fireEvent.click(await screen.findByTestId('sales-filter-period'));
+    fireEvent.click(await screen.findByTestId('sales-filter-period-yesterday'));
+    await waitFor(() => expect(screen.queryByTestId('reports-orders-left-out')).toBeNull());
+    fireEvent.click(await screen.findByTestId('sales-filter-period'));
+    fireEvent.click(await screen.findByTestId('sales-filter-period-today'));
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier'));
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier-option-ana@store.test'));
+    await waitFor(() => expect(screen.queryByTestId('reports-orders-left-out')).toBeNull());
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier'));
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier-option-all'));
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+  });
 });
 
 describe('the header', () => {
