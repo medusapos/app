@@ -446,6 +446,23 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('receipt-template-select')).toBeVisible();
     await expect(page.getByTestId('receipt-printer-select')).toBeVisible();
   } },
+  { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const undo = await saleOnE2E3();
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
+      await add(page, 'E2E-3');
+      await cart(page, size);
+      await page.getByTestId('cart-checkout').click();
+      await page.getByTestId('tender-quick-exact').click();
+      await page.getByTestId('tender-take').click();
+      await page.getByTestId('tender-complete').click();
+      const regular = page.getByTestId('paid-summary').getByLabel('Regular price €4.25');
+      await expect(regular).toBeVisible();
+      await expect(regular).toHaveCSS('text-decoration-line', 'line-through');
+      await expect(page.getByTestId('paid-summary-title')).toBeVisible();
+    } finally { await undo(); }
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
