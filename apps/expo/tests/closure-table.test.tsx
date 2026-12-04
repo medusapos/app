@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Badge } from '@tallyui/components';
+import { Badge, TableCell, TableRow, Text as TableText } from '@tallyui/components';
 import { formatClosureDate } from '@tallyui/pos';
 import { ClosureTable } from '../components/closure-table';
 import { closureContext } from '../components/register-close';
@@ -66,6 +66,8 @@ it('shows each closure as a two-line row with the counted total and the result a
   expect(row.getByTestId('row-c12-counted').textContent).toBe(ctx.formatMoney('45.00'));
   expect(row.getByTestId('row-c12-variance').textContent).toBe(ctx.formatMoney('0.00'));
   expect(row.getByTestId('row-c12-result').textContent).toBe('Exact');
+  expect(screen.getByTestId('row-c11-expected').textContent).toBe(ctx.formatMoney('134.00'));
+  expect(screen.getByTestId('row-c11-counted').textContent).toBe(ctx.formatMoney('44.00'));
   expect(screen.getByTestId('row-c11-variance').textContent).toBe(`−${ctx.formatMoney('90.00')}`);
   expect(screen.getByTestId('row-c11-result').textContent).toBe('Short');
   expect(screen.getByTestId('row-c10-expected').textContent).toBe('—');
@@ -93,6 +95,23 @@ it('shows the reconciliation column heads in order and none of the old table cel
     .toEqual(['Closure', 'Expected', 'Counted', 'Difference', 'Result', '']);
   for (const label of ['Closed', 'Sales']) expect(table.queryByText(label)).toBeNull();
   for (const cell of ['sales', 'closed', 'number', 'register']) expect(screen.queryByTestId(`row-c12-${cell}`)).toBeNull();
+});
+
+it('draws the column header above the open-session lead when there are no closures', () => {
+  const table = <ClosureTable rows={[]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
+    todayLead={<TableRow testID="lead"><TableCell><TableText>Open</TableText></TableCell></TableRow>} />;
+  render(table);
+  expect(within(screen.getByTestId('closures-header')).getAllByRole('columnheader').map((head) => head.textContent))
+    .toEqual(['Closure', 'Expected', 'Counted', 'Difference', 'Result']);
+  expect(screen.getByTestId('closures-day-2026-11-10-label').textContent).toBe('Today');
+  expect(screen.getByTestId('lead')).toBeTruthy();
+  expect(screen.queryAllByTestId(/-expected$/)).toHaveLength(0);
+
+  cleanup();
+  viewport.width = 400;
+  render(table);
+  expect(screen.queryByTestId('closures-header')).toBeNull();
+  expect(screen.getByTestId('lead')).toBeTruthy();
 });
 
 it('keeps the day group rows with their labels and totals', () => {

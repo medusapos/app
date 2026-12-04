@@ -44,13 +44,17 @@ afterEach(() => {
 });
 
 describe('closureTableRow', () => {
-  it('uses breakdown names and sums counted and variance across tenders', () => {
+  it('uses breakdown names and sums expected, counted and variance across counted tenders', () => {
     const row = closure({ breakdowns: { register_name: 'Front till', closed_by_name: 'Ana' },
+      expected: { cash: 1000, external: 450, card: 300 },
       counted: { cash: 800, external: 500 }, variance: { cash: -200, external: 50 } });
-    expect(closureTableRow(row, { 'register-1': 'Register 1' })).toEqual({
+    const result = closureTableRow(row, { 'register-1': 'Register 1' });
+    expect(result).toEqual({
       id: row.id, number: row.number, day: today, openedAt: row.opened_at, closedAt: row.closed_at, registerName: 'Front till', cashierName: 'Ana',
-      salesMinor: 1000, expectedMinor: 1000, countedMinor: 1300, varianceMinor: -150,
+      salesMinor: 1000, expectedMinor: 1450, countedMinor: 1300, varianceMinor: -150,
     });
+    expect(result.varianceMinor).toBe(result.countedMinor! - result.expectedMinor!);
+    expect(result.varianceMinor).toBe(Object.values(row.variance).reduce((sum, amount) => sum + amount, 0));
   });
   it('uses the server expected, not the till expected, for a server variance', () => {
     const row = closure({ till_expected: { cash: 10000 }, expected: { cash: 9500 }, counted: { cash: 9300 }, variance: { cash: -200 } });
