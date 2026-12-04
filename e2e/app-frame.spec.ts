@@ -92,9 +92,9 @@ test.describe('Health in the rail at 1280 × 800', () => {
     const ids = await rail(page).locator('[data-testid^="nav-item-"]').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-testid')).filter((id) => !/-(badge|warning)$/.test(id!)));
     expect(ids.slice(-2)).toEqual(['nav-item-health', 'nav-item-settings']);
-    await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
+    await rail(page).getByRole('button', { name: 'Store health', exact: true }).click();
     await expect(page).toHaveURL(/\/health$/);
-    await expect(page.getByRole('main', { name: 'Health' })).toBeVisible();
+    await expect(page.getByRole('main', { name: 'Store health' })).toBeVisible();
     await expect(page.getByTestId('health-area')).toBeVisible();
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText(/^(Ready to sell|Needs a look)$/);
     await expect(page.getByTestId('nav-item-health')).toHaveAttribute('aria-current', 'page');
@@ -106,7 +106,7 @@ test.describe('Health in the rail at 1280 × 800', () => {
 
   test('switches the Health card from Database to Logs', async ({ page }) => {
     await signIn(page);
-    await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
+    await rail(page).getByRole('button', { name: 'Store health', exact: true }).click();
     await expect(page.getByTestId('health-nav-database')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('health-section-title')).toHaveText('Database');
     await page.getByTestId('health-nav-logs').click();
@@ -137,7 +137,7 @@ test.describe('Health in the rail at 1280 × 800', () => {
 
   test('no dot once the banner reads Ready to sell; a dot when /info fails', async ({ page }) => {
     await signIn(page);
-    await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
+    await rail(page).getByRole('button', { name: 'Store health', exact: true }).click();
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
     await expect(page.getByTestId('nav-item-health-warning')).toHaveCount(0);
 
@@ -172,7 +172,7 @@ test.describe('Health in the drawer at 390 × 844', () => {
   test('opens the Logs page and returns to the Health list', async ({ page }) => {
     await signIn(page);
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Store health', exact: true }).click();
     await expect(page.getByTestId('health-list-logs')).toBeVisible();
     await page.getByTestId('health-list-logs').click();
     await expect(page).toHaveURL(/\/health\?section=logs$/);

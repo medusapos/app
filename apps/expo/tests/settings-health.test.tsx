@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { saleLogger } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HealthSection } from '../components/health-section';
+import { HealthPage, useHealthOverview } from '../components/health-section';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
@@ -50,12 +50,21 @@ afterEach(() => {
   delete (document.documentElement as { clientHeight?: number }).clientHeight;
 });
 
+function StoreHealthPages() {
+  const overview = useHealthOverview(session);
+  return <>
+    <HealthPage id="database" session={session} overview={overview} />
+    <HealthPage id="performance" session={session} overview={overview} />
+    <HealthPage id="logs" session={session} overview={overview} />
+  </>;
+}
+
 async function mount() {
-  await act(async () => { render(<HealthSection session={session} />); });
+  await act(async () => { render(<StoreHealthPages />); });
 }
 const text = (testID: string) => screen.getByTestId(testID).textContent;
 
-describe('Settings › Health', () => {
+describe('Store health pages', () => {
   it('Ready to sell when the store answers with the current contract and nothing waits', async () => {
     vi.stubGlobal('fetch', info({ pluginContract: CURRENT_PLUGIN_CONTRACT, contracts: {} }));
     await mount();

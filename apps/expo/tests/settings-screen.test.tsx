@@ -168,10 +168,11 @@ describe('SettingsScreen', () => {
     try {
       await mount();
       expect(within(screen.getByTestId('settings-nav')).getAllByRole('button').map((item) => item.textContent))
-        .toEqual(['General', 'Tax', 'Printing', 'Card readers', 'Barcode Scanning', 'Theme', 'Register', 'Health']);
+        .toEqual(['General', 'Tax', 'Printing', 'Card readers', 'Barcode Scanning', 'Theme', 'Register']);
       expect(within(screen.getByTestId('settings-nav')).getAllByRole('button').map((item) => item.dataset.testid))
         .toEqual(['settings-nav-store', 'settings-nav-tax', 'settings-nav-printing', 'settings-nav-card-readers', 'settings-nav-scanner',
-          'settings-nav-theme', 'settings-nav-register', 'settings-nav-health']);
+          'settings-nav-theme', 'settings-nav-register']);
+      expect(screen.queryByTestId('settings-nav-health')).toBeNull();
       expect(screen.getByTestId('settings-store')).toBeTruthy();
       expect(screen.queryByLabelText('Barcode Minimum Length')).toBeNull();
       fireEvent.click(screen.getByTestId('settings-nav-scanner'));

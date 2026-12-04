@@ -127,20 +127,3 @@ export function HealthPage({ id, session, overview }: HealthProps & { id: Health
     <CollectionsGroup title="Collections" session={session} overview={overview} />
   </>;
 }
-
-/** Settings › Health: what this till talks to, what it holds and waits to send, and its recent warnings and errors. Read only. */
-export function HealthSection({ session }: { session: Session }) {
-  const overview = useHealthOverview(session);
-  return <>
-    <ReadinessBanner readiness={overview.readiness} />
-    <StoreConnection session={session} overview={overview} />
-    <ThisDevice {...overview} />
-    <SettingsGroup divider title="Performance" description={HEALTH_PAGES[1].description} testID="health-performance">
-      <HealthPage id="performance" session={session} overview={overview} />
-    </SettingsGroup>
-    <CollectionsGroup title="Database" session={session} overview={overview} />
-    <SettingsGroup divider title="Logs" description={HEALTH_PAGES[2].description}>
-      <HealthPage id="logs" session={session} overview={overview} />
-    </SettingsGroup>
-  </>;
-}
