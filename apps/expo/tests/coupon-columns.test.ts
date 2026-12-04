@@ -16,7 +16,7 @@ const key = 'medusapos.coupon-columns.' + store;
 
 describe('coupon columns', () => {
   it('C1 loads every column shown when nothing is saved', () => {
-    expect(loadCouponColumns(memoryStorage(), store)).toEqual({ active: true, code: true, amount: true, type: true, description: true, expires: true });
+    expect(loadCouponColumns(memoryStorage(), store)).toEqual({ active: true, code: true, amount: true, type: true, description: true, usage: true, expires: true });
   });
 
   it('C2 falls back to the defaults for bad JSON, an unknown key or a non-boolean', () => {

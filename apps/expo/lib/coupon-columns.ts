@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SessionStorage } from './session';
 
-export type CouponColumn = 'active' | 'code' | 'amount' | 'type' | 'description' | 'expires';
+export type CouponColumn = 'active' | 'code' | 'amount' | 'type' | 'description' | 'usage' | 'expires';
 export const COUPON_COLUMNS: { id: CouponColumn; label: string }[] = [
   { id: 'active', label: 'Active' }, { id: 'code', label: 'Code' },
   { id: 'amount', label: 'Amount' }, { id: 'type', label: 'Type' },
-  { id: 'description', label: 'Description' }, { id: 'expires', label: 'Expires' },
+  { id: 'description', label: 'Description' }, { id: 'usage', label: 'Usage' }, { id: 'expires', label: 'Expires' },
 ];
 export type CouponColumnSettings = Record<CouponColumn, boolean>;
-export const DEFAULT_COUPON_COLUMNS: CouponColumnSettings = { active: true, code: true, amount: true, type: true, description: true, expires: true };
+export const DEFAULT_COUPON_COLUMNS: CouponColumnSettings = { active: true, code: true, amount: true, type: true, description: true, usage: true, expires: true };
 const PREFIX = 'medusapos.coupon-columns.';
 
 export function loadCouponColumns(storage: SessionStorage | null, baseUrl: string): CouponColumnSettings {

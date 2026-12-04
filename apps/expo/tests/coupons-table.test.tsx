@@ -1,19 +1,64 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { CouponsTable } from '../components/coupons-table';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CouponsTable, couponStatus, couponUsage } from '../components/coupons-table';
 import { DEFAULT_COUPON_COLUMNS } from '../lib/coupon-columns';
 import { formatShortDay } from '../lib/format-date';
-import type { StoreCoupon } from '../lib/store-coupons';
+import type { CouponListing } from '../lib/store-coupons';
 import { setWindowWidth } from './window-width';
 
 const endsAt = '2026-12-31T00:00:00.000Z';
-const coupons: StoreCoupon[] = [
-  { code: 'SAVE10', type: 'percentage', value: 10, currency: null, endsAt, label: 'Ten off' },
-  { code: 'FLAT5', type: 'fixed', value: 500, currency: 'eur', endsAt: null, label: null },
+const active = { id: null, status: 'active', startsAt: null, usage: null, usable: true } as const;
+const coupons: CouponListing[] = [
+  { ...active, code: 'SAVE10', type: 'percentage', value: 10, currency: null, endsAt, label: 'Ten off' },
+  { ...active, code: 'FLAT5', type: 'fixed', value: 500, currency: 'eur', endsAt: null, label: null },
 ];
 
 afterEach(cleanup);
+
+const future = '2999-01-01T00:00:00Z';
+const inactive: CouponListing = { ...coupons[0], code: 'OFF', id: 'promo_1', usable: false, status: 'inactive', usage: { used: 1, limit: 100 } };
+const listings: CouponListing[] = [
+  { ...coupons[0], status: 'inactive' }, { ...inactive, code: 'DRAFT', status: 'draft', startsAt: future }, inactive,
+  { ...inactive, code: 'LATER', status: 'active', startsAt: future }, { ...inactive, code: 'ENDED', status: 'active' },
+];
+
+it('couponStatus names Active, Draft, Inactive, Scheduled and Expired in that order of precedence', () => {
+  expect(listings.map(coupon => couponStatus(coupon, 0))).toEqual([
+    { label: 'Active', variant: 'ok' }, { label: 'Draft', variant: 'muted' }, { label: 'Inactive', variant: 'muted' },
+    { label: 'Scheduled', variant: 'info' }, { label: 'Expired', variant: 'muted' },
+  ]);
+});
+
+it('couponUsage reads empty, the count alone for no limit or limit 0, and used / limit', () => {
+  expect([null, { used: 0, limit: null }, { used: 2, limit: 0 }, { used: 1, limit: 100 }]
+    .map(usage => couponUsage({ ...inactive, usage }))).toEqual(['', '0', '2', '1 / 100']);
+});
+
+it('the wide table shows each status badge, the Usage cell and a › only for rows with an id', () => {
+  setWindowWidth(1024, 768);
+  render(<CouponsTable coupons={listings} onOpen={vi.fn()} />);
+  expect(listings.map(({ code }) => screen.getByTestId(`coupon-cell-${code}-active`).textContent))
+    .toEqual(['Active', 'Draft', 'Inactive', 'Scheduled', 'Expired']);
+  expect(screen.getByTestId('coupon-cell-OFF-usage').textContent).toBe('1 / 100');
+  expect(screen.queryByTestId('coupon-open-SAVE10')).toBeNull();
+  for (const { code } of listings.slice(1)) expect(screen.getByRole('link', { name: `Open ${code} in Medusa Admin` })).toBeTruthy();
+});
+
+it('the Usage column switch hides the Usage cell', () => {
+  setWindowWidth(1024, 768);
+  render(<CouponsTable coupons={[inactive]} columns={{ ...DEFAULT_COUPON_COLUMNS, usage: false }} />);
+  expect(screen.queryByTestId('coupon-cell-OFF-usage')).toBeNull();
+  expect(screen.queryByText('Usage')).toBeNull();
+  expect(screen.queryByTestId('coupon-open-OFF')).toBeNull();
+});
+
+it('phone rows lead with a non-Active status, add Used n / m and keep the ›', () => {
+  setWindowWidth(390, 844);
+  render(<CouponsTable coupons={[inactive]} onOpen={vi.fn()} />);
+  expect(screen.getByTestId('coupon-line-OFF-type').textContent).toBe(`Inactive · Percentage · Expires ${formatShortDay(endsAt)} · Used 1 / 100`);
+  expect(screen.getByRole('link', { name: 'Open OFF in Medusa Admin' })).toBe(screen.getByTestId('coupon-open-OFF'));
+});
 
 describe('CouponsTable', () => {
   it('shows phone rows in route order with their type, expiry and amount', () => {

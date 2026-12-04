@@ -22,6 +22,10 @@ export function medusaAdminUrl(baseUrl: string, page: MedusaAdminPage = 'home'):
   return `${baseUrl}${MEDUSA_ADMIN_BASE_PATH}${MEDUSA_ADMIN_PAGES[page]}`;
 }
 
+export function medusaAdminPromotionUrl(baseUrl: string, id: string): string {
+  return `${medusaAdminUrl(baseUrl, 'promotions')}/${encodeURIComponent(id)}`;
+}
+
 /** Opens a Medusa Admin URL: a new browser tab on web, the system browser on native. */
 export function openMedusaAdmin(url: string): void {
   if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');

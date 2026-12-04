@@ -12,7 +12,7 @@ export function couponEndDay(endsAt: string): StoreDay {
   return `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export function filterCoupons(coupons: readonly StoreCoupon[], filters: CouponFilters): StoreCoupon[] {
+export function filterCoupons<T extends StoreCoupon>(coupons: readonly T[], filters: CouponFilters): T[] {
   return coupons.filter(coupon => {
     if (filters.type && coupon.type !== filters.type) return false;
     if (!filters.expires) return true;

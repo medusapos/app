@@ -12,16 +12,17 @@ import { ExternalLinkIcon } from '../components/external-link-icon';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
-import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
-import { COUPON_LIST_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
+import { medusaAdminPromotionUrl, medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
+import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { useSession } from '../lib/session-context';
 import { defaultStorage, type Session } from '../lib/session';
-import { readStoreCoupons, type StoreCoupon } from '../lib/store-coupons';
+import { readCouponListing, type CouponListing } from '../lib/store-coupons';
 
 export const LOADING_COUPONS_TEXT = 'Loading coupons…';
 export const PLUGIN_TOO_OLD_TEXT = "This store's MedusaPOS plugin can't list coupons. Update the plugin on the store.";
 export const COUPONS_ERROR_TEXT = "Couldn't load the store's coupons.";
 export const NO_COUPONS_TEXT = 'No active coupons.';
+export const NO_STORE_COUPONS_TEXT = 'No coupons.';
 export const NO_MATCH_TEXT = (query: string) => `No coupons match “${query}”`;
 export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
@@ -32,9 +33,9 @@ const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} 
 const RefreshIcon = createSvgIcon('RefreshIcon', () => <><Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
   <Path d="M21 3v5h-5" /><Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><Path d="M8 16H3v5" /></>);
 
-type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: StoreCoupon[]; truncated: boolean };
+type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: CouponListing[]; truncated: boolean };
 
-// v2's Coupons area, read-only: the store's till-usable promotion codes from GET /tally/v1/promotions (contract 8).
+// v2's read-only Coupons area lists all store codes on contract 17 and till-usable codes on older plugins.
 export default function CouponsScreen() {
   const { session } = useSession();
   // No title bar on a wide window; a phone keeps the header for the drawer's Menu.
@@ -78,7 +79,7 @@ function CouponsList({ session }: { session: Session }) {
     const current = ++request.current;
     // A refresh keeps the loaded list on screen until the new one arrives.
     setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
-    readStoreCoupons(session, contract).then((answer) => {
+    readCouponListing(session, contract).then((answer) => {
       if (current !== request.current) return;
       setList(answer ? { state: 'ready', ...answer } : { state: 'error' });
     });
@@ -95,13 +96,14 @@ function CouponsList({ session }: { session: Session }) {
   const centred = (children: ReactNode) => <View className="flex-1 items-center justify-center gap-2 px-6">{children}</View>;
 
   let body: ReactNode;
+  const allCodes = contract !== null && contract >= COUPON_STATUS_PLUGIN_CONTRACT;
   if (list.state === 'loading') body = centred(<Text testID="coupons-loading" className="text-sm text-muted-foreground">{LOADING_COUPONS_TEXT}</Text>);
   else if (list.state === 'too-old') body = centred(<Text testID="coupons-too-old" className="text-center text-sm text-muted-foreground">{PLUGIN_TOO_OLD_TEXT}</Text>);
   else if (list.state === 'error') body = centred(<>
     <Text testID="coupons-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>
     <Button variant="outline" testID="coupons-retry" onPress={readAgain}><ButtonText>Retry</ButtonText></Button>
   </>);
-  else if (loaded.length === 0) body = centred(<Text testID="coupons-empty" className="text-sm text-muted-foreground">{NO_COUPONS_TEXT}</Text>);
+  else if (loaded.length === 0) body = centred(<Text testID="coupons-empty" className="text-sm text-muted-foreground">{allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT}</Text>);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text testID="coupons-no-match" className="text-sm text-foreground">{filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
@@ -110,7 +112,8 @@ function CouponsList({ session }: { session: Session }) {
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>
   </>);
-  else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} columns={columns.settings} /></ScrollView>;
+  else body = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
+    onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} /></ScrollView>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
