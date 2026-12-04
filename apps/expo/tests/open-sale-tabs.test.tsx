@@ -144,10 +144,28 @@ it('when the tabs overflow, the count sits left of the tabs and opens the Open o
     expect(list.getByTestId(`open-orders-row-${id}-who`).textContent).toBe('Guest');
     expect(list.getByTestId(`open-orders-row-${id}-items`).textContent).toBe('Shirt');
     expect(list.getByTestId(`open-orders-row-${id}-total`).textContent).toBe(amount);
+    expect(list.getByTestId(`open-orders-row-${id}-state`).textContent).toBe('Parked');
+    expect(list.getByTestId(`open-orders-row-${id}-age`).textContent).toBe('now');
+    expect(list.getByTestId(`open-orders-row-${id}-avatar`).textContent).toBe('G');
   }
   expect(amount).toBe('€15.00');
   expect(screen.queryByTestId('cart-empty')).toBeNull();
   expect(screen.getByTestId('open-orders-count').textContent).toBe('2 ▾');
+});
+
+it('shows the current sale on the till after the two parked sales', async () => {
+  overflowTabs();
+  const ids = await parkTwo();
+  add();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  const list = within(await screen.findByTestId('open-orders-list'));
+  const rows = list.getAllByRole('button').filter(row => row.hasAttribute('aria-selected'));
+  expect(rows).toHaveLength(3);
+  const current = rows.find(row => row.getAttribute('aria-selected') === 'true');
+  expect(current).toBe(rows[2]);
+  expect(within(current!).getByTestId(/-state$/).textContent).toBe('On the till');
+  expect(within(current!).getByTestId(/-age$/).textContent).toBe('now');
+  for (const id of ids) expect(list.getByTestId(`open-orders-row-${id}-state`).textContent).toBe('Parked');
 });
 
 it('a row switches to its sale and closes the list', async () => {

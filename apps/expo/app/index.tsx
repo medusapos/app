@@ -11,7 +11,7 @@ import {
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePrice } from '@tallyui/core';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, useCameraScan, useSaleDisplay, type CatalogueViewState,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
@@ -44,7 +44,7 @@ import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
 import { HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
-import { PriceCheckBanner } from '../components/price-check-banner';
+import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ProductSettingsButton } from '../components/product-settings';
 import {
@@ -65,7 +65,7 @@ import { loadCustomerAddresses } from '../lib/customer-billing';
 import { isDemoAccount } from '../lib/demo';
 import { clampNote } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
-import { formatPaidDate, formatReceiptDate } from '../lib/format-date';
+import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
 import { draftsCollection } from '../lib/order-store';
 import { receiptTaxLabel } from '../lib/order-detail';
@@ -209,6 +209,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // (useGatedSale) refuses until one is open; useSale pins the session in force at tender start (TallyUI #170), so a
   // close during the tender still reaches the stamp, which then makes the sale late.
   const { register, registerPending, registerOutbox, boundRegisterId, registerName } = useRegister();
+  const priceCheckNotice = usePriceCheckNotice();
   // v2 dims the product side during the count (row 09e).
   const counting = register.session?.status === 'counting' || register.closing;
   const drafts = draftsCollection(orders);
@@ -333,6 +334,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
 
   // Reconciled stock over replicated stock, for everything the catalogue shows (ADR-060).
   const sorted = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, stockOverlay]);
+  const categoryCount = useMemo(() => listCategories(sorted, traits).length, [sorted, traits]);
   const entries = useMemo(() => catalogueEntries(sorted, traits), [sorted]);
   entriesRef.current = entries;
   // Orders' Reopen (lib/reopen-order.ts): taken once, when the catalogue has loaded, as a new tab with the order's lines
@@ -398,7 +400,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (cameraHeight === scannerSettings.cameraHeight) return;
     try { saveScannerSettings({ ...scannerSettings, cameraHeight }); } catch { /* keep the saved height */ }
   };
-  const { settings: printingSettings } = usePrintingSettings(defaultStorage(), session.baseUrl);
+  const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
   const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
@@ -516,7 +518,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
-  const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange}
+  const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone} />;
   // v2's sync arrow sits right after the count; its product settings end the search row, after the view icon.
@@ -524,15 +526,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The register state arrives after the catalogue; its banner and picker would shift controls under a pointer (#786).
   const settling = registerPending && sale.stage.kind === 'cart';
   const catalogue = settling ? <View testID="catalogue-settling" className="flex-1" /> : <View className="flex-1">
-    <PriceCheckBanner />
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
     {/* In Stock starts off until the cashier turns it on, and is kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
+    {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
+      rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       onSelect={add} cartLines={sale.order.lineItems} statusText={statusText} statusAccessory={statusAccessory}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
@@ -598,7 +601,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
           readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} />
-        <CartSettingsButton {...cartSettings} phone={phone} />
+        <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
     </View>
     {/* Medusa keeps the note in the order's metadata.tally_note, seen only in Admin, so it is an order note (ADR 0024). */}
@@ -606,7 +609,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* v2's cart has no Total row: the total is on the Checkout button. */}
     {/* A single order discount's amount moves to its removable "Discount (10%) ✕" row in the totals;
         several order discounts keep their combined amount in Cart's Discount row. */}
-    <Cart sale={sortedCartSale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" checkout={checkout}
+    <Cart sale={sortedCartSale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" lineCommit="close" checkout={checkout}
       chargeTaxSwitch={sale.capabilities?.chargeTaxMode === true}
       quickDiscounts={cartSettings.settings.quickDiscounts} columns={cartSettings.settings.columns}
       afterSubtotal={<><OrderDiscountRow sale={cartSale} />{couponField}</>}
@@ -692,7 +695,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return () => downloadReceiptPdf(thermalPage !== undefined ? { html: thermalPage }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
-  const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printingSettings.autoPrintReceipt,
+  const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
     printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : sale.newSale, footerKey);
   // With no headline beside the ✕, the leading block starts under it (the ✕ is 44 px, 8 px down).
   const leadInset = topInset + (paidHeadline ? 0 : 52);
@@ -788,7 +791,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         {paidReceipt}
         <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
           <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
-            taxLabel={taxLabel} formatDate={(iso) => formatPaidDate(iso)} awaiting={awaiting} />
+            taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} />
         </View>
       </View> : paidReceipt :
         <View dataSet={{ print: 'hide' }} className="flex-1 bg-background">

@@ -19,9 +19,15 @@ test('JSON shows the sale under the same reference without RxDB internals', asyn
   await sheet.getByTestId('order-detail-tab-json').click();
   const json = sheet.getByTestId('order-detail-json');
   await expect(json).toBeVisible();
+  await json.getByTestId('order-detail-json-toggle-root.lines').click();
+  await json.getByTestId('order-detail-json-toggle-root.lines.0').click();
   await expect(json).toContainText('E2E product 2');
+  await expect(json).not.toContainText('_rev');
   await expect(sheet.getByRole('tabpanel').getByText(reference, { exact: true })).toBeVisible();
-  await expect(json).not.toContainText('"_rev"');
+  await sheet.getByTestId('order-detail-json-mode').click();
+  const raw = sheet.getByTestId('order-detail-json-raw');
+  await expect(raw).toContainText('E2E product 2');
+  await expect(raw).not.toContainText('"_rev"');
 });
 
 test('Receipt reprints the sale from its order detail, and a print shows only the receipt', async ({ page }) => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { BehaviorSubject } from 'rxjs';
@@ -529,9 +529,55 @@ describe('ProductsScreen catalogue', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
     fireEvent.click(screen.getByRole('button', { name: 'Discount (10%)' }));
-    fireEvent.click(screen.getByTestId('price-popover-apply'));
+    fireEvent.click(screen.getByTestId('price-popover-done'));
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€10.80', '€10.80']);
     expect(within(cartLine('Shirt')).getByLabelText('Regular price €12.00')).toBeTruthy();
+  });
+
+  describe('the cart line keypads', () => {
+    beforeEach(async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    });
+
+    it('a typed price is written when the price keypad closes by a tap outside', async () => {
+      fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+      expect(screen.queryByTestId('price-popover-apply')).toBeNull();
+      expect(screen.queryByTestId('price-popover-cancel')).toBeNull();
+      for (const key of ['9', 'decimal', '0', '0']) fireEvent.click(screen.getByTestId(`price-popover-keypad-key-${key}`));
+      fireEvent.click(screen.getByTestId('price-popover-overlay'));
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€9.00', '€9.00']);
+      await waitFor(() => expect(screen.queryByTestId('price-popover')).toBeNull());
+    });
+
+    it('Escape closes the price keypad without writing', async () => {
+      fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+      fireEvent.click(screen.getByTestId('price-popover-keypad-key-9'));
+      fireEvent.keyDown(screen.getByTestId('price-popover'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('price-popover')).toBeNull());
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    });
+
+    it('Done writes a typed price', () => {
+      fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+      fireEvent.click(screen.getByTestId('price-popover-keypad-key-9'));
+      fireEvent.click(screen.getByTestId('price-popover-done'));
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€9.00', '€9.00']);
+    });
+
+    it("the quantity keypad's steppers write at once, and − at 1 is Remove", () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
+      fireEvent.click(screen.getByTestId('quantity-popover-step-up'));
+      expect(cartLineCells('Shirt')[0]).toBe('2');
+      expect(screen.getByTestId('quantity-popover')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('quantity-popover-step-down'));
+      expect(cartLineCells('Shirt')[0]).toBe('1');
+      expect(screen.queryByTestId('quantity-popover-step-down')).toBeNull();
+      fireEvent.click(screen.getByTestId('quantity-popover-remove'));
+      expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+    });
   });
 
   it('shows the outbox status, puts the attention count on the frame\'s Orders and pushes Orders without replacing the route', async () => {
@@ -638,18 +684,20 @@ describe('Product settings sheet', () => {
   const click = (id: string) => fireEvent.click(screen.getByTestId(`product-settings-${id}`));
   const tiles = () => screen.queryAllByTestId(/^product-tile-/).map((tile) => tile.dataset.testid);
   const nameAsc = { field: 'name', dir: 'asc' };
-  // Every sort button the sheet shows as chosen; all the others are aria-selected="false".
-  const selectedSorts = () => screen.getAllByTestId(/^product-settings-sort-/)
-    .filter((button) => button.getAttribute('aria-selected') === 'true').map((button) => button.dataset.testid);
+  const sortText = () => screen.getByTestId('product-settings-sort-field').textContent;
+  const selectedSorts = () => [sortText(), ...screen.getAllByTestId(/^product-settings-sort-(asc|desc)$/)
+    .filter((button) => button.getAttribute('aria-selected') === 'true').map((button) => button.dataset.testid)];
+  const tileSize = () => screen.getByTestId('product-settings-tile-size-value').textContent;
+  const products: Replicated['products'] = [
+    { id: 'apple', title: 'Apple', status: 'published', categories: [{ id: 'fruit', name: 'Fruit' }],
+      variants: [{ id: 'apple-one', title: 'One size', manage_inventory: true, inventory_quantity: 5,
+        prices: [{ amount: 5, currency_code: 'eur' }] }] },
+    { id: 'zebra', title: 'Zebra', status: 'published', categories: [{ id: 'fruit', name: 'Fruit' }],
+      variants: [{ id: 'zebra-one', title: 'One size', manage_inventory: true, inventory_quantity: 0,
+        prices: [{ amount: 20, currency_code: 'eur' }] }] },
+  ];
   beforeEach(() => {
-    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
-      { id: 'apple', title: 'Apple', status: 'published', categories: [{ id: 'fruit', name: 'Fruit' }],
-        variants: [{ id: 'apple-one', title: 'One size', manage_inventory: true, inventory_quantity: 5,
-          prices: [{ amount: 5, currency_code: 'eur' }] }] },
-      { id: 'zebra', title: 'Zebra', status: 'published', categories: [{ id: 'fruit', name: 'Fruit' }],
-        variants: [{ id: 'zebra-one', title: 'One size', manage_inventory: true, inventory_quantity: 0,
-          prices: [{ amount: 20, currency_code: 'eur' }] }] },
-    ] }));
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products }));
   });
 
   it('opens and closes the sheet, switches to Table and shares the catalogue controls and persistence', async () => {
@@ -657,10 +705,10 @@ describe('Product settings sheet', () => {
     expect(screen.getByRole('button', { name: 'Product settings' })).toBe(screen.getByTestId('product-settings-button'));
     click('button');
     expect(within(screen.getByTestId('product-settings-sheet')).getByText('Product settings')).toBeTruthy();
-    for (const option of screen.getAllByTestId(/^product-settings-(view|columns|sort|variations)-/)) {
+    for (const option of screen.getAllByTestId(/^product-settings-(view|variations|sort-asc|sort-desc)/)) {
       expect(option.hasAttribute('aria-selected')).toBe(true);
     }
-    expect(screen.getByTestId('product-settings-sort-name').getAttribute('aria-selected')).toBe('true');
+    expect(sortText()).toBe('Name');
     expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-selected')).toBe('true');
     click('view-table');
     expect(screen.getByTestId('product-row-apple')).toBeTruthy();
@@ -673,7 +721,7 @@ describe('Product settings sheet', () => {
     fireEvent.click(screen.getByTestId('view-toggle-grid'));
     click('button');
     expect(screen.getByTestId('product-settings-view-grid').getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByTestId('product-settings-sort-price').getAttribute('aria-selected')).toBe('true');
+    expect(sortText()).toBe('Price');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE,
       categoryId: 'fruit', sort: { field: 'price', dir: 'asc' } });
   });
@@ -704,7 +752,8 @@ describe('Product settings sheet', () => {
     click('sort-desc');
     expect(JSON.parse(localStorage.getItem(viewKey)!).sort).toEqual({ field: 'name', dir: 'desc' });
     click('restore');
-    click('sort-price');
+    click('sort-field');
+    click('sort-field-price');
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
     click('sort-desc');
     expect(tiles()).toEqual(['product-tile-Zebra', 'product-tile-Apple']);
@@ -718,10 +767,12 @@ describe('Product settings sheet', () => {
     click('variations-popover');
     expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
     expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-selected')).toBe('true');
-    click('columns-4');
+    const thumb = screen.getByRole('slider');
+    for (let press = 0; press < 3; press++) fireEvent.keyDown(thumb, { key: 'ArrowRight' });
     expect(JSON.parse(localStorage.getItem(viewKey)!).gridColumns).toBe(4);
     click('view-table');
-    click('sort-price');
+    click('sort-field');
+    click('sort-field-price');
     click('sort-desc');
     click('out-of-stock');
     click('restore');
@@ -729,12 +780,13 @@ describe('Product settings sheet', () => {
     expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
     expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
-    for (const id of ['view-grid', 'columns-auto', 'variations-list']) {
+    expect(thumb.getAttribute('aria-valuenow')).toBe('1');
+    expect(tileSize()).toBe('Auto');
+    for (const id of ['view-grid', 'variations-list']) {
       expect(screen.getByTestId(`product-settings-${id}`).getAttribute('aria-selected')).toBe('true');
     }
-    expect(screen.getByTestId('product-settings-sort-price').getAttribute('aria-selected')).toBe('false');
+    expect(sortText()).toBe('Name');
     expect(screen.getByTestId('product-settings-sort-desc').getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByTestId('product-settings-sort-name').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-selected')).toBe('true');
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
   });
@@ -742,7 +794,7 @@ describe('Product settings sheet', () => {
   it('opens a fresh till on Name ascending, as v2 does', async () => {
     await mount();
     click('button');
-    expect(selectedSorts()).toEqual(['product-settings-sort-name', 'product-settings-sort-asc']);
+    expect(selectedSorts()).toEqual(['Name', 'product-settings-sort-asc']);
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
     expect(localStorage.getItem(viewKey)).toBeNull();
   });
@@ -751,7 +803,7 @@ describe('Product settings sheet', () => {
     localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, view: 'table' }));
     await mount();
     click('button');
-    expect(selectedSorts()).toEqual(['product-settings-sort-name', 'product-settings-sort-asc']);
+    expect(selectedSorts()).toEqual(['Name', 'product-settings-sort-asc']);
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, view: 'table' });
   });
 
@@ -760,7 +812,7 @@ describe('Product settings sheet', () => {
     await mount();
     expect(tiles()).toEqual(['product-tile-Zebra', 'product-tile-Apple']);
     click('button');
-    expect(selectedSorts()).toEqual(['product-settings-sort-price', 'product-settings-sort-desc']);
+    expect(selectedSorts()).toEqual(['Price', 'product-settings-sort-desc']);
   });
 
   it('lands the table header\'s third click back on Name ascending, never no sort', async () => {
@@ -771,7 +823,7 @@ describe('Product settings sheet', () => {
     fireEvent.click(screen.getByTestId('product-table-sort-name'));
     expect(JSON.parse(localStorage.getItem(viewKey)!).sort).toEqual(nameAsc);
     click('button');
-    expect(selectedSorts()).toEqual(['product-settings-sort-name', 'product-settings-sort-asc']);
+    expect(selectedSorts()).toEqual(['Name', 'product-settings-sort-asc']);
   });
 
   it('loads saved preferences, but keeps a phone on the grid and hides View Mode even after restore', async () => {
@@ -783,11 +835,73 @@ describe('Product settings sheet', () => {
     click('button');
     expect(screen.queryByText('View Mode')).toBeNull();
     expect(screen.queryByTestId('product-settings-view-table')).toBeNull();
-    expect(screen.getByTestId('product-settings-columns-3').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('3');
+    expect(tileSize()).toBe('3');
     expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-selected')).toBe('true');
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', view: 'grid', sort: nameAsc });
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
+  });
+
+  it('moving the Tile Size slider stores the same gridColumns the buttons stored', async () => {
+    await mount();
+    click('button');
+    const thumb = screen.getByRole('slider');
+    expect(thumb.getAttribute('aria-valuenow')).toBe('1');
+    expect(tileSize()).toBe('Auto');
+    for (let press = 0; press < 3; press++) fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    expect(JSON.parse(localStorage.getItem(viewKey)!).gridColumns).toBe(4);
+    expect(tileSize()).toBe('4');
+    fireEvent.keyDown(thumb, { key: 'End' });
+    expect(JSON.parse(localStorage.getItem(viewKey)!).gridColumns).toBe(8);
+    fireEvent.keyDown(thumb, { key: 'Home' });
+    expect(JSON.parse(localStorage.getItem(viewKey)!).gridColumns).toBe('auto');
+    expect(tileSize()).toBe('Auto');
+  });
+
+  it('opens the slider on a saved tile size', async () => {
+    localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, gridColumns: 3 }));
+    await mount();
+    click('button');
+    expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('3');
+    expect(tileSize()).toBe('3');
+  });
+
+  it('Sort By is a select of the six fields that keeps the direction', async () => {
+    await mount();
+    click('button');
+    click('sort-desc');
+    click('sort-field');
+    expect(screen.getAllByTestId(/^product-settings-sort-field-/).map((item) => item.textContent))
+      .toEqual(['Name', 'SKU', 'Barcode', 'Price', 'Stock', 'Category']);
+    click('sort-field-price');
+    expect(JSON.parse(localStorage.getItem(viewKey)!).sort).toEqual({ field: 'price', dir: 'desc' });
+    expect(sortText()).toBe('Price');
+  });
+
+  it('Browse by shows the Medusa category count on Categories', async () => {
+    for (const [docs, count] of [
+      [products, '1 category'],
+      [[products[0], { ...products[1], categories: [{ id: 'drinks', name: 'Drinks' }] }], '2 categories'],
+      [products.map((product) => ({ ...product, categories: [] })), 'No categories yet'],
+    ] as const) {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [...docs] }));
+      await mount();
+      click('button');
+      expect(screen.getByTestId('product-settings-browse-tiles-count').textContent).toBe(count);
+      expect(within(screen.getByTestId('product-settings-sheet')).queryAllByTestId(/tags|brands|shortcuts/)).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it('puts each switch before its label', async () => {
+    await mount();
+    click('button');
+    for (const id of ['out-of-stock', ...Object.keys(DEFAULT_TILE_FIELDS).map((field) => `tile-field-${field}`)]) {
+      const control = screen.getByTestId(`product-settings-${id}`);
+      expect(control.parentElement?.firstElementChild).toBe(control);
+      expect(control.nextElementSibling?.id).toBe(`product-settings-${id}-label`);
+    }
   });
 
   describe('Tile Fields', () => {
@@ -869,8 +983,8 @@ describe('Product settings sheet', () => {
       expect(screen.getByTestId('category-nav-fruit')).toBeTruthy();
       expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
       click('button');
-      expect(screen.getByTestId('product-settings-browse-chips').textContent).toBe('All products');
-      expect(screen.getByTestId('product-settings-browse-tiles').textContent).toBe('Categories');
+      expect(screen.getByTestId('product-settings-browse-chips-label').textContent).toBe('All products');
+      expect(screen.getByTestId('product-settings-browse-tiles-label').textContent).toBe('Categories');
       expect([browse('chips'), browse('tiles')]).toEqual(['true', 'false']);
     });
 

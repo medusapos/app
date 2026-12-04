@@ -1,9 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, Share, View } from 'react-native';
+import { Platform, Pressable, Share, useWindowDimensions, View } from 'react-native';
+import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
 import { formatLogLine, recentLogs, subscribeRecentLogs } from '../lib/logging';
 import { AppText as Text } from './app-text';
+
+// Health and Settings switch to their split layout at this width.
+const LOGS_TABLE_MIN_WIDTH = 768;
+
+function LogLevel({ level }: { level: LogEntry['level'] }) {
+  return <>
+    <View className={`h-2 w-2 rounded-full ${level === 'error' ? 'bg-destructive' : level === 'warn' ? 'bg-warning' : 'bg-muted-foreground'}`} />
+    <Text testID="settings-health-log-level" className="text-sm text-foreground">{level}</Text>
+  </>;
+}
 
 async function copyText(text: string): Promise<void> {
   if (Platform.OS === 'web') {
@@ -15,6 +26,7 @@ async function copyText(text: string): Promise<void> {
 }
 
 export function HealthLogs({ waiting }: { waiting: number }) {
+  const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
   const [logs, setLogs] = useState(recentLogs);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [pill, setPill] = useState<LogsPill>('all');
@@ -61,21 +73,29 @@ export function HealthLogs({ waiting }: { waiting: number }) {
     {!logs.length ? <Text testID="settings-health-logs-empty" className="text-sm text-muted-foreground">Nothing logged on this device yet.</Text>
       : !filtered.length ? <Text testID="settings-health-logs-no-match" className="text-sm text-muted-foreground">No log entries match.</Text>
       : <View>
-        <View testID="settings-health-logs-header" className="flex-row gap-2 pb-2">
+        {showTable && <View testID="settings-health-logs-header" className="flex-row gap-2 pb-2">
           {Object.entries({ TIME: 'w-24', LEVEL: 'w-20', EVENT: 'flex-1', STATUS: 'w-16 text-right' }).map(([label, width]) =>
             <Text key={label} className={`${width} text-xs text-muted-foreground`}>{label}</Text>)}
-        </View>
-        {filtered.map((entry, index) => <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
+        </View>}
+        {filtered.map((entry, index) => showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
           <Text testID="settings-health-log-time" className="w-24 text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
           <View className="w-20 flex-row items-center gap-1">
-            <View className={`h-2 w-2 rounded-full ${entry.level === 'error' ? 'bg-destructive' : entry.level === 'warn' ? 'bg-warning' : 'bg-muted-foreground'}`} />
-            <Text testID="settings-health-log-level" className="text-sm text-foreground">{entry.level}</Text>
+            <LogLevel level={entry.level} />
           </View>
           <View className="flex-1">
             <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
             <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{entry.scope}</Text>
           </View>
           <Text testID="settings-health-log-status" className="w-16 text-right text-sm text-foreground">{logStatus(entry)}</Text>
+        </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
+          <View className="flex-row items-center gap-2">
+            <Text testID="settings-health-log-time" className="text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+            <LogLevel level={entry.level} />
+            <View className="flex-1" />
+            <Text testID="settings-health-log-status" className="text-sm text-foreground">{logStatus(entry)}</Text>
+          </View>
+          <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
+          <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{entry.scope}</Text>
         </View>)}
       </View>}
     {logs.length > 0 && <Text testID="settings-health-logs-showing" className="text-xs text-muted-foreground">Showing {filtered.length} of {logs.length}</Text>}

@@ -334,10 +334,10 @@ export default function ProductsAreaScreen() {
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={search} onChangeText={setSearch} onKeyPress={onSearchKeyPress} placeholder="Search Products"
         accessibilityLabel="Search Products" testID="products-search" />
-      {!phone && <ProductsAreaColumnsButton {...columns} variations={productSettings.variations} onVariationsChange={(variations) => {
+      <ProductsAreaColumnsButton {...columns} phone={phone} variations={productSettings.variations} onVariationsChange={(variations) => {
         openPlace(null);
         saveProductSettings({ ...productSettings, variations });
-      }} />}
+      }} />
       {!openMenu && <AreaAccountButton />}
     </View>
     {/* v2's pill bar: In Stock, On Sale and Category, then Tags and Collections; the category and tag are kept per store, no
