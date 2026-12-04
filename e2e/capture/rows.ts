@@ -934,6 +934,16 @@ export const rows: CaptureRow[] = [
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeVisible();
   } },
+  { id: '15a.9', title: 'Settings, phone section list', state: 'Settings on a phone: the list of section names, each with a chevron', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Settings');
+    await expect(page.getByTestId('settings-list')).toBeVisible();
+  } },
+  { id: '15a.10', title: 'Settings, general: cashier switch row', state: 'Settings › General on a phone, scrolled to the Default customer is cashier switch', only: ['phone'], reach: async (page, size) => {
+    await settings(page, size, 'store');
+    const row = page.getByTestId('settings-default-customer-is-cashier');
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeVisible();
+  } },
   skip('15b', 'Settings, tax', 'N/A: Medusa sets tax per region in Medusa Admin'),
   { id: '15c', title: 'Settings, printing', state: 'Settings › Printing', reach: (page, size) => settings(page, size, 'printing') },
   { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Open Cash Drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {
