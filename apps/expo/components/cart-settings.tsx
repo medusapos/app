@@ -5,6 +5,7 @@ import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, 
   SelectTrigger, SelectValue, Switch, Text, XIcon } from '@tallyui/components';
 import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
+import type { PrintingSettings } from '../lib/printing-settings';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 
@@ -22,7 +23,9 @@ const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
   <Line x1={3} y1={18} x2={21} y2={18} /><Circle cx={8} cy={18} r={2} />
 </>);
 
-export function CartSettingsButton({ settings, save, reset, phone = false }: ReturnType<typeof useCartSettings> & { phone?: boolean }) {
+export function CartSettingsButton({ settings, save, reset, printing, phone = false }: ReturnType<typeof useCartSettings> & {
+  printing: { settings: PrintingSettings; save: (next: PrintingSettings) => void }; phone?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const order = cartColumnOrder(settings.columns);
   const { boxes, drag, startDrag } = useColumnDrag(open, order, (next) => save({ ...settings, columns: { ...settings.columns, order: next } }));
@@ -109,6 +112,11 @@ export function CartSettingsButton({ settings, save, reset, phone = false }: Ret
           <Switch testID="cart-settings-auto-show-receipt" className="flex-row" aria-labelledby="cart-settings-auto-show-receipt-label"
             checked={settings.autoShowReceipt} onCheckedChange={(on) => save({ ...settings, autoShowReceipt: on })} />
           <Label nativeID="cart-settings-auto-show-receipt-label">Automatically show receipt after checkout</Label>
+        </View>
+        <View className="flex-row items-center gap-2">
+          <Switch testID="cart-settings-auto-print-receipt" className="flex-row" aria-labelledby="cart-settings-auto-print-receipt-label"
+            checked={printing.settings.autoPrintReceipt} onCheckedChange={(on) => printing.save({ ...printing.settings, autoPrintReceipt: on })} />
+          <Label nativeID="cart-settings-auto-print-receipt-label">Automatically print receipt after checkout</Label>
         </View>
         <Text>Columns</Text>
         {order.map((column) => {

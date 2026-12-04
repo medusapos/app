@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { finishClose } from './capture/rows';
-import { adminToken, credentials, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, closeOrderDetail, credentials, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 async function openNewestSale(page: Page) {
   await openArea(page, 'Orders');
@@ -197,7 +197,7 @@ test.describe('at 1280 × 800', () => {
       const refundMinor = await refundInModal(page, { reason: 'e2e reports refund' });
       expect(refundMinor).toBeGreaterThan(0);
       await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible();
-      await sheet.getByTestId('order-detail-close').click();
+      await closeOrderDetail(page);
 
       await openArea(page, 'Reports');
       await expect.poll(async () => minorOf(await page.getByTestId('card-refunds-figure').textContent()), { timeout: 15_000 })

@@ -1,6 +1,6 @@
 # MedusaPOS capture
 
-Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the throwaway e2e store (e2e/README.md). 140 shots. Row 08.3 was added 2026-12-04 with TallyUI 6.9.1 (#919); no other row was retaken then. Row 09a.2 was added and row 09e retaken 2026-12-04 with TallyUI 6.9.1, for v2's price-check and counting notice card; no other row was retaken then.
+Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the throwaway e2e store (e2e/README.md). 140 shots. Row 08.3 was added 2026-12-04 with TallyUI 6.9.1 (#919); no other row was retaken then. Row 09a.2 was added and row 09e retaken 2026-12-04 with TallyUI 6.9.1, for v2's price-check and counting notice card; no other row was retaken then. Rows 04c.3, 04c.3.1 and 10.3 to 10.3.3 were added 2026-12-04 with TallyUI 6.9.1, for v2's collapsible JSON tree (beside v2's ref-7, ref-9 and oa-4); no other row was retaken then.
 
 | Row | Screen | State | Desktop 1280×800 | Tablet 1024×768 | Phone 390×844 |
 |---|---|---|---|---|---|
@@ -19,6 +19,8 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 04a | Customer picker | Customer picker searching for Ada Lovelace | [desktop](04a-desktop.jpg) | [tablet](04a-tablet.jpg) | [phone](04a-phone.jpg) |
 | 04b | New customer | New-customer form | [desktop](04b-desktop.jpg) | [tablet](04b-tablet.jpg) | [phone](04b-phone.jpg) |
 | 04c | Order note | ⋮ Order details sheet with its Form \| JSON tabs (#511) | [desktop](04c-desktop.jpg) | [tablet](04c-tablet.jpg) | [phone](04c-phone.jpg) |
+| 04c.3 | Order details JSON | Cart Order details sheet, JSON tab as the tree, root open (v2 ref-7 / oa-4) | — | [tablet](04c.3-tablet.jpg) | [phone](04c.3-phone.jpg) |
+| 04c.3.1 | Order details JSON, one node open | Cart JSON tree with lineItems opened (v2 ref-9) | — | [tablet](04c.3.1-tablet.jpg) | — |
 | 05a | Cart add menu | Cart "+" menu open | [desktop](05a-desktop.jpg) | [tablet](05a-tablet.jpg) | [phone](05a-phone.jpg) |
 | 05b | Fee / shipping line | A fee and a shipping line added | [desktop](05b-desktop.jpg) | [tablet](05b-tablet.jpg) | [phone](05b-phone.jpg) |
 | 05c | Order discount | A 10% order discount applied | [desktop](05c-desktop.jpg) | [tablet](05c-tablet.jpg) | [phone](05c-phone.jpg) |
@@ -39,6 +41,10 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 09e | Count / close | Count screen | [desktop](09e-desktop.jpg) | [tablet](09e-tablet.jpg) | [phone](09e-phone.jpg) |
 | 09f | Closure (Z) | Closure sheet after closing | [desktop](09f-desktop.jpg) | [tablet](09f-tablet.jpg) | [phone](09f-phone.jpg) |
 | 10 | Orders | Orders after two sales | [desktop](10-desktop.jpg) | [tablet](10-tablet.jpg) | [phone](10-phone.jpg) |
+| 10.3 | Order JSON (till sale) | A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7) | — | [tablet](10.3-tablet.jpg) | — |
+| 10.3.1 | Order JSON (till sale), one node open | Till sale JSON tree with lines opened (v2 ref-9) | — | [tablet](10.3.1-tablet.jpg) | — |
+| 10.3.2 | Order JSON (store order) | A web order's store-order sheet, JSON tab as the tree, root open (v2 ref-7) | — | [tablet](10.3.2-tablet.jpg) | — |
+| 10.3.3 | Order JSON (store order), one node open | Store order JSON tree with lines opened (v2 ref-9) | — | [tablet](10.3.3-tablet.jpg) | — |
 | 11 | Customers | Customers searched to Ada Lovelace | [desktop](11-desktop.jpg) | [tablet](11-tablet.jpg) | [phone](11-phone.jpg) |
 | 11.1 | Customers, load failed | Customers when the customer list request fails; Retry shown | [desktop](11.1-desktop.jpg) | [tablet](11.1-tablet.jpg) | [phone](11.1-phone.jpg) |
 | 12 | Products | Products area | [desktop](12-desktop.jpg) | [tablet](12-tablet.jpg) | [phone](12-phone.jpg) |
