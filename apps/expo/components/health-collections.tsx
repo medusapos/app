@@ -34,10 +34,11 @@ export function HealthCollections({ session, salesStuck, storageBytes }: { sessi
   const [confirming, setConfirming] = useState(false);
   const [now, setNow] = useState(Date.now);
   const hasActions = actions !== null;
-  const live = syncDotTone(actions?.pullState) === 'live';
-  const dotLabel = live ? 'Live' : 'Not reaching the store';
+  const tone = syncDotTone(actions?.pullState);
+  const dotLabel = tone === 'live' ? 'Live' : 'Not reaching the store';
   useEffect(() => {
     if (!hasActions) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, [hasActions]);
@@ -103,7 +104,7 @@ export function HealthCollections({ session, salesStuck, storageBytes }: { sessi
     </Text>}
     {actions && <View testID="health-collections-footer" className="flex-row items-center gap-3 border-t border-border pt-3 mt-2">
       <View testID="health-collections-sync-dot" accessible accessibilityLabel={dotLabel} aria-label={dotLabel}
-        className={`h-2 w-2 rounded-full ${live ? 'bg-success' : 'bg-warning'}`} />
+        dataSet={{ tone }} className={`h-2 w-2 rounded-full ${tone === 'live' ? 'bg-success' : 'bg-warning'}`} />
       <Text testID="health-collections-last-check" className="flex-1 text-xs text-muted-foreground">
         {lastCheckText(actions.lastSyncedAt, actions.pullState, now)}
       </Text>

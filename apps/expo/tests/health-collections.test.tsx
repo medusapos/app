@@ -79,6 +79,7 @@ it('the live footer shows the last check and runs the catalogue sync', async () 
   await mount();
   expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/^Watching your store for changes · last check: [5-9] seconds ago$/);
   expect(screen.getByTestId('health-collections-sync-dot').getAttribute('aria-label')).toBe('Live');
+  expect(screen.getByTestId('health-collections-sync-dot').getAttribute('data-tone')).toBe('live');
   fireEvent.click(screen.getByTestId('health-collections-check-now'));
   expect(snapshot.sync).toHaveBeenCalledTimes(1);
 });
@@ -88,6 +89,7 @@ it('the footer shows the offline tone and disables the check while syncing', asy
   await mount();
   expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/^Offline · /);
   expect(screen.getByTestId('health-collections-sync-dot').getAttribute('aria-label')).toBe('Not reaching the store');
+  expect(screen.getByTestId('health-collections-sync-dot').getAttribute('data-tone')).toBe('down');
   const check = screen.getByTestId('health-collections-check-now');
   expect(check.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(check);
@@ -103,6 +105,39 @@ it('the last-check time advances without a new snapshot', async () => {
     await mount();
     act(() => vi.advanceTimersByTime(60_000));
     expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/last check: 1 min ago$/);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it('unmounting the footer clears its timer', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  try {
+    const before = vi.getTimerCount();
+    const view = await mount();
+    expect(vi.getTimerCount()).toBeGreaterThan(before);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(before);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it('the last-check time is current when the footer appears after Health opened', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  try {
+    const start = 1_000_000_000_000;
+    vi.setSystemTime(start);
+    useCatalogueSnapshot.mockReturnValue(null);
+    openProductCacheFor.mockReturnValue(undefined);
+    await mount();
+    vi.setSystemTime(start + 60_000);
+    useCatalogueSnapshot.mockReturnValue({ ...snapshot, lastSyncedAt: new Date(start + 55_000) });
+    openProductCacheFor.mockReturnValue(cache);
+    await act(async () => cacheListener!());
+    expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/last check: 5 seconds ago$/);
   } finally {
     cleanup();
     vi.useRealTimers();
