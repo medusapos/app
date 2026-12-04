@@ -718,6 +718,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('health-collection-products-server')).toHaveText(/^\d{1,3}(,\d{3})*$/);
     await page.getByTestId('health-collection-customers').scrollIntoViewIfNeeded();
   } },
+  { id: '15h.2', title: 'Settings, health: logs', state: 'Settings › Health after one sale, scrolled to the Logs table', only: ['desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await settings(page, size, 'health');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
+    await page.getByTestId('settings-health-logs-showing').scrollIntoViewIfNeeded();
+  } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
     await addE2E1(page);

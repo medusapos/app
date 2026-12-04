@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { saleLogger } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthSection } from '../components/health-section';
@@ -116,17 +116,21 @@ describe('Settings › Health', () => {
 
   it('logs: empty text and a disabled Copy, then live lines newest first, copied with their data', async () => {
     await mount();
-    expect(text('settings-health-logs-empty')).toBe('No warnings or errors kept on this device.');
+    expect(text('settings-health-logs-empty')).toBe('Nothing logged on this device yet.');
     const copy = screen.getByTestId('settings-health-copy');
     expect(copy.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(copy);
     expect(writeText).not.toHaveBeenCalled();
     act(() => { saleLogger.warn('x', { a: 1 }); });
     act(() => { saleLogger.error('y'); });
-    const lines = screen.getAllByTestId('settings-health-log-line').map((line) => line.textContent);
+    const lines = screen.getAllByTestId('settings-health-log-line');
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/ ERROR \[sale\] y$/);
-    expect(lines[1]).toMatch(/ WARN \[sale\] x$/);
+    expect(within(lines[0]!).getByTestId('settings-health-log-event').textContent).toBe('y');
+    expect(within(lines[0]!).getByTestId('settings-health-log-level').textContent).toContain('error');
+    expect(within(lines[1]!).getByTestId('settings-health-log-event').textContent).toBe('x');
+    expect(within(lines[1]!).getByTestId('settings-health-log-level').textContent).toContain('warn');
+    expect(within(lines[0]!).getByTestId('settings-health-log-scope').textContent).toBe('sale');
+    expect(text('settings-health-logs-showing')).toBe('Showing 2 of 2');
     expect(screen.queryByTestId('settings-health-logs-empty')).toBeNull();
     expect(copy.getAttribute('aria-disabled')).not.toBe('true');
     await act(async () => { fireEvent.click(copy); });
@@ -136,6 +140,39 @@ describe('Settings › Health', () => {
     expect(copied[0]).toMatch(/ WARN \[sale\] x \{"a":1\}$/);
     expect(copied[1]).toMatch(/ ERROR \[sale\] y$/);
     expect(text('settings-health-copy-status')).toBe('Copied');
+  });
+
+  it('logs: counts, pills and search', async () => {
+    outboxes.sales = { pending: 2, sending: false };
+    outboxes.till = { pending: 1, sending: false };
+    saleLogger.info('Order accepted by the store', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o1', outcome: 'ok' } });
+    saleLogger.info('Register opened', {}, { actor: { id: 'c1', name: 'Ann' } });
+    saleLogger.error('Sale refused', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o2', outcome: 'failed', code: 'out_of_stock' } });
+    await mount();
+    expect(text('settings-health-logs-events')).toBe('3');
+    expect(text('settings-health-logs-errors')).toBe('1');
+    expect(text('settings-health-logs-stuck')).toBe('1');
+    expect(text('settings-health-logs-waiting')).toBe('3');
+
+    const events = () => screen.queryAllByTestId('settings-health-log-event').map(element => element.textContent);
+    const press = (pill: string) => fireEvent.click(screen.getByTestId(`settings-health-logs-pill-${pill}`));
+    expect(screen.getByTestId('settings-health-logs-pill-all').getAttribute('aria-pressed')).toBe('true');
+    press('actions');
+    expect(events()).toEqual(['Register opened']);
+    press('errors');
+    expect(events()).toEqual(['Sale refused']);
+    expect(text('settings-health-log-status')).toBe('failed');
+    press('sync');
+    expect(events()).toEqual(['Sale refused', 'Order accepted by the store']);
+    expect(text('settings-health-logs-showing')).toBe('Showing 2 of 3');
+    press('all');
+    const search = screen.getByTestId('settings-health-logs-search');
+    fireEvent.change(search, { target: { value: 'stock' } });
+    expect(events()).toEqual(['Sale refused']);
+    fireEvent.change(search, { target: { value: 'nothing' } });
+    expect(events()).toEqual([]);
+    expect(text('settings-health-logs-no-match')).toBe('No log entries match.');
+    expect(text('settings-health-logs-showing')).toBe('Showing 0 of 3');
   });
 
   it('a clipboard that refuses shows Could not copy', async () => {

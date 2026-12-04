@@ -14,9 +14,10 @@ import { defaultStorage } from './session';
  */
 export const CONSOLE_SINK_ID = 'medusapos-console';
 export const RECENT_SINK_ID = 'medusapos-recent';
-// Settings › Health's log view: a shift's warnings and errors fit in 200 lines, and 200 small entries keep the memory
-// held well under a megabyte.
+// Settings › Health caps warnings and errors together at 200 entries.
 export const RECENT_LOG_LIMIT = 200;
+// Info entries have their own cap so they never push a warning or an error out.
+export const RECENT_INFO_LIMIT = 200;
 // The data part of a log line is cut here, so one large payload cannot swamp a support message.
 const DATA_TEXT_LIMIT = 1000;
 // The kept log: one device-wide key under `medusapos.`, so Settings › Danger zone › Clear local data wipes it.
@@ -58,7 +59,7 @@ function storedData(data: LogEntry['data']): LogEntry['data'] {
 function isStoredEntry(value: unknown): value is LogEntry {
   if (typeof value !== 'object' || value === null) return false;
   const entry = value as Record<string, unknown>;
-  return typeof entry.timestamp === 'number' && (entry.level === 'warn' || entry.level === 'error')
+  return typeof entry.timestamp === 'number' && (entry.level === 'info' || entry.level === 'warn' || entry.level === 'error')
     && typeof entry.scope === 'string' && typeof entry.message === 'string';
 }
 
@@ -66,7 +67,10 @@ function isStoredEntry(value: unknown): value is LogEntry {
 function readKeptLogs(): LogEntry[] {
   try {
     const parsed: unknown = JSON.parse(defaultStorage()?.getItem(RECENT_LOGS_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter(isStoredEntry).slice(-RECENT_LOG_LIMIT) : [];
+    if (!Array.isArray(parsed)) return [];
+    let infoCount = 0, warnErrorCount = 0;
+    return parsed.filter(isStoredEntry).reverse().filter(({ level }) =>
+      level === 'info' ? ++infoCount <= RECENT_INFO_LIMIT : ++warnErrorCount <= RECENT_LOG_LIMIT).reverse();
   } catch {
     return [];
   }
@@ -81,17 +85,19 @@ function writeKeptLogs(): void {
   }
 }
 
-/** Keeps the last RECENT_LOG_LIMIT warnings and errors, in memory and on the web in `medusapos.logs`, oldest dropped
- * first. Never throws. */
+/** Keeps the newest warnings/errors and info under separate caps, in memory and on the web in `medusapos.logs`. Never throws. */
 export function recentLogSink(): LogSink {
   return {
     id: RECENT_SINK_ID,
-    levels: ['warn', 'error'],
+    levels: ['info', 'warn', 'error'],
     write(entry: LogEntry) {
       // Called unguarded inside the sale save, as above: nothing here may throw out.
       try {
         recent.push(entry);
-        if (recent.length > RECENT_LOG_LIMIT) recent.splice(0, recent.length - RECENT_LOG_LIMIT);
+        const isInfo = entry.level === 'info';
+        const limit = isInfo ? RECENT_INFO_LIMIT : RECENT_LOG_LIMIT;
+        const sameClass = (kept: LogEntry) => (kept.level === 'info') === isInfo;
+        if (recent.length > limit && recent.filter(sameClass).length > limit) recent.splice(recent.findIndex(sameClass), 1);
       } catch {
         return;
       }
@@ -103,7 +109,7 @@ export function recentLogSink(): LogSink {
   };
 }
 
-/** The kept warnings and errors, oldest first; a copy. */
+/** The kept info, warnings and errors, oldest first; a copy. */
 export function recentLogs(): readonly LogEntry[] {
   return recent.slice();
 }
