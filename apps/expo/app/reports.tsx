@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
@@ -36,7 +36,11 @@ const PrinterIcon = createSvgIcon('PrinterIcon', () => <>
 const REFUNDS_FAILED_NOTE = "Refunds couldn't be read from the store, so the Refunded figure may be short.";
 const REFUNDS_READING_NOTE = 'Refunds were still being read from the store, so the Refunded figure may be short.';
 
+// ADR 0009: the app uses phone layout below 600 px.
+const PHONE_BREAKPOINT = 600;
+
 export default function ReportsScreen() {
+  const { width } = useWindowDimensions();
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
   const snapshot = useCatalogueSnapshot();
   const loaded = snapshot?.baseUrl === session?.baseUrl ? snapshot : null;
@@ -67,7 +71,7 @@ export default function ReportsScreen() {
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
   const [panelPrintError, setPanelPrintError] = useState<string | null>(null);
-  const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); setLeftOutOrders(new Set()); };
+  const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); };
   const showClosures = () => { closeCard(); setView('closures'); };
 
   // Both periods' days: the local watch and the store's refunds read cover the same window.
@@ -95,11 +99,19 @@ export default function ReportsScreen() {
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
-  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join) : null;
+  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders) : null;
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
   const category = categories.find(({ id }) => id === productCategory);
   if (productCategory !== null && !category) setProductCategory(null);
-  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id);
+  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id, leftOutOrders);
+  const periodLeftOut = summary?.periodOrders.filter((order) => leftOutOrders.has(order.id)).length ?? 0;
+  const leftOutChip = periodLeftOut > 0 ? <View className={`min-h-11 flex-row rounded-md border border-border${width < PHONE_BREAKPOINT ? ' self-start' : ''}`}>
+    <Pressable testID="reports-orders-left-out" accessibilityRole="button" className="justify-center px-3" onPress={() => setOpenCard('orders')}>
+      <Text className="text-sm text-foreground">{`${periodLeftOut} ${periodLeftOut === 1 ? 'order' : 'orders'} left out`}</Text>
+    </Pressable>
+    <Pressable testID="reports-orders-left-out-clear" accessibilityRole="button" accessibilityLabel="Count them again"
+      className="justify-center px-3" onPress={() => setLeftOutOrders(new Set())}><Text className="text-foreground">×</Text></Pressable>
+  </View> : null;
   const scope = ctx ? reportScope(filters, registers, today, ctx.locale) : null;
   const covers = scope ? `${scope.period} · ${scope.registerLabel}` : '';
   const cashierOptions = reportCashierOptions({ sales, signIns: loadCashierSignIns(defaultStorage(), session.baseUrl),
@@ -170,12 +182,17 @@ export default function ReportsScreen() {
         : currency === null ? <Text testID="reports-no-currency">Store settings are not loaded yet.</Text>
         : ctx && summary ? <>
           <View testID="sales-room" className="gap-4">
-            <View className="flex-row flex-wrap items-start gap-2">
+            <View testID="reports-filter-row" className="flex-row flex-wrap items-start gap-2">
               <View className="flex-1">
-                <SalesFiltersBar filters={filters} onFiltersChange={setFilters} timezone="device" statusOptions={STATUS_OPTIONS}
+                <SalesFiltersBar filters={filters} onFiltersChange={(next) => {
+                  if (next.preset !== filters.preset || next.range.from !== filters.range.from || next.range.to !== filters.range.to
+                    || next.status !== filters.status || next.registerId !== filters.registerId || next.cashierId !== filters.cashierId) setLeftOutOrders(new Set());
+                  setFilters(next);
+                }} timezone="device" statusOptions={STATUS_OPTIONS}
                   cashierOptions={cashierOptions}
                   registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
+              {width >= PHONE_BREAKPOINT ? leftOutChip : null}
               {Platform.OS === 'web' ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
                 className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
                 onPress={async () => {
@@ -199,11 +216,13 @@ export default function ReportsScreen() {
                 <Text className="text-foreground">{summaryBusy ? 'Printing…' : 'Print summary'}</Text>
               </Pressable> : null}
             </View>
+            {width < PHONE_BREAKPOINT ? leftOutChip : null}
             {Platform.OS === 'web' && summaryError ?
               <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
             <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName} onOpenCard={(card) => { if (isPanelCard(card)) setOpenCard(card); }}
+              allLeftOut={periodLeftOut > 0 && periodLeftOut === summary.periodOrders.length}
               hide={refundsRead.state === 'off' ? [...UNADOPTED_CARDS, 'refunds'] : [...UNADOPTED_CARDS]} />
             {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
               Refunds couldn't be read from the store, so the Refunds card may be short.

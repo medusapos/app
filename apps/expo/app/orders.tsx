@@ -2,7 +2,7 @@ import { useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
 import { Button, IconButton, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
-import { getDeviceId, markAttentionHandled, needsAttention, type OrderFilterValue } from '@tallyui/pos';
+import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { RefreshIcon } from '../components/catalogue-sync-button';
 import { OrderColumnsButton } from '../components/order-columns-settings';
@@ -47,7 +47,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const networkOnline = useNetworkOnline();
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
-  const { recent, requeue, flush, state, orders: localOrders } = useOutboxContext();
+  const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
   const [search, setSearch] = useState('');
@@ -123,7 +123,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
-          onHandled={(id) => localOrders ? markAttentionHandled(localOrders, id) : Promise.resolve(false)}
+          onHandled={markAttentionHandled}
           formatDate={formatPaidDate} onOpen={setOpenId} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">

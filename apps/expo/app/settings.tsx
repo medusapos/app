@@ -10,7 +10,6 @@ import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
 import { ClearLocalDataRow } from '../components/clear-local-data';
-import { HealthSection } from '../components/health-section';
 import { useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
@@ -77,6 +76,7 @@ export default function SettingsScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
+  if (section === 'health') return <Redirect href="/health" />;
   const sections = [
     { id: 'store', label: 'General', element: <StoreSection session={session} /> },
     { id: 'tax', label: 'Tax', element: <TaxSection session={session} /> },
@@ -86,7 +86,6 @@ export default function SettingsScreen() {
     { id: 'scanner', label: 'Barcode Scanning', element: <ScannerSection session={session} /> },
     { id: 'theme', label: 'Theme', element: <ThemeSection /> },
     { id: 'register', label: 'Register', element: <RegisterSection session={session} /> },
-    { id: 'health', label: 'Health', element: <HealthSection session={session} /> },
   ];
   const chosen = sections.find(({ id }) => id === chosenSection) ?? sections[0];
   if (width >= SETTINGS_SPLIT_MIN_WIDTH) return <>

@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import { orderReference } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { formatMoney } from '@tallyui/core';
-import { createOrderBuilder, finalizeOrder, markAttentionHandled, ScanHubProvider, useScanHub, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, finalizeOrder, ScanHubProvider, useScanHub, type PosOrder } from '@tallyui/pos';
 import { playScanBeep } from '../lib/scan-beep';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
@@ -36,7 +36,6 @@ function AccountPublisher({ open }: { open: () => void }) {
 }
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-vi.mock('@tallyui/pos', async (importOriginal) => ({ ...(await importOriginal<typeof import('@tallyui/pos')>()), markAttentionHandled: vi.fn() }));
 // The store is out of reach here, so Orders shows this till's own sales, which these tests pin; the store-wide
 // list is orders-store-wide.test.tsx.
 vi.mock('../lib/pos-connector', async (importOriginal) => {
@@ -501,22 +500,25 @@ describe('orders table (row 10.1)', () => {
     const collection = {} as NonNullable<ReturnType<typeof useOutboxContext>['orders']>;
     const refusedSale = (extra: Partial<PosOrder> = {}) =>
       sale('Red hat', 'rejected', { error: { code: 'platform_error', message: 'Refused' }, ...extra });
-    const withOrders = (...recent: PosOrder[]) =>
-      vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent, orders: collection });
+    const withOrders = (...recent: PosOrder[]) => {
+      const markAttentionHandled = vi.fn<ReturnType<typeof useOutboxContext>['markAttentionHandled']>().mockResolvedValue(true);
+      vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent, orders: collection, markAttentionHandled });
+      return markAttentionHandled;
+    };
     const handledId = (order: PosOrder) => `orders-attention-row-${order.id}-handled`;
 
-    it('sits beside Retry on a refused sale and stamps it once with the till\'s orders on a double press', async () => {
+    it('sits beside Retry on a refused sale and calls the outbox once on a double press', async () => {
       const refused = refusedSale();
-      withOrders(refused);
+      const markAttentionHandled = withOrders(refused);
       let resolve: (stamped: boolean) => void = () => {};
-      vi.mocked(markAttentionHandled).mockImplementation(() => new Promise<boolean>((done) => { resolve = done; }));
+      markAttentionHandled.mockImplementation(() => new Promise<boolean>((done) => { resolve = done; }));
       await mount();
       const notices = within(screen.getByTestId(`orders-attention-row-${refused.id}-notices`));
       const handled = notices.getByTestId(handledId(refused));
       expect(handled.parentElement).toBe(notices.getByTestId(`orders-attention-row-${refused.id}-retry`).parentElement);
       // One act: the button is not yet disabled for the second press, so only the ref stops it.
       await act(async () => { fireEvent.click(handled); fireEvent.click(handled); });
-      expect(markAttentionHandled).toHaveBeenCalledExactlyOnceWith(collection, refused.id);
+      expect(markAttentionHandled).toHaveBeenCalledExactlyOnceWith(refused.id);
       await act(async () => { resolve(true); });
     });
 
@@ -525,14 +527,14 @@ describe('orders table (row 10.1)', () => {
       ['rejects', () => Promise.reject(new Error('gone'))],
     ])('a stamp that %s leaves Handled enabled, and a second press stamps again', async (_, outcome) => {
       const refused = refusedSale();
-      withOrders(refused);
-      vi.mocked(markAttentionHandled).mockImplementation(outcome);
+      const markAttentionHandled = withOrders(refused);
+      markAttentionHandled.mockImplementation(outcome);
       await mount();
       await act(async () => { fireEvent.click(screen.getByTestId(handledId(refused))); });
       expect(screen.getByTestId(handledId(refused)).getAttribute('aria-disabled')).not.toBe('true');
       await act(async () => { fireEvent.click(screen.getByTestId(handledId(refused))); });
       expect(markAttentionHandled).toHaveBeenCalledTimes(2);
-      expect(markAttentionHandled).toHaveBeenNthCalledWith(2, collection, refused.id);
+      expect(markAttentionHandled).toHaveBeenNthCalledWith(2, refused.id);
     });
 
     it('a refused sale whose store order was left stays under attention with no Handled', async () => {

@@ -88,7 +88,8 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     expect(listRows().map((row) => row.textContent)).toEqual(wideLabels);
     expect(listRows().map((row) => row.getAttribute('aria-label'))).toEqual(wideLabels);
     expect(listRows().map((row) => row.dataset.testid)).toEqual(['settings-list-store', 'settings-list-tax', 'settings-list-printing',
-      'settings-list-card-readers', 'settings-list-scanner', 'settings-list-theme', 'settings-list-register', 'settings-list-health']);
+      'settings-list-card-readers', 'settings-list-scanner', 'settings-list-theme', 'settings-list-register']);
+    expect(screen.queryByTestId('settings-list-health')).toBeNull();
     for (const row of listRows()) expect(within(row).getByTestId('settings-list-chevron').querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('main', { name: 'Settings' }).contains(screen.getByTestId('settings-list'))).toBe(true);
     for (const id of SECTION_TEST_IDS) expect(screen.queryByTestId(id)).toBeNull();
@@ -105,6 +106,19 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     expect(screen.getByTestId('header-left').dataset.title).toBe('General');
     expect(screen.getByTestId('settings-store')).toBeTruthy();
     expect(screen.getByTestId('settings-clear-local-data')).toBeTruthy();
+  });
+
+  it('redirects the retired health link to /health', async () => {
+    params.section = 'health';
+    await mountFramed(390, 844);
+    expect(screen.getByText('redirect:/health')).toBeTruthy();
+  });
+
+  it('redirects the retired health link to /health on a wide window', async () => {
+    params.section = 'health';
+    await mountFramed(1024, 768);
+    expect(screen.getByText('redirect:/health')).toBeTruthy();
+    expect(screen.queryByTestId('settings-nav')).toBeNull();
   });
 
   it('shows the General note above the clear button', async () => {
@@ -170,7 +184,7 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
   it('an unknown section shows the list', async () => {
     params.section = 'nope';
     await mountFramed(390, 844);
-    expect(listRows()).toHaveLength(8);
+    expect(listRows()).toHaveLength(7);
     for (const id of SECTION_TEST_IDS) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.getByTestId('header-left').dataset.title).toBe('Settings');
   });
@@ -194,7 +208,7 @@ describe('Settings on a phone carries the account avatar at the top right, as v2
     const avatar = screen.getByTestId('area-user-menu');
     expect(screen.getByTestId('header-right').contains(avatar)).toBe(true);
     expect(listRows()).not.toContain(avatar);
-    expect(listRows()).toHaveLength(8);
+    expect(listRows()).toHaveLength(7);
     expect(screen.getByTestId('area-user-menu-avatar').textContent).toBe('DC');
     fireEvent.click(avatar);
     expect(open).toHaveBeenCalledOnce();

@@ -6,7 +6,7 @@ import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, 
 // field judges a scan the same way, against the currently saved settings.
 test.use({ viewport: { width: 360, height: 740 } });
 
-const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register', 'Health'];
+const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register'];
 
 // A phone's Settings lists the sections; `section` (its label) opens that section's own page from the list.
 async function openSettings(page: Page, section?: string) {
@@ -33,7 +33,7 @@ async function openCart(page: Page) {
   await expect(cartTab(page)).toHaveAttribute('aria-selected', 'true');
 }
 
-test('phone Settings and Health section headers keep the refused-sale strip', async ({ page }) => {
+test('phone Settings and Store health section headers keep the refused-sale strip', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
   await page.route('**/tally/v1/commands', (route) => route.fulfill({ status: 400, contentType: 'application/json',
@@ -52,7 +52,7 @@ test('phone Settings and Health section headers keep the refused-sale strip', as
   await page.getByTestId('settings-back').click();
   await expect(page.getByTestId('settings-list')).toBeVisible();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Store health', exact: true }).click();
   await page.getByTestId('health-list-logs').click();
   await expect(page.getByTestId('health-section-title')).toHaveText('Logs');
   await expect(strip).toHaveCount(1);
@@ -444,19 +444,27 @@ test.describe('at 1280 × 800', () => {
   });
 });
 
-// Settings › Health (AUDIT 27): what this till talks to, what it holds, and its recent warnings and errors.
-test('Health shows the store URL, plugin contract, storage used, waiting sales and the log view', async ({ page }) => {
+test('the wide Settings sub-nav has no Health section', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
-  await openSettings(page, 'Health');
+  await openArea(page, 'Settings');
+  const nav = page.getByTestId('settings-nav');
+  await expect(nav).toBeVisible();
+  await expect(nav.getByTestId('settings-nav-health')).toHaveCount(0);
+  await expect(nav.getByRole('button', { name: 'Health', exact: true })).toHaveCount(0);
+});
+
+// Store health (AUDIT 27): what this till talks to, what it holds, and its recent warnings and errors.
+test('Store health shows the store URL, plugin contract, storage used, waiting sales and the log view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Store health', exact: true }).click();
   await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
   await expect(page.getByTestId('settings-health-store-url')).toHaveText(backend);
   await expect(page.getByTestId('settings-health-plugin-contract')).toHaveText(/^\d+$/);
   await expect(page.getByTestId('settings-health-plugin-version')).toHaveText(/^\d+\.\d+\.\d+/);
   // Chromium has navigator.storage.estimate.
   await expect(page.getByTestId('settings-health-storage')).toHaveText(/^\d+(\.\d)? (B|KB|MB|GB)$/);
-  await expect(page.getByTestId('performance-status')).toHaveText('✓ Normal');
-  await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests · \d+\.\d MB/);
-  await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
   const productsDevice = page.getByTestId('health-collection-products-device');
   const productsServer = page.getByTestId('health-collection-products-server');
   const count = /^\d{1,3}(,\d{3})*$/;
@@ -468,12 +476,18 @@ test('Health shows the store URL, plugin contract, storage used, waiting sales a
   await expect(page.getByTestId('health-collection-customers-device')).toHaveText('—');
   await expect(page.getByTestId('health-collection-customers-server')).toHaveText(count);
   await expect(page.getByTestId('settings-health-sales-pending')).toHaveText('0');
-  await expect(page.getByTestId('settings-health-logs-empty').or(page.getByTestId('settings-health-log-line').first())).toBeVisible();
-  await expect(page.getByTestId('settings-health-copy')).toBeVisible();
   await expect(page.getByTestId('health-collection-products-size')).toHaveText(/^≈ \d+(\.\d)? (B|KB|MB)$/);
   await expect(page.getByTestId('health-collection-variants-size')).toHaveText('—');
   await expect(page.getByTestId('health-collection-customers-size')).toHaveText('—');
   await expect(page.getByTestId('health-collection-orders-menu')).toHaveCount(0);
+  await page.getByTestId('health-nav-performance').click();
+  await expect(page.getByTestId('performance-status')).toHaveText('✓ Normal');
+  await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests · \d+\.\d MB/);
+  await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
+  await page.getByTestId('health-nav-logs').click();
+  await expect(page.getByTestId('settings-health-logs-empty').or(page.getByTestId('settings-health-log-line').first())).toBeVisible();
+  await expect(page.getByTestId('settings-health-copy')).toBeVisible();
+  await page.getByTestId('health-nav-database').click();
   await page.getByTestId('health-collection-products-menu').click();
   await page.getByTestId('health-collection-products-clear').click();
   await expect(page.getByText('Clear Products from this device?', { exact: true })).toBeVisible();

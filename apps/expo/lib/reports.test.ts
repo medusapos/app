@@ -25,6 +25,11 @@ function order(overrides: Partial<PosOrder> = {}): PosOrder {
   return { ...finalizeOrder(builder.getSnapshot()), id: 'order', createdAt: new Date(2026, 10, 10, 12, 0).toISOString(),
     syncStatus: 'applied', ...overrides };
 }
+function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
+  return { id: 'store-1', reference: '1001', status: 'completed', placedAt: new Date(2026, 10, 10, 12, 0).toISOString(),
+    currency: 'EUR', pricesIncludeTax: false, customer: null, lines: [], fees: [], shipping: [], coupons: [], taxLines: [],
+    discountMinor: 0, discountTaxMinor: 0, taxMinor: 0, totalMinor: 1200, payments: [], refunds: [], ...overrides };
+}
 function closure(overrides: Partial<Closure> = {}): Closure {
   return {
     id: 'closure', session_id: 'session', register_id: 'register-1', store_key: storeKey, business_day: today, number: 1,
@@ -369,6 +374,53 @@ describe('salesRoomFigures', () => {
   });
 });
 
+describe('salesRoomFigures with left-out orders', () => {
+  const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null };
+  const sales = [order({ id: 'first', registerId: 'reg-1', cashierRef: 'ana', totalMinor: 500, syncStatus: 'pending' }),
+    order({ id: 'second', registerId: 'reg-1', cashierRef: 'ana', totalMinor: 700 }),
+    order({ id: 'third', registerId: 'reg-2', cashierRef: 'ben', totalMinor: 800 }), order({ id: 'usd', currency: 'USD' })];
+
+  it('an empty left-out set changes nothing', () => {
+    expect(salesRoomFigures(sales, filters, 'EUR', undefined, undefined, undefined, new Set())).toEqual(salesRoomFigures(sales, filters, 'EUR'));
+  });
+
+  it('leaves a left-out order out of figures, registers and cashiers', () => {
+    const result = salesRoomFigures(sales, filters, 'EUR', undefined, undefined, undefined, new Set(['first', 'usd']));
+    expect(result.figures.totals).toMatchObject({ orderCount: 2, grossMinor: 1500 });
+    expect(result.byRegister).toEqual([{ key: 'reg-2', orderCount: 1, grossMinor: 800 }, { key: 'reg-1', orderCount: 1, grossMinor: 700 }]);
+    expect(result.byCashier).toEqual([{ key: 'ben', orderCount: 1, grossMinor: 800 }, { key: 'ana', orderCount: 1, grossMinor: 700 }]);
+    expect(result.periodOrders.map(({ id }) => id).sort()).toEqual(['first', 'second', 'third']);
+    expect(result.leftOutCount).toBe(1);
+    expect(result.notSentCount).toBe(1);
+    const other = salesRoomFigures(sales, filters, 'EUR', undefined, undefined, undefined, new Set(['third']));
+    expect(other.byRegister).toEqual([{ key: 'reg-1', orderCount: 2, grossMinor: 1200 }]);
+    expect(other.byCashier).toEqual([{ key: 'ana', orderCount: 2, grossMinor: 1200 }]);
+  });
+
+  it("a left-out order's store refund leaves with it", () => {
+    const pair = sales.slice(0, 2);
+    const refunds = storeRefundsByLocalOrder(pair, [storeOrder({ clientOrderId: 'first', refunds: [{ id: 'refund', amountMinor: 500 }] })]);
+    expect(salesRoomFigures(pair, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 1, amountMinor: 500, orders: 1 });
+    const { figures } = salesRoomFigures(pair, filters, 'EUR', refunds, undefined, undefined, new Set(['first']));
+    expect(figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0 });
+  });
+
+  it('every order left out counts none', () => {
+    const result = salesRoomFigures(sales, filters, 'EUR', undefined, undefined, undefined, new Set(sales.map(({ id }) => id)));
+    expect(result.figures.totals).toMatchObject({ orderCount: 0, grossMinor: 0 });
+    expect(result.byRegister).toEqual([]);
+    expect(result.byCashier).toEqual([]);
+  });
+
+  it("drops a left-out order's lines from the category figures", () => {
+    const join = catalogueLineJoin([{ id: 'shirt', categories: [{ id: 'clothes', name: 'Clothes' }] }], createPosConnector().traits.product);
+    const result = salesRoomFigures(sales, filters, 'EUR', undefined, join, 'clothes', new Set(['third']));
+    expect(result.categoryFigures?.products).toMatchObject([{ name: 'Shirt', netMinor: 1200 }]);
+    expect(result.categoryFigures?.totals.orderCount).toBe(2);
+  });
+});
+
 describe('salesRoomFigures category filter', () => {
   const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
     status: 'all', cashierId: null, registerId: null };
@@ -511,11 +563,6 @@ describe('closure filters', () => {
 describe('salesRoomFigures with the store\'s refunds', () => {
   const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
     status: 'all', cashierId: null, registerId: null };
-  function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
-    return { id: 'store-1', reference: '1001', status: 'completed', placedAt: new Date(2026, 10, 10, 12, 0).toISOString(),
-      currency: 'EUR', pricesIncludeTax: false, customer: null, lines: [], fees: [], shipping: [], coupons: [], taxLines: [],
-      discountMinor: 0, discountTaxMinor: 0, taxMinor: 0, totalMinor: 1200, payments: [], refunds: [], ...overrides };
-  }
   const lastInput = () => vi.mocked(salesFigures).mock.calls.at(-1)![0];
 
   it('counts a store refund on the till\'s sale', () => {

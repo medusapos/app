@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
-import { AppFrame, AreaAccountButton, FrameMenuButton, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
+import { AppFrame, AreaAccountButton, FrameMenuButton, HEALTH_AREA_LABEL, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
 import { ICON_SETS, IconSetProvider, type IconSetId } from '@tallyui/components';
 import { readPluginInfoSummary } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
@@ -97,12 +97,12 @@ describe('AppFrame on a wide window', () => {
     }
   });
 
-  it('draws the rail with POS, Products, Orders, Coupons, Customers, Reports, Health and Settings in that order, and no menu button', () => {
+  it('draws the rail with POS, Products, Orders, Coupons, Customers, Reports, Store health and Settings in that order, and no menu button', () => {
     mount('/');
     expect(screen.getByTestId('app-frame')).toBeTruthy();
     expect(screen.getByTestId('nav-rail')).toBeTruthy();
     expect(navIds()).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-coupons', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
-    expect(['POS', 'Products', 'Orders', 'Coupons', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => screen.getByRole('button', { name }).getAttribute('data-testid')))
+    expect(['POS', 'Products', 'Orders', 'Coupons', 'Customers', 'Reports', 'Store health', 'Settings'].map((name) => screen.getByRole('button', { name }).getAttribute('data-testid')))
       .toEqual(navIds());
     expect(screen.queryByTestId('frame-menu')).toBeNull();
   });
@@ -123,14 +123,25 @@ describe('AppFrame on a wide window', () => {
     expect(within(panel).queryByRole('button', { name: 'Sale' })).toBeNull();
   });
 
-  it('draws the Health entry\'s amber dot while the health flag is set, labelled Needs a look, and drops it when cleared', () => {
+  it('uses the Store health label on the rail and in the drawer', () => {
+    expect(HEALTH_AREA_LABEL).toBe('Store health');
+    mount('/');
+    const rail = within(screen.getByTestId('nav-rail'));
+    expect(rail.getByRole('button', { name: HEALTH_AREA_LABEL })).toBe(rail.getByTestId('nav-item-health'));
+    act(() => setWindowWidth(390, 844));
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    const drawer = within(screen.getByTestId('nav-drawer-panel'));
+    expect(drawer.getByRole('button', { name: HEALTH_AREA_LABEL })).toBe(drawer.getByTestId('nav-item-health'));
+  });
+
+  it('draws the Store health entry\'s amber dot while the health flag is set, labelled Needs a look, and drops it when cleared', () => {
     const frame = (warning: boolean) => <AppFrame signedIn><HealthFlag warning={warning} /></AppFrame>;
     vi.mocked(usePathname).mockReturnValue('/');
     const view = render(frame(true));
     const health = screen.getByTestId('nav-item-health');
     const dot = within(health).getByTestId('nav-item-health-warning');
     expect(dot.getAttribute('aria-label')).toBe('Needs a look');
-    expect(health.getAttribute('aria-label')).toBe('Health');
+    expect(health.getAttribute('aria-label')).toBe('Store health');
     expect(screen.queryByTestId('nav-item-health-badge')).toBeNull();
     view.rerender(frame(false));
     expect(screen.queryByTestId('nav-item-health-warning')).toBeNull();
@@ -236,17 +247,17 @@ describe('AppFrame on a phone', () => {
     expect(screen.queryByTestId('nav-drawer')).toBeNull();
   });
 
-  it('lists POS, Products, Orders, Coupons, Customers, Reports, Health and Settings in the drawer in v2\'s order', () => {
+  it('lists POS, Products, Orders, Coupons, Customers, Reports, Store health and Settings in the drawer in v2\'s order', () => {
     setWindowWidth(390, 844);
     mount('/');
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const panel = screen.getByTestId('nav-drawer-panel');
     expect(navIds(panel)).toEqual(['nav-item-sale', 'nav-item-products', 'nav-item-orders', 'nav-item-coupons', 'nav-item-customers', 'nav-item-reports', 'nav-item-health', 'nav-item-settings']);
-    expect(['POS', 'Products', 'Orders', 'Coupons', 'Customers', 'Reports', 'Health', 'Settings'].map((name) => within(panel).getByRole('button', { name }).getAttribute('data-testid')))
+    expect(['POS', 'Products', 'Orders', 'Coupons', 'Customers', 'Reports', 'Store health', 'Settings'].map((name) => within(panel).getByRole('button', { name }).getAttribute('data-testid')))
       .toEqual(navIds(panel));
   });
 
-  it('the drawer\'s Health row carries the amber dot while the flag is set, and none once cleared', () => {
+  it('the drawer\'s Store health row carries the amber dot while the flag is set, and none once cleared', () => {
     setWindowWidth(390, 844);
     vi.mocked(usePathname).mockReturnValue('/');
     const frame = (warning: boolean) => <AppFrame signedIn><HealthFlag warning={warning} /><FrameMenuButton /></AppFrame>;
@@ -254,7 +265,7 @@ describe('AppFrame on a phone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const panel = screen.getByTestId('nav-drawer-panel');
     expect(within(within(panel).getByTestId('nav-item-health')).getByTestId('nav-item-health-warning').getAttribute('aria-label')).toBe('Needs a look');
-    expect(within(panel).getByRole('button', { name: 'Health' }).getAttribute('data-testid')).toBe('nav-item-health');
+    expect(within(panel).getByRole('button', { name: 'Store health' }).getAttribute('data-testid')).toBe('nav-item-health');
     view.rerender(frame(false));
     expect(within(panel).queryByTestId('nav-item-health-warning')).toBeNull();
   });

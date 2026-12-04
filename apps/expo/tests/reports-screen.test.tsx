@@ -556,6 +556,30 @@ describe('ReportsScreen', () => {
     }
   });
 
+  it('Print summary leaves left-out orders out', async () => {
+    await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
+    await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    const ben = sheet.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card'))!;
+    fireEvent.click(within(ben).getByTestId('report-sheet-tick'));
+    fireEvent.click(sheet.getByTestId('report-sheet-close'));
+    fireEvent.click(screen.getByTestId('reports-print-summary'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    const page = frame.contentDocument!;
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    expect(page.querySelector('table.total td:last-child')?.textContent).toBe(ctx.formatMoney('12.00'));
+    expect(page.body.textContent).not.toContain(ctx.formatMoney('8.00'));
+    const headings = Array.from(page.querySelectorAll('h3'), (heading) => heading.textContent);
+    expect(headings).not.toContain('Registers');
+    expect(headings).not.toContain('Cashiers');
+  });
+
   it('Print summary shows v2\'s printer icon before its label', async () => {
     mount();
     const button = await screen.findByTestId('reports-print-summary');
@@ -703,7 +727,7 @@ describe('ReportsScreen', () => {
     expect(screen.getAllByTestId('report-sheet-row')).toHaveLength(2);
   });
 
-  it('exports only ticked orders and resets the ticks when the sheet closes', async () => {
+  it('exports only ticked orders and keeps the ticks when the sheet closes', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -744,9 +768,110 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const reopened = within(await screen.findByTestId('report-sheet'));
-    expect(reopened.getAllByRole('checkbox', { checked: true })).toHaveLength(3);
-    expect(reopened.queryByTestId('report-sheet-left-out')).toBeNull();
+    expect(reopened.getAllByRole('checkbox', { checked: false })).toHaveLength(3);
+    expect(reopened.getByTestId('report-sheet-left-out').textContent).toBe('2 left out');
     expect(reopened.getByTestId('report-sheet-status').textContent).not.toContain('left out');
+  });
+
+  it('a left-out order leaves the cards and returns with ×', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(800, 'external'));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const cardPaymentTick = () => within(screen.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card'))!).getByTestId('report-sheet-tick');
+    fireEvent.click(cardPaymentTick());
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('card-orders-figure').textContent).toBe('1');
+    expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('12.00'));
+    fireEvent.click(screen.getByTestId('hero-compare-week'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+    fireEvent.click(screen.getByTestId('reports-orders-left-out'));
+    expect(cardPaymentTick().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    fireEvent.click(screen.getByTestId('reports-orders-left-out-clear'));
+    expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+    expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    fireEvent.click(screen.getByTestId('report-sheet-tick-all'));
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('2 orders left out');
+    expect(screen.getByTestId('card-orders-empty').textContent).toBe('Every order is left out');
+  });
+
+  it('on a phone the orders-left-out chip sits on its own line under the filters', async () => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(390, 844);
+    try {
+      await store.orders.insert(order(1200, 'cash'));
+      saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+      render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+      await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+      fireEvent.click(screen.getByTestId('card-orders-open'));
+      fireEvent.click(screen.getByTestId('report-sheet-tick'));
+      fireEvent.click(screen.getByTestId('report-sheet-close'));
+      const row = screen.getByTestId('reports-filter-row');
+      const chip = screen.getByTestId('reports-orders-left-out');
+      expect(within(row).queryByTestId('reports-orders-left-out')).toBeNull();
+      expect(row.nextElementSibling).toBe(chip.parentElement);
+      act(() => setWindowWidth(1024, 768));
+      expect(within(row).getByTestId('reports-orders-left-out')).toBeTruthy();
+    } finally {
+      act(() => setWindowWidth(clientWidth, clientHeight));
+    }
+  });
+
+  it('a filter change counts left-out orders again', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(800, 'external', { syncStatus: 'pending' }));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+    fireEvent.click(screen.getByTestId('sales-filter-status'));
+    fireEvent.click(screen.getByTestId('sales-filter-status-option-pending'));
+    expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+    fireEvent.click(screen.getByTestId('sales-filter-status'));
+    fireEvent.click(screen.getByTestId('sales-filter-status-option-all'));
+    expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    expect(within(screen.getByTestId('report-sheet')).getAllByRole('checkbox', { checked: true })).toHaveLength(3);
+  });
+
+  it('a period or cashier change counts left-out orders again', async () => {
+    await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
+    await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+    fireEvent.click(await screen.findByTestId('sales-filter-period'));
+    fireEvent.click(await screen.findByTestId('sales-filter-period-yesterday'));
+    await waitFor(() => expect(screen.queryByTestId('reports-orders-left-out')).toBeNull());
+    fireEvent.click(await screen.findByTestId('sales-filter-period'));
+    fireEvent.click(await screen.findByTestId('sales-filter-period-today'));
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    fireEvent.click(screen.getAllByTestId('report-sheet-tick')[0]);
+    fireEvent.click(screen.getByTestId('report-sheet-close'));
+    expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier'));
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier-option-ana@store.test'));
+    await waitFor(() => expect(screen.queryByTestId('reports-orders-left-out')).toBeNull());
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier'));
+    fireEvent.click(await screen.findByTestId('sales-filter-cashier-option-all'));
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    expect(screen.queryByTestId('reports-orders-left-out')).toBeNull();
   });
 });
 
