@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   Text as TableText,
@@ -169,7 +169,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'status': return <TableCell key={id} testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>;
               case 'number': return <TableCell key={id} testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`}>
-                {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`} accessibilityRole="button"
+                {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
+                  accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
                   accessibilityLabel={`Filter orders by ${cells.customer}`} className="max-w-full self-start rounded-full border border-border px-2"
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
                   <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>

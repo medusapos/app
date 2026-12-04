@@ -322,6 +322,27 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'pending' });
   });
 
+  it('on a tablet, the customer chip filters the store by that customer and keeps the other filters', async () => {
+    connector.orderFilters = ['status', 'customerId'];
+    listOrders.mockResolvedValue(page([storeOrder(1, { status: 'pending' })]));
+    await mount();
+    fireEvent.click(screen.getByTestId('order-filter-status'));
+    fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+    await settle();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-customer-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, customerId: 'ada', status: 'pending' });
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+
+  it('a connector without the customer filter draws no customer chip', async () => {
+    connector.orderFilters = ['status'];
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    expect(screen.queryAllByTestId(/-customer-chip$/)).toHaveLength(0);
+    expect(cell('order_1', 'customer')).toBe('Ada Lovelace');
+  });
+
   it('a connector advertising paymentMethod gets the Payment Method field', async () => {
     connector.orderFilters = ['status', 'paymentMethod', 'customerId', 'dateRange'];
     await mount();

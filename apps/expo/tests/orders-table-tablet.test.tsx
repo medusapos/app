@@ -22,7 +22,9 @@ it('the customer chip sets the customer filter and does not open the order', () 
   const onFilterCustomer = vi.fn(), onOpenStore = vi.fn();
   renderTable(onFilterCustomer, onOpenStore);
   const chip = screen.getByTestId('orders-row-one-customer-chip');
-  expect(chip).toBe(screen.getByRole('button', { name: 'Filter orders by Ada Lovelace' }));
+  expect(chip.getAttribute('aria-label')).toBe('Filter orders by Ada Lovelace');
+  expect(chip.getAttribute('role')).not.toBe('button');
+  expect(chip.closest('button')).toBe(screen.getByRole('button', { name: 'Open order #one' }));
   fireEvent.click(chip);
   expect(onFilterCustomer).toHaveBeenCalledTimes(1);
   expect(onFilterCustomer).toHaveBeenCalledWith('cus_1');
