@@ -75,14 +75,15 @@ export function reportCategoryOptions(figures: SalesFigures): { id: string; name
 export type SummaryGroupRow = { key: string; orderCount: number; grossMinor: number };
 
 export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin,
-  productCategoryId?: string | null): {
+  productCategoryId?: string | null, leftOut?: ReadonlySet<string>): {
   figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; leftOutCount: number; periodOrders: PosOrder[];
   byRegister: SummaryGroupRow[]; byCashier: SummaryGroupRow[];
 } {
-  const counted = orders.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
+  const matching = orders.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
     && (filters.registerId === null || order.registerId === filters.registerId)
     && (filters.cashierId === null || order.cashierRef === filters.cashierId)
     && (filters.status === 'all' || order.syncStatus === filters.status));
+  const counted = leftOut?.size ? matching.filter((order) => !leftOut.has(order.id)) : matching;
   const compare = comparisonRange(filters.range, filters.compare, filters.preset === 'custom' ? undefined : filters.preset);
   const reportOrders = counted.map((order) => reportOrderFromPosOrder(order, join)).map((order) => ({
     ...order, payments: order.payments.map((payment) => ({ ...payment, label: payment.label || paymentMethodLabel(payment.method) })),
@@ -115,10 +116,10 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     ...(productCategoryId ? { categoryFigures: salesFigures({ ...options, orders: reportOrders.map((order) => ({
       ...order, lines: order.lines.filter((line) => line.category?.id === productCategoryId),
     })).filter((order) => order.lines.length > 0) }) } : {}),
-    notSentCount: counted.filter((order) => order.syncStatus === 'pending' && inRange(order.createdAt, filters.range, 'device')).length,
+    notSentCount: matching.filter((order) => order.syncStatus === 'pending' && inRange(order.createdAt, filters.range, 'device')).length,
     leftOutCount: orders.filter((order) => order.currency.toUpperCase() !== currency.toUpperCase()
       && inRange(order.createdAt, filters.range, 'device')).length,
-    periodOrders: counted.filter((order) => inRange(order.createdAt, filters.range, 'device'))
+    periodOrders: matching.filter((order) => inRange(order.createdAt, filters.range, 'device'))
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
   };
 }
