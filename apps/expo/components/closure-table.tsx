@@ -61,6 +61,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
           {`${formatClosureDate(row.openedAt, ctx).time} → ${formatClosureDate(row.closedAt, ctx).time} · `}
           <Text testID={`${id}-cashier`}>{row.cashierName}</Text>
         </Text>
+        {(row.correctionsCount ?? 0) >= 1 ? <Badge testID={`${id}-corrected`} label="Corrected" variant="warning" className="self-start" /> : null}
       </TableCell>
       {phone ? <TableCell className="flex-none items-end gap-0.5">{counted}{variance}{result}</TableCell> : <>
         <TableCell className="w-24 flex-none items-end"><Text testID={`${id}-expected`} className="text-right tabular-nums text-muted-foreground">

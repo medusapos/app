@@ -25,6 +25,20 @@ const rowIds = () => screen.getAllByTestId(/^earlier-closure-[^-]+$/).map((row) 
 beforeEach(() => { fetchImpl.mockReset(); vi.stubGlobal('fetch', fetchImpl); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it('reports counts for hidden rows and shows the larger of the list and panel counts', async () => {
+  const closures = [{ ...first, correctionsCount: 1 }, { ...second, correctionsCount: 0 }, third,
+    { ...first, closureId: 'hidden', correctionsCount: 2 }];
+  fetchImpl.mockResolvedValueOnce(response({ closures, more: false }));
+  const onCorrections = vi.fn();
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {}, hideIds: ['hidden'], onCorrections };
+  const view = render(<EarlierClosures {...props} />);
+  await screen.findByTestId('earlier-closure-c12-corrected');
+  expect(onCorrections).toHaveBeenLastCalledWith({ c12: 1, c11: 0, hidden: 2 });
+  for (const id of ['c11', 'c10']) expect(screen.queryByTestId(`earlier-closure-${id}-corrected`)).toBeNull();
+  view.rerender(<EarlierClosures {...props} correctionCounts={{ c12: 0, c11: 1 }} />);
+  for (const id of ['c12', 'c11']) expect(screen.getByTestId(`earlier-closure-${id}-corrected`).textContent).toBe('Corrected');
+});
+
 it('T1: recounts any fetched store id without opening the closure', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first, second], more: false }));
   const onRecount = vi.fn(), onOpen = vi.fn();

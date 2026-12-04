@@ -49,6 +49,12 @@ it('keeps well-formed optional fields and omits malformed ones without throwing'
     .resolves.toEqual({ closures: [{ ...entry, ...fields }, entry, entry], more: false });
 });
 
+it('keeps only non-negative safe integer corrections counts', async () => {
+  const rows = [0, 2, undefined, -1, 0.5, '2', Number.MAX_SAFE_INTEGER + 1].map((correctionsCount) => ({ ...entry, correctionsCount }));
+  const page = await fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, async () => response({ closures: rows, more: false }));
+  expect(page.closures).toStrictEqual([{ ...entry, correctionsCount: 0 }, { ...entry, correctionsCount: 2 }, entry, entry, entry, entry, entry]);
+});
+
 it('maps 401, 403, other statuses, a network error and a bad body to its errors', async () => {
   const cases = [
     { status: 401, body: {}, code: 'unauthorized', message: 'Please sign in again.' },

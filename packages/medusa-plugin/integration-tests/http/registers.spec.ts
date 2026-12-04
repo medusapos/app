@@ -1004,6 +1004,7 @@ medusaIntegrationTestRunner({
         expect(read.data.more).toBe(false)
         expect(read.data.closures.map(c => c.number)).toEqual([3, 2, 1])
         expect(read.data.closures[2]).toEqual({
+          correctionsCount: 0,
           openingFloatMinor: 100,
           closureId: closure1.payload.closureId, sessionId: session1.payload.sessionId, registerId, number: 1,
           openedAt, closedAt, openedBy: 'user_opener', storeKey: 'store-a', approvalVerified: false,

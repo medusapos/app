@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
@@ -19,7 +19,7 @@ vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn() }));
 
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
 
-async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0) {
+async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true) {
   const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
   const store = await openOrderStore(session.baseUrl);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
@@ -39,8 +39,9 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
   }
   const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt: timestamp, closedAt: timestamp,
     businessDay: today, periodSalesTotalMinor: 0, tillExpected: { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
-  const corrections = [{ id: 1, correctionId: 'first', type: 'recount', createdAt: timestamp, actor: { id: 'admin', name: 'Admin' },
-    approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } }];
+  const firstCorrection = { id: 1, correctionId: 'first', type: 'recount', createdAt: timestamp, actor: { id: 'admin', name: 'Admin' },
+    approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } };
+  const corrections = alreadyCorrected ? [firstCorrection] : [];
   const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
     if (String(url).startsWith(`${session.baseUrl}/tally/v1/registers/reg/closures?`)) {
       if (historyDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, historyDelayMs));
@@ -51,7 +52,7 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
     if (!['stored', 'applied', 'earlier'].includes(closureId)) return Response.json({}, { status: 404 });
     if (String(url) === `${root}${closureId}/recount` && init?.method === 'POST') {
       const { counted, reason, correctionId } = JSON.parse(String(init.body));
-      corrections.push({ ...corrections[0], id: 2, correctionId, reason, figures: { counted, variance: { cash: 125 } } });
+      corrections.push({ ...firstCorrection, id: corrections.length + 1, correctionId, reason, figures: { counted, variance: { cash: 125 } } });
     } else if (String(url) !== `${root}${closureId}`) return Response.json({}, { status: 404 });
     return Response.json({ closure: { ...earlier, closureId, number: closureId === 'applied' ? 4 : closureId === 'stored' ? 2 : 1,
       correctionsCount: corrections.length, corrections } });
@@ -114,6 +115,20 @@ it('V6: an applied close command opens the store panel with the local closure id
   await screen.findByTestId('closure-panel-correction-1');
   const calls = fetchImpl.mock.calls.filter(([url]) => String(url) === 'https://recount.test/tally/v1/closures/applied');
   expect(calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET']);
+});
+
+it('marks today’s local row on the first saved recount without refetching the list', async () => {
+  const fetchImpl = await mount(16, true, undefined, 0, false);
+  const table = within(screen.getByTestId('closures-table'));
+  fireEvent.click(table.getByTestId('closure-row-local-recount'));
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(screen.getByTestId('closure-panel-recount'));
+  fireEvent.change(await screen.findByTestId('recount-tender-cash'), { target: { value: '11.25' } });
+  fireEvent.change(screen.getByTestId('recount-reason'), { target: { value: 'First recount' } });
+  expect(table.queryByTestId('closure-row-local-corrected')).toBeNull();
+  fireEvent.click(screen.getByTestId('recount-save'));
+  expect((await table.findByTestId('closure-row-local-corrected')).textContent).toBe('Corrected');
+  expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes('/registers/reg/closures?'))).toHaveLength(1);
 });
 
 it('V7: a pending close command offers no recount', async () => {

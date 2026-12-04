@@ -40,12 +40,15 @@ test.describe('at 1280 × 800', () => {
     await openArea(page, 'Reports');
     await page.getByTestId('register-strip-open-closures').click();
     const newest = page.getByRole('row').filter({ has: page.getByTestId(/^closure-row-.+-title$/) }).first();
+    const corrected = page.getByTestId(`${await newest.getAttribute('data-testid')}-corrected`);
+    await expect(corrected).toHaveCount(0);
     await newest.getByRole('button', { name: /^Recount closure #/ }).click();
     await page.getByTestId('closure-panel-recount').click();
     await page.getByTestId('recount-tender-cash').fill('101.25');
     await page.getByTestId('recount-reason').fill('E2E recount');
     await page.getByTestId('recount-save').click();
     await expect(page.getByTestId(/^closure-panel-correction-\d+$/).filter({ hasText: 'E2E recount' })).toBeVisible();
+    await expect(corrected).toHaveText('Corrected');
   });
 
   test('the cashier menu lists today\'s signed-in cashier and nobody on a day with no sales or sign-ins', async ({ page }) => {

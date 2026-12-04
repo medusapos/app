@@ -44,6 +44,10 @@ afterEach(() => {
 });
 
 describe('closureTableRow', () => {
+  it('carries the local corrections count only when present', () => {
+    expect(closureTableRow(closure({ corrections_count: 2 }), {}).correctionsCount).toBe(2);
+    expect(closureTableRow(closure(), {})).not.toHaveProperty('correctionsCount');
+  });
   it('uses breakdown names and sums expected, counted and variance across counted tenders', () => {
     const row = closure({ breakdowns: { register_name: 'Front till', closed_by_name: 'Ana' },
       expected: { cash: 1000, external: 450, card: 300 },
@@ -84,6 +88,10 @@ describe('historyTableRow', () => {
     expect(historyTableRow({ ...entry, counted: { cash: 800 }, tillExpected: { cash: 1000 } }, 'Register 1', { 'user-1': 'Ana' }))
       .toEqual({ id: 'c1', number: 1, day: localDay(new Date(entry.closedAt)), openedAt: entry.openedAt, closedAt: entry.closedAt, registerName: 'Register 1', cashierName: 'Ana',
         salesMinor: 1000, expectedMinor: 1000, countedMinor: 800, varianceMinor: -200 });
+  });
+  it('carries the list corrections count only when present', () => {
+    expect(historyTableRow({ ...entry, correctionsCount: 1 }, '', {}).correctionsCount).toBe(1);
+    expect(historyTableRow(entry, '', {})).not.toHaveProperty('correctionsCount');
   });
   it('includes till expected amounts only for counted tenders', () => {
     expect(historyTableRow({ ...entry, counted: { cash: 1000 }, tillExpected: { cash: 1000, card: 400 } }, '', {}).expectedMinor).toBe(1000);
