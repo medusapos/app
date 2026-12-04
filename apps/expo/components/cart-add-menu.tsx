@@ -127,12 +127,15 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           <CouponDialogBody sale={sale} onClose={close} />
           <DialogFooter><Button variant="outline" onPress={close}><Text>Cancel</Text></Button></DialogFooter>
         </> : <DialogTitle className="sr-only">{title}</DialogTitle>}
+        {/* Only stores declaring chargeTaxMode (contract 15) show the switch; otherwise TallyUI's finalize converts the charge to the order's mode and amountIncludesTax is not sent. */}
         {kind !== null && kind !== 'coupon' && kind !== 'discount' && <ChargeForm kind={kind} currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
+            pricesIncludeTax={sale.capabilities?.chargeTaxMode === true ? sale.order.pricesIncludeTax : undefined}
             allowPercent shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
-            onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass }) => {
+            onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass, amountIncludesTax }) => {
               const result = kind === 'custom' ? sale.addCustomLine({ name, priceMinor: amountMinor, taxStatus, taxClass })
-                : kind === 'fee' ? sale.addFee({ name, amountMinor, taxStatus, taxClass, ...(percent !== undefined ? { percent } : {}) })
-                  : sale.addShipping({ name, amountMinor, taxStatus, taxClass });
+                : kind === 'fee' ? sale.addFee({ name, amountMinor, taxStatus, taxClass, ...(percent !== undefined ? { percent } : {}),
+                    ...(amountIncludesTax !== undefined ? { amountIncludesTax } : {}) })
+                  : sale.addShipping({ name, amountMinor, taxStatus, taxClass, ...(amountIncludesTax !== undefined ? { amountIncludesTax } : {}) });
               return typeof result === 'string' ? result : null;
             }} />}
       </DialogContent>
