@@ -59,6 +59,40 @@ medusaIntegrationTestRunner({
       ], limit: 100, truncated: false })
     })
 
+    it('all=true lists the inactive, ended and exhausted codes with id, status, startsAt, usage', async () => {
+      const starts_at = new Date('2020-01-01'), ends_at = new Date('2020-01-02')
+      const [ended] = await promotions.createCampaigns([{ name: 'Ended', campaign_identifier: 'ended', starts_at, ends_at }])
+      const [usage] = await promotions.createCampaigns([{ name: 'Usage', campaign_identifier: 'usage', budget: { type: 'usage', limit: 1 } }])
+      const created = await promotions.createPromotions([
+        { ...fixed('inactive'), status: 'inactive' }, { ...fixed('ended'), campaign_id: ended.id },
+        { ...fixed('exhausted'), campaign_id: usage.id },
+      ])
+      await promotions.registerUsage([{ code: 'exhausted', amount: 1 }], { customer_id: null, customer_email: null })
+      const response = await api.get(`${url}?all=true`, { headers })
+      const base = { type: 'fixed', value: 100, currency: 'eur', usable: false }
+      expect(response.status).toBe(200)
+      expect(response.data).toEqual({ coupons: [
+        { ...base, code: 'ended', id: created.find(row => row.code === 'ended')!.id, status: 'active', label: 'Ended',
+          startsAt: starts_at.toISOString(), endsAt: ends_at.toISOString(), usage: null },
+        { ...base, code: 'exhausted', id: created.find(row => row.code === 'exhausted')!.id, status: 'active', label: 'Usage',
+          startsAt: null, endsAt: null, usage: { used: 1, limit: 1 } },
+        { ...base, code: 'inactive', id: created.find(row => row.code === 'inactive')!.id, status: 'inactive', label: null,
+          startsAt: null, endsAt: null, usage: null },
+      ], limit: 100, truncated: false })
+    })
+
+    it('all=yes answers 400 invalid_all', async () => {
+      for (const query of ['all=yes', 'all=false', 'all=1', 'all=true&all=true']) {
+        const response = await api.get(`${url}?${query}`, { headers, validateStatus: () => true })
+        expect(response.status).toBe(400)
+        expect(response.data).toEqual({ code: 'invalid_all' })
+      }
+    })
+
+    it('all=true rejects an anonymous request with 401', async () => {
+      expect((await api.get(`${url}?all=true`, { validateStatus: () => true })).status).toBe(401)
+    })
+
     it('lists a percentage promotion with its stored value', async () => {
       const code = 'ten-percent'
       await promotions.createPromotions({ code, type: 'standard', status: 'active',

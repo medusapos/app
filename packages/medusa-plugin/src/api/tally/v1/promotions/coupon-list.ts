@@ -11,29 +11,34 @@ type TillCoupon = {
   code: string; label: string | null; type: 'percentage' | 'fixed'; value: number; currency: string | null; endsAt: string | null
 }
 
-export function tillCoupons(promotions: PromotionDTO[], { channelId, currency, now, loadTruncated }: {
-  channelId?: string; currency?: string; now: number; loadTruncated: boolean
-}) {
-  const coupons: TillCoupon[] = []
+type ListedCoupon = TillCoupon & {
+  id: string; status: NonNullable<PromotionDTO['status']>; startsAt: string | null; usage: { used: number; limit: number | null } | null; usable: boolean
+}
+type ListOptions = { channelId?: string; currency?: string; now: number; loadTruncated: boolean; all?: boolean }
+type CouponList<Row> = { coupons: Row[]; limit: number; truncated: boolean }
+
+function pickerUsable({ status, campaign, limit, used }: PromotionDTO, now: number) {
+  if (status !== 'active' || (campaign?.starts_at && new Date(campaign.starts_at).getTime() > now) ||
+    (campaign?.ends_at && new Date(campaign.ends_at).getTime() <= now) || (limit != null && (used ?? 0) >= limit)) return false
+  const budget = campaign?.budget
+  if (!budget) return true
+  switch (budget.type) {
+    case 'usage': case 'spend': return !budget.limit || !MathBN.gte(budget.used ?? 0, budget.limit)
+    case 'spend_by_attribute': return !budget.limit || !MathBN.gt(MathBN.add(budget.used ?? 0, 1), budget.limit)
+    default: return false
+  }
+}
+
+export function tillCoupons(promotions: PromotionDTO[], options: ListOptions & { all: true }): CouponList<ListedCoupon>
+export function tillCoupons(promotions: PromotionDTO[], options: ListOptions): CouponList<TillCoupon>
+export function tillCoupons(promotions: PromotionDTO[], { channelId, currency, now, loadTruncated, all = false }: ListOptions) {
+  const coupons: (TillCoupon | ListedCoupon)[] = []
   for (const promotion of promotions) {
     const { code, campaign, application_method: method } = promotion
-    if (!code || promotion.is_automatic !== false || promotion.status !== 'active' || promotion.type === 'buyget' ||
+    if (!code || promotion.is_automatic !== false || promotion.type === 'buyget' ||
       method?.target_type !== 'items' || method.value == null || (method.type !== 'fixed' && method.type !== 'percentage')) continue
-    if ((campaign?.starts_at && new Date(campaign.starts_at).getTime() > now) ||
-      (campaign?.ends_at && new Date(campaign.ends_at).getTime() <= now)) continue
-    if (promotion.limit != null && (promotion.used ?? 0) >= promotion.limit) continue
-    const budget = campaign?.budget
-    if (budget) {
-      switch (budget.type) {
-        case 'usage': case 'spend':
-          if (budget.limit && MathBN.gte(budget.used ?? 0, budget.limit)) continue
-          break
-        case 'spend_by_attribute':
-          if (budget.limit && MathBN.gt(MathBN.add(budget.used ?? 0, 1), budget.limit)) continue
-          break
-        default: continue
-      }
-    }
+    const usable = pickerUsable(promotion, now)
+    if (!all && !usable) continue
     if (promotion.rules?.some(rule => {
       if (rule.attribute !== 'sales_channel_id') return false
       if (!channelId) return true
@@ -43,9 +48,15 @@ export function tillCoupons(promotions: PromotionDTO[], { channelId, currency, n
     if (method.currency_code && currency && method.currency_code !== currency.toLowerCase()) continue
     const unit = method.type === 'fixed' ? method.currency_code : null
     if (method.type === 'fixed' && !unit) continue
-    coupons.push({ code, label: campaign?.name ?? null, type: method.type, currency: unit ?? null,
+    const coupon: TillCoupon = { code, label: campaign?.name ?? null, type: method.type, currency: unit ?? null,
       value: unit ? majorToMinor(String(method.value), currencyDecimals(unit)) : Number(method.value),
-      endsAt: campaign?.ends_at ? new Date(campaign.ends_at).toISOString() : null })
+      endsAt: campaign?.ends_at ? new Date(campaign.ends_at).toISOString() : null }
+    if (all) {
+      const budget = campaign?.budget
+      const usage = promotion.limit != null ? { used: promotion.used ?? 0, limit: promotion.limit } : budget?.type === 'usage'
+        ? { used: MathBN.convert(budget.used ?? 0).toNumber(), limit: budget.limit == null ? null : MathBN.convert(budget.limit).toNumber() } : null
+      coupons.push({ ...coupon, id: promotion.id, status: promotion.status!, startsAt: campaign?.starts_at ? new Date(campaign.starts_at).toISOString() : null, usage, usable })
+    } else coupons.push(coupon)
   }
   coupons.sort((left, right) => left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
   return { coupons: coupons.slice(0, COUPON_LIST_LIMIT), limit: COUPON_LIST_LIMIT, truncated: loadTruncated || coupons.length > COUPON_LIST_LIMIT }
