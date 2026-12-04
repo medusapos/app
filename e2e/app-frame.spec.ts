@@ -115,6 +115,26 @@ test.describe('Health in the rail at 1280 × 800', () => {
     await expect(page.getByTestId('health-collection-products')).toHaveCount(0);
   });
 
+  test('a red count of new errors on Health, cleared by Logs', async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(() => {
+      const entries = JSON.parse(localStorage.getItem('medusapos.logs') ?? '[]');
+      for (const level of ['error', 'error', 'warn']) entries.push({ level, scope: 'sale', message: `New ${level}`, timestamp: Date.now() });
+      localStorage.setItem('medusapos.logs', JSON.stringify(entries));
+    });
+    await page.reload();
+    const badge = page.getByTestId('nav-item-health-badge');
+    await expect(badge).toHaveText('2');
+    await page.getByTestId('nav-item-health').click();
+    await page.getByTestId('health-nav-database').click();
+    await expect(badge).toHaveText('2');
+    await page.getByTestId('health-nav-logs').click();
+    await expect(badge).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId('nav-item-health')).toBeVisible();
+    await expect(badge).toHaveCount(0);
+  });
+
   test('no dot once the banner reads Ready to sell; a dot when /info fails', async ({ page }) => {
     await signIn(page);
     await rail(page).getByRole('button', { name: 'Health', exact: true }).click();

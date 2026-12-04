@@ -23,6 +23,24 @@ const sortHeader = (field: string) => screen.getByTestId(`customers-sort-${field
 const ariaSort = (field: string) => sortHeader(field).closest('[aria-sort]')?.getAttribute('aria-sort');
 
 describe('CustomersTable', () => {
+  it('keeps the heads and shows emptyState under them when there are no rows', () => {
+    render(<CustomersTable customers={[]} emptyState={<span>No customers</span>} />);
+    const table = within(screen.getByTestId('customers-table'));
+    expect(table.getByTestId('customers-sort-lastName')).toBeTruthy();
+    expect(within(table.getByTestId('customers-table-empty')).getByText('No customers')).toBeTruthy();
+  });
+
+  it('returns nothing with no rows and no emptyState', () => {
+    expect(render(<CustomersTable customers={[]} />).container.firstChild).toBeNull();
+  });
+
+  it('shows only emptyState on a phone', () => {
+    setWindowWidth(390, 844);
+    const { container } = render(<CustomersTable customers={[]} emptyState={<span>No customers</span>} />);
+    expect(container.firstChild).toBe(screen.getByText('No customers'));
+    expect(screen.queryByTestId('customers-table')).toBeNull();
+  });
+
   it('orders all eight headers and cells together, ahead of the chevron', () => {
     render(<CustomersTable customers={[ada]} onOpen={vi.fn()} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }}
       order={['email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt']} />);

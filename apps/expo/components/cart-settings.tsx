@@ -5,7 +5,7 @@ import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, 
   SelectTrigger, SelectValue, Switch, Text, XIcon } from '@tallyui/components';
 import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
-import type { PrintingSettings } from '../lib/printing-settings';
+import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { RestoreDefaultsButton } from './restore-defaults-button';
@@ -47,6 +47,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   }
   function onReset() {
     reset(); setEditing(null); setError(null);
+    printing.save({ ...printing.settings, autoPrintReceipt: DEFAULT_PRINTING_SETTINGS.autoPrintReceipt });
   }
   return <>
     <IconButton testID="cart-settings-button" accessibilityLabel="Cart settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>

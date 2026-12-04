@@ -700,6 +700,19 @@ describe('Product settings sheet', () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products }));
   });
 
+  it('in the table view, a one-variant row ends with "+", which adds one line', async () => {
+    await mount();
+    expect(screen.queryAllByTestId(/^product-row-add-/)).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('view-toggle-table'));
+    const add = screen.getByTestId('product-row-add-apple');
+    expect(add.getAttribute('aria-label')).toBe('Add to cart');
+    fireEvent.click(add);
+    const lines = screen.getAllByRole('button', { name: /^Edit quantity of / });
+    expect(lines).toHaveLength(1);
+    expect(lines[0].getAttribute('aria-label')).toContain('Apple');
+    expect(lines[0].textContent).toBe('1');
+  });
+
   it('opens and closes the sheet, switches to Table and shares the catalogue controls and persistence', async () => {
     await mount();
     expect(screen.getByRole('button', { name: 'Product settings' })).toBe(screen.getByTestId('product-settings-button'));
@@ -1086,6 +1099,33 @@ describe('Product settings sheet', () => {
       fireEvent.click(screen.getByTestId('product-tile-Mug'));
       expect(screen.queryByTestId('products-breadcrumb')).toBeNull();
       expect(drillTiles()).toEqual([]);
+    });
+
+    it('in the table view, a two-variant row ends with Variations, which opens the list chooser', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('view-toggle-table'));
+      const variations = screen.getByTestId('product-row-add-mug');
+      expect(variations.getAttribute('aria-label')).toBe('Variations');
+      fireEvent.click(variations);
+      expect(screen.getByLabelText('Choose variant')).toBeTruthy();
+      expect(screen.queryAllByRole('button', { name: /^Edit quantity of / })).toHaveLength(0);
+    });
+
+    it(`in the table view, the thumbnail and the variations button show the variants in place, and a variant's "+" adds that variant once`, async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('view-toggle-table'));
+      expect(screen.queryByTestId('product-row-expanded-mug')).toBeNull();
+      fireEvent.click(screen.getByTestId('product-row-expand-mug'));
+      const expanded = within(screen.getByTestId('product-row-expanded-mug'));
+      expect(expanded.getByTestId('variation-row-mug-default')).toBeTruthy();
+      const variantB = expanded.getByTestId('variation-row-mug-b');
+      fireEvent.click(within(variantB).getByTestId('variation-row-add-mug-b'));
+      const lines = screen.getAllByRole('button', { name: /^Edit quantity of / });
+      expect(lines).toHaveLength(1);
+      expect(lines[0].getAttribute('aria-label')).toMatch(/Mug.*\bB\b|\bB\b.*Mug/);
+      expect(lines[0].textContent).toBe('1');
+      fireEvent.click(screen.getByTestId('product-row-variations-mug'));
+      expect(screen.queryByTestId('product-row-expanded-mug')).toBeNull();
     });
 
     it('in the table view, pressing the product row opens the list chooser, not the drill', async () => {
@@ -3447,7 +3487,7 @@ describe('ProductsScreen sale filter pills', () => {
     await mount();
     pick('filter-chip-group-tag', 'ptag_organic');
     fireEvent.click(screen.getByTestId('view-toggle-table'));
-    expect(screen.queryAllByTestId(/^product-row-/).map((row) => row.dataset.testid))
+    expect(screen.queryAllByTestId(/^product-row-(?!add-|expand|variations-|in-cart-)/).map((row) => row.dataset.testid))
       .toEqual(['product-row-apple', 'product-row-banana', 'product-row-date']);
   });
 

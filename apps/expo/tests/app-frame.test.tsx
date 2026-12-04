@@ -16,7 +16,7 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('../lib/plugin-contract', () => ({ readPluginInfoSummary: vi.fn() }));
 
-function Area({ count = 0 }: { count?: number }) {
+function Area({ count = 0 }: { count?: number | string }) {
   useFrameBadge('orders', count);
   return <FrameMenuButton />;
 }
@@ -145,6 +145,12 @@ describe('AppFrame on a wide window', () => {
     expect(screen.getByTestId('nav-item-orders-badge').textContent).toBe('3');
     view.rerender(<AppFrame signedIn><Area count={0} /></AppFrame>);
     expect(screen.queryByTestId('nav-item-orders-badge')).toBeNull();
+  });
+
+  it('a string badge (99+) is drawn as given', () => {
+    vi.mocked(usePathname).mockReturnValue('/');
+    render(<AppFrame signedIn><Area count="99+" /></AppFrame>);
+    expect(screen.getByTestId('nav-item-orders-badge').textContent).toBe('99+');
   });
 
   it('pushes an area over the sale, replaces between areas, dismisses back to / and ignores the current area', () => {

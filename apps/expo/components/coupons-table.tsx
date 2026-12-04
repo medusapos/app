@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { ChevronRightIcon, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
@@ -26,11 +27,12 @@ export function couponUsage({ usage }: CouponListing): string {
 }
 
 // Rows keep the route's order (by code).
-export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen }: {
+export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen, emptyState }: {
+  emptyState?: ReactNode;
   coupons: CouponListing[]; columns?: CouponColumnSettings; onOpen?: (coupon: CouponListing) => void;
 }) {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
-  if (coupons.length === 0) return null;
+  if (coupons.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const openLink = (coupon: CouponListing) => onOpen && coupon.id !== null && <Pressable testID={`coupon-open-${coupon.code}`}
     accessibilityRole="link" accessibilityLabel={`Open ${coupon.code} in Medusa Admin`} onPress={() => onOpen(coupon)}
     className="min-h-11 min-w-11 items-center justify-center"><ChevronRightIcon size={20} /></Pressable>;
@@ -60,7 +62,7 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
         </TableHead>)}
         {onOpen && coupons.some(coupon => coupon.id !== null) && <TableHead className="w-11 flex-none" />}
       </TableRow></TableHeader>
-      <TableBody>{coupons.map((coupon) => {
+      <TableBody>{coupons.length === 0 ? <View testID="coupons-table-empty" className="items-center py-10">{emptyState}</View> : coupons.map((coupon) => {
         const cell = `coupon-cell-${coupon.code}`;
         const link = openLink(coupon);
         return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`}>

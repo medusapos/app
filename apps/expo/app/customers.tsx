@@ -1,15 +1,16 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable } from '../components/customers-table';
+import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { StripHeightContext } from '../components/store-refused';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { useCustomerColumns } from '../lib/customer-columns';
@@ -33,6 +34,8 @@ const errorText = (error: unknown) => error instanceof CustomerServiceError && e
 // v2's add-customer glyph, tabler's `user-plus`.
 const UserPlusIcon = createSvgIcon('UserPlusIcon', () => <><Path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
   <Path d="M16 19h6" /><Path d="M19 16v6" /><Path d="M6 21v-2a4 4 0 0 1 4 -4h4" /></>);
+const RefreshIcon = createSvgIcon('RefreshIcon', () => <><Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <Path d="M21 3v5h-5" /><Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><Path d="M8 16H3v5" /></>);
 
 export default function CustomersScreen() {
   const { session, reportUnauthorized } = useSession();
@@ -46,6 +49,7 @@ export default function CustomersScreen() {
 }
 
 function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
+  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
@@ -59,6 +63,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const request = useRef(0);
+  const keepListOnRead = useRef(false);
   const createdCustomer = useRef<Customer | null>(null);
   const columns = useCustomerColumns(defaultStorage(), session.baseUrl);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -68,12 +73,15 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
 
   useEffect(() => {
     const current = ++request.current;
-    setList({ customers: [] });
-    setPage(1);
-    setLoadingMore(false);
+    const refreshing = keepListOnRead.current;
+    keepListOnRead.current = false;
+    if (!refreshing) {
+      setList({ customers: [] });
+      setMessage(query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
+    }
+    setLoadingMore(refreshing);
     setPageError(null);
     setFailed(false);
-    setMessage(query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
     const searchCustomers = connector.searchCustomers;
     if ((!query.trim() && !connector.searchCustomersPage) || !searchCustomers) return;
     const timer = setTimeout(async () => {
@@ -82,6 +90,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           ? await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: 1 })
           : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
+        setPage(1);
+        setLoadingMore(false);
         setList(answer);
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
@@ -91,6 +101,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           return;
         }
         setFailed(true);
+        setList({ customers: [] });
         setMessage(errorText(error));
       }
     }, 250);
@@ -123,7 +134,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
   const hasMore = total !== undefined && customers.length < total;
   const noMatch = !failed && query.trim() !== '' && message === NO_MATCH_TEXT(query);
-  return <View className="flex-1 bg-background" role="main" aria-label="Customers">
+  const toolbar = (
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
         accessibilityLabel="Search customers" testID="customers-search" autoFocus />
@@ -131,8 +142,9 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         onPress={() => { createdCustomer.current = null; setEditing('new'); }}><UserPlusIcon /></IconButton>}
       <CustomerColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
-    </View>
-    {message ? <View className="flex-1 items-center justify-center">
+    </View>);
+  const emptyState = message ? (
+    <View className={phone ? 'flex-1 items-center justify-center' : 'items-center'}>
       {noMatch ? <View className="items-center gap-2">
         <SearchIcon size={32} className="text-muted-foreground" />
         <Text testID="customers-no-match" className="text-sm text-foreground">{message}</Text>
@@ -144,18 +156,28 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         <Button variant="outline" testID="customers-retry" accessibilityLabel="Retry loading customers"
           onPress={() => setAttempt((previous) => previous + 1)}><ButtonText>Retry</ButtonText></Button>
       </View> : <Text className="text-sm text-muted-foreground">{message}</Text>}
-    </View> : <ScrollView testID="customers-list" className="flex-1">
-      <CustomersTable customers={customers} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
+    </View>) : null;
+  const list = (
+    <ScrollView testID="customers-list" className="flex-1">
+      <CustomersTable customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
           disabled={loadingMore} onPress={loadMore}><ButtonText>Load more</ButtonText></Button>}
       </View>}
-    </ScrollView>}
-    {!message && total !== undefined && <View className="items-end px-4 py-2">
-      <Text testID="customers-count" className="text-sm text-muted-foreground">
-        {`Showing ${customers.length} of ${total}`}</Text>
-    </View>}
+    </ScrollView>);
+  return <View className="flex-1 bg-background" role="main" aria-label="Customers">
+    {toolbar}
+    {phone ? emptyState ?? list : <Card testID="customers-table-card" className="mx-4 flex-1 overflow-hidden">{list}</Card>}
+    <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
+      {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
+        {`Showing ${customers.length} of ${total}`}</Text>}
+      <IconButton testID="customers-refresh" accessibilityLabel="Refresh customers" onPress={() => {
+        if (!connector.searchCustomersPage && !query.trim()) return;
+        keepListOnRead.current = !message || total !== undefined;
+        setAttempt((previous) => previous + 1);
+      }}><RefreshIcon /></IconButton>
+    </View>
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
       <DialogContent testID="customer-editor" className="max-h-[90%]">
         <DialogTitle>{editing === 'new' ? 'Add Customer' : 'Edit customer'}</DialogTitle>
