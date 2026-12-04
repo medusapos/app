@@ -45,6 +45,11 @@ Work through this before tagging a release of the app or the plugin. An item tha
   - **Also check the interval:** under #284 as reviewed, an `intervalMs` under an hour becomes hourly. So the calculated-price runner's 30-minute re-check would slow, and a price list starting or ending could reach the till up to about 2 hours late. If #284 keeps that, the bump PR either restores the 30-minute re-check or says the delay is accepted.
   - **Why it waits:** 2.0.0's `startFingerprintReconcile` has no `stateId` option.
 
+- [ ] **Native sale with request metering (desk ruling 2026-12-04, row 113 option B).** Health's request metering (`installRequestMetering()`, `apps/expo/app/_layout.tsx:34`, #852) wraps the global `fetch` at start-up on every platform, and it has only been proven in a browser.
+  - **Scope:** every native (iOS or Android) build or store release. A web-only release or a plugin-only release is n/a.
+  - **The check:** on a real device or simulator running the build that ships, sign in, take one sale and see it sync: the order shows in Medusa Admin and the till's Orders no longer lists it as waiting. Settings › Health then shows the request counters moving.
+  - **Record:** the device, the build and the order id go in the release PR. A sale that does not sync blocks the release.
+
 ## Every release
 
 - [ ] CI is green on the release commit: every check, including the Medusa plugin job (with the seeded backfill run), Typecheck and unit tests, Dev store unit tests, Web export, End-to-end (web) and the demo backend image.
