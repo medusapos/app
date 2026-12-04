@@ -28,7 +28,7 @@ export type PlanContext = {
 export type DraftOrderItemInput = {
   variant_id?: string; title?: string; variant_sku?: string; quantity: number; unit_price: string; is_tax_inclusive: boolean
   requires_shipping?: boolean; is_discountable?: boolean
-  metadata: { tally_line_uuid?: string; tally_fee_uuid?: string
+  metadata: { tally_line_uuid?: string; tally_fee_uuid?: string; tally_sku?: string
     /** Version 6 recorded line fields, kept as sent (ADR 0024); none changes a price. */
     tally_regular_unit_price_minor?: number; tally_attributes?: Record<string, string>; tally_any_attributes?: string[] }
   /** Only on a discounted line: one adjustment of its discountMinor, net at v4, own-mode below v4. */
@@ -180,6 +180,11 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
             ? { tally_customer_id: v3.customer!.customerId } : {}),
           ...(ctx.customer && typeof payload.customer?.email === 'string' && payload.customer.email.length > 0
             ? { tally_customer_email: payload.customer.email } : {}),
+          // Version 12 (ADR-092) informational fields, shown in Medusa Admin's order Metadata; never priced.
+          ...(orderCreateVersion >= 12 && Array.isArray(payload.meta) && payload.meta.length
+            ? { tally_order_meta: payload.meta.map(({ key, value }) => ({ key, value })) } : {}),
+          ...(orderCreateVersion >= 12 && Array.isArray(payload.customer?.taxIds) && payload.customer.taxIds.length
+            ? { tally_customer_tax_ids: payload.customer.taxIds.map(({ type, value, country }) => ({ type, value, ...(country !== undefined ? { country } : {}) })) } : {}),
           // The till's own settlement figures, as the fiscal record (ADR 0012). Written at create only;
           // resume.ts never rewrites this key. Version 3 adds the receipt's figures as sent (TallyUI ADR-065).
           tally_pos_totals: (() => {
@@ -212,6 +217,7 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
           metadata: { tally_line_uuid: line.clientLineId,
             ...(line.regularUnitPriceMinor !== undefined ? { tally_regular_unit_price_minor: line.regularUnitPriceMinor } : {}),
             ...(line.attributes !== undefined ? { tally_attributes: { ...line.attributes } } : {}),
+            ...(orderCreateVersion >= 12 && !line.custom && typeof line.sku === 'string' ? { tally_sku: line.sku } : {}),
             ...(line.anyAttributes !== undefined ? { tally_any_attributes: [...line.anyAttributes] } : {}) },
           // Version 4 discounts are net in every line mode; earlier versions use the item's mode (ADR-062).
           ...(line.discountMinor !== undefined ? { adjustments: [{ amount: minorToMajor(line.discountMinor, decimals),

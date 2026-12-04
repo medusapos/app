@@ -26,6 +26,31 @@ const ctx: PlanContext = {
   variants: { variant_1: { id: 'variant_1' }, variant_2: { id: 'variant_2' } },
 }
 
+describe('version 12 informational fields', () => {
+  it('copies order meta, customer tax IDs and edited SKU only at version 12', () => {
+    const meta = [{ key: 'table', value: '4' }, { key: 'Gift wrap', value: '' }]
+    const taxIds = [{ type: 'eu_vat', value: 'DE123456789', country: 'DE' }, { type: 'other', value: '42' }]
+    const sale = { ...payload, meta, customer: { taxIds }, lines: [{ ...payload.lines[0], sku: 'EDITED-1' }, payload.lines[1]] }
+    const v12 = planOrderCreate(sale, ctx, 12), v11 = planOrderCreate(sale, ctx, 11)
+    if (!v12.ok || !v11.ok) throw new Error('Expected both plans')
+    const { metadata, items } = v12.plan.draftOrder
+    expect(metadata.tally_order_meta).toStrictEqual(meta)
+    expect(metadata.tally_customer_tax_ids).toStrictEqual(taxIds)
+    expect(items[0].metadata.tally_sku).toBe('EDITED-1')
+    expect(items[1].metadata).not.toHaveProperty('tally_sku')
+    expect(v11.plan.draftOrder.metadata).not.toHaveProperty('tally_order_meta')
+    expect(v11.plan.draftOrder.metadata).not.toHaveProperty('tally_customer_tax_ids')
+    expect(v11.plan.draftOrder.items[0].metadata).not.toHaveProperty('tally_sku')
+  })
+
+  it('omits empty order meta and customer tax IDs at version 12', () => {
+    const result = planOrderCreate({ ...payload, meta: [], customer: { taxIds: [] } }, ctx, 12)
+    if (!result.ok) throw new Error('Expected a plan')
+    expect(result.plan.draftOrder.metadata).not.toHaveProperty('tally_order_meta')
+    expect(result.plan.draftOrder.metadata).not.toHaveProperty('tally_customer_tax_ids')
+  })
+})
+
 describe('version 11 informational addresses', () => {
   const store = { ...ctx.location.address, country_code: 'es' }
 

@@ -1,4 +1,4 @@
-import type { CommandEnvelope, OrderCreateCouponLine, OrderCreateLine, OrderCreatePayment } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import type { CommandEnvelope, OrderCreateCouponLine, OrderCreateLine, OrderCreateMeta, OrderCreatePayment, OrderCreateTaxId } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import type { OrderCreatePayloadV3 } from './fiscal-figures'
 import type { OrderCreateFee, OrderCreateShipping, OrderCreateCustomLine } from './v5'
 
@@ -12,7 +12,7 @@ export const MAX_PAYLOAD_ERRORS = 10
 const since = <T>(fields: Record<keyof T, number>) => new Map<string, number>(Object.entries(fields))
 // Versions 6 and 7 (@tallyui/core 3.17.0, ADR 0024): coupons and the recorded line fields at 6, the note at 7.
 // Version 8 declares taxAddress (always refused) and customer addresses (accepted without taxAddress from version 11).
-// Version 10 accepts the payment's methodId; the line's sku, the customer's taxIds and meta still require version 12.
+// Version 10 accepts the payment's methodId; version 12 accepts the line's sku, the customer's taxIds and meta as informational fields.
 const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipping?: OrderCreateShipping[] }>({ clientOrderId: 1, createdAt: 1, currency: 1, pricesIncludeTax: 1, lines: 1,
   subtotalMinor: 1, taxMinor: 1, totalMinor: 1, payments: 1, customer: 1, registerId: 1, cashierRef: 1, locationId: 1,
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
@@ -26,6 +26,20 @@ const LINE_FIELDS = since<OrderCreateLine & { custom?: OrderCreateCustomLine }>(
   taxInclusive: 1, discountMinor: 2, custom: 5, regularUnitPriceMinor: 6, attributes: 6, anyAttributes: 6, sku: 12 })
 // @tallyui/core's ORDER_NOTE_MAX (TallyUI ADR-083), in UTF-16 units; kept here because the plugin imports core as types only.
 const ORDER_NOTE_MAX = 1000
+// @tallyui/core ORDER_META_MAX, in entries.
+const ORDER_META_MAX = 50
+// @tallyui/core ORDER_META_KEY_MAX, in UTF-16 units.
+const ORDER_META_KEY_MAX = 255
+// @tallyui/core ORDER_TAX_IDS_MAX, in entries.
+const ORDER_TAX_IDS_MAX = 10
+// @tallyui/core ORDER_TAX_ID_TYPE_MAX, in UTF-16 units.
+const ORDER_TAX_ID_TYPE_MAX = 32
+// @tallyui/core ORDER_TAX_ID_VALUE_MAX, in UTF-16 units.
+const ORDER_TAX_ID_VALUE_MAX = 64
+// @tallyui/core ORDER_LINE_SKU_MAX, in UTF-16 units.
+const ORDER_LINE_SKU_MAX = 100
+const META_FIELDS = since<OrderCreateMeta>({ key: 12, value: 12 })
+const TAX_ID_FIELDS = since<OrderCreateTaxId>({ type: 12, value: 12, country: 12 })
 // Mirrors @tallyui/core's server shape check; the plugin imports core as types only.
 const MAX_CASH_ROUNDINGS = 16
 // In u mode a valid surrogate pair is one code point, so only an unpaired surrogate matches.
@@ -255,6 +269,37 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
     check(typeof payload.note === 'string' && payload.note.length > 0 && payload.note.length <= ORDER_NOTE_MAX,
       'note', `a string of 1 to ${ORDER_NOTE_MAX} characters`)
   }
+  if (version >= 12) {
+    const taxIds = object(payload.customer) ? payload.customer.taxIds : undefined, firstKey = new Map<string, number>()
+    for (const [field, entries, max, fields] of [['meta', payload.meta, ORDER_META_MAX, META_FIELDS],
+      ['customer.taxIds', taxIds, ORDER_TAX_IDS_MAX, TAX_ID_FIELDS]] as const) {
+      if (entries === undefined) continue
+      const valid = Array.isArray(entries) && entries.length <= max
+      check(valid, field, `an array of at most ${max} entries`)
+      if (valid) for (const [index, entry] of entries.entries()) {
+        const path = `${field}[${index}]`
+        check(object(entry), path, 'an object')
+        if (!object(entry)) continue
+        known(entry, fields, `${path}.`)
+        if (field === 'meta') {
+          check(typeof entry.key === 'string' && entry.key.length > 0 && !entry.key.startsWith('_'), `${path}.key`, 'a non-empty string not starting with _')
+          check(typeof entry.value === 'string', `${path}.value`, 'a string')
+          if (typeof entry.key !== 'string') continue
+          const first = firstKey.get(entry.key)
+          if (first !== undefined && first >= 0) check(false, `${path}.key`, `no duplicate of payload.meta[${first}].key`)
+          firstKey.set(entry.key, first === undefined ? index : -1)
+        } else {
+          for (const key of ['type', 'value']) check(typeof entry[key] === 'string' && entry[key].length > 0, `${path}.${key}`, 'a non-empty string')
+          if (entry.country !== undefined) check(typeof entry.country === 'string' && /^[A-Za-z]{2}$/.test(entry.country), `${path}.country`, 'a two-letter country code')
+        }
+      }
+    }
+    for (const [index, line] of (Array.isArray(payload.lines) ? payload.lines : []).entries()) {
+      if (line?.sku === undefined) continue
+      check(typeof line.sku === 'string', `lines[${index}].sku`, 'a string')
+      check(line.custom === undefined, `lines[${index}].sku`, 'no sku on a custom line')
+    }
+  }
   return [...errors, ...payloadStringErrors(payload, true)].slice(0, MAX_PAYLOAD_ERRORS)
 }
 
@@ -283,6 +328,7 @@ function payloadStringErrors(payload: unknown, bounds: boolean): string[] {
         fields.push([`${field}[${index}].${key}`, item?.[key], 255])
       }
       if (field === 'payments') fields.push([`payments[${index}].methodId`, item?.methodId, 64])
+      if (field === 'lines') fields.push([`lines[${index}].sku`, item?.sku, ORDER_LINE_SKU_MAX])
       // Version 6 attributes: names and values are both bounded at 255 (ADR 0024).
       const attributes = field === 'lines' && typeof item?.attributes === 'object' && item.attributes !== null ? item.attributes : {}
       for (const [name, text] of Object.entries(attributes)) fields.push([`lines[${index}].attributes`, name, 255], [`lines[${index}].attributes.${name}`, text, 255])
@@ -301,6 +347,12 @@ function payloadStringErrors(payload: unknown, bounds: boolean): string[] {
     }
   }
   for (const [index, rate] of (Array.isArray(rates) ? rates : []).entries()) fields.push([`taxByRate[${index}].code`, rate?.code, 0])
+  for (const [index, entry] of (Array.isArray(value.meta) ? value.meta : []).entries())
+    fields.push([`meta[${index}].key`, entry?.key, ORDER_META_KEY_MAX], [`meta[${index}].value`, entry?.value, ORDER_NOTE_MAX])
+  for (const [index, entry] of (Array.isArray(customer?.taxIds) ? customer.taxIds : []).entries()) {
+    const path = `customer.taxIds[${index}]`
+    fields.push([`${path}.type`, entry?.type, ORDER_TAX_ID_TYPE_MAX], [`${path}.value`, entry?.value, ORDER_TAX_ID_VALUE_MAX], [`${path}.country`, entry?.country, 2])
+  }
   const errors: string[] = []
   for (const field of ['fees', 'shipping', 'lines']) {
     if (!Array.isArray(value[field])) continue
