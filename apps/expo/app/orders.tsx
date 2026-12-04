@@ -67,6 +67,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
   const store = useStoreOrders(session, search, filters, appliedCount, onUnauthorized);
+  const onFilterCustomer = store.filterFields.includes('customerId')
+    ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
   // The Register pill's one option is this till: its sales carry its device id (outbox-context.tsx), as tally_register_id.
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
@@ -120,6 +122,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
+          onFilterCustomer={onFilterCustomer}
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
@@ -134,6 +137,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       {rows.length > 0
         ? <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={setOpenId}
+          onFilterCustomer={onFilterCustomer}
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
