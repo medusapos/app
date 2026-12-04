@@ -28,13 +28,15 @@ export const PRODUCT_EDIT_PLUGIN_CONTRACT = 12;
 export const CLOSURE_RECOUNT_PLUGIN_CONTRACT = 16;
 // GET /tally/v1/promotions?all=true lists every code with id, status, startsAt, usage and usable; the Coupons area's status, Usage and Admin link need it (row 104).
 export const COUPON_STATUS_PLUGIN_CONTRACT = 17;
+// Earlier closures show the store's stored expected and variance.
+export const CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT = 18;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
   DEVICE_CLEAR_PLUGIN_CONTRACT, REFUND_PLUGIN_CONTRACT, CARD_READERS_PLUGIN_CONTRACT,
   REFUND_LINES_PLUGIN_CONTRACT, PARTIAL_REFUND_PLUGIN_CONTRACT, COUPON_LIST_PLUGIN_CONTRACT,
   CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT,
-  CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT,
+  CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT,
 );
 
 /** `unknown`: the read was inconclusive (offline, a timeout, a non-2xx, not an info body) and never latches. */

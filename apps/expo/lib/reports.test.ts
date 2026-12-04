@@ -94,6 +94,29 @@ describe('historyTableRow', () => {
       .toEqual({ id: 'c1', number: 1, day: localDay(new Date(entry.closedAt)), openedAt: entry.openedAt, closedAt: entry.closedAt, registerName: 'Register 1', cashierName: 'Ana',
         salesMinor: 1000, expectedMinor: 1000, countedMinor: 800, varianceMinor: -200 });
   });
+  it("historyTableRow uses the store's stored expected and variance when present", () => {
+    expect(historyTableRow({ ...entry, counted: { cash: 1100 }, tillExpected: { cash: 1500 },
+      expected: { cash: 1100 }, variance: { cash: 0 } }, '', {})).toMatchObject({ expectedMinor: 1100, varianceMinor: 0 });
+    expect(historyTableRow({ ...entry, counted: { cash: 1100, card: 500 }, tillExpected: { cash: 1500, card: 500 },
+      expected: { cash: 1200, card: 450 }, variance: { cash: -100, card: 50 } }, '', {}))
+      .toMatchObject({ expectedMinor: 1650, varianceMinor: -50 });
+  });
+  it('historyTableRow falls back to tillExpected when the stored figures are absent', () => {
+    const till = { ...entry, counted: { cash: 1100 }, tillExpected: { cash: 1500 } };
+    expect(historyTableRow(till, '', {})).toMatchObject({ expectedMinor: 1500, varianceMinor: -400 });
+    expect(historyTableRow({ ...till, expected: { cash: 1100 } }, '', {})).toMatchObject({ expectedMinor: 1100, varianceMinor: -400 });
+    expect(historyTableRow({ ...till, variance: { cash: 0 } }, '', {})).toMatchObject({ expectedMinor: 1500, varianceMinor: 0 });
+  });
+  it('Earlier closures and Reports › Closures give the same Difference for a server-judged closure', () => {
+    const figures = { expected: { cash: 1100 }, counted: { cash: 1100 }, variance: { cash: 0 } };
+    const tillExpected = { cash: 1500 };
+    for (const correctionsCount of [undefined, 1]) {
+      const { expectedMinor, countedMinor, varianceMinor } = closureTableRow(closure({ ...figures, till_expected: tillExpected,
+        ...(correctionsCount === undefined ? {} : { corrections_count: correctionsCount }) }), {});
+      expect(historyTableRow({ ...entry, ...figures, tillExpected, ...(correctionsCount === undefined ? {} : { correctionsCount }) }, '', {}))
+        .toMatchObject({ expectedMinor, countedMinor, varianceMinor });
+    }
+  });
   it('carries the list corrections count only when present', () => {
     expect(historyTableRow({ ...entry, correctionsCount: 1 }, '', {}).correctionsCount).toBe(1);
     expect(historyTableRow(entry, '', {})).not.toHaveProperty('correctionsCount');
@@ -179,6 +202,10 @@ describe('historyClosure', () => {
       perpetual_sales_total_minor: 0, perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0,
       software_version: '', breakdowns: {}, order_ids: [], movement_ids: [], print_count: 0,
     } });
+  });
+  it('keeps the stored expected and variance alongside the till estimate', () => {
+    const figures = { expected: { cash: 4400 }, variance: { cash: 0 } };
+    expect(historyClosure({ ...entry, ...figures }, [])).toMatchObject({ frozen: false, closure: { ...figures, till_expected: { cash: 4500 } } });
   });
   it('opens nothing without counted or till-expected figures', () => {
     expect(historyClosure({ ...entry, counted: undefined }, [])).toBeNull();
