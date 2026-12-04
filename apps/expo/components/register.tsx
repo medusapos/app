@@ -201,11 +201,13 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   }, [focus.key, focus.handled]);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online);
   const session = register.session;
-  const unsentNote = unsentSalesNote(useUnsentSaleCount(session?.id));
+  const countShows = !!session && (session.status === 'counting' || register.closing);
+  // The unsent-sales count subscribes only while the count shows.
+  const unsentNote = unsentSalesNote(useUnsentSaleCount(countShows ? session.id : undefined));
   const [cancelFailed, setCancelFailed] = useState(false);
   useEffect(() => { setCancelFailed(false); }, [session?.id]);
   let description: string | undefined;
-  if (session && (session.status === 'counting' || register.closing)) {
+  if (countShows) {
     const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
     description = [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, Date.now()),
       signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email)].filter(Boolean).join(' · ');
