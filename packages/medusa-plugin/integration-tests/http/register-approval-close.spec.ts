@@ -364,6 +364,24 @@ medusaIntegrationTestRunner({
       expect(await approvalRow(approval).first()).toMatchObject({ used_by_command_id: corrected.id, closure_id: closing.payload.closureId })
     })
 
+    it('the closures history returns the stored expected and variance of a closure the store judged', async () => {
+      const closing = closure(opening.payload, { tillExpected: { cash: 1500 }, counted: { cash: 1100 } })
+      expect((await post([closing]))[0].status).toBe('applied')
+      const history = await api.get(`/tally/v1/registers/${opening.payload.registerId}/closures`, { headers })
+      expect(history.data.closures).toEqual([expect.objectContaining({ closureId: closing.payload.closureId,
+        expected: { cash: 1100 }, variance: { cash: 0 }, tillExpected: { cash: 1500 } })])
+
+      const other = open()
+      const legacy = { ...closure(other.payload, { approvedBy: 'recorded-manager' }), version: 2 }
+      expect((await post([other, close(other.payload.sessionId), legacy])).map(result => result.status))
+        .toEqual(['applied', 'applied', 'applied'])
+      const olderHistory = await api.get(`/tally/v1/registers/${other.payload.registerId}/closures`, { headers })
+      const [row] = olderHistory.data.closures
+      expect(row.closureId).toBe(legacy.payload.closureId)
+      expect(row).not.toHaveProperty('expected')
+      expect(row).not.toHaveProperty('variance')
+    })
+
     it('keeps contract 2 over-threshold closes unverified and records approvedBy as sent', async () => {
       const closing = { ...closure(opening.payload, { approvedBy: 'recorded-manager' }), version: 2 }
       const [result] = await post([closing])

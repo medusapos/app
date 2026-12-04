@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { openRegister, productTiles } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -856,6 +856,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('recount-save').click();
     await expect(page.getByTestId(/^closure-panel-correction-\d+$/).filter({ hasText: 'Capture recount' })).toBeVisible();
     await expect(corrected).toHaveText('Corrected');
+  } },
+  { id: '13b.8', title: 'Closure history: store-judged', state: "Closures view after another till's closure the store judged at €100.00 while the till expected €105.00: Exact",
+    only: ['tablet'], reach: async (page) => {
+    await closeRegister(page);
+    const counter = await openStoreRegister('Counter till');
+    await closeStoreRegister();
+    const last = (await storeRegister()).counters!.lastClosureNumber;
+    const closureId = await submitStoreClosure(counter, last + 1, 'register-1', { tillExpectedMinor: 10500 });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId(`earlier-closure-${closureId}-result`)).toHaveText('Exact');
   } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
