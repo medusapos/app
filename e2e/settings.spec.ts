@@ -414,6 +414,9 @@ test('Health shows the store URL, plugin contract, storage used, waiting sales a
   await expect(page.getByTestId('settings-health-plugin-version')).toHaveText(/^\d+\.\d+\.\d+/);
   // Chromium has navigator.storage.estimate.
   await expect(page.getByTestId('settings-health-storage')).toHaveText(/^\d+(\.\d)? (B|KB|MB|GB)$/);
+  await expect(page.getByTestId('performance-status')).toHaveText('✓ Normal');
+  await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests · \d+\.\d MB/);
+  await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
   const productsDevice = page.getByTestId('health-collection-products-device');
   const productsServer = page.getByTestId('health-collection-products-server');
   const count = /^\d{1,3}(,\d{3})*$/;
