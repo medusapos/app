@@ -799,8 +799,8 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('products-settings-sheet')).toBeHidden();
   } },
-  { id: '12.24', title: 'Products, option chips in place', state: 'Products area, E2E product 4 open in place: the Variant chip with its check icon, Tags and Collections with folders',
-    only: ['tablet'], reach: async (page) => {
+  { id: '12.24', title: 'Products, option chips in place', state: 'Products area, E2E product 4 open in place: the Variant chip with its check icon, Tags and Collections with folders appear in a band under the column heads on the tablet and above the list on the phone.',
+    only: ['tablet', 'phone'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
     await expect(page.getByTestId('products-place-options')).toBeVisible();

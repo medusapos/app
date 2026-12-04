@@ -1519,6 +1519,27 @@ describe('the Variations choice', () => {
       expect(footer()).toBe('Showing 4 of 4');
     });
 
+    it('on a tablet the option chips sit under the column heads, above the first row', () => {
+      openHoodie();
+      const table = within(screen.getByTestId('products-table'));
+      const head = table.getByTestId('product-table-sort-name');
+      const slot = table.getByTestId('products-place-options');
+      const firstRow = table.getAllByTestId(/^product-row-/)[0];
+      expect(head.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(slot.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('with no variant left the option chips still show', () => {
+      openHoodie();
+      pick('color', 'Red');
+      press('filter-chip-inStock');
+      pick('size', 'S');
+      const slot = within(screen.getByTestId('products-place-options'));
+      expect(slot.getByTestId('products-option-size')).toBeTruthy();
+      expect(slot.getByTestId('products-option-color')).toBeTruthy();
+      expect(rowIds()).toEqual([]);
+    });
+
     it('on a phone the chips sit above the in-place list and narrow it', () => {
       setWindowWidth(390, 844);
       openHoodie();
