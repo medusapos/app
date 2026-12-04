@@ -34,6 +34,23 @@ test.describe('at 1280 × 800', () => {
     await expect(page.getByTestId('product-table-sort-name')).toBeVisible();
   });
 
+  test(`the table view's rows end with v2's "+" or Variations, and "+" adds one line`, async ({ page }) => {
+    await signIn(page, 'Europe', false);
+    const view = page.getByTestId('view-toggle');
+    await view.getByTestId('view-toggle-table').click();
+    const rows = page.getByTestId(/^product-row-/);
+    const add = rows.filter({ has: page.getByText('E2E product 3', { exact: true }) }).getByTestId(/^product-row-add-/);
+    const variations = rows.filter({ has: page.getByText('E2E product 4', { exact: true }) }).getByTestId(/^product-row-add-/);
+    await expect(add).toHaveAttribute('aria-label', 'Add to cart');
+    await expect(variations).toHaveAttribute('aria-label', 'Variations');
+    await add.click();
+    const lines = page.getByRole('button', { name: /^Edit quantity of / });
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toHaveAccessibleName(/E2E product 3/);
+    await expect(lines).toHaveText('1');
+    await view.getByTestId('view-toggle-grid').click();
+  });
+
   test('Browse by Categories opens the Sale on category tiles, a tile opens its category, and it survives a reload until Restore', async ({ page }) => {
     await signIn(page, 'Europe', false);
     await page.getByTestId('product-settings-button').click();
