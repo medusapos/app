@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { Badge, TableCell, TableRow, Text as TableText } from '@tallyui/components';
 import { formatClosureDate } from '@tallyui/pos';
 import { ClosureTable } from '../components/closure-table';
 import { closureContext } from '../components/register-close';
 import type { ClosureTableRow } from '../lib/reports';
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const components = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...components, Badge: vi.fn(components.Badge) };
+});
 // react-native-web reads the window size from document.documentElement.clientWidth, which jsdom leaves at 0,
 // so the width is set here rather than through window.innerWidth.
 const viewport = vi.hoisted(() => ({ width: 1024 }));
@@ -20,11 +25,11 @@ const time = (value: string) => formatClosureDate(value, { timezone: ctx.timezon
 const base = { registerName: 'Register 1', cashierName: 'Ana', salesMinor: 4500 };
 const rows: ClosureTableRow[] = [
   { ...base, id: 'c12', number: 12, day: '2026-11-10', openedAt: '2026-11-10T02:40:00Z', closedAt: '2026-11-10T07:43:00Z',
-    countedMinor: 4500, varianceMinor: 0 },
+    expectedMinor: 4500, countedMinor: 4500, varianceMinor: 0 },
   { ...base, id: 'c11', number: 11, day: '2026-11-10', openedAt: '2026-11-10T01:00:00Z', closedAt: '2026-11-10T02:30:00Z',
-    countedMinor: 4400, varianceMinor: -9000 },
+    expectedMinor: 13400, countedMinor: 4400, varianceMinor: -9000 },
   { ...base, id: 'c10', number: 10, day: '2026-11-09', openedAt: '2026-11-09T09:00:00Z', closedAt: '2026-11-09T18:00:00Z',
-    cashierName: '—', countedMinor: null, varianceMinor: null },
+    cashierName: '—', expectedMinor: null, countedMinor: null, varianceMinor: null },
 ];
 const onOpen = vi.fn();
 const mount = () => render(<ClosureTable rows={rows} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`}
@@ -42,6 +47,8 @@ it('T1: recount presses only the separate row action', () => {
   expect(onRecount).toHaveBeenCalledWith('c12');
   expect(onOpen).not.toHaveBeenCalled();
   expect(screen.queryByTestId('row-c11-recount')).toBeNull();
+  expect(within(screen.getByTestId('closures-header')).getAllByRole('columnheader')).toHaveLength(7);
+  expect(within(screen.getByTestId('row-c11')).getAllByRole('cell').at(-1)?.textContent).toBe('');
 });
 
 it('T2: without the action no row offers recount', () => {
@@ -55,19 +62,56 @@ it('shows each closure as a two-line row with the counted total and the result a
   expect(row.getByTestId('row-c12-title').textContent).toBe('Closure 12 · Register 1');
   expect(row.getByTestId('row-c12-detail').textContent).toBe(`${time(rows[0].openedAt)} → ${time(rows[0].closedAt)} · Ana`);
   expect(row.getByTestId('row-c12-cashier').textContent).toBe('Ana');
+  expect(row.getByTestId('row-c12-expected').textContent).toBe(ctx.formatMoney('45.00'));
   expect(row.getByTestId('row-c12-counted').textContent).toBe(ctx.formatMoney('45.00'));
-  expect(row.getByTestId('row-c12-variance').textContent).toBe('Exact');
-  expect(screen.getByTestId('row-c11-variance').textContent).toBe(`${ctx.formatMoney('90.00')} short`);
+  expect(row.getByTestId('row-c12-variance').textContent).toBe(ctx.formatMoney('0.00'));
+  expect(row.getByTestId('row-c12-result').textContent).toBe('Exact');
+  expect(screen.getByTestId('row-c11-expected').textContent).toBe(ctx.formatMoney('134.00'));
+  expect(screen.getByTestId('row-c11-counted').textContent).toBe(ctx.formatMoney('44.00'));
+  expect(screen.getByTestId('row-c11-variance').textContent).toBe(`−${ctx.formatMoney('90.00')}`);
+  expect(screen.getByTestId('row-c11-result').textContent).toBe('Short');
+  expect(screen.getByTestId('row-c10-expected').textContent).toBe('—');
   expect(screen.getByTestId('row-c10-counted').textContent).toBe('—');
   expect(screen.getByTestId('row-c10-variance').textContent).toBe('—');
+  expect(screen.queryByTestId('row-c10-result')).toBeNull();
   expect(screen.getByTestId('row-c10-cashier').textContent).toBe('—');
 });
 
-it('has no column header and none of the old table cells', () => {
+it('shows a positive difference and passes the result variants to the badges', () => {
+  vi.mocked(Badge).mockClear();
+  render(<ClosureTable rows={[...rows, { ...rows[0], id: 'over', countedMinor: 4700, varianceMinor: 200 }]} ctx={ctx}
+    testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
+  expect(screen.getByTestId('row-over-variance').textContent).toBe(`+${ctx.formatMoney('2.00')}`);
+  expect(screen.getByTestId('row-over-result').textContent).toBe('Over');
+  expect(vi.mocked(Badge).mock.calls.map(([{ label, variant }]) => [label, variant])).toEqual([
+    ['Exact', 'secondary'], ['Short', 'destructive'], ['Over', 'success'],
+  ]);
+});
+
+it('shows the reconciliation column heads in order and none of the old table cells', () => {
   mount();
   const table = within(screen.getByTestId('closures'));
+  expect(within(table.getByTestId('closures-header')).getAllByRole('columnheader').map((head) => head.textContent))
+    .toEqual(['Closure', 'Expected', 'Counted', 'Difference', 'Result', '']);
   for (const label of ['Closed', 'Sales']) expect(table.queryByText(label)).toBeNull();
   for (const cell of ['sales', 'closed', 'number', 'register']) expect(screen.queryByTestId(`row-c12-${cell}`)).toBeNull();
+});
+
+it('draws the column header above the open-session lead when there are no closures', () => {
+  const table = <ClosureTable rows={[]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
+    todayLead={<TableRow testID="lead"><TableCell><TableText>Open</TableText></TableCell></TableRow>} />;
+  render(table);
+  expect(within(screen.getByTestId('closures-header')).getAllByRole('columnheader').map((head) => head.textContent))
+    .toEqual(['Closure', 'Expected', 'Counted', 'Difference', 'Result']);
+  expect(screen.getByTestId('closures-day-2026-11-10-label').textContent).toBe('Today');
+  expect(screen.getByTestId('lead')).toBeTruthy();
+  expect(screen.queryAllByTestId(/-expected$/)).toHaveLength(0);
+
+  cleanup();
+  viewport.width = 400;
+  render(table);
+  expect(screen.queryByTestId('closures-header')).toBeNull();
+  expect(screen.getByTestId('lead')).toBeTruthy();
 });
 
 it('keeps the day group rows with their labels and totals', () => {
@@ -89,8 +133,14 @@ it('stacks the counted total above the result in one cell on a phone', () => {
   mount();
   expect(screen.getByTestId('row-c12-counted').parentElement).not.toBe(screen.getByTestId('row-c12-variance').parentElement);
   cleanup();
-  viewport.width = 360;
+  viewport.width = 400;
   mount();
+  expect(screen.queryByTestId('closures-header')).toBeNull();
+  expect(screen.queryByTestId('row-c12-expected')).toBeNull();
+  expect(screen.getByTestId('row-c12-variance').textContent).toBe('Exact');
+  expect(screen.getByTestId('row-c11-variance').textContent).toBe(`${ctx.formatMoney('90.00')} short`);
+  expect(screen.getByTestId('row-c10-variance').textContent).toBe('—');
+  expect(screen.getByTestId('row-c11-result').textContent).toBe('Short');
   const counted = screen.getByTestId('row-c12-counted');
   expect(counted.parentElement).toBe(screen.getByTestId('row-c12-variance').parentElement);
   expect(counted.parentElement?.getAttribute('role')).toBe('cell');

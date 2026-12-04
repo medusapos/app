@@ -21,7 +21,7 @@ vi.mock('expo-router', () => ({
   </> },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// Settings' Danger zone imports the approval dialog, which reads the locale.
+// Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const baseUrl = 'https://store.test';
@@ -103,7 +103,7 @@ describe('SettingsScreen Store section', () => {
   it("never shows the publishable key or the store's default currency", async () => {
     saveCachedSettings(localStorage, baseUrl, held);
     saveCachedPricing(localStorage, baseUrl, pricing);
-    for (const section of ['store', 'tax', 'printing', 'card-readers', 'scanner', 'theme', 'register', 'danger']) {
+    for (const section of ['store', 'tax', 'printing', 'card-readers', 'scanner', 'theme', 'register']) {
       await mountSection(section);
       expect(screen.queryByText(/pk_secret_test/)).toBeNull();
       expect(screen.queryByText('USD')).toBeNull();

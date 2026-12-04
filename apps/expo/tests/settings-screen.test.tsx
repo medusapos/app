@@ -37,7 +37,7 @@ vi.mock('expo-router', () => ({
   </> },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// Settings' Danger zone imports the approval dialog, which reads the locale.
+// Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const baseUrl = 'https://store.test';
@@ -168,10 +168,10 @@ describe('SettingsScreen', () => {
     try {
       await mount();
       expect(within(screen.getByTestId('settings-nav')).getAllByRole('button').map((item) => item.textContent))
-        .toEqual(['General', 'Tax', 'Printing', 'Card readers', 'Barcode Scanning', 'Theme', 'Register', 'Health', 'Danger zone']);
+        .toEqual(['General', 'Tax', 'Printing', 'Card readers', 'Barcode Scanning', 'Theme', 'Register', 'Health']);
       expect(within(screen.getByTestId('settings-nav')).getAllByRole('button').map((item) => item.dataset.testid))
         .toEqual(['settings-nav-store', 'settings-nav-tax', 'settings-nav-printing', 'settings-nav-card-readers', 'settings-nav-scanner',
-          'settings-nav-theme', 'settings-nav-register', 'settings-nav-health', 'settings-nav-danger']);
+          'settings-nav-theme', 'settings-nav-register', 'settings-nav-health']);
       expect(screen.getByTestId('settings-store')).toBeTruthy();
       expect(screen.queryByLabelText('Barcode Minimum Length')).toBeNull();
       fireEvent.click(screen.getByTestId('settings-nav-scanner'));
@@ -183,6 +183,14 @@ describe('SettingsScreen', () => {
     }
   });
 
+  it('has no Danger zone entry in the wide navigation', async () => {
+    setWindowWidth(1024);
+    try {
+      await mount();
+      expect(within(screen.getByTestId('settings-nav')).queryByRole('button', { name: 'Danger zone' })).toBeNull();
+    } finally { act(() => setWindowWidth(0)); }
+  });
+
   it('on a wide window draws the chosen section in a card titled with its nav label', async () => {
     setWindowWidth(1024);
     try {
@@ -190,11 +198,13 @@ describe('SettingsScreen', () => {
       const card = screen.getByTestId('settings-section-card');
       expect(within(card).getByTestId('settings-store')).toBeTruthy();
       expect(screen.getByTestId('settings-section-title').textContent).toBe('General');
+      const feedback = within(card).getByTestId('settings-feedback');
+      const clear = within(card).getByTestId('settings-clear-local-data');
+      expect(feedback.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(feedback.parentElement?.lastElementChild).toBe(clear);
       fireEvent.click(screen.getByTestId('settings-nav-tax'));
       expect(screen.getByTestId('settings-section-title').textContent).toBe('Tax');
       expect(within(screen.getByTestId('settings-section-card')).getByTestId('settings-tax')).toBeTruthy();
-      fireEvent.click(screen.getByTestId('settings-nav-danger'));
-      expect(screen.getByTestId('settings-section-title').textContent).toBe('Danger zone');
     } finally {
       act(() => setWindowWidth(0));
     }

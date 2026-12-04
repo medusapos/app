@@ -9,7 +9,7 @@ import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
-import { ClearLocalDataSection } from '../components/clear-local-data';
+import { ClearLocalDataRow } from '../components/clear-local-data';
 import { HealthSection } from '../components/health-section';
 import { useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
@@ -30,7 +30,6 @@ import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow, SettingsStackedContext } from '../lib/settings-layout';
 import { DEFAULT_SCANNER_SETTINGS, useScannerSettings } from '../lib/scanner-settings';
-import { usePrintingSettings } from '../lib/printing-settings';
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { useTillName } from '../lib/till-name';
 import { useDefaultCustomer } from '../lib/default-customer';
@@ -51,6 +50,8 @@ const buttonClass = 'min-h-11 items-center justify-center rounded-md px-4';
 const UNKNOWN = '—';
 // v2's nav-and-section layout starts at this width; a phone lists the sections and opens each on its own page.
 const SETTINGS_SPLIT_MIN_WIDTH = 768;
+// Danger zone's clear action now sits at the foot of General.
+const RETIRED_SECTIONS: Record<string, string> = { danger: 'store' };
 // Below this width the wide card has no room for the note beside a value. At Spacious the label column and note are about 25% wider.
 const ADMIN_SOURCE_MIN_WIDTH: Record<ScaleStep, number> = { compact: 1024, regular: 1024, spacious: 1280 };
 const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
@@ -84,7 +85,6 @@ export default function SettingsScreen() {
     { id: 'theme', label: 'Theme', element: <ThemeSection /> },
     { id: 'register', label: 'Register', element: <RegisterSection session={session} /> },
     { id: 'health', label: 'Health', element: <HealthSection session={session} /> },
-    { id: 'danger', label: 'Danger zone', element: <ClearLocalDataSection /> },
   ];
   const chosen = sections.find(({ id }) => id === chosenSection) ?? sections[0];
   if (width >= SETTINGS_SPLIT_MIN_WIDTH) return <>
@@ -105,7 +105,8 @@ export default function SettingsScreen() {
       </ScrollView>
     } />
   </>;
-  const opened = sections.find(({ id }) => id === section);
+  const sectionId = section && (RETIRED_SECTIONS[section] ?? section);
+  const opened = sections.find(({ id }) => id === sectionId);
   const chevron = <View testID="settings-list-chevron" className="text-muted-foreground"><ChevronRightIcon size={20} /></View>;
   // v2's phone Settings: a plain list of the section names, each with a chevron, opening that section's page.
   if (!opened) return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" testID="settings-list"
@@ -229,6 +230,7 @@ function StoreSection({ session }: { session: Session }) {
       </Pressable>
     } />
   </SettingsGroup>
+  <ClearLocalDataRow />
   </>;
 }
 function TaxSection({ session }: { session: Session }) {
@@ -332,24 +334,8 @@ function DefaultCustomerSection({ session }: { session: Session }) {
     </View> : null}
   </SettingsGroup>;
 }
-// Mirrors v2's "Auto — Print Dialog"; receipts print only through window.print() today.
-const printMethodLabel = () => Platform.OS === 'web' ? 'Print dialog (browser)' : 'Not available on this device';
 function PrintingSection({ session }: { session: Session }) {
-  const { settings, save } = usePrintingSettings(defaultStorage(), session.baseUrl);
   return <>
-  <SettingsGroup title="Printing" testID="settings-printing"
-    description="Receipts print through this device's print dialog. Saved on this till only.">
-    <SettingsRow label="Automatically print receipt after checkout" action={
-      <Switch accessibilityLabel="Automatically print receipt after checkout" testID="settings-printing-auto-print" className="flex-row"
-        checked={settings.autoPrintReceipt} onCheckedChange={(checked) => save({ ...settings, autoPrintReceipt: checked })} />
-    } />
-    <View className="px-4 pb-4">
-      <Text className="text-sm text-muted-foreground">The print window opens after each sale.</Text>
-    </View>
-    <SettingsRow label="Print method" divider action={
-      <Text testID="settings-printing-method" className="max-w-40 text-right text-sm text-foreground">{printMethodLabel()}</Text>
-    } />
-  </SettingsGroup>
   <PrintersGroup session={session} />
   <ReceiptTemplatesGroup session={session} />
   </>;

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { productTiles } from '../helpers';
+import { openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -207,6 +207,41 @@ async function browseByCategories(page: Page, id: string) {
 
 const skip = (id: string, title: string, reason: string): CaptureRow => ({ id, title, state: '—', skip: reason, reach: nothing });
 
+async function jsonTreeRoot(page: Page, prefix: string, openBranch?: string) {
+  const root = `${prefix}-json-toggle-root`;
+  await expect(page.getByTestId(root)).toBeVisible();
+  if (openBranch) {
+    await page.getByTestId(`${root}.${openBranch}`).click();
+    await expect(page.getByTestId(`${root}.${openBranch}.0`)).toBeVisible();
+  }
+}
+
+async function cartJson(page: Page, size: Size, branch?: string) {
+  await addE2E1(page);
+  await cart(page, size);
+  await page.getByTestId('cart-foot-more').click();
+  await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+  await page.getByTestId('cart-note-field').fill('Gift wrap, please');
+  await page.getByTestId('cart-order-tab-json').click();
+  await jsonTreeRoot(page, 'cart-order', branch);
+}
+
+async function tillJson(page: Page, size: Size, branch?: string) {
+  await sell(page, size, 'E2E-2');
+  await openArea(page, 'Orders');
+  await page.getByRole('button', { name: /^Open order / }).first().click();
+  await page.getByTestId('order-detail-sheet').getByTestId('order-detail-tab-json').click();
+  await jsonTreeRoot(page, 'order-detail', branch);
+}
+
+async function storeJson(page: Page, branch?: string) {
+  const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+  await openArea(page, 'Orders');
+  await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+  await page.getByTestId('store-order-detail-sheet').getByTestId('store-order-tab-json').click();
+  await jsonTreeRoot(page, 'store-order', branch);
+}
+
 export const rows: CaptureRow[] = [
   { id: '01', title: 'POS main, empty cart', state: 'Empty Sale', reach: async (page) => {
     await expect(tiles(page).first()).toBeVisible();
@@ -273,6 +308,20 @@ export const rows: CaptureRow[] = [
     await browseByCategories(page, '02d.1');
     await page.getByTestId('product-settings-browse-tiles').scrollIntoViewIfNeeded();
     await expect(page.getByText('Browse by', { exact: true })).toBeInViewport();
+  } },
+  { id: '02d.2', title: 'Tile Size slider and Sort By select', state: 'Product settings open with Tile Size 4 and Browse by: Categories', only: ['desktop', 'tablet'], reach: async (page) => {
+    await browseByCategories(page, '02d.2');
+    const slider = page.getByTestId('product-settings-tile-size');
+    const thumb = slider.getByRole('slider');
+    await thumb.focus();
+    for (let press = 0; press < 3; press++) await thumb.press('ArrowRight');
+    await expect(thumb).toHaveAttribute('aria-valuenow', '4');
+    await slider.scrollIntoViewIfNeeded();
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('capture-02d.2-columns-restored')) return;
+      sessionStorage.setItem('capture-02d.2-columns-restored', '1');
+      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.catalogue.')) localStorage.removeItem(key);
+    });
   } },
   { id: '02d.4', title: 'Tile fields', state: 'Price off and SKU on in Product settings; grid tiles show name, SKU and stock', reach: async (page) => {
     const field = (name: string) => page.getByTestId(`product-settings-tile-field-${name}`);
@@ -363,6 +412,8 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-order-tab-json')).toBeVisible();
     await page.getByTestId('cart-note-field').fill('Gift wrap, please');
   } },
+  { id: '04c.3', title: 'Order details JSON', state: 'Cart Order details sheet, JSON tab as the tree, root open (v2 ref-7 / oa-4)', only: ['tablet', 'phone'], reach: cartJson },
+  { id: '04c.3.1', title: 'Order details JSON, one node open', state: 'Cart JSON tree with lineItems opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => cartJson(page, size, 'lineItems') },
   { id: '04c.4', title: 'Order details custom fields', state: 'Custom fields section with one field (order.create 12)', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -554,8 +605,8 @@ export const rows: CaptureRow[] = [
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
-    await openArea(page, 'Settings');
-    await page.getByTestId(phone(size) ? 'settings-list-danger' : 'settings-nav-danger').click();
+    await settings(page, size, 'store');
+    await page.getByTestId('clear-local-data').scrollIntoViewIfNeeded();
     await page.getByTestId('clear-local-data').click();
     await page.getByTestId('clear-local-data-word').fill('CLEAR');
     await page.getByTestId('clear-local-data-confirm').click();
@@ -609,6 +660,10 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
   } },
+  { id: '10.3', title: 'Order JSON (till sale)', state: "A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: tillJson },
+  { id: '10.3.1', title: 'Order JSON (till sale), one node open', state: 'Till sale JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => tillJson(page, size, 'lines') },
+  { id: '10.3.2', title: 'Order JSON (store order)', state: "A web order's store-order sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: page => storeJson(page) },
+  { id: '10.3.3', title: 'Order JSON (store order), one node open', state: 'Store order JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: page => storeJson(page, 'lines') },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
@@ -697,6 +752,27 @@ export const rows: CaptureRow[] = [
     await expect(products.getByTestId('products-no-match')).toBeVisible();
     await expect(products.getByTestId('products-no-match')).toContainText('In Stock, On Sale');
   } },
+  { id: '12.21', title: 'Products, phone sliders', state: 'Products area on a phone: the sliders button beside the search', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await expect(page.getByTestId('products-list')).toBeVisible();
+    await expect(page.getByTestId('products-settings-button')).toBeVisible();
+  } },
+  { id: '12.22', title: 'Products, phone settings', state: 'Product Settings open on a phone: Image, Variations, Restore and Close', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await expect(page.getByTestId('products-settings-column-image')).toBeVisible();
+  } },
+  { id: '12.23', title: 'Products, phone Image off', state: 'Products area on a phone with Image off: rows without thumbnails', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-12.23-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-12.23-restored', '1');
+    }, `medusapos.products-area-columns.${backend.replace(/\/+$/, '')}`);
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-image').click();
+    await page.getByTestId('products-settings-close').click();
+    await expect(page.getByTestId('products-settings-sheet')).toBeHidden();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
@@ -707,6 +783,22 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Reports');
     await page.getByTestId('register-strip-open-closures').click();
     await expect(page.getByTestId('closures-view')).toBeVisible();
+  } },
+  { id: '13b.6', title: 'Closure history: columns', state: 'Closures view after an exact close and a close €2.00 short',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await openRegister(page, '100.00', true, false);
+    const cash = await startClose(page);
+    const count = page.getByTestId('register-count');
+    await count.getByTestId('count-amount').fill((Number(cash) - 2).toFixed(2));
+    await count.getByTestId('count-close').click();
+    await expect(page.getByTestId('closure-sheet')).toBeVisible();
+    await page.getByTestId('closure-done').click();
+    await expect(page.getByTestId('closure-sheet')).toHaveCount(0);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-view')).toBeVisible();
+    await expect(page.getByTestId(/^closure-row-.+-result$/).filter({ hasText: /^Short$/ }).first()).toBeVisible();
   } },
   { id: '13c', title: 'Closure recount', state: "Recount sheet over a closure's store panel", reach: async (page) => {
     await closeRegister(page);
@@ -762,6 +854,12 @@ export const rows: CaptureRow[] = [
   skip('14e', 'Store health', 'N/A: WordPress/WooCommerce plugin health'),
   skip('14f', 'Support', 'N/A: WCPOS product support chat'),
   { id: '15a', title: 'Settings, general', state: 'Settings › General', reach: (page, size) => settings(page, size, 'store') },
+  { id: '15a.6', title: 'Settings, general: clear local data', state: 'Settings › General scrolled to its foot, Clear All Local Data', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'store');
+    const row = page.getByTestId('settings-clear-local-data');
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeVisible();
+  } },
   skip('15b', 'Settings, tax', 'N/A: Medusa sets tax per region in Medusa Admin'),
   { id: '15c', title: 'Settings, printing', state: 'Settings › Printing', reach: (page, size) => settings(page, size, 'printing') },
   { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Open Cash Drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {

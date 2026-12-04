@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-// Settings › Danger zone › Clear all local data: the startup gate and the confirm dialog.
+// Settings › General › Clear All Local Data: the startup gate and the confirm dialog.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
+import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClearLocalDataGate, ClearLocalDataSection } from '../components/clear-local-data';
+import { ClearLocalDataGate, ClearLocalDataRow } from '../components/clear-local-data';
 import { CLEAR_FLAG_KEY, CLEAR_OFFLINE, CLEAR_UPDATE_NEEDED, clearAllLocalData, reloadPage } from '../lib/clear-local-data';
 import { draftsCollection, openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
+import { SettingsFlatContext } from '../lib/settings-layout';
 import { useNetworkOnline } from '../lib/use-network-online';
 
 vi.mock('../lib/clear-local-data', async (importOriginal) => ({
@@ -120,7 +122,7 @@ describe('ClearLocalDataGate', () => {
   });
 });
 
-describe('ClearLocalDataSection', () => {
+describe('ClearLocalDataRow', () => {
   beforeEach(async () => {
     store = await openOrderStore(`https://clear-${crypto.randomUUID()}.test`);
     setOutbox(0, 0, 0);
@@ -130,7 +132,7 @@ describe('ClearLocalDataSection', () => {
   const warning = () => screen.getByTestId('clear-local-data-warning').textContent;
   // The counts are live queries, so the lines settle once each has emitted.
   const section = async (settle = true) => {
-    await act(async () => { render(<><ClearLocalDataSection /><PortalHost /></>); });
+    await act(async () => { render(<><ClearLocalDataRow /><PortalHost /></>); });
     await act(async () => { fireEvent.click(screen.getByTestId('clear-local-data')); });
     if (settle) await waitFor(() => expect(warning()).not.toBe(unknown));
   };
@@ -171,6 +173,27 @@ describe('ClearLocalDataSection', () => {
     await confirm();
     expect(stored.get(CLEAR_FLAG_KEY)).toBe('1');
   };
+
+  it('shows the General note and clear button without a Danger zone title', () => {
+    render(<ClearLocalDataRow />);
+    expect(screen.getByTestId('settings-clear-local-data-note').textContent).toBe('Everything stored on this device is deleted and downloaded again from your server.');
+    expect(screen.getByRole('button', { name: 'Clear All Local Data' })).toBe(screen.getByTestId('clear-local-data'));
+    expect(screen.queryByText('Danger zone')).toBeNull();
+  });
+
+  it('draws a divider only inside the wide card', () => {
+    const { rerender } = render(<ClearLocalDataRow />);
+    expect(screen.queryByTestId('settings-group-divider')).toBeNull();
+    rerender(<SettingsFlatContext.Provider value={true}><ClearLocalDataRow /></SettingsFlatContext.Provider>);
+    expect(screen.getByTestId('settings-group-divider')).toBeTruthy();
+  });
+
+  it('renders nothing on native', () => {
+    const original = Platform.OS;
+    Platform.OS = 'ios';
+    try { expect(render(<ClearLocalDataRow />).container.firstChild).toBeNull(); }
+    finally { Platform.OS = original; }
+  });
 
   it('counts unsent till entries apart from sales', async () => {
     setOutbox(0, 0, 1);

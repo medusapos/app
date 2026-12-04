@@ -407,6 +407,47 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
   });
 }
 
+// Two offline sales appear on the drawer count at tablet and phone widths.
+// Once the till sends those sales, reopening the count shows no unsent-sales note.
+test('two sales taken offline: the count says 2 sales not yet on the server, and nothing once they are sent', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await closeStoreRegister();
+  await signIn(page, 'Europe', false);
+  await page.getByTestId('register-picker-row-register-1').click();
+  await page.getByTestId('open-register-amount').fill('100.00');
+  await page.getByTestId('open-register-button').click();
+  const token = await adminToken();
+  const level = await inventoryLevel(token, 'E2E-1');
+  const note = page.getByTestId('count-unsent-sales');
+  try {
+    await context.setOffline(true);
+    await sellBySku(page, ['E2E-1'], 'exact');
+    await sellBySku(page, ['E2E-1'], 'exact');
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel-close').click();
+    await expect(page.getByTestId('register-panel')).toHaveCount(0);
+    await expect(note).toHaveText('2 sales not yet on the server — the closure will record them');
+    await shot(page, 'count-unsent-sales');
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (!await note.isVisible()) await cartTab(page).click();
+    await expect(note).toBeVisible();
+    await shot(page, 'count-unsent-sales');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByTestId('count-cancel').click();
+    await context.setOffline(false);
+    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible({ timeout: 3 * 60_000 });
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel-close').click();
+    await expect(page.getByTestId('register-panel')).toHaveCount(0);
+    await expect(page.getByTestId('count-amount')).toBeVisible();
+    await expect(note).toHaveCount(0);
+    await page.getByTestId('count-cancel').click();
+  } finally {
+    await context.setOffline(false);
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+  }
+});
+
 // ADR-078: another till holds Register 1, so this till's open is refused into the conflict card naming that till;
 // Take over supersedes its session, and a cash sale is then paid on this till and reaches Medusa once.
 test('Register 1 open on another till: the conflict card names it, Take over, then a cash sale reaches Medusa', async ({ page }) => {
