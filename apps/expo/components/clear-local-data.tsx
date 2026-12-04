@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import type { MangoQuerySelector, RxCollection } from 'rxdb';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
@@ -14,7 +14,7 @@ import { useRegister } from '../lib/register-context';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useNetworkOnline } from '../lib/use-network-online';
-import { SettingsGroup } from '../lib/settings-layout';
+import { SettingsFlatContext } from '../lib/settings-layout';
 import { ApprovalDialog } from './register-close';
 
 /** Above SessionProvider: with the clear flag set (web), wipes local data before the app renders, then reloads. */
@@ -47,21 +47,24 @@ export function ClearLocalDataGate({ children }: { children: ReactNode }) {
   </View>;
 }
 
-/** Settings › Danger zone (web only: native storage is in memory). Unsent data needs a manager's approval, and is refused offline (#280). */
-export function ClearLocalDataSection() {
+// v2's General note; the dialog keeps CLEAR_BODY.
+const CLEAR_ROW_NOTE = 'Everything stored on this device is deleted and downloaded again from your server.';
+
+/** Settings › General's last row, as v2's (web only: native storage is in memory). */
+export function ClearLocalDataRow() {
+  const flat = useContext(SettingsFlatContext);
   const [open, setOpen] = useState(false);
   if (Platform.OS !== 'web') return null;
-  return <SettingsGroup title="Danger zone" testID="settings-danger">
-    <View className="gap-4 p-4">
-      <Text className="text-sm text-foreground">{CLEAR_BODY}</Text>
-      <View className="flex-row">
-        <Button variant="destructive" testID="clear-local-data" className="min-h-11" onPress={() => setOpen(true)}>
-          <Text>Clear all local data</Text>
-        </Button>
-      </View>
+  return <View testID="settings-clear-local-data" className={flat ? '-mx-4 -mt-3' : 'rounded-lg border border-border bg-card p-4'}>
+    {flat ? <View testID="settings-group-divider" aria-hidden className="mx-4 mb-2 h-px bg-border" /> : null}
+    <View className={flat ? 'flex-row items-center gap-3 px-4 py-3' : 'items-start gap-3'}>
+      <Text testID="settings-clear-local-data-note" className={`text-sm text-muted-foreground${flat ? ' min-w-0 flex-1' : ''}`}>{CLEAR_ROW_NOTE}</Text>
+      <Button variant="outline" testID="clear-local-data" className="min-h-11 border-destructive" onPress={() => setOpen(true)}>
+        <Text>Clear All Local Data</Text>
+      </Button>
     </View>
     {open ? <ClearLocalDataDialog onClose={() => setOpen(false)} /> : null}
-  </SettingsGroup>;
+  </View>;
 }
 
 const EVERY = {};

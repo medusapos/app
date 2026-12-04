@@ -33,6 +33,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   const [text, setText] = useState(defaultEmail ?? '');
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const willQueue = !online || orderId === undefined;
   function openDialog() {
     setText(defaultEmail ?? '');
     setMessage(null);
@@ -46,7 +47,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   async function submit() {
     const email = text.trim();
     if (!email || sending) return;
-    if (!online || orderId === undefined) {
+    if (willQueue) {
       queue(email, false);
       onSentChange({ email, queued: true });
       setOpen(false);
@@ -96,7 +97,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
         <DialogFooter>
           <Button variant="outline" testID="receipt-email-cancel" disabled={sending} onPress={close}><Text>Cancel</Text></Button>
           <Button testID="receipt-email-send" disabled={!text.trim() || sending}
-            onPress={() => { void submit(); }}><Text>{sending ? 'Sending…' : 'Send'}</Text></Button>
+            onPress={() => { void submit(); }}><Text>{sending ? 'Sending…' : willQueue ? 'Send when online' : 'Send'}</Text></Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

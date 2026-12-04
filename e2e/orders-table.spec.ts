@@ -36,6 +36,28 @@ async function medusaBillingText(orderId: string): Promise<string> {
     address.country_code?.toUpperCase()].map((part) => part?.trim() ?? '').filter((part) => part !== '').join(', ');
 }
 
+test("the count stays in Orders' footer with ⟳, and the Offline mark shows before the search when the network drops", async ({ page }) => {
+  await signIn(page);
+  await sellBySku(page, ['E2E-3'], 'exact');
+  await expect.poll(() => commands.length > 0 && commands.every(({ status }) => status === 'applied'), { timeout: 30_000 }).toBe(true);
+  await openArea(page, 'Orders');
+  const footer = page.getByTestId('orders-footer');
+  const count = footer.getByTestId('orders-count');
+  await expect(footer).toBeVisible();
+  await expect(count).toHaveText(/^Showing \d+ of \d+$/);
+  await footer.getByTestId('orders-refresh').click();
+  await expect(count).toBeVisible();
+  const offline = page.getByTestId('orders-offline');
+  try {
+    await page.context().setOffline(true);
+    await expect(offline).toBeVisible({ timeout: 5_000 });
+    await expect(offline).toHaveText('Offline');
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(offline).toBeHidden();
+});
+
 test('each row shows its Medusa order\'s billing address, under one Today header', async ({ page }) => {
   const web = await createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`, WEB_BILLING);
   await signIn(page);

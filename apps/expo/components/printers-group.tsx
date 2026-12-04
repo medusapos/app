@@ -1,9 +1,10 @@
 import { Fragment, useContext, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
-import { Line, Path, Rect } from 'react-native-svg';
+import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-  Badge, Button, createSvgIcon, Dialog, DialogContent, DialogTitle, PrinterForm, Text, type PrinterFormDraft,
+  Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, PrinterForm, Text, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -16,6 +17,8 @@ import { printTestReceipt } from '../lib/thermal-printing';
 type PrintStatus = 'printing' | 'sent' | 'failed';
 
 const PlusIcon = createSvgIcon('PlusIcon', () => <><Path d="M12 5l0 14" /><Path d="M5 12l14 0" /></>);
+const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
+  <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
 const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
   <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
 </>);
@@ -83,7 +86,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
   const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
-  return <SettingsGroup divider title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
+  return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
     {profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
       const network = web && !profile.isBuiltIn && profile.connectionType === 'network';
@@ -104,14 +107,20 @@ export function PrintersGroup({ session }: { session: Session }) {
               disabled={status[profile.id] === 'printing'} onPress={() => testPrint(profile)}>
               <Text>Test print</Text>
             </Button> : <Text testID={`${id}-status`} className="text-right text-sm text-muted-foreground">Not available on this device</Text>}
-            {network ? <>
-              <Button variant="outline" size="sm" testID={`${id}-edit`} accessibilityLabel={`Edit ${profile.name}`} onPress={() => openForm(profile)}>
-                <Text>Edit</Text>
-              </Button>
-              <Button variant="outline" size="sm" testID={`${id}-delete`} accessibilityLabel={`Delete ${profile.name}`} onPress={() => setDeleting(profile)}>
-                <Text>Delete</Text>
-              </Button>
-            </> : null}
+            {web && networkRows.length > 0 ? <View className="w-9">{network && <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton size="sm" testID={`${id}-menu`} accessibilityLabel={`More actions for ${profile.name}`}>
+                  <View className="text-muted-foreground"><MoreVerticalIcon size={16} /></View>
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem testID={`${id}-edit`} onPress={() => openForm(profile)}><Text>Edit printer</Text></DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem testID={`${id}-delete`} onPress={() => setDeleting(profile)}>
+                  <Text className="text-destructive">Delete printer</Text>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>}</View> : null}
           </View>
         </View>
         {status[profile.id] === 'sent' ? <View className="px-4 pb-4">
@@ -127,15 +136,20 @@ export function PrintersGroup({ session }: { session: Session }) {
       Receipts still print through the print dialog. Network printers open the cash drawer.
     </Text> : null}
     {web && collection ? <View className="flex-row px-4 py-3">
-      <Button testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
-        <View className="text-primary-foreground"><PlusIcon size={16} /></View>
+      <Button variant="outline" testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
+        <View className="text-foreground"><PlusIcon size={16} /></View>
         <Text>Add printer</Text>
       </Button>
     </View> : null}
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
-      <DialogContent testID="printer-dialog" className="max-h-[90%] gap-4">
-        <DialogTitle>{editing.printer ? 'Edit printer' : 'Add printer'}</DialogTitle>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3">
+      <DialogContent side="right" testID="printer-dialog" className="flex-col p-0">
+        <View className="flex-row items-start justify-between gap-3 p-4">
+          <DialogTitle className="text-lg font-semibold">{editing.printer ? 'Edit printer' : 'Add printer'}</DialogTitle>
+          <DialogClose asChild>
+            <IconButton variant="ghost" size="sm" testID="printer-dialog-close" accessibilityLabel="Close panel"><XIcon size={16} /></IconButton>
+          </DialogClose>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
           <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} />
           {formTest && formTest.status !== 'printing' ? <Text testID="printer-form-test-status"
             className={formTest.status === 'sent' ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>

@@ -6,7 +6,7 @@ import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, 
 // field judges a scan the same way, against the currently saved settings.
 test.use({ viewport: { width: 360, height: 740 } });
 
-const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register', 'Health', 'Danger zone'];
+const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register', 'Health'];
 
 // A phone's Settings lists the sections; `section` (its label) opens that section's own page from the list.
 async function openSettings(page: Page, section?: string) {
@@ -188,7 +188,7 @@ test('a phone lists the sections, opens each on its own page, and back returns t
 
   await list.getByRole('button', { name: 'Printing', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Printing', exact: true })).toBeVisible();
-  await expect(page.getByTestId('settings-printing')).toBeVisible();
+  await expect(page.getByTestId('settings-printers')).toBeVisible();
   await page.goBack();
   await expect(list).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
@@ -310,7 +310,7 @@ test.describe('at 1280 × 800', () => {
   test('Settings\' switch thumbs sit inside their tracks at 1280 wide, at the start off and the end on', async ({ page }) => {
     await signIn(page);
     await openArea(page, 'Settings');
-    for (const [nav, id] of [['store', 'settings-default-customer-is-cashier'], ['printing', 'settings-printing-auto-print'],
+    for (const [nav, id] of [['store', 'settings-default-customer-is-cashier'],
       ['scanner', 'settings-scanner-sound']]) {
       await page.getByTestId(`settings-nav-${nav}`).click();
       const sw = page.getByTestId(id);
@@ -353,7 +353,7 @@ test.describe('at 1280 × 800', () => {
       expect(source.x + source.width, row).toBeLessThanOrEqual(open.x);
       expect(Math.abs((open.y + open.height / 2) - (source.y + source.height / 2)), row).toBeLessThanOrEqual(4);
     }
-    await expect(card.getByTestId('settings-group-divider')).toHaveCount(3);
+    await expect(card.getByTestId('settings-group-divider')).toHaveCount(4);
     for (const [group, title] of [['settings-default-customer', 'Customer'], ['settings-currency', 'Currency & numbers'], ['settings-feedback', 'Feedback']]) {
       const section = card.getByTestId(group);
       const divider = (await section.getByTestId('settings-group-divider').boundingBox())!;
@@ -632,6 +632,22 @@ classic.describe('with a classic scrollbar', () => {
 
 test.describe('at 390 × 844', () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test('a phone\'s General page shows "Set in Medusa Admin" under each read-only value', async ({ page }) => {
+    await signIn(page);
+    await openSettings(page, 'General');
+    for (const row of ['name', 'currency', 'location', 'sales-channel']) {
+      const id = `settings-store-${row}`;
+      const source = page.getByTestId(`${id}-admin-source`);
+      await expect(source).toBeVisible();
+      await expect(source).toHaveText('Set in Medusa Admin');
+      const valueBox = (await page.getByTestId(id).boundingBox())!;
+      const sourceBox = (await source.boundingBox())!;
+      const linkBox = (await page.getByTestId(`${id}-admin`).boundingBox())!;
+      expect(sourceBox.y).toBeGreaterThanOrEqual(valueBox.y + valueBox.height - 2);
+      expect(sourceBox.x + sourceBox.width).toBeLessThanOrEqual(linkBox.x);
+    }
+  });
 
   test("G2: Barcode Scanning's Sound label starts on the same left line as TU's Scanning labels", async ({ page }) => {
     await signIn(page);

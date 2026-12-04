@@ -22,7 +22,7 @@ vi.mock('expo-router', () => ({
   </> },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// Settings' Danger zone imports the approval dialog, which reads the locale.
+// Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const baseUrl = 'https://store.test';
@@ -116,20 +116,31 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
       .toEqual(['Open', 'Open', 'Open', 'Open', 'Open']);
   });
 
-  it('a phone shows no source notes and no group dividers', async () => {
+  it('a phone shows "Set in Medusa Admin" under each value and no group dividers', async () => {
     setWindowWidth(390);
-    params.section = 'store';
-    await mount();
-    expect(screen.getByTestId('settings-store-name-admin').textContent).toBe('Open');
-    expect(screen.queryAllByTestId(/-admin-source$/)).toHaveLength(0);
-    expect(screen.queryAllByTestId('settings-group-divider')).toHaveLength(0);
+    for (const [section, rows] of Object.entries({
+      store: ['store-name', 'store-currency', 'store-cash-rounding', 'store-location', 'store-sales-channel'],
+      tax: ['store-region', 'store-prices-include-tax', 'tax-rate-0', 'tax-rate-1'],
+    })) {
+      params.section = section;
+      await mount();
+      for (const row of rows) {
+        const source = screen.getByTestId(`settings-${row}-admin-source`);
+        const link = screen.getByTestId(`settings-${row}-admin`);
+        expect(source.textContent).toBe('Set in Medusa Admin');
+        expect(source.nextElementSibling).toBe(link);
+        expect(link.textContent).toBe('Open');
+      }
+      expect(screen.queryAllByTestId('settings-group-divider')).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it('General draws a divider above every group after Store', async () => {
     setWindowWidth(1024);
     await mount();
-    expect(screen.getAllByTestId('settings-group-divider')).toHaveLength(3);
-    for (const group of ['settings-default-customer', 'settings-currency', 'settings-feedback']) {
+    expect(screen.getAllByTestId('settings-group-divider')).toHaveLength(4);
+    for (const group of ['settings-default-customer', 'settings-currency', 'settings-feedback', 'settings-clear-local-data']) {
       expect(within(screen.getByTestId(group)).getAllByTestId('settings-group-divider')).toHaveLength(1);
     }
     expect(within(screen.getByTestId('settings-store')).queryByTestId('settings-group-divider')).toBeNull();

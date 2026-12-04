@@ -1,9 +1,10 @@
 import { useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
-import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, IconButton, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { getDeviceId, markAttentionHandled, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
+import { RefreshIcon } from '../components/catalogue-sync-button';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
@@ -25,12 +26,14 @@ import { requestReopen } from '../lib/reopen-order';
 import { playScanBeep } from '../lib/scan-beep';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 export const ORDERS_LOADING_TEXT = 'Loading orders…';
 export const ORDERS_EMPTY_TEXT = 'No orders yet.';
 export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
 export const ORDERS_OFFLINE_TEXT = "Can't reach the store. Showing this till's sales.";
+export const ORDERS_OFFLINE_MARK = 'Offline';
 export const ORDERS_FAILED_TEXT = "Couldn't load the store's orders. Showing this till's sales.";
 
 export default function OrdersScreen() {
@@ -41,6 +44,7 @@ export default function OrdersScreen() {
 
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
+  const networkOnline = useNetworkOnline();
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, state, orders: localOrders } = useOutboxContext();
@@ -98,6 +102,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
+      {/* v2 or-7: the Offline mark comes before the search. */}
+      {!networkOnline && <View testID="orders-offline" className="shrink-0 flex-row items-center gap-2" accessibilityLabel="Offline">
+        <View className="h-2 w-2 rounded-full bg-warning" />
+        <Text className="text-sm text-foreground">{ORDERS_OFFLINE_MARK}</Text>
+      </View>}
       <SearchInput className="flex-1" value={search} onChangeText={setSearch} placeholder="Search Orders"
         accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
       {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}
@@ -107,7 +116,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       <OrderFilterBar value={filters} onChange={setFilters} fields={store.filterFields}
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>
-    <ScrollView className="flex-1" contentContainerClassName="gap-3 p-4">
+    <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="gap-3 p-4">
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
@@ -138,11 +147,16 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {firstLoad ? <Text testID="orders-loading" className="text-muted-foreground">{ORDERS_LOADING_TEXT}</Text> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}
-      {!fallback && store.total !== undefined ? <Text testID="orders-count" className="text-sm text-muted-foreground">
-        {`Showing ${store.orders.length} of ${store.total}`}</Text> : null}
       {!fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"
         disabled={store.loading} onPress={store.loadMore}><ButtonText>Load more</ButtonText></Button> : null}
     </ScrollView>
+    {/* v2 or-1: the count and refresh stay below the scrolling list. */}
+    {!fallback && store.total !== undefined ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
+      <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length} of ${store.total}`}</Text>
+      <IconButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} aria-busy={store.loading} onPress={store.retry}>
+        <View className="text-muted-foreground"><RefreshIcon size={16} /></View>
+      </IconButton>
+    </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
     <OrderDetailSheet order={openSale} onClose={() => setOpenId(null)}
