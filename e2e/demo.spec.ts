@@ -72,7 +72,7 @@ test('signed in as the demo cashier, each What to try action has its control', a
   const checkoutBefore = await page.getByTestId('cart-checkout').boundingBox();
   await page.getByTestId('price-popover-trigger').click();
   await expect(page.getByTestId('price-popover')).toBeVisible();
-  await expect(page.getByTestId('price-popover-apply')).toBeVisible();
+  await expect(page.getByTestId('price-popover-done')).toBeVisible();
   // It floats anchored to its trigger's end edge, shifted to stay inside the window, and the app keeps its height: compiled
   // from src, TallyUI's use-relative-position.web.ts stub (returns {}) put it in the page flow (metro.config.js redirects it).
   const triggerBox = (await page.getByTestId('price-popover-trigger').boundingBox())!;
@@ -83,7 +83,7 @@ test('signed in as the demo cashier, each What to try action has its control', a
     return !!box && Math.abs(box.x + box.width - (triggerBox.x + triggerBox.width)) < 1 && box.y + box.height <= viewport.height + 1;
   }).toBe(true);
   expect(await page.getByTestId('cart-checkout').boundingBox()).toEqual(checkoutBefore);
-  await page.getByTestId('price-popover-cancel').click();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('price-popover')).toHaveCount(0);
   await page.getByTestId('new-sale-tab').click();
   await expect(page.getByTestId(/^open-sale-tab-.*-who$/)).toBeVisible();

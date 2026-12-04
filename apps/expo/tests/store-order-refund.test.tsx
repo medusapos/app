@@ -139,7 +139,9 @@ describe('Refund a sale another till took (row 84)', () => {
   it('shows the store order record and reference on JSON', async () => {
     const sheet = await openStoreSheet(sale);
     fireEvent.click(sheet.getByTestId('store-order-tab-json'));
-    expect(JSON.parse(sheet.getByTestId('store-order-json').textContent!).reference).toBe(sale.reference);
+    expect(sheet.getByTestId('store-order-json-toggle-root')).toBeTruthy();
+    fireEvent.click(sheet.getByTestId('store-order-json-mode'));
+    expect(JSON.parse(sheet.getByTestId('store-order-json-raw').textContent!).reference).toBe(sale.reference);
     expect(within(sheet.getByRole('tabpanel')).getByText(`Order #${sale.reference}`)).toBeTruthy();
   });
 

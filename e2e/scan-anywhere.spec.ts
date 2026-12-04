@@ -9,11 +9,11 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await signIn(page);
   await addE2E1(page);
 
-  // Set E2E-1 to quantity 2 in its quantity popover, which hands focus back to the line's quantity trigger on Apply;
+  // Set E2E-1 to quantity 2 in its quantity popover, which hands focus back to the line's quantity trigger on Done;
   // the scan's Enter must not also press that trigger.
   await page.getByRole('button', { name: 'Edit quantity of E2E product 1', exact: true }).click();
   await page.getByTestId('quantity-popover-keypad-key-2').click();
-  await page.getByTestId('quantity-popover-apply').click();
+  await page.getByTestId('quantity-popover-done').click();
   await expect(page.getByTestId('quantity-popover')).toHaveCount(0);
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
   await wedgeScan(page, 'E2E-2', { enter: true });
