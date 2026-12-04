@@ -324,7 +324,7 @@ export default function ProductsAreaScreen() {
         const next = { ...chosen };
         if (value === null) delete next[filter.id]; else next[filter.id] = value;
         return next;
-      })} copy={{ id: `products-option-${filter.id}`, item: `products-option-${filter.id}-value`, label: filter.title,
+      })} copy={{ id: `products-option-${filter.id}`, item: `products-option-${filter.id}-value`, icon: 'check', label: filter.title,
         chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />)}
   </View> } : {};
   return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
