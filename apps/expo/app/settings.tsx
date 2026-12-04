@@ -97,7 +97,7 @@ export default function SettingsScreen() {
           aria-selected={chosenSection === id}
           accessibilityState={{ selected: chosenSection === id }} onPress={() => setChosenSection(id)}
           className={`min-h-11 ${detail ? 'flex-row items-center justify-between' : 'justify-center'} rounded-md border px-4 ${chosenSection === id ? 'border-border bg-card shadow-sm' : 'border-transparent'}`}>
-          <Text className="text-foreground">{label}</Text>
+          <Text className={chosenSection === id ? 'text-foreground' : 'text-sm text-muted-foreground'}>{label}</Text>
           {detail ? <Text testID={`settings-nav-${id}-detail`} className="text-sm text-muted-foreground">{detail}</Text> : null}
         </Pressable>)}
       </View>
@@ -114,12 +114,14 @@ export default function SettingsScreen() {
   if (!opened) return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" testID="settings-list"
     contentContainerClassName="pb-6" contentContainerStyle={{ paddingTop: 8 + topInset }}>
     <Stack.Screen options={{ title: 'Settings', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
-    {sections.map(({ id, label, detail }) => <Pressable key={id} testID={`settings-list-${id}`} accessibilityRole="button" accessibilityLabel={label}
-      onPress={() => router.push({ pathname: '/settings', params: { section: id } })} className="min-h-11 justify-center px-2">
-      <SettingsRow label={label} action={detail ? <View className="flex-row items-center gap-2">
-        <Text testID={`settings-list-${id}-detail`} className="text-sm text-muted-foreground">{detail}</Text>{chevron}
-      </View> : chevron} />
-    </Pressable>)}
+    <SettingsFlatContext.Provider value={true}>
+      {sections.map(({ id, label, detail }) => <Pressable key={id} testID={`settings-list-${id}`} accessibilityRole="button" accessibilityLabel={label}
+        onPress={() => router.push({ pathname: '/settings', params: { section: id } })} className="min-h-11 justify-center px-2">
+        <SettingsRow label={label} actionAlign="end" action={detail ? <View className="flex-row items-center gap-2">
+          <Text testID={`settings-list-${id}-detail`} className="text-sm text-muted-foreground">{detail}</Text>{chevron}
+        </View> : chevron} />
+      </Pressable>)}
+    </SettingsFlatContext.Provider>
   </ScrollView>;
   return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" contentContainerClassName="px-4 pb-6"
     contentContainerStyle={{ paddingTop: 16 + topInset }}>
@@ -326,7 +328,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
         </ScrollView>
       </DialogContent>
     </Dialog>}
-    {connector.searchCustomers && <SettingsRow label="Default customer is cashier" divider action={
+    {connector.searchCustomers && <SettingsRow label="Default customer is cashier" actionAlign="end" divider action={
       // TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
       // items-center would center the thumb and the "on" translate would push it past the track.
       <Switch accessibilityLabel="Default customer is cashier" testID="settings-default-customer-is-cashier" className="flex-row"
@@ -487,7 +489,7 @@ function ScannerSection({ session }: { session: Session }) {
       setResetCount(count => count + 1);
     }}><TallyText>Reset to defaults</TallyText></Button>
     <SettingsGroup title="Sound">
-      <SettingsRow label="Play a sound on scan" action={
+      <SettingsRow label="Play a sound on scan" actionAlign="end" action={
         <Switch accessibilityLabel="Play a sound on scan" testID="settings-scanner-sound" className="flex-row" checked={settings.playSound} onCheckedChange={(checked) => {
           try { save({ ...settings, playSound: checked }); setSwitchError(null); }
           catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
@@ -495,7 +497,7 @@ function ScannerSection({ session }: { session: Session }) {
       } />
     </SettingsGroup>
     {cameraSupported ? <SettingsGroup title="Camera">
-      <SettingsRow label="Use camera"
+      <SettingsRow label="Use camera" actionAlign="end"
         description={`Shows a camera button beside the Sale's search box. The ${Platform.OS === 'web' ? 'browser' : 'device'} asks for the camera the first time.`} action={
         <Switch accessibilityLabel="Use camera to scan barcodes" testID="settings-scanner-camera" className="flex-row" checked={settings.camera} onCheckedChange={(checked) => {
           try { save({ ...settings, camera: checked }); setSwitchError(null); }
