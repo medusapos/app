@@ -168,12 +168,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const pullState: SyncState = networkOnline ? state : 'offline';
   const offline = useOfflineToast(networkOnline, state);
   const online = pullState !== 'offline';
-  const wasOnline = useRef(online);
-  // The store is back, so re-read failed settings (row 93).
+  const storeDown = useRef(pullState === 'offline' || pullState === 'error');
+  // The store is back (its pull synced after being offline or failing), so re-read failed settings (row 93).
   useEffect(() => {
-    if (!wasOnline.current && online) onStoreReachable?.();
-    wasOnline.current = online;
-  }, [online, onStoreReachable]);
+    if (pullState === 'offline' || pullState === 'error') storeDown.current = true;
+    else if (pullState === 'synced' && storeDown.current) {
+      storeDown.current = false;
+      onStoreReachable?.();
+    }
+  }, [pullState, onStoreReachable]);
   const previousToken = useRef(session.token);
   useEffect(() => {
     if (previousToken.current !== session.token) resumePull();

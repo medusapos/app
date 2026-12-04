@@ -114,6 +114,7 @@ describe('store settings flow', () => {
     const synced = pull.mock.results[0].value;
     pull.mockReturnValue({ ...synced, state: 'offline' });
     await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(1);
     pull.mockReturnValue(synced);
     await act(async () => { view.rerender(<ProductsScreen />); });
     expect(fetchStoreSettings).toHaveBeenCalledTimes(2);
@@ -131,6 +132,22 @@ describe('store settings flow', () => {
     await act(async () => { view.rerender(<ProductsScreen />); });
     expect(storeSettings).toHaveBeenCalledOnce();
     expect(fetchStoreSettings).toHaveBeenCalledOnce();
+  });
+
+  it('re-reads failed pricing settings when the store answers errors and then syncs again while the device stays online', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(pricing);
+    const view = render(<ProductsScreen />);
+    await pos();
+    expect(storeSettings).toHaveBeenCalledOnce();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    pull.mockReturnValue({ ...synced, state: 'error' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
   });
 
   it('re-reads the store settings when the network comes back', async () => {
