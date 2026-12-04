@@ -425,6 +425,7 @@ test('two sales taken offline: the count says 2 sales not yet on the server, and
     await sellBySku(page, ['E2E-1'], 'exact');
     await openRegisterPanel(page);
     await page.getByTestId('register-panel-close').click();
+    await expect(page.getByTestId('register-panel')).toHaveCount(0);
     await expect(note).toHaveText('2 sales not yet on the server — the closure will record them');
     await shot(page, 'count-unsent-sales');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -437,6 +438,7 @@ test('two sales taken offline: the count says 2 sales not yet on the server, and
     await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible({ timeout: 3 * 60_000 });
     await openRegisterPanel(page);
     await page.getByTestId('register-panel-close').click();
+    await expect(page.getByTestId('register-panel')).toHaveCount(0);
     await expect(page.getByTestId('count-amount')).toBeVisible();
     await expect(note).toHaveCount(0);
     await page.getByTestId('count-cancel').click();
