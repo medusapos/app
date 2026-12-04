@@ -11,7 +11,7 @@ import { draftsCollection, openOrderStore, registerCollections } from '../lib/or
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
-import { SettingsFlatContext } from '../lib/settings-layout';
+import { SettingsFlatContext, SettingsStackedContext } from '../lib/settings-layout';
 import { useNetworkOnline } from '../lib/use-network-online';
 
 vi.mock('../lib/clear-local-data', async (importOriginal) => ({
@@ -186,6 +186,18 @@ describe('ClearLocalDataRow', () => {
     expect(screen.queryByTestId('settings-group-divider')).toBeNull();
     rerender(<SettingsFlatContext.Provider value={true}><ClearLocalDataRow /></SettingsFlatContext.Provider>);
     expect(screen.getByTestId('settings-group-divider')).toBeTruthy();
+  });
+
+  it('places the note above the clear button in a stacked card and beside it in a wide card', () => {
+    const card = (stacked: boolean) => <SettingsFlatContext.Provider value={true}>
+      <SettingsStackedContext.Provider value={stacked}><ClearLocalDataRow /></SettingsStackedContext.Provider>
+    </SettingsFlatContext.Provider>;
+    const { rerender } = render(card(true));
+    const note = screen.getByTestId('settings-clear-local-data-note');
+    expect(note.nextElementSibling).toBe(screen.getByTestId('clear-local-data'));
+    expect(getComputedStyle(note.parentElement!).flexDirection).not.toBe('row');
+    rerender(card(false));
+    expect(getComputedStyle(screen.getByTestId('clear-local-data').parentElement!).flexDirection).toBe('row');
   });
 
   it('renders nothing on native', () => {

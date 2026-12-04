@@ -121,8 +121,9 @@ export default function SettingsScreen() {
   </ScrollView>;
   return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" contentContainerClassName="px-4 pb-6"
     contentContainerStyle={{ paddingTop: 16 + topInset }}>
-    {/* The card carries the section name; the sign-in and refused strips own and reset headerTitle. */}
-    <Stack.Screen options={{ title: '', headerShown: true, headerLeft: () => <SettingsBackButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
+    {/* Keep the tab label but hide the default text when the strips reset headerTitle. Their custom titles ignore this style. */}
+    <Stack.Screen options={{ title: opened.label, headerTitle: '', headerTitleStyle: { color: 'transparent' }, headerShown: true,
+      headerLeft: () => <SettingsBackButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <SectionCard label={opened.label}>
       <SettingsStackedContext.Provider value={true}>{opened.element}</SettingsStackedContext.Provider>
     </SectionCard>
@@ -415,6 +416,7 @@ function CardReadersSection({ session }: { session: Session }) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
+  const stacked = useContext(SettingsStackedContext);
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -464,7 +466,8 @@ function ScannerSection({ session }: { session: Session }) {
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
-  return <View testID="settings-scanner" className="gap-6">
+  // Give the boxed scanner groups back the phone card's horizontal padding.
+  return <View testID="settings-scanner" className={stacked ? '-mx-4 gap-6' : 'gap-6'}>
     {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
     <SettingsFlatContext.Provider value={false}>
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}

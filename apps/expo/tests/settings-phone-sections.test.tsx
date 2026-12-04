@@ -22,8 +22,10 @@ vi.mock('expo-router', () => ({
   router: { replace: vi.fn(), navigate: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), back: vi.fn(), canGoBack: vi.fn(() => false) },
   usePathname: () => '/settings',
   useLocalSearchParams: () => params,
-  Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) => <>
-    <div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
+  Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string; headerTitleStyle?: { color?: string };
+    headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) => <>
+    <div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}
+      data-header-title={options.headerTitle} data-title-color={options.headerTitleStyle?.color}>
       {options.headerLeft?.()}</div>
     <div data-testid="header-right">{options.headerRight?.()}</div>
   </> },
@@ -121,7 +123,7 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     for (const id of SECTION_TEST_IDS.filter((id) => id !== 'settings-tax')) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByTestId('settings-list')).toBeNull();
     const headerLeft = screen.getByTestId('header-left');
-    expect(headerLeft.dataset.title).toBe('');
+    expect(headerLeft.dataset).toMatchObject({ title: 'Tax', headerTitle: '', titleColor: 'transparent' });
     expect(headerLeft.dataset.headerShown).toBe('true');
     const back = within(headerLeft).getByTestId('settings-back');
     expect(back.textContent).toBe('Settings');
@@ -129,11 +131,11 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     expect(within(headerLeft).queryByTestId('frame-menu')).toBeNull();
   });
 
-  it('the General card holds three flat group dividers', async () => {
+  it('the General card holds four dividers including the Clear All Local Data row’s divider', async () => {
     params.section = 'store';
     await mountFramed(390, 844);
     const card = within(screen.getByTestId('settings-section-card'));
-    expect(card.getAllByTestId('settings-group-divider')).toHaveLength(3);
+    expect(card.getAllByTestId('settings-group-divider')).toHaveLength(4);
   });
 
   it('the back control goes back when there is a page under it, and replaces with the list when there is not', async () => {
