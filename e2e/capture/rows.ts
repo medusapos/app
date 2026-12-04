@@ -886,6 +886,21 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('user-sheet')).toBeVisible();
   } },
+  { id: '14b.hand', title: 'User menu, hand the till to', state: 'User sheet with two other cashiers recorded on this device', reach: async (page) => {
+    await page.evaluate(() => {
+      const { baseUrl } = JSON.parse(localStorage.getItem('medusapos.session')!);
+      const signIns = `medusapos.cashier-signins.${baseUrl}`;
+      const names = `medusapos.cashiers.${baseUrl}`;
+      const now = Date.now();
+      localStorage.setItem(signIns, JSON.stringify([...JSON.parse(localStorage.getItem(signIns) ?? '[]'),
+        { email: 'ana@example.com', at: new Date(now - 120_000).toISOString() },
+        { email: 'ben@example.com', at: new Date(now - 60_000).toISOString() }]));
+      localStorage.setItem(names, JSON.stringify({ ...JSON.parse(localStorage.getItem(names) ?? '{}'),
+        'ana@example.com': 'Ana Silva', 'ben@example.com': 'Ben Okafor' }));
+    });
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('user-sheet-hand-to-1')).toBeVisible();
+  } },
   skip('14c', 'Notifications', 'N/A: WCPOS notification service; Medusa has no cashier inbox'),
   { id: '14d', title: 'Online / sync status', state: 'Offline header state', reach: async (page) => {
     await page.context().setOffline(true);

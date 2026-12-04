@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
-import { Avatar, avatarInitials, Button, Dialog, DialogContent, DialogTitle, IconButton, SwitchConfirm, Text, XIcon, type SalesFilters } from '@tallyui/components';
+import { Avatar, avatarInitials, Button, Dialog, DialogContent, DialogTitle, IconButton, PlusIcon, SwitchConfirm, Text, XIcon, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
+import { handToCashiers, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
 import { localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
-import type { Session } from '../lib/session';
+import { defaultStorage, type Session } from '../lib/session';
 import { closureContext } from './register-close';
 import { DrawerIcon } from './drawer-icon';
 import { ExternalLinkIcon } from './external-link-icon';
@@ -45,7 +46,14 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
     const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe(setSales);
     return () => subscription.unsubscribe();
   }, [open, orders, filters]);
-  const [confirm, setConfirm] = useState<'signOut' | 'cashier' | null>(null);
+  const cashiers = useMemo(() => open ? handToCashiers(loadCashierSignIns(defaultStorage(), session.baseUrl),
+    loadCashierNames(defaultStorage(), session.baseUrl), session.email) : [], [open, session.baseUrl, session.email]);
+  const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string } | null>(null);
+  const handTo = (targetName: string) => {
+    if (signOutLocked) return;
+    onOpenChange(false);
+    setConfirm({ kind: 'cashier', targetName });
+  };
   const warningInput = { outbox, parkedSales, paidMinor, sessionStatus: register.session?.status };
   const drawerOpen = register.session?.status === 'open' || register.session?.status === 'counting';
   // Only while shown: closureContext reads the device locale.
@@ -110,11 +118,21 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
           onPress={() => { onOpenChange(false); onRegister(); }}>
           <Text>Pay in · Pay out · Close register</Text><Text>›</Text>
         </Pressable>
-        {online && <Pressable testID="user-sheet-handover" accessibilityRole="button" className="min-h-11 flex-row items-center justify-between gap-2"
+      </View>}
+      {drawerOpen && online && <View testID="user-sheet-hand-to">
+        <View className="border-b border-border pb-1">
+          <Text className="text-xs uppercase text-muted-foreground">Hand the till to</Text>
+        </View>
+        {cashiers.map(({ email, name }, index) => <Pressable key={email} testID={`user-sheet-hand-to-${index}`} accessibilityRole="button"
+          className="min-h-11 flex-row items-center gap-2" disabled={signOutLocked} accessibilityHint={signOutLocked ? lockMessage : undefined}
+          onPress={() => handTo(name)}>
+          <Avatar aria-hidden size="sm" tone="primary" fallback={avatarInitials(name)} /><Text numberOfLines={1}>{name}</Text>
+        </Pressable>)}
+        <Pressable testID="user-sheet-handover" accessibilityRole="button" className="min-h-11 flex-row items-center gap-2"
           disabled={signOutLocked} accessibilityHint={signOutLocked ? lockMessage : undefined}
-          onPress={() => { if (!signOutLocked) { onOpenChange(false); setConfirm('cashier'); } }}>
-          <Text>Hand the till to the next cashier</Text><Text>›</Text>
-        </Pressable>}
+          onPress={() => handTo('the next cashier')}>
+          <View aria-hidden><PlusIcon size={20} /></View><Text>Another account…</Text>
+        </Pressable>
       </View>}
       {/* As v2 offline: the till's unsent sales (stuck ones included), never till updates or rejected sales. */}
       {outbox.sales.pending > 0 && <View testID="user-sheet-awaiting" className="flex-row items-start gap-2 rounded-md border border-warning bg-warning/15 p-3">
@@ -154,7 +172,7 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
             if (signOutLocked) return;
             if (switchWarnings({ kind: 'signOut', ...warningInput }).warnings.length === 0) signOut();
             // As v2: the confirm opens over the sheet, so Cancel returns to it.
-            else setConfirm('signOut');
+            else setConfirm({ kind: 'signOut' });
           }}>
           <Text className="text-destructive">Sign out</Text>
         </Button>
@@ -164,10 +182,10 @@ export function UserSheet({ session, displayName, initials, storeName, currency,
       </View>
     </DialogContent>
   </Dialog>
-    {confirm && !signOutLocked && <SwitchConfirm kind={confirm} warnings={switchWarnings({ kind: confirm, ...warningInput })}
-      targetName="the next cashier" registerName={registerName || undefined}
-      amount={confirm === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
+    {confirm && !signOutLocked && <SwitchConfirm kind={confirm.kind} warnings={switchWarnings({ kind: confirm.kind, ...warningInput })}
+      targetName={confirm.targetName} registerName={registerName || undefined}
+      amount={confirm.kind === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
       onConfirm={signOut} onCancel={() => setConfirm(null)}
-      onCloseRegister={confirm === 'signOut' ? () => { setConfirm(null); onOpenChange(false); onRegister(); } : undefined} />}
+      onCloseRegister={confirm.kind === 'signOut' ? () => { setConfirm(null); onOpenChange(false); onRegister(); } : undefined} />}
   </>;
 }
