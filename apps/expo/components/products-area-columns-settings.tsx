@@ -19,8 +19,9 @@ function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
 // v2's Products › Product Settings sheet: the Variations choice (the Sale's own setting, 'list' being Open in place and
 // 'popover' Expanded rows here), then which columns the table shows. The Product column always shows; its indented
 // sub-switches add lines under a variant row's name. Each Columns row's grip drags it to a new place (v2's order handles).
-export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOrder, variations, onVariationsChange }:
-  ReturnType<typeof useProductsAreaColumns> & { variations: 'list' | 'popover'; onVariationsChange: (variations: 'list' | 'popover') => void }) {
+// On a phone the sheet holds only Image, Variations, Restore and Close.
+export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOrder, phone = false, variations, onVariationsChange }:
+  ReturnType<typeof useProductsAreaColumns> & { phone?: boolean; variations: 'list' | 'popover'; onVariationsChange: (variations: 'list' | 'popover') => void }) {
   const [open, setOpen] = useState(false);
   const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   return <>
@@ -34,6 +35,8 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
           </IconButton>
         </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
+          {phone && <SwitchRow testID="products-settings-column-image" label="Image" checked={settings.image}
+            onCheckedChange={(on) => save({ ...settings, image: on })} />}
           <Text>Variations</Text>
           <View className="flex-row gap-2">
             {(['list', 'popover'] as const).map((choice) => {
@@ -45,8 +48,8 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
               </Pressable>;
             })}
           </View>
-          <Text>Columns</Text>
-          {order.map((id) => {
+          {!phone && <Text>Columns</Text>}
+          {!phone && order.map((id) => {
             const label = id === 'name' ? 'Product' : PRODUCTS_AREA_COLUMNS.find((column) => column.id === id)?.label ?? id;
             const moving = drag?.id === id;
             // One draggable unit per column; v2's Product is a label with no switch, its sub-switches indented under it.

@@ -152,10 +152,10 @@ test('a keyboard-wedge scan in the cart view adds a product, and an unknown code
 
   // A tapped Pressable keeps focus in Chromium and activates on Enter; the scan's Enter must not also press it
   // (review follow-up). Set E2E-1 to quantity 2 in its quantity popover (TallyUI 3.19.0), which hands focus back to the
-  // line's quantity trigger on Apply, then scan without clicking anything else.
+  // line's quantity trigger on Done, then scan without clicking anything else.
   await page.getByRole('button', { name: 'Edit quantity of E2E product 1', exact: true }).click();
   await page.getByTestId('quantity-popover-keypad-key-2').click();
-  await page.getByTestId('quantity-popover-apply').click();
+  await page.getByTestId('quantity-popover-done').click();
   await expect(page.getByTestId('quantity-popover')).toHaveCount(0);
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
   await wedgeScan(page, 'E2E-2', { enter: true });

@@ -95,10 +95,10 @@ async function resume() {
   await act(async () => { fireEvent.click(screen.getByTestId(`open-sale-tab-${draft.id}`)); });
 }
 function price(value = '10.00') {
-  // v2's price popover (lineEditor="popover"): tap the line's price, key the new one in, Apply. It takes no reason.
+  // v2's price popover: tap the line's price, key the new one in, Done. It takes no reason.
   fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
   for (const key of value) fireEvent.click(screen.getByTestId(`price-popover-keypad-key-${key === '.' ? 'decimal' : key}`));
-  fireEvent.click(screen.getByTestId('price-popover-apply'));
+  fireEvent.click(screen.getByTestId('price-popover-done'));
 }
 async function complete() {
   // v2's cart foot: Checkout opens the tender on Cash; the Card terminal tile takes the whole balance.
@@ -119,7 +119,8 @@ it('parks the cart with New, starts an empty sale, and resumes the parked cart w
   expect(screen.queryByTestId('cart-footer')).toBeNull(); // the empty cart draws no foot
   add();
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
-  lineAction('quantity', 'Remove');
+  fireEvent.click(button('Edit quantity of Shirt'));
+  fireEvent.click(screen.getByTestId('quantity-popover-remove'));
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
   await resume();
   expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);

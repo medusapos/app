@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { productTiles } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -711,6 +711,27 @@ export const rows: CaptureRow[] = [
     await expect(products.getByTestId('products-no-match')).toBeVisible();
     await expect(products.getByTestId('products-no-match')).toContainText('In Stock, On Sale');
   } },
+  { id: '12.21', title: 'Products, phone sliders', state: 'Products area on a phone: the sliders button beside the search', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await expect(page.getByTestId('products-list')).toBeVisible();
+    await expect(page.getByTestId('products-settings-button')).toBeVisible();
+  } },
+  { id: '12.22', title: 'Products, phone settings', state: 'Product Settings open on a phone: Image, Variations, Restore and Close', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await expect(page.getByTestId('products-settings-column-image')).toBeVisible();
+  } },
+  { id: '12.23', title: 'Products, phone Image off', state: 'Products area on a phone with Image off: rows without thumbnails', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-12.23-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-12.23-restored', '1');
+    }, `medusapos.products-area-columns.${backend.replace(/\/+$/, '')}`);
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-image').click();
+    await page.getByTestId('products-settings-close').click();
+    await expect(page.getByTestId('products-settings-sheet')).toBeHidden();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
@@ -744,7 +765,7 @@ export const rows: CaptureRow[] = [
       await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
       await sheet.getByTestId('order-detail-refund').click();
       await refundInModal(page, { reason: 'capture refund' });
-      await sheet.getByTestId('order-detail-close').click();
+      await closeOrderDetail(page);
     } finally {
       const now = await inventoryLevel(token, 'E2E-2');
       if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);

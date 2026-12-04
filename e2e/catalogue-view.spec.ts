@@ -88,7 +88,7 @@ test.describe('at 1280 × 800', () => {
   test('the sale screen\'s Product and Cart Settings switch thumbs sit inside their tracks, at the start off and the end on', async ({ page }) => {
     await signIn(page);
     for (const [sheet, ids] of [['product', ['product-settings-out-of-stock']],
-      ['cart', ['cart-settings-auto-show-receipt', /^cart-settings-column-/]]] as const) {
+      ['cart', ['cart-settings-auto-show-receipt', 'cart-settings-auto-print-receipt', /^cart-settings-column-/]]] as const) {
       await page.getByTestId(`${sheet}-settings-button`).click();
       await expect(page.getByTestId(`${sheet}-settings-sheet`)).toBeVisible();
       for (const id of ids) {

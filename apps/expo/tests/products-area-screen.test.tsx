@@ -1099,13 +1099,53 @@ describe('on a phone', () => {
     }
   });
 
-  // v2's column settings belong to the tablet table; a phone's two-line rows have no columns to choose.
-  it('has no column settings button', () => {
+  it('shows the sliders button in the search row', () => {
     sessionState.session = session;
     publishCatalogue(sale());
     mount();
-    expect(screen.getByTestId('products-list')).toBeTruthy();
-    expect(screen.queryByTestId('products-settings-button')).toBeNull();
+    expect(screen.getByTestId('products-settings-button').parentElement!.contains(screen.getByTestId('products-search'))).toBe(true);
+  });
+
+  it('its Product Settings sheet holds only Image, Variations, Restore and Close', () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    fireEvent.click(screen.getByTestId('products-settings-button'));
+    const sheet = screen.getByTestId('products-settings-sheet');
+    const controls = within(sheet);
+    const image = controls.getByTestId('products-settings-column-image');
+    expect(controls.getByRole('switch', { name: 'Image' })).toBe(image);
+    expect(image.getAttribute('aria-checked')).toBe('true');
+    expect(sheet.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    for (const id of ['variations-list', 'variations-popover', 'restore', 'close']) {
+      expect(controls.getByTestId(`products-settings-${id}`)).toBeTruthy();
+    }
+    for (const id of ['drag-name', 'product', 'column-sku']) {
+      expect(controls.queryByTestId(`products-settings-${id}`)).toBeNull();
+    }
+    expect(sheet.textContent).not.toContain('Columns');
+  });
+
+  it('Image off drops the row thumbnails, and Restore brings them back', () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    openP4();
+    fireEvent.click(screen.getByTestId('products-settings-button'));
+    fireEvent.click(screen.getByTestId('products-settings-column-image'));
+    fireEvent.click(screen.getByTestId('products-settings-close'));
+    expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+    for (const id of listRowIds()) {
+      const row = within(screen.getByTestId(`product-list-row-${id}`));
+      expect(row.queryByTestId(`product-image-placeholder-${id}`)).toBeNull();
+      expect(row.queryByTestId(`product-image-${id}`)).toBeNull();
+    }
+    fireEvent.click(screen.getByTestId('products-settings-button'));
+    fireEvent.click(screen.getByTestId('products-settings-restore'));
+    fireEvent.click(screen.getByTestId('products-settings-close'));
+    for (const id of ['v1', 'p4', 'v4a', 'v4b']) {
+      expect(within(screen.getByTestId(`product-list-row-${id}`)).getByTestId(`product-image-placeholder-${id}`)).toBeTruthy();
+    }
   });
 
   it('rows open nothing', () => {
