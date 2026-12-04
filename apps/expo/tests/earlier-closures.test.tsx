@@ -32,7 +32,7 @@ it('T1: recounts any fetched store id without opening the closure', async () => 
     registerName="Register 1" cashierNames={{}} onRecount={onRecount} onOpen={onOpen} />);
   for (const entry of [first, second]) {
     fireEvent.click(await screen.findByTestId(`earlier-closure-${entry.closureId}-recount`));
-    expect(onRecount).toHaveBeenLastCalledWith(entry.closureId);
+    expect(onRecount).toHaveBeenLastCalledWith(entry.closureId, expect.objectContaining({ closureId: entry.closureId }));
   }
   expect(onOpen).not.toHaveBeenCalled();
 });

@@ -19,7 +19,7 @@ vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn() }));
 
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
 
-async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending') {
+async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0) {
   const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
   const store = await openOrderStore(session.baseUrl);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
@@ -42,7 +42,10 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
   const corrections = [{ id: 1, correctionId: 'first', type: 'recount', createdAt: timestamp, actor: { id: 'admin', name: 'Admin' },
     approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } }];
   const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
-    if (String(url).startsWith(`${session.baseUrl}/tally/v1/registers/reg/closures?`)) return Response.json({ closures: [earlier], more: false });
+    if (String(url).startsWith(`${session.baseUrl}/tally/v1/registers/reg/closures?`)) {
+      if (historyDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, historyDelayMs));
+      return Response.json({ closures: [earlier], more: false });
+    }
     const root = `${session.baseUrl}/tally/v1/closures/`;
     const closureId = String(url).slice(root.length).split('/')[0];
     if (!['stored', 'applied', 'earlier'].includes(closureId)) return Response.json({}, { status: 404 });
@@ -125,4 +128,11 @@ it('V8: closing the store panel removes it', async () => {
   await screen.findByTestId('closure-panel');
   fireEvent.click(screen.getByTestId('closure-panel-close'));
   expect(screen.queryByTestId('closure-panel')).toBeNull();
+});
+
+it('V9: an earlier row that renders last still opens the store panel when pressed at once', async () => {
+  await mount(16, true, undefined, 300);
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
+  expect(await screen.findByTestId('closure-panel')).toBeTruthy();
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
 });
