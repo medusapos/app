@@ -1,7 +1,7 @@
 import { Fragment, type ReactElement } from 'react';
 import { Pressable, useWindowDimensions } from 'react-native';
 import { AppText as Text } from './app-text';
-import { Table, TableBody, TableRow, TableCell } from '@tallyui/components';
+import { Badge, Table, TableBody, TableRow, TableCell, TableHead, TableHeader, Text as TableText } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import { closureDayLabel, closureDays, closureDayTotal, varianceLabel, type ClosureDay, type ClosureTableRow } from '../lib/reports';
 
@@ -20,6 +20,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
 }) {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   if (rows.length === 0 && !todayLead) return null;
+  const recountColumn = !phone && onRecount && rows.some((row) => recountable?.(row.id));
   const openFor = (id: string) => onOpen && (openable ? openable(id) : true) ? onOpen : undefined;
   const pressable = (row: ClosureTableRow, line: ReactElement, className?: string) => {
     const open = openFor(row.id);
@@ -47,8 +48,12 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
       {row.countedMinor === null ? '—' : ctx.formatMoney(minorToDecimal(row.countedMinor, ctx.exponent))}
     </Text>;
     const variance = <Text testID={`${id}-variance`} className={`text-right tabular-nums ${varianceClass(row.varianceMinor)}`}>
-      {row.varianceMinor === null ? '—' : varianceLabel(row.varianceMinor, ctx)}
+      {row.varianceMinor === null ? '—' : phone ? varianceLabel(row.varianceMinor, ctx)
+        : (row.varianceMinor < 0 ? '−' : row.varianceMinor > 0 ? '+' : '') + ctx.formatMoney(minorToDecimal(Math.abs(row.varianceMinor), ctx.exponent))}
     </Text>;
+    const result = row.varianceMinor === null ? null : <Badge testID={`${id}-result`}
+      label={row.varianceMinor === 0 ? 'Exact' : row.varianceMinor < 0 ? 'Short' : 'Over'}
+      variant={row.varianceMinor === 0 ? 'secondary' : row.varianceMinor < 0 ? 'destructive' : 'success'} />;
     const cells = <>
       <TableCell className="min-w-0 gap-0.5">
         <Text testID={`${id}-title`} numberOfLines={1} className="text-foreground">{`Closure ${row.number} · ${row.registerName}`}</Text>
@@ -57,19 +62,24 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
           <Text testID={`${id}-cashier`}>{row.cashierName}</Text>
         </Text>
       </TableCell>
-      {phone ? <TableCell className="flex-none items-end gap-0.5">{counted}{variance}</TableCell> : <>
+      {phone ? <TableCell className="flex-none items-end gap-0.5">{counted}{variance}{result}</TableCell> : <>
+        <TableCell className="w-24 flex-none items-end"><Text testID={`${id}-expected`} className="text-right tabular-nums text-muted-foreground">
+          {row.expectedMinor === null ? '—' : ctx.formatMoney(minorToDecimal(row.expectedMinor, ctx.exponent))}
+        </Text></TableCell>
         <TableCell className="w-32 flex-none items-end">{counted}</TableCell>
-        <TableCell className="w-40 flex-none items-end">{variance}</TableCell>
+        <TableCell className="w-28 flex-none items-end">{variance}</TableCell>
+        <TableCell className="w-24 flex-none items-end">{result}</TableCell>
       </>}
       {onOpen ? <TableCell className="w-10 flex-none items-end">
         {openFor(row.id) ? <Text className="text-muted-foreground">›</Text> : null}
       </TableCell> : null}
     </>;
-    if (onRecount && recountable?.(row.id)) return <TableRow key={row.id} testID={id} className="items-center">
+    const recount = onRecount && recountable?.(row.id) ? onRecount : undefined;
+    if (recountColumn || recount) return <TableRow key={row.id} testID={id} className="items-center">
       {pressable(row, cells, 'min-w-0 flex-1 flex-row items-center')}
-      <TableCell className="flex-none">
-        <Pressable testID={`${id}-recount`} accessibilityRole="button" accessibilityLabel={`Recount closure #${row.number}`}
-          className="min-h-11 justify-center" onPress={() => onRecount(row.id)}><Text className="text-foreground">Recount…</Text></Pressable>
+      <TableCell className={phone ? 'flex-none' : 'w-28 flex-none'}>
+        {recount ? <Pressable testID={`${id}-recount`} accessibilityRole="button" accessibilityLabel={`Recount closure #${row.number}`}
+          className="min-h-11 justify-center" onPress={() => recount(row.id)}><Text className="text-foreground">Recount…</Text></Pressable> : null}
       </TableCell>
     </TableRow>;
     return pressable(row, <TableRow key={row.id} testID={id} className="items-center">{cells}</TableRow>);
@@ -79,6 +89,15 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
   const groups = todayLead && !days.some((group) => group.day === today)
     ? [{ day: today, rows: [], countedMinor: null, varianceMinor: null }, ...days] : days;
   return <Table testID={testID}>
+    {!phone && <TableHeader testID={`${testID}-header`}><TableRow>
+      <TableHead><TableText>Closure</TableText></TableHead>
+      <TableHead className="w-24 flex-none items-end"><TableText>Expected</TableText></TableHead>
+      <TableHead className="w-32 flex-none items-end"><TableText>Counted</TableText></TableHead>
+      <TableHead className="w-28 flex-none items-end"><TableText>Difference</TableText></TableHead>
+      <TableHead className="w-24 flex-none items-end"><TableText>Result</TableText></TableHead>
+      {onOpen && <TableHead className="w-10 flex-none" />}
+      {recountColumn && <TableHead className="w-28 flex-none" />}
+    </TableRow></TableHeader>}
     <TableBody>{groups.flatMap((group) => [dayHeader(group), ...(todayLead && group.day === today ? [<Fragment key="today-lead">{todayLead}</Fragment>] : []),
       ...group.rows.map(closureRow)])}</TableBody>
   </Table>;

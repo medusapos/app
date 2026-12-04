@@ -44,13 +44,25 @@ afterEach(() => {
 });
 
 describe('closureTableRow', () => {
-  it('uses breakdown names and sums counted and variance across tenders', () => {
+  it('uses breakdown names and sums expected, counted and variance across counted tenders', () => {
     const row = closure({ breakdowns: { register_name: 'Front till', closed_by_name: 'Ana' },
+      expected: { cash: 1000, external: 450, card: 300 },
       counted: { cash: 800, external: 500 }, variance: { cash: -200, external: 50 } });
-    expect(closureTableRow(row, { 'register-1': 'Register 1' })).toEqual({
+    const result = closureTableRow(row, { 'register-1': 'Register 1' });
+    expect(result).toEqual({
       id: row.id, number: row.number, day: today, openedAt: row.opened_at, closedAt: row.closed_at, registerName: 'Front till', cashierName: 'Ana',
-      salesMinor: 1000, countedMinor: 1300, varianceMinor: -150,
+      salesMinor: 1000, expectedMinor: 1450, countedMinor: 1300, varianceMinor: -150,
     });
+    expect(result.varianceMinor).toBe(result.countedMinor! - result.expectedMinor!);
+    expect(result.varianceMinor).toBe(Object.values(row.variance).reduce((sum, amount) => sum + amount, 0));
+  });
+  it('uses the server expected, not the till expected, for a server variance', () => {
+    const row = closure({ till_expected: { cash: 10000 }, expected: { cash: 9500 }, counted: { cash: 9300 }, variance: { cash: -200 } });
+    expect(closureTableRow(row, {})).toMatchObject({ expectedMinor: 9500, countedMinor: 9300, varianceMinor: -200 });
+  });
+  it('excludes expected amounts for uncounted tenders', () => {
+    const row = closure({ expected: { cash: 5000, card: 3000 }, counted: { cash: 5000 }, variance: { cash: 0 } });
+    expect(closureTableRow(row, {}).expectedMinor).toBe(5000);
   });
   it('uses the map or id slice and an unknown cashier when breakdown names are empty', () => {
     expect(closureTableRow(closure(), { 'register-1': 'Register 1' }))
@@ -71,12 +83,16 @@ describe('historyTableRow', () => {
   it('calculates counted and variance and resolves the cashier name', () => {
     expect(historyTableRow({ ...entry, counted: { cash: 800 }, tillExpected: { cash: 1000 } }, 'Register 1', { 'user-1': 'Ana' }))
       .toEqual({ id: 'c1', number: 1, day: localDay(new Date(entry.closedAt)), openedAt: entry.openedAt, closedAt: entry.closedAt, registerName: 'Register 1', cashierName: 'Ana',
-        salesMinor: 1000, countedMinor: 800, varianceMinor: -200 });
+        salesMinor: 1000, expectedMinor: 1000, countedMinor: 800, varianceMinor: -200 });
+  });
+  it('includes till expected amounts only for counted tenders', () => {
+    expect(historyTableRow({ ...entry, counted: { cash: 1000 }, tillExpected: { cash: 1000, card: 400 } }, '', {}).expectedMinor).toBe(1000);
   });
   it('keeps unknown figures null and falls back to cashier id or a dash', () => {
-    expect(historyTableRow(entry, 'Register 1', {})).toMatchObject({ countedMinor: null, varianceMinor: null, cashierName: 'user-1' });
+    expect(historyTableRow({ ...entry, tillExpected: { cash: 1000 } }, 'Register 1', {}))
+      .toMatchObject({ expectedMinor: null, countedMinor: null, varianceMinor: null, cashierName: 'user-1' });
     expect(historyTableRow({ ...entry, closedBy: undefined, counted: { cash: 800 } }, 'Register 1', {}))
-      .toMatchObject({ countedMinor: 800, varianceMinor: null, cashierName: '—' });
+      .toMatchObject({ expectedMinor: null, countedMinor: 800, varianceMinor: null, cashierName: '—' });
   });
   it('uses the register id slice or a dash when the register name is empty', () => {
     expect(historyTableRow(entry, '', {}).registerName).toBe('register');
@@ -98,7 +114,7 @@ describe('historyTableRow', () => {
 
 describe('closureDays', () => {
   const row = (id: string, day: string, countedMinor: number | null, varianceMinor: number | null) => ({
-    id, number: 1, day, openedAt: '', closedAt: '', registerName: '', cashierName: '', salesMinor: 0, countedMinor, varianceMinor });
+    id, number: 1, day, openedAt: '', closedAt: '', registerName: '', cashierName: '', salesMinor: 0, expectedMinor: null, countedMinor, varianceMinor });
   it('groups by day in order of first appearance and sums counted and variance', () => {
     const [a, b, c] = [row('a', '2026-11-10', 800, -200), row('b', '2026-11-09', 500, 0), row('c', '2026-11-10', 1000, 50)];
     expect(closureDays([a, b, c])).toEqual([

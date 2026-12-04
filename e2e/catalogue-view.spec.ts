@@ -81,6 +81,27 @@ test.describe('at 1280 × 800', () => {
     await expect(page.getByTestId('category-tile-all')).toHaveCount(0);
   });
 
+  test('Tile Size is a slider and Browse by shows the category count', async ({ page }) => {
+    await signIn(page, 'Europe', false);
+    const open = page.getByTestId('product-settings-button');
+    const thumb = page.getByTestId('product-settings-tile-size').getByRole('slider');
+    const value = page.getByTestId('product-settings-tile-size-value');
+    await open.click();
+    await expect(page.getByTestId('product-settings-browse-tiles-count')).toHaveText('2 categories');
+    await thumb.focus();
+    for (let press = 0; press < 3; press++) await thumb.press('ArrowRight');
+    await expect(thumb).toHaveAttribute('aria-valuenow', '4');
+    await expect(value).toHaveText('4');
+    await page.getByTestId('product-settings-close').click();
+    await page.reload();
+    await open.click();
+    await expect(thumb).toHaveAttribute('aria-valuenow', '4');
+    await expect(value).toHaveText('4');
+    await page.getByTestId('product-settings-restore').click();
+    await expect(thumb).toHaveAttribute('aria-valuenow', '1');
+    await expect(value).toHaveText('Auto');
+  });
+
   test('the sale screen\'s Product and Cart Settings switch thumbs sit inside their tracks, at the start off and the end on', async ({ page }) => {
     await signIn(page);
     for (const [sheet, ids] of [['product', ['product-settings-out-of-stock']],

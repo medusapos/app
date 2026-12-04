@@ -22,7 +22,7 @@ vi.mock('expo-router', () => ({
   </> },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// Settings' Danger zone imports the approval dialog, which reads the locale.
+// Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const baseUrl = 'https://store.test';
@@ -139,8 +139,8 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
   it('General draws a divider above every group after Store', async () => {
     setWindowWidth(1024);
     await mount();
-    expect(screen.getAllByTestId('settings-group-divider')).toHaveLength(3);
-    for (const group of ['settings-default-customer', 'settings-currency', 'settings-feedback']) {
+    expect(screen.getAllByTestId('settings-group-divider')).toHaveLength(4);
+    for (const group of ['settings-default-customer', 'settings-currency', 'settings-feedback', 'settings-clear-local-data']) {
       expect(within(screen.getByTestId(group)).getAllByTestId('settings-group-divider')).toHaveLength(1);
     }
     expect(within(screen.getByTestId('settings-store')).queryByTestId('settings-group-divider')).toBeNull();
