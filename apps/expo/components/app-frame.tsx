@@ -62,7 +62,7 @@ export function sessionAccount(session: { name?: string | null; email: string })
 }
 type FrameState = {
   openRequest?: { current: boolean };
-  openMenu?: () => void; setBadge: (id: FrameAreaId, count: number) => void;
+  openMenu?: () => void; setBadge: (id: FrameAreaId, badge: number | string) => void;
   account: FrameAccount | null; setAccount: (account: FrameAccount | null) => void;
   setHealthWarning: (warning: boolean) => void;
 };
@@ -74,9 +74,9 @@ export function useFrameMenu(): (() => void) | undefined {
 }
 
 /** Publishes an area's badge count to the frame (cleared on unmount). */
-export function useFrameBadge(id: FrameAreaId, count: number) {
+export function useFrameBadge(id: FrameAreaId, badge: number | string) {
   const { setBadge } = useContext(FrameContext);
-  useEffect(() => setBadge(id, count), [setBadge, id, count]);
+  useEffect(() => setBadge(id, badge), [setBadge, id, badge]);
   useEffect(() => () => setBadge(id, 0), [setBadge, id]);
 }
 
@@ -145,9 +145,9 @@ export function AppFrame({ signedIn, fallbackAccount, store = null, children }: 
   const [menuOpen, setMenuOpen] = useState(false);
   // Widening past the boundary swaps the drawer for the rail; it must not reopen on the next shrink (as AppShell).
   if ((wide || !active) && menuOpen) setMenuOpen(false);
-  const [badges, setBadges] = useState<Partial<Record<FrameAreaId, number>>>({});
-  const setBadge = useCallback((id: FrameAreaId, count: number) =>
-    setBadges((prev) => (prev[id] ?? 0) === count ? prev : { ...prev, [id]: count }), []);
+  const [badges, setBadges] = useState<Partial<Record<FrameAreaId, number | string>>>({});
+  const setBadge = useCallback((id: FrameAreaId, badge: number | string) =>
+    setBadges((prev) => (prev[id] ?? 0) === badge ? prev : { ...prev, [id]: badge }), []);
   const [healthWarning, setHealthWarning] = useState(false);
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const [account, setAccount] = useState<FrameAccount | null>(null);
@@ -155,11 +155,11 @@ export function AppFrame({ signedIn, fallbackAccount, store = null, children }: 
   const state = useMemo(() => ({ setBadge, openMenu: active && !wide ? openMenu : undefined,
     account: signedIn ? account ?? (fallbackAccount ? { ...fallbackAccount, open: () => { openRequest.current = true; router.dismissTo('/'); } } : null) : null,
     setAccount, openRequest, setHealthWarning }), [setBadge, openMenu, active, wide, signedIn, account, fallbackAccount]);
-  // TallyUI's badge is a red count; Health's "needs a look" is an amber dot drawn in the icon node, on the same shoulder.
+  // The red count takes the icon's shoulder; Health's amber "Needs a look" dot appears only without a count.
   const healthDot = <View testID="nav-item-health-warning" role="img" accessibilityLabel="Needs a look"
     className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />;
   const items: ShellNavItem[] = FRAME_AREAS.map(({ id, label, Icon, ...area }) => ({
-    id, label, icon: <><Icon size={24} />{id === 'health' && healthWarning ? healthDot : null}</>,
+    id, label, icon: <><Icon size={24} />{id === 'health' && healthWarning && !badges.health ? healthDot : null}</>,
     badge: badges[id] || undefined, group: 'group' in area ? area.group : 'top',
   }));
   const navigate = (to: string) => {
