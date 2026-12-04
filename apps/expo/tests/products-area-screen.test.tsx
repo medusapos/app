@@ -517,6 +517,18 @@ describe('ProductsAreaScreen', () => {
       press(`products-tag-${tag.id}`);
     };
 
+    it('the Tags chip leads with the folder icon and no check', () => {
+      stubStorage();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      expect(within(chip()).getByTestId('products-tags-icon-folder')).toBeTruthy();
+      expect(within(chip()).queryByTestId('products-tags-icon-check')).toBeNull();
+      pick(organic);
+      expect(within(chip()).getByTestId('products-tags-icon-folder')).toBeTruthy();
+      expect(within(chip()).queryByTestId('products-tags-icon-check')).toBeNull();
+    });
+
     it("wears the bar's pill look: outlined off, tinted when a tag is picked", () => {
       stubStorage();
       sessionState.session = session;
@@ -536,13 +548,13 @@ describe('ProductsAreaScreen', () => {
       };
       const label = (text: string) => within(chip()).getByText(text);
       expect(classes(label('Tags'))).toContain('rounded-full border border-border bg-card');
-      expect(classes(label('Tags'))).toContain('min-h-11 justify-center pl-3 pr-3');
+      expect(classes(label('Tags'))).toContain('min-h-11 flex-row items-center gap-1.5 pl-3 pr-3');
       expect(classes(label('Tags'))).toContain('text-sm text-foreground');
       pick(organic);
       cleanup();
       mountTags();
       expect(classes(label('Organic'))).toContain('rounded-full border border-primary/30 bg-primary/10');
-      expect(classes(label('Organic'))).toContain('min-h-11 justify-center pl-3 pr-[3px]');
+      expect(classes(label('Organic'))).toContain('min-h-11 flex-row items-center gap-1.5 pl-3 pr-[3px]');
       expect(classes(label('Organic'))).toContain('text-sm text-primary');
       expect(classes(screen.getByTestId('products-tags-remove'))).toContain('min-h-11');
       expect(classes(screen.getByTestId('products-tags-remove'))).toContain('pl-[3px] pr-3');
@@ -752,6 +764,16 @@ describe('ProductsAreaScreen', () => {
       press(`products-collection-${id}`);
     };
     const search = (value: string) => fireEvent.change(screen.getByTestId('products-search'), { target: { value } });
+
+    it('the Collections chip leads with the folder icon and no check', async () => {
+      stub();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      const collections = within(await screen.findByTestId('products-collections'));
+      expect(collections.getByTestId('products-collections-icon-folder')).toBeTruthy();
+      expect(collections.queryByTestId('products-collections-icon-check')).toBeNull();
+    });
 
     it("reads the catalogue's collection titles with the cached key, lists the titled ones, and a pick narrows the rows", async () => {
       const fetchMock = stub();
@@ -1392,6 +1414,16 @@ describe('the Variations choice', () => {
     }))) };
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
     const pick = (id: string, value: string) => { press(`products-option-${id}`); press(`products-option-${id}-value-${value}`); };
+
+    it('an option chip leads with the check icon, off and on', () => {
+      openHoodie();
+      const size = within(screen.getByTestId('products-option-size'));
+      expect(size.getByTestId('products-option-size-icon-check')).toBeTruthy();
+      expect(size.queryByTestId('products-option-size-icon-folder')).toBeNull();
+      expect(within(screen.getByTestId('products-option-color')).getByTestId('products-option-color-icon-check')).toBeTruthy();
+      pick('size', 'M');
+      expect(within(screen.getByTestId('products-option-size')).getByTestId('products-option-size-icon-check')).toBeTruthy();
+    });
 
     it('a product in place shows a chip per option; a picked value narrows the variants and reads "Size: M", and its cross takes it off', () => {
       openHoodie();
