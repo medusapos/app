@@ -5,6 +5,7 @@ import { summarizeOutboxHealth, type LogEntry } from '@tallyui/pos';
 import { Button, Text as TallyText, createSvgIcon } from '@tallyui/components';
 import { AppText as Text } from './app-text';
 import { HealthCollections } from './health-collections';
+import { HealthPerformance } from './health-performance';
 import { WarningIcon } from './warning-icon';
 import { version as appVersion } from '../package.json';
 import { healthReadiness } from '../lib/health-readiness';
@@ -95,6 +96,9 @@ export function HealthSection({ session }: { session: Session }) {
       <SettingsRow label="Till updates waiting to send" divider
         action={<Value testID="settings-health-till-pending">{health.tillUpdates.pending}</Value>} />
       <SettingsRow label="Need attention" divider action={<Value testID="settings-health-attention">{health.attention}</Value>} />
+    </SettingsGroup>
+    <SettingsGroup divider title="Performance" description="This till's requests to your store, hour by hour, kept on this device." testID="health-performance">
+      <HealthPerformance baseUrl={session.baseUrl} attention={readiness.state === 'warning'} />
     </SettingsGroup>
     <SettingsGroup divider title="Database" description="What this till keeps on this device, beside what the store holds.">
       <HealthCollections session={session} salesStuck={health.sales.rejected + health.sales.stuck} />
