@@ -132,7 +132,7 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
         expect(source.nextElementSibling).toBe(link);
         expect(link.textContent).toBe('Open');
       }
-      expect(card.queryAllByTestId('settings-group-divider')).toHaveLength(section === 'store' ? 3 : 0);
+      expect(card.queryAllByTestId('settings-group-divider')).toHaveLength(section === 'store' ? 4 : 0); // The Clear All Local Data row adds the fourth divider.
       cleanup();
     }
   });
