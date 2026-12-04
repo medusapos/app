@@ -479,7 +479,7 @@ describe('Settings › Printing › Printers, network printers', () => {
       language: 'esc-pos', autoOpenDrawer: true, drawerConnector: 'pin2', isDefault: false });
     const row = within(await screen.findByTestId(`settings-printer-${profile!.id}`));
     expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
-    expect(row.getByRole('button', { name: 'Edit Counter' })).toBeTruthy();
+    expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
       .toBe('Receipts still print through the print dialog. Network printers open the cash drawer.');
   });
@@ -496,12 +496,37 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(await saved()).toEqual([]);
   });
 
+  it('the built-in row has no menu', async () => {
+    await printers.insert(counter);
+    const group = within(await openPrinting());
+    const row = within(await group.findByTestId('settings-printer-counter'));
+    expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
+    expect(within(group.getByTestId('settings-printer-system')).queryByRole('button', { name: /^More actions/ })).toBeNull();
+  });
+
+  it("the sheet's X closes it and saves nothing", async () => {
+    await printers.insert(counter);
+    const group = within(await openPrinting());
+    const row = within(await group.findByTestId('settings-printer-counter'));
+    fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
+    fireEvent.click(screen.getByTestId('settings-printer-counter-edit'));
+    const sheet = within(await screen.findByTestId('printer-dialog'));
+    fireEvent.click(sheet.getByTestId('printer-form-drawer-pin5'));
+    fireEvent.click(sheet.getByRole('button', { name: 'Close panel' }));
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    expect(await saved()).toEqual([counter]);
+  });
+
   it('Edit saves the printer whole, and Delete asks first', async () => {
     await printers.insert(counter);
     await openPrinting();
     const row = within(await screen.findByTestId('settings-printer-counter'));
     expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
-    fireEvent.click(row.getByRole('button', { name: 'Edit Counter' }));
+    fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
+    const edit = screen.getByTestId('settings-printer-counter-edit');
+    expect(edit.textContent).toBe('Edit printer');
+    expect(screen.getByTestId('settings-printer-counter-delete').textContent).toBe('Delete printer');
+    fireEvent.click(edit);
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Edit printer')).toBeTruthy();
     fireEvent.click(dialog.getByTestId('printer-form-drawer-pin5'));
@@ -509,12 +534,14 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
     expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]);
 
-    fireEvent.click(row.getByRole('button', { name: 'Delete Counter' }));
+    fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
+    fireEvent.click(screen.getByTestId('settings-printer-counter-delete'));
     const ask = within(await screen.findByTestId('printer-delete-dialog'));
     expect(ask.getByText('Delete Counter?')).toBeTruthy();
     await act(async () => { fireEvent.click(ask.getByTestId('printer-delete-cancel')); });
     expect(await saved()).toHaveLength(1);
-    fireEvent.click(row.getByRole('button', { name: 'Delete Counter' }));
+    fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
+    fireEvent.click(screen.getByTestId('settings-printer-counter-delete'));
     const confirm = within(await screen.findByTestId('printer-delete-dialog')).getByTestId('printer-delete-confirm');
     await act(async () => { fireEvent.click(confirm); });
     await waitFor(() => expect(screen.queryByTestId('settings-printer-counter')).toBeNull());
@@ -600,8 +627,7 @@ describe('Settings › Printing › Printers, network printers', () => {
       await mount();
       expect(await screen.findByTestId('settings-printer-counter-status')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Add printer' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Edit Counter' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Delete Counter' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'More actions for Counter' })).toBeNull();
     } finally { Platform.OS = original; }
   });
 });

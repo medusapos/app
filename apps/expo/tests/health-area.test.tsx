@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { router } from 'expo-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppFrame } from '../components/app-frame';
 import { HealthRailBadge } from '../components/health-rail-badge';
@@ -12,13 +13,15 @@ import { setWindowWidth } from './window-width';
 const { outboxes, sessionState, route } = vi.hoisted(() => ({
   outboxes: { sales: { pending: 0 } as object, till: { pending: 0 } as object },
   sessionState: { session: null as Session | null },
-  route: { pathname: '/' },
+  route: { pathname: '/', params: {} as { section?: string } },
 }));
 vi.mock('expo-router', () => ({
   usePathname: () => route.pathname,
-  router: { push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn() },
+  useLocalSearchParams: () => route.params,
+  router: { push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), canGoBack: vi.fn(), back: vi.fn() },
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  Stack: { Screen: ({ options }: { options: { title?: string } }) => <div data-testid="stack-screen" data-title={options.title} /> },
+  Stack: { Screen: ({ options }: { options: { title?: string; headerLeft?: () => React.ReactNode } }) =>
+    <div data-testid="stack-screen" data-title={options.title}>{options.headerLeft?.()}</div> },
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/outbox-context', async (importOriginal) => ({
@@ -39,6 +42,7 @@ beforeEach(() => {
   resetPluginSummary();
   sessionState.session = session;
   route.pathname = '/';
+  route.params = {};
   outboxes.sales = { pending: 0, sending: false };
   outboxes.till = { pending: 0, sending: false };
   vi.stubGlobal('fetch', vi.fn(async () => current()));
@@ -122,7 +126,68 @@ describe('the /health area', () => {
     expect(screen.getByTestId('stack-screen').getAttribute('data-title')).toBe('Health');
     await waitFor(() => expect(screen.getByTestId('settings-health-ready-title').textContent).toBe('Ready to sell'));
     expect(screen.getByTestId('health-area').contains(screen.getByTestId('settings-health-ready'))).toBe(true);
+    expect(screen.getByTestId('health-collection-products')).toBeTruthy();
+    expect(screen.queryByTestId('settings-health-logs-empty')).toBeNull();
+  });
+
+  it('lists the three wide pages in order with Database selected', async () => {
+    await act(async () => { render(<HealthScreen />); });
+    expect(within(screen.getByTestId('health-nav')).getAllByRole('button').map((button) => button.getAttribute('data-testid')))
+      .toEqual(['health-nav-database', 'health-nav-performance', 'health-nav-logs']);
+    expect(screen.getByTestId('health-nav-database').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('health-section-title').textContent).toBe('Database');
+    expect(screen.getByTestId('health-section-description').textContent).toBe('The store this till talks to, and what it keeps on this device.');
+  });
+
+  it('shows only the chosen page when switching to Performance and Logs', async () => {
+    await act(async () => { render(<HealthScreen />); });
+    fireEvent.click(screen.getByTestId('health-nav-performance'));
+    expect(screen.getByTestId('health-nav-performance').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('health-section-title').textContent).toBe('Performance');
+    expect(screen.getByTestId('performance-summary')).toBeTruthy();
+    expect(screen.queryByTestId('settings-health-ready')).toBeNull();
+    expect(screen.queryByTestId('settings-health-logs-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('health-nav-logs'));
+    expect(screen.getByTestId('health-section-title').textContent).toBe('Logs');
     expect(screen.getByTestId('settings-health-logs-empty')).toBeTruthy();
+    expect(screen.queryByTestId('health-collection-products')).toBeNull();
+  });
+
+  it('reads /info only once across a trip to Logs and back to Database', async () => {
+    await act(async () => { render(<HealthScreen />); });
+    fireEvent.click(screen.getByTestId('health-nav-logs'));
+    await act(async () => { fireEvent.click(screen.getByTestId('health-nav-database')); });
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url)).pathname === '/tally/v1/info')).toHaveLength(1);
+  });
+
+  it('lists pages on a phone and opens the Logs route', async () => {
+    setWindowWidth(390, 844);
+    await act(async () => { render(<HealthScreen />); });
+    expect(screen.getByTestId('health-list-database')).toBeTruthy();
+    expect(screen.getByTestId('health-list-performance')).toBeTruthy();
+    const logs = screen.getByTestId('health-list-logs');
+    expect(screen.queryByTestId('settings-health-ready')).toBeNull();
+    expect(screen.queryByTestId('health-section-card')).toBeNull();
+    fireEvent.click(logs);
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/health', params: { section: 'logs' } });
+  });
+
+  it('opens the Logs card on a phone and returns to Health with or without history', async () => {
+    setWindowWidth(390, 844);
+    route.params = { section: 'logs' };
+    await act(async () => { render(<HealthScreen />); });
+    expect(screen.getByTestId('health-section-title').textContent).toBe('Logs');
+    expect(screen.getByTestId('settings-health-logs-empty')).toBeTruthy();
+    const back = screen.getByTestId('health-back');
+    expect(back.getAttribute('aria-label')).toBe('Back to Health');
+    vi.mocked(router.canGoBack).mockReturnValueOnce(true);
+    fireEvent.click(back);
+    expect(router.back).toHaveBeenCalledOnce();
+    expect(router.replace).not.toHaveBeenCalled();
+    vi.mocked(router.canGoBack).mockReturnValueOnce(false);
+    fireEvent.click(back);
+    expect(router.replace).toHaveBeenCalledWith('/health');
+    expect(router.back).toHaveBeenCalledOnce();
   });
 
   it('opening the view reads /info afresh, and the badge then shows the same answer', async () => {

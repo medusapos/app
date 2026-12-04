@@ -100,6 +100,18 @@ async function settings(page: Page, size: Size, id: string) {
   }
 }
 
+async function healthArea(page: Page, size: Size, id: string) {
+  if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  if (phone(size)) {
+    await page.getByTestId(`health-list-${id}`).click();
+    await expect(page.getByTestId('health-back')).toBeVisible();
+  } else {
+    await page.getByTestId(`health-nav-${id}`).click();
+    await expect(page.getByTestId('health-section-title')).toBeVisible();
+  }
+}
+
 // Playwright Chromium has no camera and Linux CI no BarcodeDetector: getUserMedia gets a blank canvas's stream (or
 // NotAllowedError), kept on window.__cameraStream; the detector sees `code` while window.__cameraCode is set, as a code
 // resting in view.
@@ -446,6 +458,23 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('receipt-template-select')).toBeVisible();
     await expect(page.getByTestId('receipt-printer-select')).toBeVisible();
   } },
+  { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const undo = await saleOnE2E3();
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
+      await add(page, 'E2E-3');
+      await cart(page, size);
+      await page.getByTestId('cart-checkout').click();
+      await page.getByTestId('tender-quick-exact').click();
+      await page.getByTestId('tender-take').click();
+      await page.getByTestId('tender-complete').click();
+      const regular = page.getByTestId('paid-summary').getByLabel('Regular price €4.25');
+      await expect(regular).toBeVisible();
+      await expect(regular).toHaveCSS('text-decoration-line', 'line-through');
+      await expect(page.getByTestId('paid-summary-title')).toBeVisible();
+    } finally { await undo(); }
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -467,6 +496,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-complete').click();
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   } },
+  { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await page.getByTestId('tender-complete').click();
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+    await page.getByTestId('receipt-email-open').click();
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
+  } },
   { id: '08', title: 'Open orders / parked', state: 'Two open sales as tabs, a third in the cart', reach: async (page, size) => {
     // Every sale holding items has a tab, the one in the cart too.
     const tabs = page.getByTestId(/^open-sale-tab-.*-who$/);
@@ -487,6 +529,29 @@ export const rows: CaptureRow[] = [
     await cart(page, size);
     await expect(tabs).toHaveCount(3);
   } },
+  { id: '08.3', title: 'Open orders list', state: 'Three or more parked sales, the strip overflowing, the Open orders list open', reach: async (page, size) => {
+    const empty = page.getByTestId('cart-empty');
+    const again = page.getByText(/park it again/);
+    const tablist = page.getByTestId('open-sale-tabs').getByRole('tablist');
+    const skus = ['E2E-1', 'E2E-2', 'E2E-3'];
+    for (let parked = 0; parked < 10; parked++) {
+      if (parked > 0 && phone(size)) await productsTab(page).click();
+      await add(page, skus[parked % skus.length]);
+      await cart(page, size);
+      await expect(tablist.getByRole('tab')).toHaveCount(parked + 1);
+      await page.getByTestId('new-sale-tab').click();
+      await expect(empty.or(again).first()).toBeVisible();
+      if (await again.isVisible()) await page.getByTestId('new-sale-tab').click();
+      await expect(empty).toBeVisible();
+      if (parked + 1 >= 3 && await tablist.evaluate(el => el.scrollWidth > el.clientWidth + 1)) break;
+    }
+    const count = page.getByTestId('open-orders-count');
+    await expect(count).toBeVisible();
+    await count.click();
+    const list = page.getByTestId('open-orders-list');
+    await expect(list).toBeVisible();
+    await expect(list.getByTestId(/^open-orders-row-.*-state$/).nth(2)).toBeVisible();
+  } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
     await openArea(page, 'Settings');
@@ -499,6 +564,11 @@ export const rows: CaptureRow[] = [
     await expect(headerState(page)).toHaveText('Choose register');
     if (phone(size)) await headerState(page).click();
     await expect(page.getByTestId('register-picker')).toBeVisible();
+  } },
+  { id: '09a.2', title: 'Price check notice', state: 'Register closed: v2\'s price-check card under the filter chips', reach: async (page, size) => {
+    await closeRegister(page);
+    if (phone(size)) await productsTab(page).click();
+    await expect(page.getByTestId('price-check-banner')).toBeVisible();
   } },
   { id: '09b', title: 'Open register / float', state: 'Open-register float form after a close', reach: async (page, size) => {
     await closeRegister(page);
@@ -552,6 +622,16 @@ export const rows: CaptureRow[] = [
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
     await page.mouse.up();
     await expect(page.getByTestId(/^orders-settings-drag-/).first()).toHaveAttribute('data-testid', 'orders-settings-drag-date');
+  } },
+  { id: '10.6', title: 'Orders footer', state: 'Orders after a sale, with "Showing x of y ⟳" pinned at the bottom', reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    await expect(page.getByTestId('orders-count')).toBeVisible();
+  } },
+  { id: '10.7', title: 'Orders offline', state: 'Orders with the network off: "● Offline" before the search', reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.context().setOffline(true);
+    await expect(page.getByTestId('orders-offline')).toBeVisible();
   } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
@@ -692,7 +772,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-vendor-epson').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
     await form.getByRole('switch', { name: 'Open Cash Drawer' }).click();
-    // The form scrolls inside its dialog; the shot shows the drawer switch and its connector.
+    // The form scrolls inside its sheet; the shot shows the drawer switch and its connector.
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
   } },
@@ -739,6 +819,20 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'health');
     await expect(page.getByTestId('health-collections-last-check')).toHaveText(/last check: /);
     await page.getByTestId('health-collections-footer').scrollIntoViewIfNeeded();
+  } },
+  { id: '15h.4', title: 'Health area: database', state: 'Health rail area, Database chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await healthArea(page, size, 'database');
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
+  } },
+  { id: '15h.5', title: 'Health area: logs', state: 'Health rail area after one sale, Logs chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
+  } },
+  { id: '15h.6', title: 'Health area on a phone: logs', state: 'Health › Logs page on a phone after one sale', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
