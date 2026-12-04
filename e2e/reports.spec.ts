@@ -179,6 +179,28 @@ test.describe('at 1280 × 800', () => {
     await expect(sheet).toHaveCount(0);
   });
 
+  test('leaving an order out takes it out of the cards until × counts it again', async ({ page }) => {
+    await signIn(page);
+    await page.route('**/tally/v1/commands', route => route.abort());
+    await sellBySku(page, ['E2E-2'], 'exact');
+    await sellBySku(page, ['E2E-2'], 'exact');
+    await openArea(page, 'Reports');
+    const figure = page.getByTestId('card-orders-figure');
+    await expect.poll(async () => Number(await figure.textContent())).toBeGreaterThanOrEqual(2);
+    const count = Number(await figure.textContent());
+    await page.getByTestId('card-orders-open').click();
+    await page.getByTestId('report-sheet-tick').first().click();
+    await page.getByTestId('report-sheet-close').click();
+    await expect(figure).toHaveText(String(count - 1));
+    await expect(page.getByTestId('reports-orders-left-out')).toHaveText('1 order left out');
+    await page.getByTestId('reports-orders-left-out-clear').click();
+    await expect(figure).toHaveText(String(count));
+    await page.getByTestId('card-orders-open').click();
+    await page.getByTestId('report-sheet-tick-all').click();
+    await page.getByTestId('report-sheet-close').click();
+    await expect(page.getByText('Every order is left out', { exact: true })).toBeVisible();
+  });
+
   // The store's refunds of the till's own sales fill the Refunds card (AUDIT 17, 19); E2E-1's stock is put back.
   test('a refunded sale shows in the Refunds card', async ({ page }) => {
     const token = await adminToken();
