@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadCashierNames, loadCashierSignIns, rememberCashierName, rememberCashierSignIn, reportCashierOptions } from './cashiers';
+import { handToCashiers, loadCashierNames, loadCashierSignIns, rememberCashierName, rememberCashierSignIn, reportCashierOptions } from './cashiers';
 
 describe('device cashier names and sign-ins', () => {
   const data = new Map<string, string>();
@@ -103,6 +103,23 @@ describe('device cashier names and sign-ins', () => {
     storage.setItem('medusapos.cashier-signins.' + baseUrl, JSON.stringify([{ email: 'ana@x', at: '2026-12-02T12:00:00+10:00' }, ben]));
     expect(reportCashierOptions({ ...input, signIns: loadCashierSignIns(storage, baseUrl) }))
       .toContainEqual({ value: 'ben@x', label: 'ben' });
+  });
+});
+
+describe('handToCashiers', () => {
+  it('orders other cashiers by their latest sign-in and uses a local part without a remembered name', () => {
+    const signIns = [
+      { email: 'ana@test', at: '2026-12-01T10:00:00.000Z' }, { email: 'ben@test', at: '2026-12-01T11:00:00.000Z' },
+      { email: 'admin@test', at: '2026-12-01T12:00:00.000Z' }, { email: 'ana@test', at: '2026-12-01T13:00:00.000Z' },
+    ];
+    expect(handToCashiers(signIns, { 'ana@test': ' Ana Silva ', 'ben@test': ' ' }, 'admin@test')).toEqual([
+      { email: 'ana@test', name: 'Ana Silva' }, { email: 'ben@test', name: 'ben' },
+    ]);
+  });
+
+  it('keeps only the eight most recent other cashiers', () => {
+    const signIns = Array.from({ length: 10 }, (_, index) => ({ email: `${index}@test`, at: new Date(index).toISOString() }));
+    expect(handToCashiers(signIns, {}, '9@test').map(({ name }) => name)).toEqual(['8', '7', '6', '5', '4', '3', '2', '1']);
   });
 });
 

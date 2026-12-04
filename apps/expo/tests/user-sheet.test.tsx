@@ -293,7 +293,7 @@ it('shows zero expected cash for an open session with empty expected totals', as
 it('hides the drawer amount while blind', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, blind: true } });
   await mount(); open();
-  expect(screen.getByTestId('user-sheet-drawer').textContent).toBe(`In the drawerRegister 1 · opened ${openedAt}Pay in · Pay out · Close register›Hand the till to the next cashier›`);
+  expect(screen.getByTestId('user-sheet-drawer').textContent).toBe(`In the drawerRegister 1 · opened ${openedAt}Pay in · Pay out · Close register›`);
   fireEvent.click(screen.getByTestId('user-sheet-sign-out'));
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open. Close it first?');
 });
@@ -435,10 +435,48 @@ it.each(['confirm', 'cancel'])('hands the open till to the next cashier: %s', as
   expect(localStorage.getItem('medusapos.session') === null).toBe(action === 'confirm');
 });
 
+function seedHandToCashiers() {
+  localStorage.setItem('medusapos.cashier-signins.https://store.test', JSON.stringify(
+    ['ana@store.test', 'admin@store.test', 'ben@store.test', 'ana@store.test'].map((email, index) => ({ email, at: new Date(index).toISOString() }))));
+  localStorage.setItem('medusapos.cashiers.https://store.test', JSON.stringify({ 'ana@store.test': 'Ana Silva', 'ben@store.test': 'Ben' }));
+}
+
+it('lists the other cashiers recorded on this device for this store, newest first', async () => {
+  seedHandToCashiers();
+  localStorage.setItem('medusapos.cashier-signins.https://other.test', JSON.stringify([{ email: 'zed@other.test', at: new Date().toISOString() }]));
+  await mount(); open();
+  const section = screen.getByTestId('user-sheet-hand-to');
+  expect(within(section).getByText('Hand the till to')).toBeTruthy();
+  expect(within(section).getByTestId('user-sheet-hand-to-0')).toBe(within(section).getByRole('button', { name: 'Ana Silva' }));
+  expect(within(section).getByTestId('user-sheet-hand-to-1')).toBe(within(section).getByRole('button', { name: 'Ben' }));
+  expect(within(section).queryByTestId('user-sheet-hand-to-2')).toBeNull();
+  expect(section.textContent).not.toMatch(/admin|zed|@/i);
+  expect(within(section).getByTestId('user-sheet-handover').textContent).toBe('Another account…');
+});
+
+it.each(['confirm', 'cancel'])('opens the hand-over confirm for the selected cashier: %s', async (action) => {
+  seedHandToCashiers();
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('user-sheet-hand-to-1'));
+  expect(screen.queryByTestId('user-sheet')).toBeNull();
+  expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to Ben?');
+  expect(localStorage.getItem('medusapos.session')).not.toBeNull();
+  fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
+  expect(screen.queryByTestId('switch-confirm')).toBeNull();
+  expect(localStorage.getItem('medusapos.session') === null).toBe(action === 'confirm');
+});
+
+it('shows only the heading and Another account… when no other cashier is recorded', async () => {
+  await mount(); open();
+  expect(screen.queryByTestId('user-sheet-hand-to-0')).toBeNull();
+  expect(screen.getByTestId('user-sheet-hand-to').textContent).toBe('Hand the till toAnother account…');
+});
+
 it('disables hand-over and sign-out while a save locks sign-out', async () => {
+  seedHandToCashiers();
   vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), savesInFlight: 1 });
   await mount(); open();
-  for (const id of ['user-sheet-handover', 'user-sheet-sign-out']) {
+  for (const id of ['user-sheet-hand-to-0', 'user-sheet-handover', 'user-sheet-sign-out']) {
     expect(screen.getByTestId(id).getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(screen.getByTestId(id));
   }
@@ -455,6 +493,7 @@ it.each(['open', 'none'])('blocks register switching offline (session: %s)', asy
   await mount();
   expect(screen.getByTestId('header-register-state').textContent).toBe('Offline');
   open();
+  expect(screen.queryByTestId('user-sheet-hand-to')).toBeNull();
   expect(screen.queryByTestId('user-sheet-handover')).toBeNull();
   if (session === 'open') {
     expect(within(screen.getByTestId('user-sheet-register')).getByText('Pay in · Pay out · Close register')).toBeTruthy();
