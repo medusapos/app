@@ -677,6 +677,14 @@ export const rows: CaptureRow[] = [
   { id: '10.3.1', title: 'Order JSON (till sale), one node open', state: 'Till sale JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => tillJson(page, size, 'lines') },
   { id: '10.3.2', title: 'Order JSON (store order)', state: "A web order's store-order sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: page => storeJson(page) },
   { id: '10.3.3', title: 'Order JSON (store order), one node open', state: 'Store order JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: page => storeJson(page, 'lines') },
+  { id: '10.3.4', title: 'Order sheet actions row', state: "A long till sale's Orders sheet scrolled to the bottom: Sync/Refund left, Close and Receipt right in the pinned row (v2 or-4, or-7)", only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2', 'E2E-3', 'E2E-4', 'E2E-5');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByTestId('order-detail-actions')).toBeVisible();
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+  } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import { formatMoney } from '@tallyui/core';
@@ -78,14 +78,15 @@ describe('order detail Sync (row 10.3)', () => {
     });
   });
 
-  it('a pending sale shows Sync first in the footer, and pressing it flushes', async () => {
+  it('a pending sale pins Sync, Close and Receipt outside the scroll view, and pressing Sync flushes', async () => {
     const onRetry = vi.fn(async () => 1);
     const onFlush = vi.fn(async () => {});
     render(sheet(sale('pending'), onRetry, onFlush));
-    const sync = await screen.findByTestId('order-detail-sync');
+    const actions = within(await screen.findByTestId('order-detail-actions'));
+    const sync = actions.getByTestId('order-detail-sync');
     expect(sync.textContent).toBe('Sync');
-    expect(sync.parentElement?.firstElementChild).toBe(sync);
-    expect(sync.compareDocumentPosition(screen.getByTestId('order-detail-close')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(actions.getAllByRole('button')).toEqual([sync, actions.getByTestId('order-detail-close'), actions.getByTestId('order-detail-receipt')]);
+    expect(within(screen.getByTestId('order-detail')).queryAllByTestId(/^order-detail-(sync|close|receipt)$/)).toHaveLength(0);
     await act(async () => { fireEvent.click(sync); });
     expect(onFlush).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
@@ -104,8 +105,9 @@ describe('order detail Sync (row 10.3)', () => {
 
   it('an applied sale shows no Sync, and keeps Close and Receipt', async () => {
     render(sheet(sale('applied')));
-    expect(await screen.findByTestId('order-detail-close')).toBeTruthy();
-    expect(screen.getByTestId('order-detail-receipt')).toBeTruthy();
+    const actions = within(await screen.findByTestId('order-detail-actions'));
+    expect(actions.getByTestId('order-detail-close')).toBeTruthy();
+    expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
     expect(screen.queryByTestId('order-detail-sync')).toBeNull();
   });
 
@@ -113,7 +115,8 @@ describe('order detail Sync (row 10.3)', () => {
     let resolve!: () => void;
     const onFlush = vi.fn(() => new Promise<void>((done) => { resolve = done; }));
     render(sheet(sale('pending'), undefined, onFlush));
-    const sync = await screen.findByTestId('order-detail-sync');
+    const actions = within(await screen.findByTestId('order-detail-actions'));
+    const sync = actions.getByTestId('order-detail-sync');
     expect(disabled(sync)).toBe(false);
     await act(async () => { fireEvent.click(sync); });
     expect(disabled(screen.getByTestId('order-detail-sync'))).toBe(true);
