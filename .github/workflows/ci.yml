@@ -53,7 +53,7 @@ jobs:
   e2e:
     name: End-to-end (web)
     runs-on: ubuntu-latest
-    # #863: a green run takes ~25 min, and a slow apt mirror can stretch `playwright install --with-deps` to ~12 min.
+    # #863: Playwright install steps are bounded: system deps get 3 x 5 min attempts, browsers get 3 x 10 min attempts.
     timeout-minutes: 45
     services:
       postgres:
@@ -92,8 +92,36 @@ jobs:
         working-directory: app/packages/medusa-plugin
       - run: npm ci
         working-directory: app/dev/medusa-store
-      - run: pnpm exec playwright install --with-deps chromium
+      # Run timeout under sudo because apt runs as root and a user-owned timeout
+      # cannot kill it; an orphaned apt keeps the dpkg lock and every retry fails.
+      # The repair between attempts has its own timeout because a hung maintainer script would hang it too (#863).
+      - name: Install Playwright system dependencies
+        shell: bash
+        timeout-minutes: 20
         working-directory: app
+        run: |
+          for attempt in 1 2 3; do
+            if sudo env "PATH=$PATH" timeout --kill-after=30 300 ./node_modules/.bin/playwright install-deps chromium; then
+              exit 0
+            fi
+            echo "::warning::Playwright system dependency install attempt $attempt failed, retrying"
+            sudo timeout --kill-after=10 120 dpkg --configure -a || true
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
+          exit 1
+      - name: Install Playwright browsers
+        shell: bash
+        timeout-minutes: 35
+        working-directory: app
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 600 pnpm exec playwright install chromium; then
+              exit 0
+            fi
+            echo "::warning::Playwright browser install attempt $attempt failed, retrying"
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
+          exit 1
       - run: pnpm e2e
         working-directory: app
         env:
@@ -181,6 +209,38 @@ jobs:
           # The released tag predates the workspace sideEffectsCache setting.
           (cd ../released && bash ../app/scripts/pnpm-install-filtered.sh --frozen-lockfile --config.side-effects-cache=false)
           python3 scripts/assert-no-premium-side-effects.py
+      # Run timeout under sudo because apt runs as root and a user-owned timeout
+      # cannot kill it; an orphaned apt keeps the dpkg lock and every retry fails.
+      # The repair between attempts has its own timeout because a hung maintainer script would hang it too (#863).
+      - name: Install Playwright system dependencies
+        if: steps.release.outputs.tag != ''
+        shell: bash
+        timeout-minutes: 20
+        working-directory: app
+        run: |
+          for attempt in 1 2 3; do
+            if sudo env "PATH=$PATH" timeout --kill-after=30 300 ./node_modules/.bin/playwright install-deps chromium; then
+              exit 0
+            fi
+            echo "::warning::Playwright system dependency install attempt $attempt failed, retrying"
+            sudo timeout --kill-after=10 120 dpkg --configure -a || true
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
+          exit 1
+      - name: Install Playwright browsers
+        if: steps.release.outputs.tag != ''
+        shell: bash
+        timeout-minutes: 35
+        working-directory: app
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 600 pnpm exec playwright install chromium; then
+              exit 0
+            fi
+            echo "::warning::Playwright browser install attempt $attempt failed, retrying"
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
+          exit 1
       - name: Prepare and run carry-over
         if: steps.release.outputs.tag != ''
         working-directory: app
@@ -193,7 +253,6 @@ jobs:
         run: |
           (cd packages/medusa-plugin && npm ci)
           (cd dev/medusa-store && npm ci)
-          pnpm exec playwright install --with-deps chromium
           pnpm e2e:carryover
       - uses: actions/upload-artifact@v4
         if: failure()
