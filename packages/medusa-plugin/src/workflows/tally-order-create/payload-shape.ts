@@ -11,7 +11,7 @@ export const MAX_PAYLOAD_ERRORS = 10
 // the version that added the field; Record<keyof T, number> makes tsc refuse a missing or an extra field.
 const since = <T>(fields: Record<keyof T, number>) => new Map<string, number>(Object.entries(fields))
 // Versions 6 and 7 (@tallyui/core 3.17.0, ADR 0024): coupons and the recorded line fields at 6, the note at 7.
-// Version 8 (@tallyui/core 3.19.0, TallyUI #722) is accepted, but taxAddress and the customer's addresses are refused until rung 11 (#781, desk ruling 2026-12-01).
+// Version 8 declares taxAddress (always refused) and customer addresses (accepted without taxAddress from version 11).
 // Version 10 accepts the payment's methodId; the line's sku, the customer's taxIds and meta still require version 12.
 const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipping?: OrderCreateShipping[] }>({ clientOrderId: 1, createdAt: 1, currency: 1, pricesIncludeTax: 1, lines: 1,
   subtotalMinor: 1, taxMinor: 1, totalMinor: 1, payments: 1, customer: 1, registerId: 1, cashierRef: 1, locationId: 1,
@@ -37,6 +37,8 @@ const CUSTOM_FIELDS = since<OrderCreateCustomLine>({ name: 5, sku: 5, taxClass: 
 const PAYMENT_FIELDS = since<OrderCreatePayment>({ clientPaymentId: 1, method: 1, amountMinor: 1, tenderedMinor: 1,
   changeMinor: 1, reference: 1, methodId: 10 })
 const CUSTOMER_FIELDS = since<NonNullable<OrderCreatePayloadV3['customer']>>({ email: 1, customerId: 3, billing: 8, shipping: 8, taxIds: 12 })
+const ADDRESS_FIELDS = since<NonNullable<NonNullable<OrderCreatePayloadV3['customer']>['billing']>>({ firstName: 11, lastName: 11,
+  company: 11, address1: 11, address2: 11, city: 11, state: 11, postcode: 11, country: 11, phone: 11 })
 // The envelope's own fields, for every command type; satisfies makes tsc refuse a missing or an extra field.
 const ENVELOPE_FIELDS = Object.keys({ id: true, type: true, version: true, payload: true, createdAt: true, deviceId: true,
   attempt: true } satisfies Record<keyof CommandEnvelope, true>)
@@ -64,7 +66,7 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
         errors.push("payload.taxAddress: this store does not tax by the customer's address")
       }
     }
-    if (version >= 8 && fields === CUSTOMER_FIELDS) {
+    if (version >= 8 && version < 11 && fields === CUSTOMER_FIELDS) {
       for (const key of ['billing', 'shipping']) {
         if (Object.prototype.hasOwnProperty.call(value, key) && errors.length < MAX_PAYLOAD_ERRORS) errors.push(`payload.customer.${key}: this store does not take the customer's address`)
       }
@@ -164,7 +166,17 @@ export function payloadShapeErrors(payload: unknown, version = 3): string[] {
   if (errors.length === 0) check(orderDiscount === lineDiscounts, 'discountMinor', 'the sum of payload.lines[].discountMinor')
   if (payload.customer !== undefined && payload.customer !== null) {
     check(object(payload.customer), 'customer', 'an object')
-    if (object(payload.customer)) known(payload.customer, CUSTOMER_FIELDS, 'customer.')
+    if (object(payload.customer)) {
+      known(payload.customer, CUSTOMER_FIELDS, 'customer.')
+      if (version >= 11) for (const kind of ['billing', 'shipping']) {
+        if (!(kind in payload.customer)) continue
+        const address = payload.customer[kind], path = `customer.${kind}`
+        check(object(address), path, 'an object')
+        if (!object(address)) continue
+        known(address, ADDRESS_FIELDS, `${path}.`)
+        for (const [key, text] of Object.entries(address)) check(typeof text === 'string', `${path}.${key}`, 'a string')
+      }
+    }
     if (object(payload.customer) && payload.customer.email !== undefined) {
       check(typeof payload.customer.email === 'string', 'customer.email', 'a string')
     }
@@ -257,6 +269,10 @@ function payloadStringErrors(payload: unknown, bounds: boolean): string[] {
   const fields: [string, unknown, number][] = ['clientOrderId', 'createdAt', 'currency', 'registerId', 'cashierRef', 'locationId']
     .map(key => [key, value[key], 255])
   const customer = value.customer as Record<string, unknown> | null | undefined
+  for (const kind of ['billing', 'shipping']) {
+    const address = customer?.[kind] as Record<string, unknown> | null | undefined
+    for (const key of ADDRESS_FIELDS.keys()) fields.push([`customer.${kind}.${key}`, address?.[key], 255])
+  }
   fields.push(['customer.email', customer?.email, 254], ['customer.customerId', customer?.customerId, 0], ['sessionId', value.sessionId, 0],
     ['note', value.note, 0])
   for (const field of ['lines', 'payments']) {

@@ -537,6 +537,39 @@ describe('version 8 (#781, desk ruling R)', () => {
   })
 })
 
+describe('version 11 informational addresses', () => {
+  it('still refuses taxAddress when billing is present', () => {
+    expect(payloadShapeErrors({ ...payload, taxAddress: 'billing', customer: { billing: { country: 'DK' } } }, 11))
+      .toEqual(["payload.taxAddress: this store does not tax by the customer's address"])
+  })
+
+  it('refuses customer billing at version 10', () => {
+    expect(payloadShapeErrors({ ...payload, customer: { billing: { country: 'DK' } } }, 10))
+      .toEqual(["payload.customer.billing: this store does not take the customer's address"])
+  })
+
+  it.each(['billing', 'shipping'])('refuses an unknown %s field', kind => {
+    expect(payloadShapeErrors({ ...payload, customer: { [kind]: { county: 'Kent' } } }, 11))
+      .toEqual([`payload.customer.${kind}.county: unknown field for order.create version 11`])
+  })
+
+  it.each(['billing', 'shipping'])('refuses %s as an array', kind => {
+    expect(payloadShapeErrors({ ...payload, customer: { [kind]: [] } }, 11)).toEqual([`payload.customer.${kind}: expected an object`])
+  })
+
+  it.each(['billing', 'shipping'])('checks %s address strings and accepts 255 characters', kind => {
+    const withCity = (city: unknown) => ({ ...payload, customer: { [kind]: { city } } })
+    const prefix = `payload.customer.${kind}.city: expected `
+    expect(payloadShapeErrors(withCity(123), 11)).toEqual([prefix + 'a string'])
+    expect(payloadShapeErrors(withCity('a'.repeat(256)), 11)).toEqual([prefix + 'at most 255 characters'])
+    expect(payloadShapeErrors(withCity('a'.repeat(255)), 11)).toEqual([])
+    for (const [text, expected] of [['a\0b', 'no NUL character'], ['a\ud800', 'well-formed text']]) {
+      expect(payloadShapeErrors(withCity(text), 11)).toEqual([prefix + expected])
+      expect(payloadNulErrors(withCity(text))).toEqual([prefix + expected])
+    }
+  })
+})
+
 describe('version 3 receipt strings (#292)', () => {
   type Set = (value: any, text: string) => void
   const receipt: [string, number, Set][] = [
