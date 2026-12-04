@@ -65,7 +65,7 @@ import { loadCustomerAddresses } from '../lib/customer-billing';
 import { isDemoAccount } from '../lib/demo';
 import { clampNote } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
-import { formatPaidDate, formatReceiptDate } from '../lib/format-date';
+import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
 import { draftsCollection } from '../lib/order-store';
 import { receiptTaxLabel } from '../lib/order-detail';
@@ -787,7 +787,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         {paidReceipt}
         <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
           <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
-            taxLabel={taxLabel} formatDate={(iso) => formatPaidDate(iso)} awaiting={awaiting} />
+            taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} />
         </View>
       </View> : paidReceipt :
         <View dataSet={{ print: 'hide' }} className="flex-1 bg-background">
