@@ -47,7 +47,7 @@ export type OrderCreatePlan = {
     region_id: string; sales_channel_id: string; currency_code: string
     email?: string
     customer_id?: string
-    shipping_address: LocationAddress; billing_address: LocationAddress
+    shipping_address: LocationAddress; billing_address: LocationAddress & { first_name?: string; last_name?: string; company?: string }
     no_notification: true
     metadata: Record<string, unknown>
     items: DraftOrderItemInput[]
@@ -132,6 +132,16 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
     if (rejection !== null) return { ok: false, rejection }
   }
 
+  const billing = orderCreateVersion >= 11 ? payload.customer?.billing : undefined
+  const country = billing?.country?.toLowerCase()
+  const customerBilling = billing && country && ctx.region.country_codes.some(code => code.toLowerCase() === country) ? {
+    country_code: country,
+    ...(billing.firstName && { first_name: billing.firstName }), ...(billing.lastName && { last_name: billing.lastName }),
+    ...(billing.company && { company: billing.company }), ...(billing.phone && { phone: billing.phone }),
+    ...(billing.address1 && { address_1: billing.address1 }), ...(billing.address2 && { address_2: billing.address2 }),
+    ...(billing.city && { city: billing.city }), ...(billing.state && { province: billing.state }),
+    ...(billing.postcode && { postal_code: billing.postcode }),
+  } : undefined
   return {
     ok: true,
     plan: {
@@ -148,11 +158,14 @@ export function planOrderCreate(payload: OrderCreatePayload, ctx: PlanContext, o
         ...(!ctx.customer && typeof payload.customer?.email === 'string' && payload.customer.email.length > 0
           ? { email: payload.customer.email } : {}),
         ...(ctx.customer ? { customer_id: ctx.customer.id } : {}),
+        // Desk ruling 2026-12-04, row 81 S1 = a: shipping stays the store's because Medusa taxes by shipping address.
         shipping_address: { ...address },
-        billing_address: { ...address },
+        billing_address: customerBilling ?? { ...address },
         no_notification: true,
         metadata: {
           tally_client_id: payload.clientOrderId,
+          ...(billing && !customerBilling ? { tally_customer_billing: billing } : {}),
+          ...(orderCreateVersion >= 11 && payload.customer?.shipping ? { tally_customer_shipping: payload.customer.shipping } : {}),
           // Version 7: the sale's note, shown in Medusa Admin's order Metadata (ADR 0024).
           ...(payload.note !== undefined ? { tally_note: payload.note } : {}),
           tally_created_at: payload.createdAt,

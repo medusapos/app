@@ -26,6 +26,47 @@ const ctx: PlanContext = {
   variants: { variant_1: { id: 'variant_1' }, variant_2: { id: 'variant_2' } },
 }
 
+describe('version 11 informational addresses', () => {
+  const store = { ...ctx.location.address, country_code: 'es' }
+
+  it('keeps billing without a country in metadata', () => {
+    const billing = { city: 'Paris' }
+    const result = planOrderCreate({ ...payload, customer: { billing } }, ctx, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    expect(result.plan.draftOrder.billing_address).toEqual(store)
+    expect(result.plan.draftOrder.metadata.tally_customer_billing).toEqual(billing)
+  })
+
+  it('keeps both store addresses when only customer shipping is sent', () => {
+    const shipping = { country: 'FR', address1: '12 rue de Rivoli' }
+    const result = planOrderCreate({ ...payload, customer: { shipping } }, ctx, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    expect(result.plan.draftOrder.billing_address).toEqual(store)
+    expect(result.plan.draftOrder.shipping_address).toEqual(store)
+    expect(result.plan.draftOrder.metadata.tally_customer_shipping).toEqual(shipping)
+  })
+
+  it('omits empty and absent fields from usable billing', () => {
+    const result = planOrderCreate({ ...payload, customer: { billing: { country: 'FR', company: '' } } }, ctx, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    expect(result.plan.draftOrder.billing_address).toStrictEqual({ country_code: 'fr' })
+  })
+
+  it('maps Danish billing and keeps the linked Medusa customer', () => {
+    const billing = { country: 'Dk', firstName: 'Anna', lastName: 'Hansen', company: 'Nord', address1: 'Nygade 1',
+      address2: 'Floor 2', city: 'Copenhagen', state: 'Hovedstaden', postcode: '1164', phone: '+45 12345678' }
+    const customer = { id: 'cus_1' }
+    const result = planOrderCreate({ ...payload, customer: { billing, customerId: customer.id } },
+      { ...ctx, region: { ...ctx.region, country_codes: ['ES', 'DK'] }, customer }, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    expect(result.plan.draftOrder.customer_id).toBe(customer.id)
+    expect(result.plan.draftOrder.billing_address).toEqual({ country_code: 'dk', first_name: 'Anna', last_name: 'Hansen',
+      company: 'Nord', address_1: 'Nygade 1', address_2: 'Floor 2', city: 'Copenhagen', province: 'Hovedstaden',
+      postal_code: '1164', phone: '+45 12345678' })
+    expect(result.plan.draftOrder.metadata).not.toHaveProperty('tally_customer_billing')
+  })
+})
+
 describe('cash roundings', () => {
   const region = { ...ctx.region, metadata: { tally_cash_rounding_increment: '0.05' } }
   const cash = (amountMinor: number, clientPaymentId = 'cash') => ({ clientPaymentId, method: 'cash' as const, amountMinor })
