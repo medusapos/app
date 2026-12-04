@@ -172,3 +172,74 @@ it('only Add Fee offers %, and no charge offers Amount includes tax', async () =
     fireEvent.keyDown(form.getByLabelText('Amount'), { key: 'Escape' });
   }
 });
+
+it("an exclusive store's fee added with Amount Includes Tax on adds its amount as entered", async () => {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities!, chargeTaxMode: true } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1' } });
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  expect(await totalMinor()).toBe(2400);
+  for (const [amount, total] of [['1.25', 2525], ['1.00', 2650]] as const) {
+    openMenu('Add Fee');
+    const form = within(screen.getByTestId('charge-form'));
+    fireEvent.change(form.getByLabelText('Amount'), { target: { value: amount } });
+    const includesTax = form.getByRole('switch', { name: 'Amount Includes Tax' });
+    expect(includesTax.getAttribute('aria-checked')).toBe('false');
+    if (amount === '1.25') {
+      fireEvent.click(includesTax);
+      expect(includesTax.getAttribute('aria-checked')).toBe('true');
+    }
+    fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
+    expect(await totalMinor()).toBe(total);
+  }
+}, 15000);
+
+it("an inclusive store's shipping added with Amount Includes Tax off is taxed on top", async () => {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities!, chargeTaxMode: true } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  expect(await totalMinor()).toBe(1920);
+  openMenu('Add Shipping');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
+  const includesTax = form.getByRole('switch', { name: 'Amount Includes Tax' });
+  expect(includesTax.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(includesTax);
+  expect(includesTax.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
+  expect(await totalMinor()).toBe(2170);
+}, 15000);
+
+it('with chargeTaxMode, Add Fee and Add Shipping show Amount Includes Tax and Miscellaneous Product does not', async () => {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities!, chargeTaxMode: true } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
+  await start();
+  for (const kind of ['Add Fee', 'Add Shipping', 'Add Miscellaneous Product']) {
+    openMenu(kind);
+    const form = within(screen.getByTestId('charge-form'));
+    expect(form.queryByRole('switch', { name: 'Amount Includes Tax' }) !== null).toBe(kind !== 'Add Miscellaneous Product');
+    fireEvent.keyDown(form.getByLabelText('Amount'), { key: 'Escape' });
+  }
+});
+
+it("without chargeTaxMode a fee's Edit offers no Amount Includes Tax", async () => {
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  openMenu('Add Fee');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Gift wrap' } });
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
+  fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
+  click('Edit total of Gift wrap');
+  click('Edit Gift wrap');
+  expect(within(screen.getByTestId('charge-form')).queryByRole('switch', { name: 'Amount Includes Tax' })).toBeNull();
+});
