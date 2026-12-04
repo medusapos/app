@@ -335,6 +335,24 @@ describe('with searchCustomersPage', () => {
     expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 2 });
   });
 
+  it('a failed refresh shows the error and Retry in the card and drops the count and Load more', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    expect(count()).toBe('Showing 2 of 120');
+    expect(screen.getByTestId('customers-load-more')).toBeTruthy();
+
+    searchCustomersPage.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    await debounce();
+
+    const card = within(screen.getByTestId('customers-table-card'));
+    expect(card.getByRole('alert').textContent).toBe(NETWORK_ERROR_TEXT);
+    expect(card.getByRole('button', { name: 'Retry loading customers' })).toBe(card.getByTestId('customers-retry'));
+    expect(screen.queryByTestId('customers-count')).toBeNull();
+    expect(screen.queryByTestId('customers-load-more')).toBeNull();
+    expect(screen.queryAllByTestId(/^customer-row-/)).toHaveLength(0);
+  });
+
   it('shows the footer and refresh while a message shows', () => {
     render(<CustomersScreen />);
     expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
