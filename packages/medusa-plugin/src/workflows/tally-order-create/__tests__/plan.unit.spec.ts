@@ -29,6 +29,37 @@ const ctx: PlanContext = {
 describe('version 11 informational addresses', () => {
   const store = { ...ctx.location.address, country_code: 'es' }
 
+  it('strips NUL and replaces lone surrogates in both addresses', () => {
+    const billing = { country: 'FR', city: 'Pa\0ris', address1: 'x\ud800' }, shipping = { country: 'FR', city: 'Ly\0on' }
+    const sale = { ...payload, customer: { billing, shipping } }
+    const result = planOrderCreate(sale, ctx, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    const { billing_address, metadata } = result.plan.draftOrder
+    expect(billing_address).toMatchObject({ city: 'Paris', address_1: 'x\uFFFD' })
+    expect(metadata.tally_customer_shipping).toEqual({ country: 'FR', city: 'Lyon' })
+    expect(metadata).not.toHaveProperty('tally_customer_billing')
+    expect(sale.customer.billing.city).toBe('Pa\0ris')
+  })
+
+  it('keeps a 255-character billing on the order', () => {
+    const billing = { country: 'FR', address1: 'a'.repeat(255) }
+    const result = planOrderCreate({ ...payload, customer: { billing } }, ctx, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    expect(result.plan.draftOrder.billing_address.address_1).toBe(billing.address1)
+    expect(result.plan.draftOrder.metadata).not.toHaveProperty('tally_customer_billing')
+  })
+
+  it('keeps a billing with a field over 255 characters in metadata', () => {
+    const billing = { country: 'FR', city: 'Pa\0ris', address1: 'a'.repeat(256) }, shipping = { country: 'FR', address2: 'b'.repeat(300) }
+    const result = planOrderCreate({ ...payload, customer: { billing, shipping } }, ctx, 11)
+    if (!result.ok) throw new Error('Expected a plan')
+    const { billing_address, shipping_address, metadata } = result.plan.draftOrder
+    expect(billing_address).toEqual(store)
+    expect(shipping_address).toEqual(store)
+    expect(metadata.tally_customer_billing).toEqual({ country: 'FR', city: 'Paris', address1: 'a'.repeat(256) })
+    expect(metadata.tally_customer_shipping).toEqual(shipping)
+  })
+
   it('keeps billing without a country in metadata', () => {
     const billing = { city: 'Paris' }
     const result = planOrderCreate({ ...payload, customer: { billing } }, ctx, 11)

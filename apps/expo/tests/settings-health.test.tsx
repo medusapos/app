@@ -8,6 +8,9 @@ import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
 import { version as appVersion } from '../package.json';
 
+const push = vi.hoisted(() => vi.fn());
+vi.mock('expo-router', () => ({ router: { push } }));
+
 // The outbox and register hooks give the two outboxes' states; each test sets them.
 const { outboxes } = vi.hoisted(() => ({ outboxes: { sales: { pending: 0 } as object, till: { pending: 0 } as object } }));
 vi.mock('../lib/outbox-context', async (importOriginal) => ({
@@ -111,7 +114,29 @@ describe('Settings › Health', () => {
     await mount();
     expect(text('settings-health-sales-pending')).toBe('2');
     expect(text('settings-health-till-pending')).toBe('1');
+    expect(text('settings-health-attention')).toBe('1 sale needs attention · Review in Orders ›');
+  });
+
+  it('a sale that needs attention links to Orders', async () => {
+    outboxes.sales = { pending: 0, sending: false, rejected: 1, stuck: { commandIds: ['c1', 'c2'] } };
+    await mount();
+    expect(text('settings-health-attention')).toBe('3 sales need attention · Review in Orders ›');
+    fireEvent.click(screen.getByTestId('settings-health-attention-link'));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('/orders');
+  });
+
+  it('a till update that needs attention keeps the bare count', async () => {
+    outboxes.till = { pending: 0, sending: false, rejected: 1 };
+    await mount();
     expect(text('settings-health-attention')).toBe('1');
+    expect(screen.queryByTestId('settings-health-attention-link')).toBeNull();
+  });
+
+  it('nothing needs attention shows 0 with no link', async () => {
+    await mount();
+    expect(text('settings-health-attention')).toBe('0');
+    expect(screen.queryByTestId('settings-health-attention-link')).toBeNull();
   });
 
   it('logs: empty text and a disabled Copy, then live lines newest first, copied with their data', async () => {

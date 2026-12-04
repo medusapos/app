@@ -1,14 +1,15 @@
 import { ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
-import { CartColumnHeads, CartLine, CartTotal, OrderSummaryLine } from '@tallyui/components';
+import { CartColumnHeads, CartLine, CartTotal, CheckoutTitle, OrderSummaryLine } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptData, legStatus, type useSale } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { changeDueMinor } from '../lib/change-due';
 import { SummaryPayments } from './summary-payments';
 
-export function TenderOrderSummary({ order, taxLabel }: {
+export function TenderOrderSummary({ order, taxLabel, hour12 }: {
   order: ReturnType<typeof useSale>['order']; taxLabel: (ratePpm: number) => string;
+  hour12?: boolean;
 }) {
   const money = (amount: number) => ({ amount, currency: order.currency });
   const { totals, rounding } = buildReceiptData(order, { storeName: '' });
@@ -17,9 +18,7 @@ export function TenderOrderSummary({ order, taxLabel }: {
   // (voided) leg stays listed, struck through as v2's and TU's ledger; Paid and Remaining are TU's, captured legs only.
   const legs = order.payments;
   return <View testID="tender-order-summary" className="flex-1 min-h-0">
-    <Text testID="tender-summary-customer" className="border-b border-border px-3 py-3 text-foreground">
-      Customer: {order.customer?.name ?? 'Guest'}
-    </Text>
+    <View className="border-b border-border py-1"><CheckoutTitle testID="tender-summary-title" order={order} hour12={hour12} /></View>
     <CartColumnHeads />
     <ScrollView className="flex-1">
       {order.lineItems.map((line) => <View key={line.id} testID={`tender-summary-line-${line.id}`}>
