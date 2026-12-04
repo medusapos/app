@@ -108,6 +108,19 @@ describe('store settings flow', () => {
     await pos();
   });
 
+  it('does not re-read the outer store settings by itself while the network stays online and the store stays unreachable', async () => {
+    vi.mocked(fetchStoreSettings).mockRejectedValue(new AppStoreSettingsError('unreachable', 'Store unreachable'));
+    render(<ProductsScreen />);
+    await screen.findByText('Store unreachable');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(1);
+
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(2);
+  });
+
   it('does not re-read on an online event while the settings are ready', async () => {
     storeSettings.mockResolvedValue(pricing);
     render(<ProductsScreen />);
