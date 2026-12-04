@@ -390,7 +390,10 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
     expect(sheet.getByText('Card reader')).toBeTruthy();
     expect(sheet.queryByText('Receipt')).toBeNull();
-    fireEvent.click(sheet.getByTestId('store-order-close'));
+    const actions = within(sheet.getByTestId('order-detail-actions'));
+    expect(actions.queryByTestId('order-detail-sync')).toBeNull();
+    expect(actions.queryByTestId('order-detail-receipt')).toBeNull();
+    fireEvent.click(actions.getByTestId('order-detail-close'));
     await settle();
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(mine)}` }));
@@ -554,7 +557,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     const sheet = within(screen.getByTestId('store-order-detail-sheet'));
     expect(sheet.getByText('Cash')).toBeTruthy();
     expect(sheet.queryByText('Manual payment')).toBeNull();
-    fireEvent.click(sheet.getByTestId('store-order-close'));
+    fireEvent.click(sheet.getByTestId('order-detail-close'));
     await settle();
     fireEvent.click(within(screen.getByTestId('orders-row-order_1')).getByRole('button', { name: 'Open order #1001' }));
     await settle();
