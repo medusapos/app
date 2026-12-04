@@ -2,6 +2,7 @@ import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { ChevronRightIcon, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { COUPON_COLUMNS, DEFAULT_COUPON_COLUMNS, type CouponColumnSettings } from '../lib/coupon-columns';
+import { couponStatus } from '../lib/coupon-status';
 import { formatShortDay } from '../lib/format-date';
 import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
 import { AppText as Text } from './app-text';
@@ -18,13 +19,7 @@ export function couponAmount({ type, value, currency }: StoreCoupon): string {
   return currency === null ? '' : formatMoney({ amount: value, currency }) ?? '';
 }
 
-export function couponStatus(coupon: CouponListing, now = Date.now()): { label: string; variant: 'ok' | 'info' | 'muted' } {
-  if (coupon.usable) return { label: 'Active', variant: 'ok' };
-  if (coupon.status === 'draft') return { label: 'Draft', variant: 'muted' };
-  if (coupon.status === 'inactive') return { label: 'Inactive', variant: 'muted' };
-  if (coupon.startsAt && Date.parse(coupon.startsAt) > now) return { label: 'Scheduled', variant: 'info' };
-  return { label: 'Expired', variant: 'muted' };
-}
+export { couponStatus };
 
 export function couponUsage({ usage }: CouponListing): string {
   return usage === null ? '' : usage.limit ? `${usage.used} / ${usage.limit}` : `${usage.used}`;
