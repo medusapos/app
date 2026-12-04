@@ -124,10 +124,10 @@ describe('the Health rail badge', () => {
 });
 
 describe('the /health area', () => {
-  it('renders health-area with the Health banner, titled Health', async () => {
+  it('renders the readiness banner in the area titled Store health', async () => {
     await act(async () => { render(<HealthScreen />); });
-    expect(screen.getByTestId('health-area')).toBeTruthy();
-    expect(screen.getByTestId('stack-screen').getAttribute('data-title')).toBe('Health');
+    expect(screen.getByRole('main', { name: 'Store health' })).toBe(screen.getByTestId('health-area'));
+    expect(screen.getByTestId('stack-screen').getAttribute('data-title')).toBe('Store health');
     await waitFor(() => expect(screen.getByTestId('settings-health-ready-title').textContent).toBe('Ready to sell'));
     expect(screen.getByTestId('health-area').contains(screen.getByTestId('settings-health-ready'))).toBe(true);
     expect(screen.getByTestId('health-collection-products')).toBeTruthy();
@@ -184,7 +184,8 @@ describe('the /health area', () => {
     expect(screen.getByTestId('stack-screen').dataset).toMatchObject({ title: 'Logs', hasHeaderTitle: 'true', headerTitle: '' });
     expect(screen.getByTestId('settings-health-logs-empty')).toBeTruthy();
     const back = screen.getByTestId('health-back');
-    expect(back.getAttribute('aria-label')).toBe('Back to Health');
+    expect(back.getAttribute('aria-label')).toBe('Back to Store health');
+    expect(back.textContent).toBe('Store health');
     vi.mocked(router.canGoBack).mockReturnValueOnce(true);
     fireEvent.click(back);
     expect(router.back).toHaveBeenCalledOnce();

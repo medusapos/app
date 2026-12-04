@@ -23,6 +23,9 @@ const WIDE_MIN_HEIGHT = 480;
 const MenuIcon = createSvgIcon('MenuIcon', () => <><Line x1={4} y1={6} x2={20} y2={6} /><Line x1={4} y1={12} x2={20} y2={12} />
   <Line x1={4} y1={18} x2={20} y2={18} /></>, 'menu');
 
+// v2 names this menu entry "Store health" in versioned_docs/version-2.x/settings/index.mdx.
+export const HEALTH_AREA_LABEL = 'Store health';
+
 export const FRAME_AREAS = [
   // v2's menu labels its first entry "POS" (docs/v2-parity/demo-shots/17-menu-demo-phone.jpg).
   { id: 'sale', label: 'POS', href: '/', Icon: ShoppingCartIcon },
@@ -33,7 +36,7 @@ export const FRAME_AREAS = [
   { id: 'customers', label: 'Customers', href: '/customers', Icon: UsersIcon },
   { id: 'reports', label: 'Reports', href: '/reports', Icon: ChartLineIcon },
   // v2's heartbeat entry, above Settings in the bottom group (AUDIT 27).
-  { id: 'health', label: 'Health', href: '/health', Icon: ActivityHeartbeatIcon, group: 'bottom' },
+  { id: 'health', label: HEALTH_AREA_LABEL, href: '/health', Icon: ActivityHeartbeatIcon, group: 'bottom' },
   { id: 'settings', label: 'Settings', href: '/settings', Icon: SettingsIcon, group: 'bottom' },
 ] as const;
 export type FrameAreaId = (typeof FRAME_AREAS)[number]['id'];

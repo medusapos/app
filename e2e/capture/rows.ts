@@ -102,7 +102,7 @@ async function settings(page: Page, size: Size, id: string) {
 
 async function healthArea(page: Page, size: Size, id: string) {
   if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Store health', exact: true }).click();
   if (phone(size)) {
     await page.getByTestId(`health-list-${id}`).click();
     await expect(page.getByTestId('health-back')).toBeVisible();
@@ -951,25 +951,25 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();
   } },
   { id: '15g', title: 'Settings, theme', state: 'Settings › Theme', reach: (page, size) => settings(page, size, 'theme') },
-  { id: '15h', title: 'Settings, health', state: 'Settings › Health', reach: async (page, size) => {
-    await settings(page, size, 'health');
+  { id: '15h', title: 'Store health', state: 'Store health, database', reach: async (page, size) => {
+    await healthArea(page, size, 'database');
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
     await expect(page.getByTestId('settings-health-plugin-contract')).toHaveText(/^\d+$/);
     await expect(page.getByTestId('settings-health-plugin-version')).toHaveText(/^\d+\.\d+\.\d+/);
   } },
-  { id: '15h.1', title: 'Settings, health: database', state: 'Settings › Health, scrolled to the Database table', only: ['desktop'], reach: async (page, size) => {
-    await settings(page, size, 'health');
+  { id: '15h.1', title: 'Store health, database', state: 'Store health, scrolled to the Database table', only: ['desktop'], reach: async (page, size) => {
+    await healthArea(page, size, 'database');
     await expect(page.getByTestId('health-collection-products-server')).toHaveText(/^\d{1,3}(,\d{3})*$/);
     await page.getByTestId('health-collection-customers').scrollIntoViewIfNeeded();
   } },
-  { id: '15h.2', title: 'Settings, health: logs', state: 'Settings › Health after one sale, scrolled to the Logs table', only: ['desktop'], reach: async (page, size) => {
+  { id: '15h.2', title: 'Store health, logs', state: 'Store health after one sale, scrolled to the Logs table', only: ['desktop'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
-    await settings(page, size, 'health');
+    await healthArea(page, size, 'logs');
     await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
     await page.getByTestId('settings-health-logs-showing').scrollIntoViewIfNeeded();
   } },
-  { id: '15h.3', title: 'Settings, health: database footer', state: 'Settings › Health, scrolled to the Database footer', only: ['desktop'], reach: async (page, size) => {
-    await settings(page, size, 'health');
+  { id: '15h.3', title: 'Store health, database footer', state: 'Store health, scrolled to the Database footer', only: ['desktop'], reach: async (page, size) => {
+    await healthArea(page, size, 'database');
     await expect(page.getByTestId('health-collections-last-check')).toHaveText(/last check: /);
     await page.getByTestId('health-collections-footer').scrollIntoViewIfNeeded();
   } },
