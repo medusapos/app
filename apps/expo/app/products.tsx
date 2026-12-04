@@ -317,7 +317,7 @@ export default function ProductsAreaScreen() {
       saveProductsAreaTag(defaultStorage(), session.baseUrl, null);
     }}><Text className="text-muted-foreground">Clear filters</Text></Button>
   </View> : <Text className="text-center text-muted-foreground">{optionsEmptiedPlace ? PRODUCTS_NONE_WITH_OPTIONS : PRODUCTS_EMPTY}</Text>;
-  // v2's option filters in place sit above the rows, including when no variant matches.
+  // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
   const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
     {place.optionFilters.map((filter) => <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={placeOptions[filter.id] ?? null}
       onSelect={(value) => setPlaceOptions((chosen) => {
@@ -386,7 +386,7 @@ export default function ProductsAreaScreen() {
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
-        sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} {...filters} />
+        sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
