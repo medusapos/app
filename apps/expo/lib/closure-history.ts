@@ -7,6 +7,7 @@ export type ClosureHistoryEntry = {
   correctionsCount?: number;
   closureId: string; number: number; businessDay?: string; openedAt: string; closedAt: string; periodSalesTotalMinor: number;
   registerId?: string; closedBy?: string; counted?: Record<string, number>; tillExpected?: Record<string, number>;
+  expected?: Record<string, number>; variance?: Record<string, number>;
   openingFloatMinor?: number;
 };
 export class ClosureHistoryError extends Error {
@@ -48,7 +49,7 @@ export async function fetchClosureHistory(session: Session, registerId: string, 
     for (const key of ['registerId', 'closedBy'] as const) {
       if (typeof row[key] === 'string') entry[key] = row[key];
     }
-    for (const key of ['counted', 'tillExpected'] as const) {
+    for (const key of ['counted', 'tillExpected', 'expected', 'variance'] as const) {
       const value = row[key];
       if (value !== null && typeof value === 'object' && !Array.isArray(value)
         && Object.values(value).every((amount) => typeof amount === 'number' && Number.isFinite(amount))) entry[key] = value;

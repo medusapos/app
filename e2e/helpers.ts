@@ -439,15 +439,16 @@ export async function openStoreRegister(deviceName: string, registerId = 'regist
   return sessionId;
 }
 
-// Another till's closure of its session `sessionId`, closed at the store, numbered `number`: a v1 submit (no approval
-// check) counted at openStoreRegister's €100.00 float with no sales, at the register's perpetual totals as they stand.
-export async function submitStoreClosure(sessionId: string, number: number, registerId = 'register-1') {
+// Another till's closure counted at openStoreRegister's €100.00 float: v1 by default, v3 for a store-judged close.
+export async function submitStoreClosure(sessionId: string, number: number, registerId = 'register-1', judged?: { tillExpectedMinor: number }) {
   const { counters } = await storeRegister(registerId);
   const at = new Date().toISOString();
-  await storeRegisterCommand('register.closure.submit', 1, { closureId: crypto.randomUUID(), sessionId, registerId, number,
-    openedAt: at, closedAt: at, tillExpected: { cash: 10000 }, counted: { cash: 10000 }, periodSalesTotalMinor: 0, periodRefundsTotalMinor: 0,
+  const closureId = crypto.randomUUID();
+  await storeRegisterCommand('register.closure.submit', judged ? 3 : 1, { closureId, sessionId, registerId, number,
+    openedAt: at, closedAt: at, tillExpected: { cash: judged?.tillExpectedMinor ?? 10000 }, counted: { cash: 10000 }, periodSalesTotalMinor: 0, periodRefundsTotalMinor: 0,
     perpetualSalesTotalMinor: counters?.perpetualSalesTotalMinor ?? 0, perpetualRefundsTotalMinor: counters?.perpetualRefundsTotalMinor ?? 0,
     unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: 'e2e', orderIds: [], movementIds: [] });
+  return closureId;
 }
 
 // Another till's plain v2 open of `registerId`, expected to be refused because a session is live there; the refusal's

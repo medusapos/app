@@ -40,9 +40,11 @@ it('returns the entries and more', async () => {
 });
 
 it('keeps well-formed optional fields and omits malformed ones without throwing', async () => {
-  const fields = { registerId: 'register-1', closedBy: 'user-1', counted: { cash: 4400 }, tillExpected: { cash: 4500 }, openingFloatMinor: 1000 };
+  const fields = { registerId: 'register-1', closedBy: 'user-1', counted: { cash: 4400 }, tillExpected: { cash: 4500 }, openingFloatMinor: 1000,
+    expected: { cash: 4400 }, variance: { cash: 0 } };
   const fetchImpl = vi.fn<typeof fetch>(async () => response({ closures: [
-    { ...entry, ...fields }, { ...entry, registerId: 1, closedBy: null, counted: 'x', tillExpected: [1], openingFloatMinor: '1000' },
+    { ...entry, ...fields }, { ...entry, registerId: 1, closedBy: null, counted: 'x', tillExpected: [1], openingFloatMinor: '1000',
+      expected: [1], variance: { cash: 'x' } },
     { ...entry, openingFloatMinor: null },
   ], more: false }));
   await expect(fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, fetchImpl))

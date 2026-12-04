@@ -40,8 +40,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 15 adds chargeTaxMode on /info: order.create fees[] and shipping[] take their own amountIncludesTax (row 315)
 // Contract 16 adds GET /tally/v1/closures/{id} and POST /tally/v1/closures/{id}/recount, appended corrections (AUDIT 17)
 // Contract 17 adds all=true on GET /tally/v1/promotions: every code with id, status, startsAt, usage and usable (AUDIT 32, row 104)
+// Contract 18 adds expected and variance on each GET /tally/v1/registers/{id}/closures row when the store judged the closure (#927)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 17
+export const PLUGIN_CONTRACT = 18
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

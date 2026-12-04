@@ -505,6 +505,28 @@ test('Register 1 taken over by another till: this till\'s paid in is refused sup
   expect((await storeRegister()).session).toMatchObject({ id: counterSessionId, status: 'open', expected: { cash: 10000 } });
 });
 
+test("another till's closure the store judged shows the store's Expected and Difference under Other tills today (#927)", async ({ page }) => {
+  const opens = captureCommands<{ sessionId: string }>(page, 'register.session.open');
+  await signIn(page);
+  const counter = await openStoreRegister('Counter till', 'register-1', opens[0].payload.sessionId);
+  await closeStoreRegister();
+  const last = (await storeRegister()).counters!.lastClosureNumber;
+  const closureId = await submitStoreClosure(counter, last + 1, 'register-1', { tillExpectedMinor: 10500 });
+  const response = await fetch(`${backend}/tally/v1/registers/register-1/closures`, { headers: { Authorization: `Bearer ${await adminToken()}` } });
+  expect(response.ok).toBeTruthy();
+  const { closures } = await response.json();
+  expect(closures.find((closure: { closureId: string }) => closure.closureId === closureId)).toMatchObject({
+    expected: { cash: 10000 }, variance: { cash: 0 }, tillExpected: { cash: 10500 },
+  });
+  await openArea(page, 'Reports');
+  await page.getByTestId('register-strip-open-closures').click();
+  const rowId = `earlier-closure-${closureId}`;
+  await expect(page.getByTestId(rowId)).toBeVisible();
+  await expect(page.getByTestId(`${rowId}-expected`)).toHaveText(/^€?\s?100[.,]00\s?€?$/);
+  await expect(page.getByTestId(`${rowId}-variance`)).toHaveText(/^€?\s?0[.,]00\s?€?$/);
+  await expect(page.getByTestId(`${rowId}-result`)).toHaveText('Exact');
+});
+
 // ADR-078 decision 3: a till that lost its local state opens Register 1 again under a new session id, and the store resumes
 // its live session, because the open carries the same deviceId. TallyUI keeps that id in localStorage (getDeviceId,
 // `medusapos.register_id`) and the register in the SQLite database, so a new browser context given only that key is
