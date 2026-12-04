@@ -83,7 +83,7 @@ it('mutes only the unchosen wide navigation labels', async () => {
   const general = classes(within(screen.getByTestId('settings-nav-store')).getByText('General'));
   expect(general).toContain('text-foreground');
   expect(general).not.toContain('text-muted-foreground');
-  expect(general).not.toContain('text-sm');
+  expect(general).toContain('text-sm');
 });
 
 it('keeps the phone General cashier switch on the same line as the label', async () => {
