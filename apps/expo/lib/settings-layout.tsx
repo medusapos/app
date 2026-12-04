@@ -26,7 +26,8 @@ export function SettingsGroup({ title, description, children, className, divider
 /** `divider` draws the line above a row in a boxed group; flat rows have none, as in v2. */
 export function SettingsRow({ label, description, action, aside, divider, className, ...viewProps }: SettingsRowProps & { aside?: ReactNode; divider?: boolean }) {
   const flat = useContext(SettingsFlatContext);
-  if (!flat) return <BoxedRow label={label} description={description} action={aside == null ? action : <View className="flex-row items-center gap-3">{action}{aside}</View>}
+  // On a phone, v2 puts the admin source note under the value.
+  if (!flat) return <BoxedRow label={label} description={description} action={aside == null ? action : <View className="items-end gap-1">{action}{aside}</View>}
     className={cn(divider && 'border-t border-border', className)} {...viewProps} />;
   // The value starts after the w-56 label column (about v2's 200 px); an aside gets its own column at the row's right edge.
   return <View className={cn('flex-row items-center gap-3 px-4 py-3', className)} {...viewProps}>

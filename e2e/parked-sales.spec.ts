@@ -111,6 +111,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       const list = page.getByTestId('open-orders-list');
       await expect(list).toBeVisible();
       await expect(list.getByTestId(/^open-orders-row-.*-who$/)).toHaveCount(open);
+      await expect(list.getByTestId(/^open-orders-row-.*-state$/)).toHaveText(Array(open).fill('Parked'));
+      await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/^(now|\d+ min)$/);
       await expect(page.getByTestId('cart-empty')).toBeHidden();
       const first = list.getByTestId(/^open-orders-row-.*-total$/).first();
       const total = (await first.textContent())!;
