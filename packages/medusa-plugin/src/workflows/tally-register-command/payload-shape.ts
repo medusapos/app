@@ -1,10 +1,10 @@
 import type { PaymentMethodKind } from '@tallyui/core' with { 'resolution-mode': 'import' }
-import type { RegisterClosureSubmitPayload, RegisterClosureSubmitV3Payload, RegisterMovementRecordPayload, RegisterMovementVoidPayload,
+import type { RegisterClosureSubmitPayload, RegisterClosureSubmitV3Payload, RegisterClosureSubmitV4Payload, RegisterMovementRecordPayload, RegisterMovementVoidPayload,
   RegisterSessionOpenPayload, RegisterSessionOpenV2Payload, RegisterSessionTransitionPayload } from '../../modules/tally-register/types'
 import { MAX_PAYLOAD_ERRORS } from '../tally-order-create/payload-shape'
 
 // Register fields: exactly the payload interfaces in src/modules/tally-register/types.ts; Record<keyof T, true>
-// makes tsc refuse a missing or an extra field. The open gains fields in v2; the closure gains approval in v3.
+// makes tsc refuse a missing or an extra field. The open gains fields in v2; the closure gains approval in v3 and openingFloat in v4.
 const fields = <T>(record: Record<keyof T, true>) => Object.keys(record)
 const REGISTER_FIELDS = new Map<string, string[]>([
   ['register.session.open', fields<RegisterSessionOpenPayload>({ sessionId: true, registerId: true, storeKey: true,
@@ -29,6 +29,11 @@ const CLOSURE_V3_FIELDS = fields<RegisterClosureSubmitV3Payload>({ closureId: tr
   counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
   perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
   movementIds: true, approval: true })
+const CLOSURE_V4_FIELDS = fields<RegisterClosureSubmitV4Payload>({ closureId: true, sessionId: true, registerId: true,
+  number: true, businessDay: true, openedAt: true, closedAt: true, closedBy: true, approvedBy: true, tillExpected: true,
+  counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
+  perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
+  movementIds: true, approval: true, openingFloat: true })
 // The only keys of the declared maps counted and tillExpected: PaymentMethodKind (@tallyui/core 2.0.0 src/types/commands.ts:68).
 const PAYMENT_METHODS = Object.keys({ cash: true, external: true } satisfies Record<PaymentMethodKind, true>)
 
@@ -43,6 +48,7 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
   if (!object(payload)) return ['payload: expected an object']
   for (const key of Object.keys(payload)) {
     const known = (type === 'register.session.open' && version >= 2 ? OPEN_V2_FIELDS
+      : type === 'register.closure.submit' && version >= 4 ? CLOSURE_V4_FIELDS
       : type === 'register.closure.submit' && version >= 3 ? CLOSURE_V3_FIELDS : REGISTER_FIELDS.get(type))?.includes(key) ?? false
     if (!known && errors.length < MAX_PAYLOAD_ERRORS) errors.push(`payload.${key}: unknown field for ${type} version ${version}`)
   }
@@ -112,6 +118,17 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
       // Contract 3: the approved variance is built over counted's keys, so it must carry the cash line.
       if (version >= 3 && object(payload.counted)) check(Object.prototype.hasOwnProperty.call(payload.counted, 'cash'),
         'counted.cash', 'a safe integer; a contract 3 closure counts the cash drawer')
+      if (version >= 4 && payload.openingFloat !== undefined) {
+        const float = payload.openingFloat
+        check(object(float), 'openingFloat', 'an object')
+        if (object(float)) {
+          const { countedMinor, expectedMinor, varianceMinor } = float
+          check(Number.isSafeInteger(countedMinor) && (countedMinor as number) >= 0, 'openingFloat.countedMinor', 'a safe integer >= 0')
+          if (expectedMinor !== undefined) check(Number.isSafeInteger(expectedMinor) && (expectedMinor as number) >= 0,
+            'openingFloat.expectedMinor', 'a safe integer >= 0')
+          if (varianceMinor !== undefined) check(Number.isSafeInteger(varianceMinor), 'openingFloat.varianceMinor', 'a safe integer')
+        }
+      }
       for (const field of ['orderIds', 'movementIds']) {
         const value = payload[field]
         check(Array.isArray(value), field, 'an array of ids')
