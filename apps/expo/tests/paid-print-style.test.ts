@@ -1,0 +1,39 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it } from 'vitest';
+import { injectPaidPrintStyle, PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
+
+const styleId = 'paid-scroll-print-style';
+afterEach(() => {
+  document.getElementById(styleId)?.remove();
+  document.body.replaceChildren();
+});
+
+it('prints the unclipped paid pane without the header or rail, unless an Orders reprint is open', () => {
+  injectPaidPrintStyle();
+  injectPaidPrintStyle();
+  const styles = document.querySelectorAll<HTMLStyleElement>(`#${styleId}`);
+  expect(styles).toHaveLength(1);
+  const media = styles[0].sheet!.cssRules[0] as CSSMediaRule;
+  expect(media.conditionText).toBe('print');
+  const rules = Array.from(media.cssRules) as CSSStyleRule[];
+  const hide = rules.find((rule) => rule.style.display === 'none')!;
+  const unclip = rules.find((rule) => rule.style.overflow === 'visible')!;
+
+  const root = document.body.appendChild(document.createElement('div'));
+  const header = root.appendChild(document.createElement('header'));
+  const avatar = header.appendChild(document.createElement('button'));
+  const rail = root.appendChild(document.createElement('nav'));
+  const screen = root.appendChild(document.createElement('main'));
+  const pane = screen.appendChild(document.createElement('div'));
+  pane.dataset.print = PAID_PANE_PRINT_MARK;
+  const scroll = pane.appendChild(document.createElement('div'));
+  scroll.dataset.print = 'scroll';
+  const receipt = scroll.appendChild(document.createElement('article'));
+
+  expect(scroll.matches(unclip.selectorText)).toBe(true);
+  for (const element of [header, avatar, rail]) expect(element.matches(hide.selectorText)).toBe(true);
+  for (const element of [root, screen, pane, scroll, receipt]) expect(element.matches(hide.selectorText)).toBe(false);
+
+  document.body.appendChild(document.createElement('section')).dataset.print = 'receipt';
+  expect(document.querySelectorAll(hide.selectorText)).toHaveLength(0);
+});

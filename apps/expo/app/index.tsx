@@ -40,6 +40,7 @@ import { drainReceiptEmailQueue, enqueueReceiptEmail, paidEmailNotice, useReceip
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
+import { injectPaidPrintStyle, PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
 import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
@@ -117,18 +118,6 @@ const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 const PHONE_BREAKPOINT = 600;
 // ADR 0009: from 600 px, products and cart stack in a column below 900 px and sit in a row from 900 px.
 const ROW_BREAKPOINT = 900;
-
-// The paid receipt scrolls on screen above the pinned footer bar; a print unclips that pane so the page holds the whole receipt.
-const PAID_SCROLL_PRINT_CSS = `@media print {
-  [data-print="scroll"] { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important }
-}`;
-function injectPaidScrollPrintStyle() {
-  if (Platform.OS !== 'web' || typeof document === 'undefined' || document.getElementById('paid-scroll-print-style')) return;
-  const style = document.createElement('style');
-  style.id = 'paid-scroll-print-style';
-  style.textContent = PAID_SCROLL_PRINT_CSS;
-  document.head.appendChild(style);
-}
 
 // The rate arrives in parts per million (10 000 ppm = 1%).
 const taxLabel = receiptTaxLabel;
@@ -556,7 +545,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
   const tillSales = openSales(sale.order, parked);
   const openOrdersRow = <OpenOrdersStrip sales={tillSales} currency={pricing.currency} listOpen={ordersListOpen}
-    onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)} onNew={() => { setOrdersListOpen(false); switchTo(null); }} />;
+    onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)}
+    onNew={sale.stage.kind === 'receipt' ? sale.newSale : () => { setOrdersListOpen(false); switchTo(null); }} />;
   // TallyUI's CartFoot draws v2's note row directly above Checkout.
   // A cart with no lines, fees or shipping draws no foot, so the app's own row shows above the lines.
   const noteSet = (sale.order.note ?? '').trim() !== '';
@@ -641,7 +631,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidPosOrder = paidLive ?? paid;
   // v2's "Awaiting store" headline while the paid sale's outbox entry is unsent (offline, or a send failed).
   const awaiting = useAwaitingStore(paidLive, online, outboxState);
-  useEffect(() => { if (sale.stage.kind === 'receipt') injectPaidScrollPrintStyle(); }, [sale.stage.kind]);
+  useEffect(() => { if (sale.stage.kind === 'receipt') injectPaidPrintStyle(); }, [sale.stage.kind]);
   const wide = width >= ROW_BREAKPOINT;
   const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0);
   // Settings shows printers only in a browser, so the paid screen's pickers are there alone (and a thermal choice with them).
@@ -703,7 +693,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const leadInset = topInset + (paidHeadline ? 0 : 52);
   // v2's paid pane: the receipt scrolls above the footer bar pinned to the pane's bottom, and a ✕ at its top right starts
   // the next sale as New sale does; the bar and the ✕ are screen only, not printed.
-  const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" className="flex-1">
+  const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" dataSet={{ print: PAID_PANE_PRINT_MARK }} className="flex-1">
     <ScrollView testID="paid-scroll" dataSet={{ print: 'scroll' }} className="flex-1">
       {/* v2 leads the paid screen with the change, or an unsent sale with "Awaiting store"; screen only, not printed. */}
       {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
@@ -729,6 +719,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </IconButton>
     </View>
   </View> : null;
+  const paidSummaryColumn = wide && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
+    {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
+      onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
+      <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
+        taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} />}
+    {openOrdersRow}
+  </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
@@ -739,7 +736,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
         // Products and Cart alike; the phone tender's header, as v2's, carries only "Checkout Order" and a close.
-        title: phoneTender ? 'Checkout Order' : storeRegisterTitle(storeName, boundRegisterId, registerName), headerShown: sale.stage.kind !== 'receipt',
+        title: phoneTender ? 'Checkout Order' : storeRegisterTitle(storeName, boundRegisterId, registerName), headerShown: true,
         // React Navigation sizes the title for a 52 px right button; on a phone the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
         ...(phone ? { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } } : {}),
@@ -758,11 +755,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         </IconButton>}
         </View>
       ) }} />
-      <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen && (sheetFromArea || sale.stage.kind !== 'receipt')} onOpenChange={setPanelOpen} />
+      <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
         online={online}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
-        open={userSheetOpen && (sheetFromArea || sale.stage.kind !== 'receipt')} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
+        open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
         onChooseRegister={sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate}
         signOut={signOut} signOutLocked={signOutLocked} lockMessage={lockMessage} />
       <RegisterClosedSheet currency={pricing.currency} store={receiptStore} />
@@ -791,10 +788,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <EarlierSaleNote saving={sale.saving} receipt={sale.stage.kind === 'receipt'} />
       {sale.stage.kind === 'receipt' ? wide ? <View testID="paid-layout" className="flex-1 flex-row">
         {paidReceipt}
-        <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
-          <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
-            taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} />
-        </View>
+        {paidSummaryColumn}
       </View> : paidReceipt :
         <View dataSet={{ print: 'hide' }} className="flex-1 bg-background">
           {/* The header and toast already say Offline (v2 off-1, row 93). */}

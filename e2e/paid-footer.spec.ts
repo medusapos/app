@@ -51,11 +51,22 @@ test('the paid footer is one bar along the bottom of the left pane, and the ✕ 
   // The ✕ at the left pane's top right, a 44 px target.
   const close = await box(page, 'paid-close');
   const pane = await box(page, 'paid-pane');
-  expect(close.y).toBeLessThanOrEqual(96);
-  expect(close.y + close.height).toBeLessThanOrEqual(96);
+  await expect(page.getByTestId('user-menu')).toBeVisible();
+  const avatar = await box(page, 'user-menu');
+  expect(close.y).toBeGreaterThanOrEqual(avatar.y + avatar.height);
+  expect(Math.abs(close.y - pane.y)).toBeLessThanOrEqual(16);
   expect(pane.x + pane.width - (close.x + close.width)).toBeLessThanOrEqual(24);
   expect(close.x + close.width).toBeLessThanOrEqual(summary.x);
   expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(44);
+
+  const strip = await box(page, 'open-sale-tabs');
+  expect(Math.abs(strip.y + strip.height - 768)).toBeLessThanOrEqual(2);
+  expect(strip.x).toBeGreaterThanOrEqual(summary.x);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('user-menu')).toBeHidden();
+  await expect(page.getByTestId('paid-summary')).toBeHidden();
+  await expect(page.getByTestId('paid-receipt')).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
 
   // Phone: the bar may wrap, but it is in view without scrolling and nothing overflows sideways.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -69,6 +80,15 @@ test('the paid footer is one bar along the bottom of the left pane, and the ✕ 
   await expect(page.getByTestId('paid-close')).toBeInViewport();
 
   await page.getByTestId('paid-close').click();
+  await expect(page.getByTestId('paid-footer')).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByTestId('cart-empty')).toBeVisible();
+});
+
+test('the open-sale strip starts a new sale from the paid screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await paidWithChange(page);
+  await page.getByTestId('new-sale-tab').click();
   await expect(page.getByTestId('paid-footer')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.getByTestId('cart-empty')).toBeVisible();
