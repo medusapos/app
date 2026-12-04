@@ -127,7 +127,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           <CouponDialogBody sale={sale} onClose={close} />
           <DialogFooter><Button variant="outline" onPress={close}><Text>Cancel</Text></Button></DialogFooter>
         </> : <DialogTitle className="sr-only">{title}</DialogTitle>}
-        {/* Only stores declaring chargeTaxMode (contract 15) show the switch; core batch refuses a charge's own mode otherwise. */}
+        {/* Only stores declaring chargeTaxMode (contract 15) show the switch; otherwise TallyUI's finalize converts the charge to the order's mode and amountIncludesTax is not sent. */}
         {kind !== null && kind !== 'coupon' && kind !== 'discount' && <ChargeForm kind={kind} currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
             pricesIncludeTax={sale.capabilities?.chargeTaxMode === true ? sale.order.pricesIncludeTax : undefined}
             allowPercent shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
