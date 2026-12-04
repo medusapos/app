@@ -351,6 +351,17 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-order-tab-json')).toBeVisible();
     await page.getByTestId('cart-note-field').fill('Gift wrap, please');
   } },
+  { id: '04c.4', title: 'Order details custom fields', state: 'Custom fields section with one field (order.create 12)', reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-foot-more').click();
+    await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+    await page.getByTestId('order-custom-field-add').click();
+    await page.getByTestId('order-custom-field-new-key').fill('table_number');
+    await page.getByTestId('order-custom-field-new-value').fill('12');
+    await page.getByTestId('order-custom-field-new-save').click();
+    await expect(page.getByTestId('order-custom-field-value-0')).toHaveValue('12');
+  } },
   { id: '05a', title: 'Cart add menu', state: 'Cart "+" menu open', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
