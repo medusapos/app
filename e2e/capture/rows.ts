@@ -553,6 +553,11 @@ export const rows: CaptureRow[] = [
     if (phone(size)) await headerState(page).click();
     await expect(page.getByTestId('register-picker')).toBeVisible();
   } },
+  { id: '09a.2', title: 'Price check notice', state: 'Register closed: v2\'s price-check card under the filter chips', reach: async (page, size) => {
+    await closeRegister(page);
+    if (phone(size)) await productsTab(page).click();
+    await expect(page.getByTestId('price-check-banner')).toBeVisible();
+  } },
   { id: '09b', title: 'Open register / float', state: 'Open-register float form after a close', reach: async (page, size) => {
     await closeRegister(page);
     if (phone(size)) await headerState(page).click();
