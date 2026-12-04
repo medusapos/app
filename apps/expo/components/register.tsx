@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import {
-  ClosureSheet, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
+  ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
 } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
@@ -35,6 +35,12 @@ type Sale = ReturnType<typeof useSale>;
 export function openCartsWarning(count: number): string | null {
   if (count <= 0) return null;
   return count === 1 ? '1 cart still open · it stays open after the close' : `${count} carts still open · they stay open after the close`;
+}
+
+/** v2's unsent-sales note: the closure records them as its unsynced sales. */
+export function unsentSalesNote(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1 ? '1 sale not yet on the server — the closure will record it' : `${count} sales not yet on the server — the closure will record them`;
 }
 
 /**
@@ -79,11 +85,7 @@ export function useGatedSale(sale: Sale): { sale: Sale; refused: string | null }
   return { sale: { ...sale, startTender }, refused };
 }
 
-/**
- * The session's sales the store refused, read from the till's pos_orders: TallyUI's drawer rule (`replacedOrderIds` over
- * the session's sales), so a sale a successor replaced is left out, and the rest still count their cash in the drawer.
- */
-function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
+function useSessionSales(sessionId: string | undefined): PosOrder[] {
   const { orders } = useOutboxContext();
   const [sales, setSales] = useState<PosOrder[]>([]);
   useEffect(() => {
@@ -92,6 +94,24 @@ function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
     const subscription = watchFresh(orders, { selector: { sessionId }, sort: [{ createdAt: 'asc' }] }).subscribe(setSales);
     return () => subscription.unsubscribe();
   }, [orders, sessionId]);
+  return sales;
+}
+
+function useUnsentSaleCount(sessionId: string | undefined): number {
+  const sales = useSessionSales(sessionId);
+  return useMemo(() => {
+    // closureFigures counts pending sales of this session that no successor replaced.
+    const replaced = replacedOrderIds(sales);
+    return sales.filter((order) => order.syncStatus === 'pending' && !replaced.has(order.id)).length;
+  }, [sales]);
+}
+
+/**
+ * The session's sales the store refused, read from the till's pos_orders: TallyUI's drawer rule (`replacedOrderIds` over
+ * the session's sales), so a sale a successor replaced is left out, and the rest still count their cash in the drawer.
+ */
+function useRefusedSales(sessionId: string | undefined): RefusedSale[] {
+  const sales = useSessionSales(sessionId);
   return useMemo(() => {
     const replaced = replacedOrderIds(sales);
     return sales.filter((order) => order.syncStatus === 'rejected' && !replaced.has(order.id)).map((order) => ({
@@ -181,10 +201,13 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   }, [focus.key, focus.handled]);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online);
   const session = register.session;
+  const countShows = !!session && (session.status === 'counting' || register.closing);
+  // The unsent-sales count subscribes only while the count shows.
+  const unsentNote = unsentSalesNote(useUnsentSaleCount(countShows ? session.id : undefined));
   const [cancelFailed, setCancelFailed] = useState(false);
   useEffect(() => { setCancelFailed(false); }, [session?.id]);
   let description: string | undefined;
-  if (session && (session.status === 'counting' || register.closing)) {
+  if (countShows) {
     const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
     description = [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, Date.now()),
       signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email)].filter(Boolean).join(' · ');
@@ -239,6 +262,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
           className="mx-4 mt-3 flex-row items-center gap-2 rounded-md border border-warning bg-warning/15 px-3 py-2">
           <WarningIcon size={16} />
           <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
+        </View> : null}
+        {/* Like the open-carts box, this sits above the count because RegisterCount has no slot inside it. */}
+        {unsentNote ? <View testID="count-unsent-sales"
+          className="mx-4 mt-3 flex-row items-center gap-2 rounded-md border border-border px-3 py-2">
+          <InfoCircleIcon size={16} />
+          <Text className="flex-1 text-sm text-foreground">{unsentNote}</Text>
         </View> : null}
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
         <RegisterCount register={counting} currency={currency} approve={approveCount} onPrint={printCount} registerName={registerName ?? undefined}
