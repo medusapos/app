@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { formatClosureDate, type Closure } from '@tallyui/pos';
 import { EarlierClosures } from '../components/earlier-closures';
@@ -33,7 +33,7 @@ it('reports counts for hidden rows and shows the larger of the list and panel co
   const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {}, hideIds: ['hidden'], onCorrections };
   const view = render(<EarlierClosures {...props} />);
   await screen.findByTestId('earlier-closure-c12-corrected');
-  expect(onCorrections).toHaveBeenLastCalledWith({ c12: 1, c11: 0, hidden: 2 });
+  await waitFor(() => expect(onCorrections).toHaveBeenLastCalledWith({ c12: 1, c11: 0, hidden: 2 }));
   for (const id of ['c11', 'c10']) expect(screen.queryByTestId(`earlier-closure-${id}-corrected`)).toBeNull();
   view.rerender(<EarlierClosures {...props} correctionCounts={{ c12: 0, c11: 1 }} />);
   for (const id of ['c12', 'c11']) expect(screen.getByTestId(`earlier-closure-${id}-corrected`).textContent).toBe('Corrected');
@@ -103,7 +103,7 @@ it('hideIds leaves those rows out of the table and onRows but Load more pages fr
   expect(rowIds()).toEqual(['earlier-closure-c12']);
   // onRows and onCount come from an effect that can run after the row renders (as onCashiers does, #492).
   await vi.waitFor(() => expect(onRows).toHaveBeenLastCalledWith([first]));
-  expect(onCount).toHaveBeenLastCalledWith(1);
+  await waitFor(() => expect(onCount).toHaveBeenLastCalledWith(1));
   fireEvent.click(screen.getByTestId('earlier-closures-more'));
   await screen.findByTestId('earlier-closure-c10');
   expect(fetchImpl.mock.calls[1][0]).toContain(`before=${second.number}`);
@@ -207,7 +207,7 @@ it('a cashier asks the store for that cashier\'s rows and onCashiers gets the un
   await vi.waitFor(() => expect(onCashiers).toHaveBeenLastCalledWith(['user-1', 'user-2']));
   expect(fetchedUrls().filter((url) => url.includes('cashier=user-1'))).toHaveLength(1);
   expect(fetchedUrls().filter((url) => !url.includes('cashier='))).toHaveLength(1);
-  expect(onCashiers).not.toHaveBeenCalledWith(['user-1']);
+  await waitFor(() => expect(onCashiers).not.toHaveBeenCalledWith(['user-1']));
 });
 
 it('choosing a cashier after an unfiltered load refetches for that cashier and keeps the full cashier list', async () => {
@@ -222,8 +222,8 @@ it('choosing a cashier after an unfiltered load refetches for that cashier and k
   expect(rowIds()).toEqual(['earlier-closure-c12']);
   expect(fetchedUrls()).toHaveLength(2);
   expect(fetchedUrls()[1]).toContain('cashier=user-1');
-  expect(onCashiers).toHaveBeenLastCalledWith(['user-1', 'user-2']);
-  expect(onCashiers).not.toHaveBeenCalledWith(['user-1']);
+  await waitFor(() => expect(onCashiers).toHaveBeenLastCalledWith(['user-1', 'user-2']));
+  await waitFor(() => expect(onCashiers).not.toHaveBeenCalledWith(['user-1']));
 });
 
 it('Load more with a cashier sends the cashier and the last number', async () => {
