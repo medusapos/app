@@ -589,6 +589,16 @@ export const rows: CaptureRow[] = [
     await page.mouse.up();
     await expect(page.getByTestId(/^orders-settings-drag-/).first()).toHaveAttribute('data-testid', 'orders-settings-drag-date');
   } },
+  { id: '10.6', title: 'Orders footer', state: 'Orders after a sale, with "Showing x of y ⟳" pinned at the bottom', reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    await expect(page.getByTestId('orders-count')).toBeVisible();
+  } },
+  { id: '10.7', title: 'Orders offline', state: 'Orders with the network off: "● Offline" before the search', reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.context().setOffline(true);
+    await expect(page.getByTestId('orders-offline')).toBeVisible();
+  } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);

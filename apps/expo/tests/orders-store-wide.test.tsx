@@ -10,12 +10,13 @@ import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
 import { useOutboxContext } from '../lib/outbox-context';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { formatDate, formatPaidDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { router } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
-import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_TEXT }
+import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT }
   from '../app/orders';
 import { setWindowWidth } from './window-width';
 
@@ -39,6 +40,7 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
   };
 });
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 // react-native-web drops className without NativeWind, so TableHead and TableCell echo it as data-class for the width check.
@@ -101,6 +103,7 @@ beforeEach(() => {
   // These are the table's tests; below 600 px Orders draws phone rows (orders-screen.test.tsx).
   setWindowWidth(1024, 768);
   vi.useFakeTimers();
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   listOrders.mockReset().mockResolvedValue(page([]));
   billingFetch.mockReset().mockImplementation(async () => billingAnswer([]));
   vi.stubGlobal('fetch', billingFetch);
@@ -116,6 +119,69 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+
+describe('Orders footer and Offline mark (AUDIT 18)', () => {
+  const orders = Array.from({ length: 40 }, (_, index) => storeOrder(40 - index));
+  const firstPage = page(orders.slice(0, 25), { hasMore: true, total: 40 });
+
+  it("the count and ⟳ sit in a footer outside the list; Load more stays at the list's end", async () => {
+    listOrders.mockResolvedValue(firstPage);
+    await mount();
+    const footer = screen.getByTestId('orders-footer');
+    const scroll = screen.getByTestId('orders-scroll');
+    expect(within(footer).getByTestId('orders-count').textContent).toBe('Showing 25 of 40');
+    expect(within(footer).getByTestId('orders-refresh')).toBeTruthy();
+    expect(scroll.contains(footer)).toBe(false);
+    expect(within(scroll).getByTestId('orders-load-more')).toBeTruthy();
+    expect(within(footer).queryByTestId('orders-load-more')).toBeNull();
+  });
+
+  it('⟳ reads page 1 again', async () => {
+    listOrders.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(page(orders.slice(25), { total: 40 })).mockResolvedValueOnce(firstPage);
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 40 of 40');
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 25 of 40');
+  });
+
+  it('⟳ is disabled while a read is out', async () => {
+    listOrders.mockResolvedValueOnce(firstPage);
+    await mount();
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await settle();
+    expect(screen.getByTestId('orders-refresh').getAttribute('aria-disabled')).toBe('true');
+    finish(firstPage);
+    await settle();
+    expect(screen.getByTestId('orders-refresh').getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('offline, the amber Offline mark sits before the search', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await mount();
+    const mark = screen.getByTestId('orders-offline');
+    expect(mark.textContent).toBe(ORDERS_OFFLINE_MARK);
+    expect(mark.compareDocumentPosition(screen.getByTestId('orders-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('online, there is no Offline mark', async () => {
+    await mount();
+    expect(screen.queryByTestId('orders-offline')).toBeNull();
+  });
+
+  it('a failed store read shows no footer', async () => {
+    listOrders.mockRejectedValue(new CustomerServiceError('network', 'offline'));
+    await mount();
+    expect(screen.queryByTestId('orders-footer')).toBeNull();
+    expect(screen.queryByTestId('orders-refresh')).toBeNull();
+    expect(screen.getByTestId('orders-retry')).toBeTruthy();
+  });
+});
 
 describe('Orders lists the whole store (row 10)', () => {
   it('lists the store\'s orders in the store\'s order with their cells; a guest reads Guest, the cashier —', async () => {
