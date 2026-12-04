@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { productTiles } from '../helpers';
+import { openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -627,6 +627,22 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Reports');
     await page.getByTestId('register-strip-open-closures').click();
     await expect(page.getByTestId('closures-view')).toBeVisible();
+  } },
+  { id: '13b.6', title: 'Closure history: columns', state: 'Closures view after an exact close and a close €2.00 short',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await openRegister(page, '100.00', true, false);
+    const cash = await startClose(page);
+    const count = page.getByTestId('register-count');
+    await count.getByTestId('count-amount').fill((Number(cash) - 2).toFixed(2));
+    await count.getByTestId('count-close').click();
+    await expect(page.getByTestId('closure-sheet')).toBeVisible();
+    await page.getByTestId('closure-done').click();
+    await expect(page.getByTestId('closure-sheet')).toHaveCount(0);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-view')).toBeVisible();
+    await expect(page.getByTestId(/^closure-row-.+-result$/).filter({ hasText: /^Short$/ }).first()).toBeVisible();
   } },
   { id: '13c', title: 'Closure recount', state: "Recount sheet over a closure's store panel", reach: async (page) => {
     await closeRegister(page);
