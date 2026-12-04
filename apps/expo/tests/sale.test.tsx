@@ -375,12 +375,15 @@ describe('sale', () => {
 });
 
 describe('store settings on the POS screen', () => {
-  it('renders cached settings immediately and keeps the POS when the fetch is unreachable', async () => {
+  it('renders cached settings immediately and keeps the POS, with no Offline line, when the fetch is unreachable', async () => {
     saveCachedSettings(localStorage, session.baseUrl, settings);
     vi.mocked(fetchStoreSettings).mockRejectedValue(new StoreSettingsError('unreachable', 'Could not reach the backend.'));
     render(<ProductsScreen />);
     expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
-    expect(await screen.findByText('Offline')).toBeTruthy();
+    await vi.waitFor(() => expect(fetchStoreSettings).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByText('Offline')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.getByTestId('cart-empty-text').textContent).toBe('Tap a product to start a sale');
     expect(fetchStoreSettings).toHaveBeenCalledExactlyOnceWith(session);
   });
