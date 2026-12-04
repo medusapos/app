@@ -467,6 +467,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-complete').click();
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   } },
+  { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await page.getByTestId('tender-complete').click();
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+    await page.getByTestId('receipt-email-open').click();
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
+  } },
   { id: '08', title: 'Open orders / parked', state: 'Two open sales as tabs, a third in the cart', reach: async (page, size) => {
     // Every sale holding items has a tab, the one in the cart too.
     const tabs = page.getByTestId(/^open-sale-tab-.*-who$/);
@@ -486,6 +499,29 @@ export const rows: CaptureRow[] = [
     await add(page, 'E2E-3');
     await cart(page, size);
     await expect(tabs).toHaveCount(3);
+  } },
+  { id: '08.3', title: 'Open orders list', state: 'Three or more parked sales, the strip overflowing, the Open orders list open', reach: async (page, size) => {
+    const empty = page.getByTestId('cart-empty');
+    const again = page.getByText(/park it again/);
+    const tablist = page.getByTestId('open-sale-tabs').getByRole('tablist');
+    const skus = ['E2E-1', 'E2E-2', 'E2E-3'];
+    for (let parked = 0; parked < 10; parked++) {
+      if (parked > 0 && phone(size)) await productsTab(page).click();
+      await add(page, skus[parked % skus.length]);
+      await cart(page, size);
+      await expect(tablist.getByRole('tab')).toHaveCount(parked + 1);
+      await page.getByTestId('new-sale-tab').click();
+      await expect(empty.or(again).first()).toBeVisible();
+      if (await again.isVisible()) await page.getByTestId('new-sale-tab').click();
+      await expect(empty).toBeVisible();
+      if (parked + 1 >= 3 && await tablist.evaluate(el => el.scrollWidth > el.clientWidth + 1)) break;
+    }
+    const count = page.getByTestId('open-orders-count');
+    await expect(count).toBeVisible();
+    await count.click();
+    const list = page.getByTestId('open-orders-list');
+    await expect(list).toBeVisible();
+    await expect(list.getByTestId(/^open-orders-row-.*-state$/).nth(2)).toBeVisible();
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
@@ -552,6 +588,16 @@ export const rows: CaptureRow[] = [
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
     await page.mouse.up();
     await expect(page.getByTestId(/^orders-settings-drag-/).first()).toHaveAttribute('data-testid', 'orders-settings-drag-date');
+  } },
+  { id: '10.6', title: 'Orders footer', state: 'Orders after a sale, with "Showing x of y ⟳" pinned at the bottom', reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    await expect(page.getByTestId('orders-count')).toBeVisible();
+  } },
+  { id: '10.7', title: 'Orders offline', state: 'Orders with the network off: "● Offline" before the search', reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.context().setOffline(true);
+    await expect(page.getByTestId('orders-offline')).toBeVisible();
   } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
@@ -698,7 +744,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-vendor-epson').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
     await form.getByRole('switch', { name: 'Open Cash Drawer' }).click();
-    // The form scrolls inside its dialog; the shot shows the drawer switch and its connector.
+    // The form scrolls inside its sheet; the shot shows the drawer switch and its connector.
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
   } },

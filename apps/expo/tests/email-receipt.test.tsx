@@ -62,6 +62,7 @@ describe('EmailReceipt', () => {
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     fireEvent.change(field(), { target: { value: '  other@example.com  ' } });
     expect(send).not.toHaveBeenCalled();
+    expect(sendButton().textContent).toBe('Send');
     fireEvent.click(sendButton());
     expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com');
     expect(sendButton().textContent).toBe('Sending…');
@@ -143,6 +144,7 @@ describe('EmailReceipt', () => {
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     expect(screen.getByText(hint)).toBeTruthy();
     if (!online) expect(screen.queryByText('The receipt is emailed once this sale reaches the store.')).toBeNull();
+    expect(sendButton().textContent).toBe('Send when online');
     expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(sendButton());
     expect(queue).toHaveBeenCalledExactlyOnceWith(props.defaultEmail, false);
