@@ -36,7 +36,7 @@ const europe: PricingSettings = {
   currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
   pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1' },
 };
-// Germany, 19% inclusive: the new settings a Retry resolves to (a different tax context).
+// Germany, 19% inclusive: the new settings a reconnect read resolves to (a different tax context).
 const germany: PricingSettings = {
   currency: 'EUR', pricesIncludeTax: true, taxRatesPpm: { default: 190000 },
   pricingContext: { region_id: 'reg_de', currency_code: 'eur', publishable_key: 'pk_1' },
@@ -99,7 +99,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** Opens the POS offline on Europe's cached pricing, with an empty cart and a Retry in flight; returns its settle. */
+/** Opens the POS offline on Europe's cached pricing, with an empty cart and a reconnect read in flight; returns its settle. */
 async function idleWithRetryInFlight() {
   saveCachedPricing(localStorage, session.baseUrl, europe);
   const settle: { resolve: (value: PricingSettings) => void; reject: (error: unknown) => void }[] = [];
@@ -108,14 +108,15 @@ async function idleWithRetryInFlight() {
   await vi.waitFor(() => expect(settle).toHaveLength(1));
   await act(async () => { settle[0].reject(new TypeError('Failed to fetch')); });
   await pos();
-  await act(async () => { fireEvent.click(button('Retry')); });
+  act(() => { window.dispatchEvent(new Event('offline')); });
+  await act(async () => { window.dispatchEvent(new Event('online')); });
   await vi.waitFor(() => expect(settle).toHaveLength(2));
   expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
   expect(region()).toBe('reg_eu');
   return settle[1];
 }
 
-/** Resolves the Retry to Germany's settings outside act(), runs `during` while React works, then lets it settle. */
+/** Resolves the reconnect read to Germany's settings outside act(), runs `during` while React works, then lets it settle. */
 async function germanyLands(retry: { resolve: (value: PricingSettings) => void }, during: () => Promise<void> | void = () => {}) {
   actEnvironment(false);
   try {

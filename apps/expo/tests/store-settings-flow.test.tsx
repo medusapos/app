@@ -84,16 +84,81 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe('store settings flow', () => {
-  it('re-reads the store settings when the network comes back, and drops the Offline note once they resolve', async () => {
+  it('re-reads failed pricing settings when the store comes back while the device stays online', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(pricing);
+    const view = render(<ProductsScreen />);
+    await pos();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    pull.mockReturnValue({ ...synced, state: 'offline' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads the outer store settings when the store comes back while the device stays online', async () => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockResolvedValue(pricing);
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.')).mockResolvedValue(settings);
+    const view = render(<ProductsScreen />);
+    await pos();
+    expect(fetchStoreSettings).toHaveBeenCalledOnce();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    pull.mockReturnValue({ ...synced, state: 'offline' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(1);
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not re-read settings when the store comes back and they are fine', async () => {
+    storeSettings.mockResolvedValue(pricing);
+    const view = render(<ProductsScreen />);
+    await pos();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    pull.mockReturnValue({ ...synced, state: 'offline' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    expect(fetchStoreSettings).toHaveBeenCalledOnce();
+  });
+
+  it('re-reads failed pricing settings when the store answers errors and then syncs again while the device stays online', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(pricing);
+    const view = render(<ProductsScreen />);
+    await pos();
+    expect(storeSettings).toHaveBeenCalledOnce();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    pull.mockReturnValue({ ...synced, state: 'error' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads the store settings when the network comes back', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);
     storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(pricing);
     render(<ProductsScreen />);
     await pos();
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.queryByText('Offline')).toBeNull();
     act(() => { window.dispatchEvent(new Event('offline')); });
     await act(async () => { window.dispatchEvent(new Event('online')); });
     expect(storeSettings).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText('Offline')).toBeNull();
   });
 
   it('re-reads the outer store settings on reconnect when the first read failed with nothing cached', async () => {
@@ -139,7 +204,7 @@ describe('store settings flow', () => {
     await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledOnce());
     await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
     await pos();
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.queryByText('Offline')).toBeNull();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
     expect(tenderLegs()).toEqual(['Card terminal €15.00']);
@@ -150,7 +215,7 @@ describe('store settings flow', () => {
     await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
     expect(tenderLegs()).toEqual(['Card terminal €15.00']);
     expect(button('Complete sale')).toBeTruthy();
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.queryByText('Offline')).toBeNull();
 
     const shirtDe = { ...shirt, variants: [{ ...shirt.variants[0], prices: [{ amount: 20, currency_code: 'eur' }] }] };
     vi.mocked(useReplicatedProducts).mockImplementation((_connector, context) => ({ products: [context.pricingContext?.region_id === 'reg_de' ? shirtDe : shirt],
@@ -321,17 +386,29 @@ describe('store settings flow', () => {
     await pos();
   });
 
-  it('opens the POS offline on cached pricing with the Offline note', async () => {
+  it('opens the POS offline on cached pricing with no Offline line and no Retry link', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);
     storeSettings.mockRejectedValue(new TypeError('Failed to fetch'));
     render(<ProductsScreen />);
     await pos();
-    expect(await screen.findByText('Offline')).toBeTruthy();
-    expect(button('Retry')).toBeTruthy();
+    expect(screen.queryByText('Offline')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(vi.mocked(useReplicatedProducts).mock.lastCall![1].pricingContext).toEqual(pricing.pricingContext);
   });
 
-  it('keeps a sale in progress through an offline Retry that fails and one that succeeds (a money rule)', async () => {
+  it('shows a non-offline settings status as one amber notice and no Retry link', async () => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockResolvedValue(pricing);
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('misconfigured', 'Store settings are misconfigured'));
+    render(<ProductsScreen />);
+    await pos();
+    expect(within(screen.getByTestId('till-settings-notice')).getByText('Store settings are misconfigured')).toBeTruthy();
+    expect(screen.queryByText('Offline')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('keeps a sale in progress through a reconnect retry that fails and one that succeeds (a money rule)', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);
     let settle!: { resolve: (value: PricingSettings) => void; reject: (error: unknown) => void };
     storeSettings.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
@@ -351,17 +428,19 @@ describe('store settings flow', () => {
     const toIdle = () => { back(); removeLine('Shirt'); };
     const replicationContext = vi.mocked(useReplicatedProducts).mock.lastCall![1];
 
-    // Retry is offered only while the sale is idle, so a sale is started while the retry loads.
-    await act(async () => { fireEvent.click(button('Retry')); });
+    // Reconnect while idle, then start a sale while the settings read is pending.
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
     await requested(2);
     await startSale();
     inTender(); // still mounted while the retry loads
     await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
     inTender();
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.queryByText('Offline')).toBeNull();
 
     toIdle();
-    await act(async () => { fireEvent.click(button('Retry')); });
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
     await requested(3);
     await startSale();
     await act(async () => { settle.resolve({ ...pricing, taxRatesPpm: { ...pricing.taxRatesPpm } }); });
@@ -373,7 +452,7 @@ describe('store settings flow', () => {
     expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-checkout').textContent).toBe('Checkout €15.00');
   }, 20000);
 
-  it('hides Retry while the cart has lines or a tender is open, and new settings wait for the sale to end (a money rule)', async () => {
+  it('new settings from a reconnect wait for the sale to end, and no Retry link shows at any stage (a money rule)', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);
     let settle!: { resolve: (value: PricingSettings) => void; reject: (error: unknown) => void };
     storeSettings.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
@@ -381,14 +460,15 @@ describe('store settings flow', () => {
     await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledOnce());
     await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
     await pos();
-    expect(button('Retry')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await payByCard();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(button('Back')); fireEvent.click(button('Cancel and void')); // TallyUI 5.0.0 tender-pane.tsx:328
     removeLine('Shirt');
-    await act(async () => { fireEvent.click(button('Retry')); });
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
     await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
     // The catalogue follows the replication context's region: Germany's own Shirt price is €20.
     const shirtDe = { ...shirt, variants: [{ ...shirt.variants[0], prices: [{ amount: 20, currency_code: 'eur' }] }] };
@@ -418,7 +498,7 @@ describe('store settings flow', () => {
     expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-checkout').textContent).toBe('Checkout €20.00');
   }, 20000);
 
-  it('keeps the POS and its sale when a retry resolves to the choice screen mid-sale, and shows the choice after it (a money rule)', async () => {
+  it('keeps the POS and its sale when a reconnect read resolves to the choice screen mid-sale, and shows the choice after it (a money rule)', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);
     let settle!: { resolve: (value: PricingSettings) => void; reject: (error: unknown) => void };
     storeSettings.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
@@ -426,7 +506,8 @@ describe('store settings flow', () => {
     await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledOnce());
     await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
     await pos();
-    await act(async () => { fireEvent.click(button('Retry')); });
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
     await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
@@ -434,7 +515,7 @@ describe('store settings flow', () => {
     expect(screen.queryByText('Set up this till')).toBeNull();
     expect(tenderLegs()).toEqual(['Card terminal €15.00']);
     // A held choose result is not an outage: the status says the change waits for the sale, never "Offline".
-    expect(screen.getByText('Store settings changed; this applies after the current sale')).toBeTruthy();
+    expect(within(screen.getByTestId('till-settings-notice')).getByText('Store settings changed; this applies after the current sale')).toBeTruthy();
     expect(screen.queryByText('Offline')).toBeNull();
     await act(async () => { fireEvent.click(button('Complete sale')); });
     expect(vi.mocked(useOutboxContext().record).mock.calls[0][0]).toMatchObject({ totalMinor: 1500, taxMinor: 300 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
-import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, usePathname } from 'expo-router';
 import { getCalendars } from 'expo-localization';
@@ -30,6 +30,7 @@ import { CustomerSavedToast, useCustomerSavedToast } from '../components/custome
 import { NativeViewfinder, useNativeCameraPermission } from '../components/native-camera';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
 import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offline-toast';
+import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
@@ -154,7 +155,7 @@ function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pend
   return drain;
 }
 
-function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onRetry, onBusy, connector }: TillCatalogueLeafProps) {
+function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
   const traits = connector.traits.product;
@@ -168,6 +169,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const pullState: SyncState = networkOnline ? state : 'offline';
   const offline = useOfflineToast(networkOnline, state);
   const online = pullState !== 'offline';
+  const storeDown = useRef(pullState === 'offline' || pullState === 'error');
+  // The store is back (its pull synced after being offline or failing), so re-read failed settings (row 93).
+  useEffect(() => {
+    if (pullState === 'offline' || pullState === 'error') storeDown.current = true;
+    else if (pullState === 'synced' && storeDown.current) {
+      storeDown.current = false;
+      onStoreReachable?.();
+    }
+  }, [pullState, onStoreReachable]);
   const previousToken = useRef(session.token);
   useEffect(() => {
     if (previousToken.current !== session.token) resumePull();
@@ -781,9 +791,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         </View>
       </View> : paidReceipt :
         <View dataSet={{ print: 'hide' }} className="flex-1 bg-background">
-          {settingsStatus ? <Text className="text-destructive">{settingsStatus}</Text> : null}
-          {/* Only while idle: new settings never land mid-sale (useSale also holds them until then). */}
-          {onRetry && sale.idle ? <Pressable accessibilityRole="button" onPress={onRetry}><Text className="text-foreground underline">Retry</Text></Pressable> : null}
+          {/* The header and toast already say Offline (v2 off-1, row 93). */}
+          {settingsStatus ? <View testID="till-settings-notice" className="flex-row items-start gap-2 rounded-md border border-warning bg-warning/15 p-3">
+            <View className="text-foreground"><WarningIcon size={16} /></View>
+            <Text className="min-w-0 flex-1 font-semibold">{settingsStatus}</Text>
+          </View> : null}
           {/* v2's Panel position; the column and phone layouts ignore it. */}
           {!phone ? <View testID="till-panels" className="flex-1"
             style={{ flexDirection: width >= ROW_BREAKPOINT ? (cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row') : 'column' }}>
