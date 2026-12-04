@@ -855,6 +855,15 @@ export const rows: CaptureRow[] = [
     await healthArea(page, size, 'logs');
     await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
   } },
+  { id: '15h.7', title: 'Health rail: new error count', state: 'The Sale with 33 new errors logged since Logs was last opened', only: ['tablet'], reach: async (page) => {
+    await page.evaluate(() => {
+      const entries = JSON.parse(localStorage.getItem('medusapos.logs') ?? '[]');
+      for (let index = 1; index <= 33; index++) entries.push({ level: 'error', scope: 'sale', message: `New error ${index}`, timestamp: Date.now() });
+      localStorage.setItem('medusapos.logs', JSON.stringify(entries));
+    });
+    await page.reload();
+    await expect(page.getByTestId('nav-item-health-badge')).toHaveText('33');
+  } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
     await addE2E1(page);

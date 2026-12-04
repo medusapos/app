@@ -4,6 +4,7 @@ import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
 import { formatLogLine, recentLogs, subscribeRecentLogs } from '../lib/logging';
+import { markLogsSeen } from '../lib/logs-seen';
 import { AppText as Text } from './app-text';
 
 // Health and Settings switch to their split layout at this width.
@@ -25,16 +26,20 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function HealthLogs({ waiting }: { waiting: number }) {
+export function HealthLogs({ baseUrl, waiting }: { baseUrl: string; waiting: number }) {
   const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
   const [logs, setLogs] = useState(recentLogs);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [pill, setPill] = useState<LogsPill>('all');
   const [query, setQuery] = useState('');
   useEffect(() => {
-    setLogs(recentLogs());
-    return subscribeRecentLogs(() => setLogs(recentLogs()));
-  }, []);
+    const refresh = () => {
+      markLogsSeen(baseUrl);
+      setLogs(recentLogs());
+    };
+    refresh();
+    return subscribeRecentLogs(refresh);
+  }, [baseUrl]);
   const onCopy = () => {
     setCopyStatus(null);
     copyText(logs.map(formatLogLine).join('\n')).then(() => setCopyStatus('Copied'), () => setCopyStatus('Could not copy'));
