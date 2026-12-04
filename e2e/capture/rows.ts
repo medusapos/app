@@ -605,8 +605,8 @@ export const rows: CaptureRow[] = [
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
-    await openArea(page, 'Settings');
-    await page.getByTestId(phone(size) ? 'settings-list-danger' : 'settings-nav-danger').click();
+    await settings(page, size, 'store');
+    await page.getByTestId('clear-local-data').scrollIntoViewIfNeeded();
     await page.getByTestId('clear-local-data').click();
     await page.getByTestId('clear-local-data-word').fill('CLEAR');
     await page.getByTestId('clear-local-data-confirm').click();
@@ -838,6 +838,12 @@ export const rows: CaptureRow[] = [
   skip('14e', 'Store health', 'N/A: WordPress/WooCommerce plugin health'),
   skip('14f', 'Support', 'N/A: WCPOS product support chat'),
   { id: '15a', title: 'Settings, general', state: 'Settings › General', reach: (page, size) => settings(page, size, 'store') },
+  { id: '15a.6', title: 'Settings, general: clear local data', state: 'Settings › General scrolled to its foot, Clear All Local Data', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'store');
+    const row = page.getByTestId('settings-clear-local-data');
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeVisible();
+  } },
   skip('15b', 'Settings, tax', 'N/A: Medusa sets tax per region in Medusa Admin'),
   { id: '15c', title: 'Settings, printing', state: 'Settings › Printing', reach: (page, size) => settings(page, size, 'printing') },
   { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Open Cash Drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {
