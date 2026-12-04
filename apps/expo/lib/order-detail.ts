@@ -1,7 +1,7 @@
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
-  buildReceiptDataFromPosOrder, isRequeueable, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
+  buildReceiptDataFromPosOrder, isRequeueableOrder, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
 } from '@tallyui/pos';
 import { medusaOrderStatus } from './order-filters';
 
@@ -47,9 +47,9 @@ export function paymentLabel(method: PosOrderPayment['method']): string {
   return method === 'cash' ? 'Cash' : 'Card terminal';
 }
 
-// A pending sale is sent by flush(): requeue() moves only rejected sales back to pending.
-export function canSyncOrder(order: Pick<PosOrder, 'syncStatus' | 'error'>): boolean {
-  return order.syncStatus === 'pending' || (order.syncStatus === 'rejected' && isRequeueable(order.error?.code));
+// Sync flushes pending sales and only offers to requeue rejected sales the outbox can resend.
+export function canSyncOrder(order: Pick<PosOrder, 'syncStatus' | 'storeOrderId' | 'error' | 'storeSettlement'>): boolean {
+  return order.syncStatus === 'pending' || (order.syncStatus === 'rejected' && isRequeueableOrder(order));
 }
 
 export async function syncOrder(

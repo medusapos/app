@@ -87,6 +87,10 @@ describe('canSyncOrder / syncOrder', () => {
   it('offers Sync for a pending sale and a rejection the outbox resends, never for an applied sale', () => {
     expect(canSyncOrder({ ...sale(), syncStatus: 'pending' })).toBe(true);
     expect(canSyncOrder(rejected('store_configuration'))).toBe(true);
+    expect(canSyncOrder(rejected('platform_error'))).toBe(true);
+    expect(canSyncOrder({ syncStatus: 'rejected', error: {
+      code: 'platform_error', message: 'Refused', data: { platformCode: 'TALLY_ADMIN_REJECTED' },
+    } })).toBe(false);
     expect(canSyncOrder(rejected('idempotency_mismatch'))).toBe(false);
     expect(canSyncOrder(sale())).toBe(false);
   });

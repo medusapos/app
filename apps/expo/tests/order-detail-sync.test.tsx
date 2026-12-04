@@ -103,6 +103,16 @@ describe('order detail Sync (row 10.3)', () => {
     expect(onFlush).not.toHaveBeenCalled();
   });
 
+  it('an admin-rejected sale shows no Sync, and keeps Close and Receipt', async () => {
+    render(sheet({ ...sale('rejected'), error: {
+      code: 'platform_error', message: 'Refused', data: { platformCode: 'TALLY_ADMIN_REJECTED' },
+    } }));
+    const actions = within(await screen.findByTestId('order-detail-actions'));
+    expect(screen.queryByTestId('order-detail-sync')).toBeNull();
+    expect(actions.getByTestId('order-detail-close')).toBeTruthy();
+    expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
+  });
+
   it('an applied sale shows no Sync, and keeps Close and Receipt', async () => {
     render(sheet(sale('applied')));
     const actions = within(await screen.findByTestId('order-detail-actions'));
