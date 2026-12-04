@@ -377,7 +377,7 @@ describe('the register on the sale screen', () => {
     expect((await sessions().findOne(session.id).exec())!.status).toBe('closed');
   });
 
-  it('removes applied sales from the note and ignores a pending sale of another session', async () => {
+  it('removes applied sales from the note and ignores a refused sale and a pending sale of another session', async () => {
     await openTestRegister(store.orders, baseUrl);
     await mount();
     await screen.findByRole('button', { name: 'Open register panel' });
@@ -390,6 +390,12 @@ describe('the register on the sale screen', () => {
     const [first, second] = await store.orders.find().exec();
     await act(async () => {
       await store.orders.insert({ ...first.toMutableJSON(), id: 'other-sale', sessionId: 'other-session', syncStatus: 'pending' });
+      await store.orders.insert({
+        ...first.toMutableJSON(),
+        id: 'rejected-sale',
+        syncStatus: 'rejected',
+        error: { code: 'invalid', message: 'Unknown variant' },
+      });
       await first.incrementalPatch({ syncStatus: 'applied' });
     });
     await startCount();
