@@ -23,6 +23,7 @@ for (const status of [200, 400]) {
 
     await page.getByTestId('receipt-email-open').click();
     await page.getByTestId('receipt-email-field').fill('queued@example.com');
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
     await page.getByTestId('receipt-email-send').click();
     await expect(page.getByTestId('receipt-email-dialog')).toHaveCount(0);
     await expect(page.getByTestId('receipt-email-queued')).toHaveText('Receipt to queued@example.com is queued and sent when the till is online.');

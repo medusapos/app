@@ -84,6 +84,10 @@ test('Add printer saves an Epson with Open Cash Drawer on, and its Test print re
   expect(sent[0]!.length).toBeGreaterThan(100);
   expect(sent[0]).not.toContain('101401');
   await shot(page, 'printers');
+  await row.getByRole('button', { name: 'More actions for Counter', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Edit printer', exact: true })).toBeVisible();
+  await shot(page, 'printer-menu');
+  await page.keyboard.press('Escape');
 });
 
 test('a cash sale opens the drawer once, an external sale never, and No sale once on the pin it is set to', async ({ page }) => {
@@ -99,8 +103,10 @@ test('a cash sale opens the drawer once, an external sale never, and No sale onc
     await expect.poll(() => sent).toEqual([PIN2, PIN2]);
 
     await openPrinters(page);
-    await row.getByRole('button', { name: 'Edit Counter', exact: true }).click();
+    await row.getByRole('button', { name: 'More actions for Counter', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Edit printer', exact: true }).click();
     await page.getByTestId('printer-form-drawer-pin5').click();
+    await shot(page, 'printer-edit-sheet');
     await page.getByTestId('printer-form-save').click();
     await expect(page.getByTestId('printer-dialog')).toHaveCount(0);
     await openArea(page, 'POS');
@@ -117,7 +123,8 @@ test('once the printer is deleted, a cash sale sends nothing and still reaches t
     const sent = await printer(page);
     await signIn(page);
     const row = await addPrinter(page);
-    await row.getByRole('button', { name: 'Delete Counter', exact: true }).click();
+    await row.getByRole('button', { name: 'More actions for Counter', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete printer', exact: true }).click();
     await page.getByTestId('printer-delete-confirm').click();
     await expect(page.getByTestId('printer-delete-dialog')).toHaveCount(0);
     await expect(page.locator('[data-testid^="settings-printer-"]').filter({ hasText: 'Counter' })).toHaveCount(0);
