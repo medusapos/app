@@ -8,6 +8,7 @@ import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSet
 import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
+import { RestoreDefaultsButton } from './restore-defaults-button';
 
 // v2's Columns rows are [column, flag, label]. The sheet groups them by column in saved order (cartColumnOrder) and indents Split, Name's SKU, and On Sale under their columns.
 const COLUMN_ROWS: [CartColumnId, 'show' | 'split' | 'sku' | 'onSale', string][] = [['quantity', 'show', 'Qty'], ['quantity', 'split', 'Split'],
@@ -144,7 +145,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         })}
         </ScrollView>
         <View className="flex-row justify-between gap-2">
-          <Button variant="outline" testID="cart-settings-restore" onPress={onReset}><Text>Restore Default Settings</Text></Button>
+          <RestoreDefaultsButton testID="cart-settings-restore" onPress={onReset} />
           <Button variant="outline" testID="cart-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>
       </DialogContent>
