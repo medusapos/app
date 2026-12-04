@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Calendar, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, XIcon } from '@tallyui/components';
 import type { DayRange } from '@tallyui/pos';
 import { COUPON_TYPE_OPTIONS, couponEndDay, type CouponFilters } from '../lib/coupon-filters';
+import { COUPON_STATUS_OPTIONS } from '../lib/coupon-status';
 
 // Copy of TU's Chip/SelectPill/DatePill from order-filter-bar.tsx and filter-pills.tsx; swap when TU exports them.
 const chipClass = (on: boolean) => `min-h-11 flex-row items-center gap-1.5 rounded-full border px-3 ${on ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`;
@@ -18,16 +19,16 @@ function Chip({ id, on, label, onClear, trigger }: {
   </View>;
 }
 
-function SelectPill({ value, onPick, onClear }: {
-  value: CouponFilters['type']; onPick: (type: NonNullable<CouponFilters['type']>) => void; onClear: () => void;
+function SelectPill<Value extends string>({ id, placeholder, options, value, onPick, onClear }: {
+  id: string; placeholder: string; options: readonly { value: Value; label: string }[];
+  value?: Value; onPick: (value: Value) => void; onClear: () => void;
 }) {
-  const id = 'coupons-filter-type';
-  const selected = COUPON_TYPE_OPTIONS.find(option => option.value === value);
+  const selected = options.find(option => option.value === value);
   return <Select value={selected}>
-    <Chip id={id} on={!!selected} label={selected?.label ?? 'Discount Type'} onClear={onClear}
+    <Chip id={id} on={!!selected} label={selected?.label ?? placeholder} onClear={onClear}
       trigger={text => <SelectTrigger testID={id} className={TRIGGER_RESET}>{text}</SelectTrigger>} />
-    <SelectContent testID={`${id}-menu`}>{COUPON_TYPE_OPTIONS.map(option =>
-      <SelectItem key={option.value} testID={`${id}-${option.value}`} value={option.value} label={option.label} onPress={() => onPick(option.value)}>
+    <SelectContent testID={`${id}-menu`}>{options.map(option =>
+      <SelectItem key={option.value} testID={`${id}-${option.value.toLowerCase()}`} value={option.value} label={option.label} onPress={() => onPick(option.value)}>
         <Text className="text-sm text-popover-foreground">{option.label}</Text>
       </SelectItem>)}</SelectContent>
   </Select>;
@@ -57,10 +58,13 @@ function DatePill({ value, onPick, onClear }: { value?: DayRange; onPick: (range
   </Popover>;
 }
 
-export function CouponFilterBar({ value, onChange }: { value: CouponFilters; onChange: (next: CouponFilters) => void }) {
+export function CouponFilterBar({ value, onChange, showStatus = false }: { value: CouponFilters; onChange: (next: CouponFilters) => void; showStatus?: boolean }) {
   return <View testID="coupons-filters" className="flex-row items-center gap-2">
     <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1" contentContainerClassName="flex-row items-center gap-2">
-      <SelectPill value={value.type} onPick={type => onChange({ ...value, type })} onClear={() => onChange({ ...value, type: undefined })} />
+      {showStatus && <SelectPill id="coupons-filter-status" placeholder="Status" options={COUPON_STATUS_OPTIONS.map(label => ({ value: label, label }))}
+        value={value.status} onPick={status => onChange({ ...value, status })} onClear={() => onChange({ ...value, status: undefined })} />}
+      <SelectPill id="coupons-filter-type" placeholder="Discount Type" options={COUPON_TYPE_OPTIONS}
+        value={value.type} onPick={type => onChange({ ...value, type })} onClear={() => onChange({ ...value, type: undefined })} />
       <DatePill value={value.expires} onPick={expires => onChange({ ...value, expires })} onClear={() => onChange({ ...value, expires: undefined })} />
     </ScrollView>
   </View>;

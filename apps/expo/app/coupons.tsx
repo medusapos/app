@@ -124,7 +124,7 @@ function CouponsList({ session }: { session: Session }) {
       <CouponColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>
-    {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} /></View>}
+    {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} showStatus={allCodes} /></View>}
     {body}
     {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
       <View className="flex-1 flex-row items-center gap-2">

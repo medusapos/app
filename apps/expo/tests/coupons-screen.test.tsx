@@ -59,6 +59,25 @@ describe('CouponsScreen', () => {
     info = () => json({ contracts: {}, pluginContract: 17 });
   };
 
+  it('on contract 17 the bar reads Status, Discount Type, Expires', async () => {
+    contract17();
+    await mount(() => json(listBody([inactive])));
+    expect(screen.getByTestId('coupons-filters').textContent).toBe('StatusDiscount TypeExpires');
+  });
+
+  it('on contract 17 the Status pill keeps Inactive codes and its × restores the list', async () => {
+    contract17();
+    const live = { ...inactive, code: 'LIVE', id: 'promo_3', status: 'active', usable: true };
+    await mount(() => json(listBody([inactive, live])));
+    fireEvent.click(screen.getByTestId('coupons-filter-status'));
+    fireEvent.click(screen.getByTestId('coupons-filter-status-inactive'));
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+    expect(footer()).toBe('Showing 1 of 2');
+    expect(screen.getByTestId('coupons-filter-status').textContent).toBe('Inactive');
+    fireEvent.click(screen.getByTestId('coupons-filter-status-remove'));
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-LIVE']);
+  });
+
   it('on contract 17 the area asks for all=true and lists inactive and expired codes with their status and usage', async () => {
     contract17();
     await mount(() => json(listBody([inactive, { ...inactive, code: 'ENDED', id: 'promo_2', status: 'active', usage: { used: 5, limit: 5 } }])));

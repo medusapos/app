@@ -1,12 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { activeCouponFilters, couponEndDay, filterCoupons } from '../lib/coupon-filters';
-import type { StoreCoupon } from '../lib/store-coupons';
+import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
 
 const percentage: StoreCoupon = { code: 'SAVE10', type: 'percentage', label: null, value: 10, currency: null, endsAt: null };
 const fixed: StoreCoupon = { code: 'FLAT5', type: 'fixed', label: null, value: 500, currency: 'eur', endsAt: '2026-12-31T12:00:00' };
 const expires = { from: '2026-12-30', to: '2026-12-31' };
 
 describe('coupon filters', () => {
+  const active: CouponListing = { ...percentage, id: 'promo_1', usable: true, status: 'active', startsAt: null, usage: null };
+
+  it('keeps only listings whose status badge matches, and no plain store coupon', () => {
+    const now = Date.parse('2026-01-01T00:00:00Z');
+    const inactive: CouponListing = { ...active, usable: false, status: 'inactive' };
+    const expired = { ...active, usable: false };
+    const scheduled = { ...expired, startsAt: '2026-02-01T00:00:00Z' };
+    const coupons = [active, inactive, scheduled, expired, percentage];
+    expect(filterCoupons(coupons, { status: 'Active' }, now)).toEqual([active]);
+    expect(filterCoupons(coupons, { status: 'Inactive' }, now)).toEqual([inactive]);
+    expect(filterCoupons(coupons, { status: 'Scheduled' }, now)).toEqual([scheduled]);
+    expect(filterCoupons(coupons, { status: 'Expired' }, now)).toEqual([expired]);
+  });
+
+  it('requires the status and the type to match together', () => {
+    const activeFixed = { ...active, ...fixed };
+    const coupons = [active, activeFixed, { ...activeFixed, usable: false }];
+    expect(filterCoupons(coupons, { status: 'Active', type: 'fixed' })).toEqual([activeFixed]);
+  });
+
+  it('counts the status filter once', () => {
+    expect(activeCouponFilters({ status: 'Draft' })).toBe(1);
+    expect(activeCouponFilters({ status: 'Draft', type: 'fixed', expires })).toBe(3);
+  });
+
   it('keeps the selected type, or all coupons in order with no filter', () => {
     const coupons = [percentage, fixed];
     expect(filterCoupons(coupons, { type: 'percentage' })).toEqual([percentage]);
