@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { cameraStub } from './capture/rows';
-import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test, wedgeScan } from './helpers';
+import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, sellBySku, signIn, test, wedgeScan } from './helpers';
 
 // Settings → Scanner (ADR 0016): minChars gates the phone-cart wedge listener, and the test-scan
 // field judges a scan the same way, against the currently saved settings.
@@ -32,6 +32,32 @@ async function openCart(page: Page) {
   await cartTab(page).click();
   await expect(cartTab(page)).toHaveAttribute('aria-selected', 'true');
 }
+
+test('phone Settings and Health section headers keep the refused-sale strip', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.route('**/tally/v1/commands', (route) => route.fulfill({ status: 400, contentType: 'application/json',
+    body: JSON.stringify({ code: 'unsupported_protocol', message: 'Unsupported protocol' }) }));
+  await sellBySku(page, ['E2E-2'], 'exact');
+  // Earlier screens stay mounted with their own hidden strip.
+  const strip = page.getByText('1 sale not accepted ·', { exact: true }).filter({ visible: true });
+  await expect(strip).toHaveCount(1);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openArea(page, 'Settings');
+  await page.getByTestId('settings-list-tax').click();
+  await expect(page.getByTestId('settings-section-title')).toHaveText('Tax');
+  await expect(strip).toHaveCount(1);
+
+  await page.getByTestId('settings-back').click();
+  await expect(page.getByTestId('settings-list')).toBeVisible();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  await page.getByTestId('health-list-logs').click();
+  await expect(page.getByTestId('health-section-title')).toHaveText('Logs');
+  await expect(strip).toHaveCount(1);
+  await page.unroute('**/tally/v1/commands');
+});
 
 test('Customer display: no display polling before pairing, and Pair a display shows a code', async ({ page }) => {
   const requests: string[] = [];

@@ -70,6 +70,11 @@ export function useOutboxContext() {
   return outbox;
 }
 
+/** Never throws: a settings test mounts without an OutboxProvider. */
+export function useOutboxState(): UseOrderOutboxResult['state'] | null {
+  return useContext(OutboxContext)?.state ?? null;
+}
+
 /** The outbox's order collection, or null outside an OutboxProvider (a settings test mounts none); never throws. */
 export function useOutboxOrders(): RxCollection<PosOrder> | null {
   return useContext(OutboxContext)?.orders ?? null;

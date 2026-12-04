@@ -31,6 +31,7 @@ import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow, SettingsStackedContext } from '../lib/settings-layout';
 import { DEFAULT_SCANNER_SETTINGS, useScannerSettings } from '../lib/scanner-settings';
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
+import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
 import { useDefaultCustomer } from '../lib/default-customer';
 import { useCashierCustomer } from '../lib/cashier-customer';
@@ -65,6 +66,7 @@ function Field({ label, help, ...input }: { label: string; help?: string } & Com
 }
 export default function SettingsScreen() {
   const { session } = useSession();
+  const phonePageHeaderTitle = usePhonePageHeaderTitle();
   const { available, paired } = useCustomerDisplay();
   const { width } = useWindowDimensions();
   const [chosenSection, setChosenSection] = useState('store');
@@ -122,7 +124,7 @@ export default function SettingsScreen() {
   return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" contentContainerClassName="px-4 pb-6"
     contentContainerStyle={{ paddingTop: 16 + topInset }}>
     {/* The card carries the section name; the tab keeps it as its title. */}
-    <Stack.Screen options={{ title: opened.label, headerTitle: '', headerShown: true,
+    <Stack.Screen options={{ title: opened.label, ...phonePageHeaderTitle, headerShown: true,
       headerLeft: () => <SettingsBackButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <SectionCard label={opened.label}>
       <SettingsStackedContext.Provider value={true}>{opened.element}</SettingsStackedContext.Provider>

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
+import { useOutboxState } from '../lib/outbox-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import SettingsScreen from '../app/settings';
@@ -13,6 +14,10 @@ const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockRes
 vi.mock('../lib/pos-connector', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/pos-connector')>(),
   createPosConnector: () => ({ id: 'medusa', searchCustomers }),
+}));
+vi.mock('../lib/outbox-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/outbox-context')>(),
+  useOutboxState: vi.fn(),
 }));
 
 // The phone's section page is /settings?section=<id>; each test sets the screen's own params.
@@ -25,7 +30,7 @@ vi.mock('expo-router', () => ({
   Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string;
     headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) => <>
     <div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}
-      data-header-title={options.headerTitle}>
+      data-header-title={options.headerTitle} data-has-header-title={String('headerTitle' in options)}>
       {options.headerLeft?.()}</div>
     <div data-testid="header-right">{options.headerRight?.()}</div>
   </> },
@@ -38,6 +43,7 @@ const SECTION_TEST_IDS = ['settings-store', 'settings-tax', 'settings-printers',
   'settings-theme', 'settings-register', 'settings-health'];
 
 beforeEach(() => {
+  vi.mocked(useOutboxState).mockReturnValue(null);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -123,12 +129,22 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     for (const id of SECTION_TEST_IDS.filter((id) => id !== 'settings-tax')) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByTestId('settings-list')).toBeNull();
     const headerLeft = screen.getByTestId('header-left');
-    expect(headerLeft.dataset).toMatchObject({ title: 'Tax', headerTitle: '' });
+    expect(headerLeft.dataset).toMatchObject({ title: 'Tax', hasHeaderTitle: 'true', headerTitle: '' });
     expect(headerLeft.dataset.headerShown).toBe('true');
     const back = within(headerLeft).getByTestId('settings-back');
     expect(back.textContent).toBe('Settings');
     expect(back.getAttribute('aria-label')).toBe('Back to Settings');
     expect(within(headerLeft).queryByTestId('frame-menu')).toBeNull();
+  });
+
+  it.each([
+    ['a refused sale', { pending: 1, sending: false, refused: { reason: 'x', status: 400 }, authRequired: false }],
+    ['an expired sign-in', { pending: 1, sending: false, authRequired: true }],
+  ] as const)('leaves the Tax header title to the strip for %s', async (_reason, state) => {
+    vi.mocked(useOutboxState).mockReturnValue(state);
+    params.section = 'tax';
+    await mountFramed(390, 844);
+    expect(screen.getByTestId('header-left').dataset).toMatchObject({ title: 'Tax', hasHeaderTitle: 'false' });
   });
 
   it('the General card holds four dividers including the Clear All Local Data row’s divider', async () => {

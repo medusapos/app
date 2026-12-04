@@ -10,6 +10,7 @@ import { StripHeightContext } from '../components/store-refused';
 import type { Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { SettingsFlatContext, SettingsRow } from '../lib/settings-layout';
+import { usePhonePageHeaderTitle } from '../lib/strip-header';
 
 const HEALTH_SPLIT_MIN_WIDTH = 768; // Matches Settings' split width.
 const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
@@ -23,6 +24,7 @@ export default function HealthScreen() {
 
 function HealthArea({ session }: { session: Session }) {
   const overview = useHealthOverview(session);
+  const phonePageHeaderTitle = usePhonePageHeaderTitle();
   const { section } = useLocalSearchParams<{ section?: string }>();
   const opened = HEALTH_PAGES.find(({ id }) => id === section);
   const [chosen, setChosen] = useState(opened ?? HEALTH_PAGES[0]);
@@ -65,7 +67,7 @@ function HealthArea({ session }: { session: Session }) {
   </>;
   return <ScrollView testID="health-area" className="flex-1 bg-background" role="main" aria-label="Health"
     contentContainerClassName="px-6 pb-6" contentContainerStyle={{ paddingTop: 24 + topInset }}>
-    <Stack.Screen options={{ title: page.label, headerTitle: '', headerShown: true, headerLeft: () => <HealthBackButton />, headerRight }} />
+    <Stack.Screen options={{ title: page.label, ...phonePageHeaderTitle, headerShown: true, headerLeft: () => <HealthBackButton />, headerRight }} />
     {card}
   </ScrollView>;
 }
