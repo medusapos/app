@@ -116,7 +116,7 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
       .toEqual(['Open', 'Open', 'Open', 'Open', 'Open']);
   });
 
-  it('a phone shows "Set in Medusa Admin" under each value and no group dividers', async () => {
+  it('a phone shows "Set in Medusa Admin" under each value inside the section card', async () => {
     setWindowWidth(390);
     for (const [section, rows] of Object.entries({
       store: ['store-name', 'store-currency', 'store-cash-rounding', 'store-location', 'store-sales-channel'],
@@ -124,14 +124,15 @@ describe('Settings › General and Tax: Open in Medusa Admin', () => {
     })) {
       params.section = section;
       await mount();
+      const card = within(screen.getByTestId('settings-section-card'));
       for (const row of rows) {
-        const source = screen.getByTestId(`settings-${row}-admin-source`);
+        const source = card.getByTestId(`settings-${row}-admin-source`);
         const link = screen.getByTestId(`settings-${row}-admin`);
         expect(source.textContent).toBe('Set in Medusa Admin');
         expect(source.nextElementSibling).toBe(link);
         expect(link.textContent).toBe('Open');
       }
-      expect(screen.queryAllByTestId('settings-group-divider')).toHaveLength(0);
+      expect(card.queryAllByTestId('settings-group-divider')).toHaveLength(section === 'store' ? 3 : 0);
       cleanup();
     }
   });

@@ -100,19 +100,25 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
   it('a section page shows only that section, titled with its label, behind a "‹ Settings" back control', async () => {
     params.section = 'tax';
     await mountFramed(390, 844);
-    expect(screen.getByTestId('settings-tax')).toBeTruthy();
+    const card = within(screen.getByRole('main', { name: 'Settings' })).getByTestId('settings-section-card');
+    expect(within(card).getByTestId('settings-tax')).toBeTruthy();
+    expect(within(card).getByTestId('settings-section-title').textContent).toBe('Tax');
     for (const id of SECTION_TEST_IDS.filter((id) => id !== 'settings-tax')) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByTestId('settings-list')).toBeNull();
-    expect(screen.queryByTestId('settings-section-card')).toBeNull();
-    expect(screen.queryByTestId('settings-section-title')).toBeNull();
-    expect(screen.getByRole('main', { name: 'Settings' }).contains(screen.getByTestId('settings-tax'))).toBe(true);
     const headerLeft = screen.getByTestId('header-left');
-    expect(headerLeft.dataset.title).toBe('Tax');
+    expect(headerLeft.dataset.title).toBe('');
     expect(headerLeft.dataset.headerShown).toBe('true');
     const back = within(headerLeft).getByTestId('settings-back');
     expect(back.textContent).toBe('Settings');
     expect(back.getAttribute('aria-label')).toBe('Back to Settings');
     expect(within(headerLeft).queryByTestId('frame-menu')).toBeNull();
+  });
+
+  it('the General card holds three flat group dividers', async () => {
+    params.section = 'store';
+    await mountFramed(390, 844);
+    const card = within(screen.getByTestId('settings-section-card'));
+    expect(card.getAllByTestId('settings-group-divider')).toHaveLength(3);
   });
 
   it('the back control goes back when there is a page under it, and replaces with the list when there is not', async () => {

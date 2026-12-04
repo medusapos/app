@@ -455,7 +455,8 @@ describe('SettingsScreen', () => {
   it('the Register section saves the till name through the hook, live for every reader', async () => {
     params.section = 'register';
     await mount(<><SettingsScreen /><TillNameReader /></>);
-    expect(screen.getByText('Register')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Register' })).toBeTruthy();
+    expect(within(screen.getByTestId('settings-register')).getByText('Register')).toBeTruthy();
     expect(screen.getByText('Shown to another till that finds this register open or takes it over. Leave empty to use \u201cWeb till\u201d.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Till name'), { target: { value: ' Front counter ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save till name' }));

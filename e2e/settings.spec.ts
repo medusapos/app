@@ -633,6 +633,18 @@ classic.describe('with a classic scrollbar', () => {
 test.describe('at 390 × 844', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("a phone's section page is v2's titled card: the label sits above its value", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page, 'General');
+    await expect(page.getByTestId('settings-section-card')).toBeVisible();
+    await expect(page.getByTestId('settings-section-title')).toHaveText('General');
+    await expect(page.getByTestId('settings-back')).toHaveText('Settings');
+    const label = (await page.getByText('Store name', { exact: true }).first().boundingBox())!;
+    const value = (await page.getByTestId('settings-store-name').boundingBox())!;
+    expect(label.y + label.height).toBeLessThanOrEqual(value.y + 2);
+    expect(Math.abs(label.x - value.x)).toBeLessThanOrEqual(2);
+  });
+
   test('a phone\'s General page shows "Set in Medusa Admin" under each read-only value', async ({ page }) => {
     await signIn(page);
     await openSettings(page, 'General');
@@ -653,8 +665,26 @@ test.describe('at 390 × 844', () => {
     await signIn(page);
     await openSettings(page);
     await page.getByTestId('settings-list-scanner').click();
+    await expect(page.getByTestId('settings-section-card')).toBeVisible();
+    await expect(page.getByTestId('settings-section-title')).toHaveText('Barcode Scanning');
     const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
     const sound = (await page.getByText('Play a sound on scan', { exact: true }).first().boundingBox())!;
     expect(Math.abs(sound.x - threshold.x)).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('at 1024 × 768', () => {
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test("a tablet's wide card keeps each value beside its label", async ({ page }) => {
+    await signIn(page);
+    await openArea(page, 'Settings');
+    await page.getByTestId('settings-nav-store').click();
+    const card = page.getByTestId('settings-section-card');
+    const label = (await card.getByText('Store name', { exact: true }).boundingBox())!;
+    const value = (await card.getByTestId('settings-store-name').boundingBox())!;
+    expect(label.y).toBeLessThan(value.y + value.height);
+    expect(value.y).toBeLessThan(label.y + label.height);
+    expect(value.x - label.x).toBeGreaterThanOrEqual(150);
   });
 });
