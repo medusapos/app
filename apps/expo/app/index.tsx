@@ -154,7 +154,7 @@ function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pend
   return drain;
 }
 
-function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, connector }: TillCatalogueLeafProps) {
+function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
   const traits = connector.traits.product;
@@ -168,6 +168,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const pullState: SyncState = networkOnline ? state : 'offline';
   const offline = useOfflineToast(networkOnline, state);
   const online = pullState !== 'offline';
+  const wasOnline = useRef(online);
+  // The store is back, so re-read failed settings (row 93).
+  useEffect(() => {
+    if (!wasOnline.current && online) onStoreReachable?.();
+    wasOnline.current = online;
+  }, [online, onStoreReachable]);
   const previousToken = useRef(session.token);
   useEffect(() => {
     if (previousToken.current !== session.token) resumePull();
@@ -774,7 +780,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </View> : paidReceipt :
         <View dataSet={{ print: 'hide' }} className="flex-1 bg-background">
           {/* The header and toast already say Offline (v2 off-1, row 93). */}
-          {settingsStatus !== null ? <View testID="till-settings-notice" className="flex-row items-start gap-2 rounded-md border border-warning bg-warning/15 p-3">
+          {settingsStatus ? <View testID="till-settings-notice" className="flex-row items-start gap-2 rounded-md border border-warning bg-warning/15 p-3">
             <View className="text-foreground"><WarningIcon size={16} /></View>
             <Text className="min-w-0 flex-1 font-semibold">{settingsStatus}</Text>
           </View> : null}

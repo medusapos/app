@@ -26,11 +26,12 @@ const TILL_SETUP_TITLE = 'Set up this till';
 type SignedInProps = { session: Session; signOut: () => void; onUnauthorized: () => void; onNoPosAccess: () => void;
   onCapabilities: (fresh: ServerCapabilities | undefined) => void };
 
-type PricingProps = SignedInProps & { connector: TallyConnector; settings: StoreSettings; settingsStatus: string | null; refreshRegions: () => void };
+type PricingProps = SignedInProps & { connector: TallyConnector; settings: StoreSettings; settingsStatus: string | null; refreshRegions: () => void; retrySettings?: () => void };
 
 /** What the gate renders inside the store's TaxProvider: the Sale, or the Products area's own catalogue read. */
 export type TillCatalogueLeafProps = PricingProps & {
   pricing: PricingSettings; syncContext: SyncContext; onBusy: (busy: boolean) => void;
+  onStoreReachable?: () => void;
 };
 
 type GateProps = SignedInProps & { Leaf: ComponentType<TillCatalogueLeafProps>; hidden?: boolean };
@@ -97,7 +98,8 @@ export function StoreSettingsGate(props: GateProps) {
   if (plugin.latched) return props.hidden ? null : <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
     onCheckAgain={plugin.checkAgain} onSignOut={props.signOut} />;
   if (!settings) return props.hidden ? null : <SettingsMessage text={error ?? 'Loading store settings…'} actions={error ? { Retry: () => setAttempt(attempt + 1) } : {}} />;
-  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? null : error} />;
+  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? null : error}
+    retrySettings={error !== null ? () => setAttempt((n) => n + 1) : undefined} />;
 }
 
 function SettingsMessage({ text, actions }: { text: string; actions: Record<string, () => void> }) {
@@ -187,6 +189,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   if (!pos) return hidden ? null : <SettingsMessage text="Loading store settings…" actions={{}} />;
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}
+      onStoreReachable={() => { props.retrySettings?.(); if (store.state === 'error') store.retry(); }}
       settingsStatus={props.settingsStatus ?? (store.state === 'choose' || store.state === 'unsupported' ? 'Store settings changed; this applies after the current sale' : null)} />
   </TaxProvider>;
 }

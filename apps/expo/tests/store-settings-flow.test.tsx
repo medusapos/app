@@ -84,6 +84,55 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe('store settings flow', () => {
+  it('re-reads failed pricing settings when the store comes back while the device stays online', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(pricing);
+    const view = render(<ProductsScreen />);
+    await pos();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    pull.mockReturnValue({ ...synced, state: 'offline' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads the outer store settings when the store comes back while the device stays online', async () => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockResolvedValue(pricing);
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.')).mockResolvedValue(settings);
+    const view = render(<ProductsScreen />);
+    await pos();
+    expect(fetchStoreSettings).toHaveBeenCalledOnce();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    pull.mockReturnValue({ ...synced, state: 'offline' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not re-read settings when the store comes back and they are fine', async () => {
+    storeSettings.mockResolvedValue(pricing);
+    const view = render(<ProductsScreen />);
+    await pos();
+    const pull = vi.mocked(useReplicatedProducts);
+    const synced = pull.mock.results[0].value;
+    pull.mockReturnValue({ ...synced, state: 'offline' });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    pull.mockReturnValue(synced);
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    expect(fetchStoreSettings).toHaveBeenCalledOnce();
+  });
+
   it('re-reads the store settings when the network comes back', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);
     storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(pricing);
