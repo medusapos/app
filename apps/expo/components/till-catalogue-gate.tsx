@@ -16,6 +16,7 @@ import {
   clearSettingsRegion, fetchStoreSettings, loadCachedPricing, loadCachedSettings, loadSettingsChoice, saveCachedPricing,
   saveCachedSettings, saveSettingsChoice, StoreSettingsError, type StoreSettings,
 } from '../lib/store-settings';
+import { useNetworkOnline } from '../lib/use-network-online';
 
 // TallyUI #339/#341, use-store-settings.ts:48: unknown tax rounding retries until settings resolve.
 const SETTINGS_RETRYING = "Can't reach the store's settings yet. Retrying…";
@@ -65,6 +66,13 @@ export function StoreSettingsGate(props: GateProps) {
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  // The till re-reads failed store settings when the network comes back (row 93).
+  useEffect(() => {
+    if (!wasOnline.current && online && error !== null) setAttempt((n) => n + 1);
+    wasOnline.current = online;
+  }, [online, error]);
   const plugin = usePluginContract(session);
   useEffect(() => {
     let active = true;
@@ -122,6 +130,13 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
     onSaveError: (error) => console.warn('Could not save the till\'s store settings choice:', error),
   });
+  const online = useNetworkOnline();
+  const wasOnline = useRef(online);
+  // The till re-reads failed pricing settings when the network comes back (row 93).
+  useEffect(() => {
+    if (!wasOnline.current && online && store.state === 'error') store.retry();
+    wasOnline.current = online;
+  }, [online, store]);
   // A Retry never unmounts the POS or ends its sale (a money rule): the POS keeps the settings it shows (the same
   // object, so the tax context and replication stay) while a retry loads or fails, and until it resolves to new ones.
   const shown = useRef<{ pricing: PricingSettings; syncContext: SyncContext } | null>(null);

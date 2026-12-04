@@ -16,6 +16,7 @@ import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
 import {
   fetchStoreSettings, loadCachedPricing, loadSettingsChoice, saveCachedPricing, saveCachedSettings, saveSettingsChoice, type StoreSettings,
+  StoreSettingsError as AppStoreSettingsError,
 } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { useRegister } from '../lib/register-context';
@@ -83,6 +84,83 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe('store settings flow', () => {
+  it('re-reads the store settings when the network comes back, and drops the Offline note once they resolve', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(pricing);
+    render(<ProductsScreen />);
+    await pos();
+    expect(screen.getByText('Offline')).toBeTruthy();
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Offline')).toBeNull();
+  });
+
+  it('re-reads the outer store settings on reconnect when the first read failed with nothing cached', async () => {
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Store unreachable')).mockResolvedValueOnce(settings);
+    storeSettings.mockResolvedValue(pricing);
+    render(<ProductsScreen />);
+    expect(await screen.findByText('Store unreachable')).toBeTruthy();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(fetchStoreSettings).toHaveBeenCalledTimes(2);
+    await pos();
+  });
+
+  it('does not re-read on an online event while the settings are ready', async () => {
+    storeSettings.mockResolvedValue(pricing);
+    render(<ProductsScreen />);
+    await pos();
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(storeSettings).toHaveBeenCalledOnce();
+    expect(fetchStoreSettings).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a sale in tender through a reconnect retry that fails and one that resolves to another region (a money rule)', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    let settle!: { resolve: (value: PricingSettings) => void; reject: (error: unknown) => void };
+    storeSettings.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    render(<ProductsScreen />);
+    await vi.waitFor(() => expect(storeSettings).toHaveBeenCalledOnce());
+    await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
+    await pos();
+    expect(screen.getByText('Offline')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await payByCard();
+    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(storeSettings).toHaveBeenCalledTimes(2);
+    await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
+    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+    expect(button('Complete sale')).toBeTruthy();
+    expect(screen.getByText('Offline')).toBeTruthy();
+
+    const shirtDe = { ...shirt, variants: [{ ...shirt.variants[0], prices: [{ amount: 20, currency_code: 'eur' }] }] };
+    vi.mocked(useReplicatedProducts).mockImplementation((_connector, context) => ({ products: [context.pricingContext?.region_id === 'reg_de' ? shirtDe : shirt],
+      state: 'synced', error: null, lastSyncedAt: null, stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined }));
+    const region = () => vi.mocked(useReplicatedProducts).mock.lastCall![1].pricingContext?.region_id;
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(storeSettings).toHaveBeenCalledTimes(3);
+    await act(async () => { settle.resolve({ currency: 'EUR', pricesIncludeTax: true, taxRatesPpm: { default: 190000 },
+      pricingContext: { region_id: 'reg_de', currency_code: 'eur', publishable_key: 'pk_1' } }); });
+    expect(region()).toBe('reg_eu');
+    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+    await act(async () => { fireEvent.click(button('Complete sale')); });
+    const record = vi.mocked(useOutboxContext().record);
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0][0]).toMatchObject({ pricesIncludeTax: false, totalMinor: 1500, taxMinor: 300 });
+    expect(region()).toBe('reg_eu');
+    await act(async () => { fireEvent.click(button('New sale')); });
+    expect(region()).toBe('reg_de');
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-checkout').textContent).toBe('Checkout €20.00');
+  }, 20000);
+
   it("shows the retry line while the store's tax rounding is unknown, and the POS once it is known", async () => {
     capabilities.mockResolvedValue(undefined);
     storeSettings.mockResolvedValue(pricing);
