@@ -151,7 +151,7 @@ export function closureVarianceMinor(row: Pick<Closure, 'variance'>): number {
 
 export type ClosureTableRow = {
   id: string; number: number; day: string; openedAt: string; closedAt: string; registerName: string; cashierName: string;
-  salesMinor: number; countedMinor: number | null; varianceMinor: number | null;
+  salesMinor: number; expectedMinor: number | null; countedMinor: number | null; varianceMinor: number | null;
 };
 
 export function closureTableRow(row: Closure, registerNames: Record<string, string>): ClosureTableRow {
@@ -161,17 +161,21 @@ export function closureTableRow(row: Closure, registerNames: Record<string, stri
     registerName: typeof register_name === 'string' && register_name ? register_name : registerNames[row.register_id] || row.register_id.slice(0, 8),
     cashierName: typeof closed_by_name === 'string' && closed_by_name ? closed_by_name : '—',
     salesMinor: row.period_sales_total_minor, countedMinor: Object.values(row.counted).reduce((total, amount) => total + amount, 0),
+    expectedMinor: Object.keys(row.counted).reduce((total, key) => total + (row.expected[key] ?? 0), 0),
     varianceMinor: closureVarianceMinor(row),
   };
 }
 
 export function historyTableRow(entry: ClosureHistoryEntry, registerName: string, cashierNames: Record<string, string>): ClosureTableRow {
+  const { tillExpected } = entry;
   const countedMinor = entry.counted ? Object.values(entry.counted).reduce((total, amount) => total + amount, 0) : null;
   return {
     id: entry.closureId, number: entry.number, day: entry.businessDay || localDay(new Date(entry.closedAt)), openedAt: entry.openedAt, closedAt: entry.closedAt,
     registerName: registerName || entry.registerId?.slice(0, 8) || '—',
     cashierName: entry.closedBy ? cashierNames[entry.closedBy] ?? entry.closedBy : '—',
     salesMinor: entry.periodSalesTotalMinor, countedMinor,
+    expectedMinor: entry.counted && tillExpected
+      ? Object.keys(entry.counted).reduce((total, key) => total + (tillExpected[key] ?? 0), 0) : null,
     // Per counted method, as the server and the sheet this row opens: an uncounted tender is no shortage.
     varianceMinor: entry.counted && entry.tillExpected
       ? Object.values(closureVariance(entry.counted, entry.tillExpected)).reduce((total, amount) => total + amount, 0) : null,
