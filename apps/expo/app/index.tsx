@@ -44,7 +44,7 @@ import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
 import { HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
-import { PriceCheckBanner } from '../components/price-check-banner';
+import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ProductSettingsButton } from '../components/product-settings';
 import {
@@ -209,6 +209,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // (useGatedSale) refuses until one is open; useSale pins the session in force at tender start (TallyUI #170), so a
   // close during the tender still reaches the stamp, which then makes the sale late.
   const { register, registerPending, registerOutbox, boundRegisterId, registerName } = useRegister();
+  const priceCheckNotice = usePriceCheckNotice();
   // v2 dims the product side during the count (row 09e).
   const counting = register.session?.status === 'counting' || register.closing;
   const drafts = draftsCollection(orders);
@@ -524,15 +525,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The register state arrives after the catalogue; its banner and picker would shift controls under a pointer (#786).
   const settling = registerPending && sale.stage.kind === 'cart';
   const catalogue = settling ? <View testID="catalogue-settling" className="flex-1" /> : <View className="flex-1">
-    <PriceCheckBanner />
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
     {/* In Stock starts off until the cashier turns it on, and is kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
+    {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
+      rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       onSelect={add} cartLines={sale.order.lineItems} statusText={statusText} statusAccessory={statusAccessory}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav

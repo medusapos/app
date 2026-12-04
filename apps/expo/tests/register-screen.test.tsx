@@ -251,8 +251,11 @@ describe('the register on the sale screen', () => {
     await openTestRegister(store.orders, baseUrl);
     await mount();
     await startCount();
-    expect(screen.getByTestId('price-check-banner').textContent).toBe(COUNTING_DRAWER);
+    const banner = screen.getByTestId('price-check-banner');
+    expect(banner.textContent).toBe(COUNTING_DRAWER);
+    expect(screen.getByTestId('catalogue-rows').contains(banner)).toBe(true);
     const catalogue = screen.getByTestId('catalogue-area');
+    expect(catalogue.contains(banner)).toBe(true);
     expect(catalogue.getAttribute('aria-disabled')).toBe('true');
     expect(getComputedStyle(catalogue).opacity).toBe('0.5');
     expect(getComputedStyle(catalogue).pointerEvents).toBe('none');
@@ -264,6 +267,7 @@ describe('the register on the sale screen', () => {
     await waitFor(() => expect(screen.queryByTestId('register-count')).toBeNull());
     expect(screen.getByTestId('cart-empty')).toBeTruthy();
     expect(screen.queryByTestId('price-check-banner')).toBeNull();
+    expect(screen.queryByTestId('catalogue-rows')).toBeNull();
     expect(getComputedStyle(catalogue).opacity).toBe('1');
     expect(catalogue.getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -1058,14 +1062,14 @@ describe('the register control', () => {
   });
 });
 
-// DEMO-PARITY row 17a.3: the phone Products view carries the wide screen's price-check strip (#330) above the catalogue.
+// DEMO-PARITY row 17a.3: the phone Products view carries the wide screen's price-check card (#330) under the filter chips.
 describe('the phone Products view (row 17a.3)', () => {
   const productsSelected = () => screen.getByRole('tab', { name: 'Products' }).getAttribute('aria-selected');
 
   it.each([
     ['unbound', false, 'Choose register'],
     ['bound, not open', true, 'Closed'],
-  ])('%s: the Products tab shows "Price check only" above the catalogue', async (_label, bound, stateText) => {
+  ])('%s: the Products tab shows the "Price check only" card under the filter chips', async (_label, bound, stateText) => {
     setWindowWidth(360);
     if (bound) await bindRegister(sessions(), baseUrl, { id: 'register-1', name: 'Register 1' });
     await mount();
@@ -1073,8 +1077,10 @@ describe('the phone Products view (row 17a.3)', () => {
     expect(productsSelected()).toBe('true');
     const banner = screen.getByTestId('price-check-banner');
     expect(banner.textContent).toBe(PRICE_CHECK_ONLY);
-    expect(banner.compareDocumentPosition(screen.getByRole('searchbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('product-tile-Shirt')).toBeTruthy();
+    expect(screen.getByTestId('catalogue-rows').contains(banner)).toBe(true);
+    const searchbox = screen.getByRole('searchbox');
+    expect(searchbox.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.compareDocumentPosition(screen.getByTestId('product-tile-Shirt')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('with a session open, the Products tab has no banner', async () => {
@@ -1086,6 +1092,7 @@ describe('the phone Products view (row 17a.3)', () => {
     expect(productsSelected()).toBe('true');
     expect(screen.getByTestId('product-tile-Shirt')).toBeTruthy();
     expect(screen.queryByTestId('price-check-banner')).toBeNull();
+    expect(screen.queryByTestId('catalogue-rows')).toBeNull();
   });
 
   it('bound, not open: the banner goes with the Cart tab and comes back with Products', async () => {
