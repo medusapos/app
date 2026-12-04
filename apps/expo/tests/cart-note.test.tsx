@@ -192,7 +192,7 @@ it("the sheet is v2's Order details: title, ✕, Form | JSON tabs, the note fiel
   fireEvent.change(field(), { target: { value: 'Gift wrap, please' } });
   fireEvent.click(screen.getByTestId('cart-note-close'));
   fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
+  fireEvent.click(screen.getByTestId('quantity-popover-remove'));
   fireEvent.click(screen.getByTestId('cart-note-row'));
   expect(screen.getByTestId('cart-note-close')).toBeTruthy();
   expect(screen.queryByTestId('cart-note-void')).toBeNull();
@@ -271,9 +271,9 @@ it('emptying the field and Close removes the footer row, and no link comes back'
 
 it('an empty cart shows one editable note row without a footer', async () => {
   await mount(); addNote('Gift wrap, please');
-  // The line's quantity popover holds its Remove (TallyUI 3.19.0's popover editor).
+  // At quantity one the down stepper is Remove.
   fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
+  fireEvent.click(screen.getByTestId('quantity-popover-remove'));
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
   expect(observed.sale!.order.lineItems).toHaveLength(0);
   expect(screen.queryByTestId('cart-footer')).toBeNull();
@@ -292,7 +292,7 @@ it.each([['fee', 'addFee'], ['shipping', 'addShipping']] as const)(
       expect(observed.sale![addCharge]({ name: charge, amountMinor: 100 })).toMatchObject({ id: expect.any(String) });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
+    fireEvent.click(screen.getByTestId('quantity-popover-remove'));
     expect(observed.sale!.order.lineItems).toHaveLength(0);
     expect(screen.getAllByTestId('cart-note-row')).toHaveLength(1);
     expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-note-row')).toBeTruthy();

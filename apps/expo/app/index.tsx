@@ -608,7 +608,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* v2's cart has no Total row: the total is on the Checkout button. */}
     {/* A single order discount's amount moves to its removable "Discount (10%) ✕" row in the totals;
         several order discounts keep their combined amount in Cart's Discount row. */}
-    <Cart sale={sortedCartSale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" checkout={checkout}
+    <Cart sale={sortedCartSale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" lineCommit="close" checkout={checkout}
       quickDiscounts={cartSettings.settings.quickDiscounts} columns={cartSettings.settings.columns}
       afterSubtotal={<><OrderDiscountRow sale={cartSale} />{couponField}</>}
       couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}

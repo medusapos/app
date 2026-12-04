@@ -55,7 +55,7 @@ const choiceRequired = (choices: StoreSettingsChoices) => new StoreSettingsError
 const signedIn = () => sessionFixture(session);
 const button = (name: string) => screen.getByRole('button', { name });
 // TallyUI 3.19.0's popover editor: a line's Remove is in its quantity popover.
-const removeLine = (name: string) => { fireEvent.click(button(`Edit quantity of ${name}`)); fireEvent.click(button(`Remove ${name}`)); };
+const removeLine = (name: string) => { fireEvent.click(button(`Edit quantity of ${name}`)); fireEvent.click(screen.getByTestId('quantity-popover-remove')); };
 // v2's cart foot (TallyUI 3.18.0): Checkout opens the tender on Cash; the Card terminal tile takes the whole balance.
 async function payByCard() { await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); }); pickMethod('external'); take(); }
 const pos = () => screen.findByRole('searchbox');
