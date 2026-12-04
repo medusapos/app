@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { productTiles } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -730,7 +730,7 @@ export const rows: CaptureRow[] = [
       await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
       await sheet.getByTestId('order-detail-refund').click();
       await refundInModal(page, { reason: 'capture refund' });
-      await sheet.getByTestId('order-detail-close').click();
+      await closeOrderDetail(page);
     } finally {
       const now = await inventoryLevel(token, 'E2E-2');
       if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
