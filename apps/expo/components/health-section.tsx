@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Platform, Share, View } from 'react-native';
+import { Platform, Pressable, Share, View } from 'react-native';
+import { router } from 'expo-router';
 import { Path } from 'react-native-svg';
 import { summarizeOutboxHealth, type LogEntry } from '@tallyui/pos';
 import { Button, Text as TallyText, createSvgIcon } from '@tallyui/components';
@@ -45,6 +46,7 @@ export function HealthSection({ session }: { session: Session }) {
   const { state: sales } = useOutboxContext();
   const { registerOutbox } = useRegister();
   const health = summarizeOutboxHealth(sales, registerOutbox.state);
+  const salesAttention = health.sales.rejected + health.sales.stuck;
   // The answer the rail's Health dot shows too; opening the view reads /info afresh for both.
   const plugin = usePluginSummary(session);
   const readiness = healthReadiness(plugin, health);
@@ -95,13 +97,19 @@ export function HealthSection({ session }: { session: Session }) {
         action={<Value testID="settings-health-sales-pending">{health.sales.pending}</Value>} />
       <SettingsRow label="Till updates waiting to send" divider
         action={<Value testID="settings-health-till-pending">{health.tillUpdates.pending}</Value>} />
-      <SettingsRow label="Need attention" divider action={<Value testID="settings-health-attention">{health.attention}</Value>} />
+      <SettingsRow label="Need attention" divider action={salesAttention > 0 ?
+        <Pressable accessibilityRole="link" testID="settings-health-attention-link"
+          onPress={() => router.push('/orders')} className="min-h-11 justify-center">
+          <Text testID="settings-health-attention" className="text-sm text-primary">
+            {`${salesAttention} ${salesAttention === 1 ? 'sale needs' : 'sales need'} attention · Review in Orders ›`}
+          </Text>
+        </Pressable> : <Value testID="settings-health-attention">{health.attention}</Value>} />
     </SettingsGroup>
     <SettingsGroup divider title="Performance" description="This till's requests to your store, hour by hour, kept on this device." testID="health-performance">
       <HealthPerformance baseUrl={session.baseUrl} attention={readiness.state === 'warning'} />
     </SettingsGroup>
     <SettingsGroup divider title="Database" description="What this till keeps on this device, beside what the store holds.">
-      <HealthCollections session={session} salesStuck={health.sales.rejected + health.sales.stuck} />
+      <HealthCollections session={session} salesStuck={salesAttention} />
     </SettingsGroup>
     <SettingsGroup divider title="Logs" description="The last 200 warnings and errors, kept on this device across reloads.">
       <View className="gap-3 px-4 py-3">
