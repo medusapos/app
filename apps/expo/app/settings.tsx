@@ -144,7 +144,7 @@ function SettingsBackButton() {
     <Text className="text-foreground">Settings</Text>
   </Pressable>;
 }
-// v2's "Set in WooCommerce · Open ↗" beside each read-only store value: opens the Medusa Admin page that sets it.
+// As in v2, a phone shows the source and Open link under each read-only value.
 function AdminLink({ session, label, page, testID }: { session: Session; label: string; page: MedusaAdminPage; testID: string }) {
   const flat = useContext(SettingsFlatContext);
   const { width } = useWindowDimensions();
@@ -154,7 +154,7 @@ function AdminLink({ session, label, page, testID }: { session: Session; label: 
     <Text className="text-sm text-primary">Open</Text>
     <ExternalLinkIcon size={14} className="text-primary" />
   </Pressable>;
-  if (!flat || width < ADMIN_SOURCE_MIN_WIDTH[step]) return link;
+  if (flat && width < ADMIN_SOURCE_MIN_WIDTH[step]) return link;
   return <View className="flex-row items-center gap-3">
     <Text testID={`${testID}-source`} className="text-sm text-muted-foreground">Set in Medusa Admin</Text>
     {link}
@@ -282,13 +282,15 @@ function DefaultCustomerSection({ session }: { session: Session }) {
     offline: `Couldn't check Medusa. New sales start on ${cashier.customer?.name}.` }[cashier.status];
   const name = customer?.name ?? 'Guest';
   const available = !!connector.searchCustomers;
+  // v2 greys out the default customer field while the cashier switch is on.
+  const locked = !available || cashier.on;
   const wide = useWindowDimensions().width >= SETTINGS_SPLIT_MIN_WIDTH;
   // v2's one select-style field: the current default, opening a dialog to choose Guest or a customer.
   return <SettingsGroup divider title="Customer" testID="settings-default-customer">
     <SettingsRow label="Default customer" description="Pre-selected on every new cart." action={
       <Pressable testID="settings-default-customer-field" accessibilityRole="button" accessibilityLabel={`Default customer: ${name}`}
-        disabled={!available} accessibilityState={{ disabled: !available }} onPress={() => setOpen(true)}
-        className={`min-h-11 ${wide ? 'w-72' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${available ? '' : ' opacity-50'}`}>
+        disabled={locked} accessibilityState={{ disabled: locked }} onPress={() => setOpen(true)}
+        className={`min-h-11 ${wide ? 'w-72' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
         <Text testID="settings-default-customer-current" numberOfLines={1} className="shrink text-sm text-foreground">{name}</Text>
         <View className="text-muted-foreground"><ChevronDownIcon size={18} /></View>
       </Pressable>

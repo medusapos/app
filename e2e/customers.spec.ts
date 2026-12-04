@@ -116,6 +116,8 @@ test('the Default customer is cashier switch starts the sale on the signed-in ca
   await page.getByRole('switch', { name: 'Default customer is cashier', exact: true }).click();
   await expect(page.getByTestId('settings-default-customer-cashier-status'))
     .toHaveText(`New sales start on ${name}, the customer in Medusa with your email.`);
+  await expect(page.getByTestId('settings-default-customer-field')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('settings-default-customer-field')).toHaveCSS('opacity', '0.5');
   await openArea(page, 'POS');
   await expect(page.getByRole('button', { name: `Customer: ${name}`, exact: true })).toBeVisible();
 });
