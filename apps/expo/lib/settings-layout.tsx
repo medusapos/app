@@ -4,8 +4,10 @@ import { SettingsGroup as BoxedGroup, SettingsRow as BoxedRow, type SettingsGrou
 import { cn } from '@tallyui/theme';
 import { AppText as Text } from '../components/app-text';
 
-// True inside the wide Settings section card, where groups are flat and can have dividers.
+// True inside the Settings section card, where groups are flat and can have dividers.
 export const SettingsFlatContext = createContext(false);
+// True on a phone's section card, where a flat row puts its label above its value.
+export const SettingsStackedContext = createContext(false);
 
 export function SettingsGroup({ title, description, children, className, divider, ...viewProps }: SettingsGroupProps & { divider?: boolean }) {
   const flat = useContext(SettingsFlatContext);
@@ -26,16 +28,16 @@ export function SettingsGroup({ title, description, children, className, divider
 /** `divider` draws the line above a row in a boxed group; flat rows have none, as in v2. */
 export function SettingsRow({ label, description, action, aside, divider, className, ...viewProps }: SettingsRowProps & { aside?: ReactNode; divider?: boolean }) {
   const flat = useContext(SettingsFlatContext);
-  // On a phone, v2 puts the admin source note under the value.
+  const stacked = useContext(SettingsStackedContext);
   if (!flat) return <BoxedRow label={label} description={description} action={aside == null ? action : <View className="items-end gap-1">{action}{aside}</View>}
     className={cn(divider && 'border-t border-border', className)} {...viewProps} />;
-  // The value starts after the w-56 label column (about v2's 200 px); an aside gets its own column at the row's right edge.
-  return <View className={cn('flex-row items-center gap-3 px-4 py-3', className)} {...viewProps}>
-    <View className="w-56 shrink-0 gap-0.5">
+  // On wide screens the value starts after the w-56 label column; an aside gets its own column at the row's right edge.
+  return <View className={cn(stacked ? 'gap-1 px-4 py-3' : 'flex-row items-center gap-3 px-4 py-3', className)} {...viewProps}>
+    <View className={stacked ? 'gap-0.5' : 'w-56 shrink-0 gap-0.5'}>
       <Text className="text-sm font-medium text-foreground">{label}</Text>
       {description ? <Text className="text-xs text-muted-foreground">{description}</Text> : null}
     </View>
-    {action ? <View className="min-w-0 flex-1 items-start">{action}</View> : null}
-    {aside == null ? null : <View className="shrink-0 flex-row items-center">{aside}</View>}
+    {action ? <View className={stacked ? 'items-start' : 'min-w-0 flex-1 items-start'}>{action}</View> : null}
+    {aside == null ? null : <View className={stacked ? 'items-start' : 'shrink-0 flex-row items-center'}>{aside}</View>}
   </View>;
 }

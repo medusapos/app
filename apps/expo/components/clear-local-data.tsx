@@ -14,7 +14,7 @@ import { useRegister } from '../lib/register-context';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useNetworkOnline } from '../lib/use-network-online';
-import { SettingsFlatContext } from '../lib/settings-layout';
+import { SettingsFlatContext, SettingsStackedContext } from '../lib/settings-layout';
 import { ApprovalDialog } from './register-close';
 
 /** Above SessionProvider: with the clear flag set (web), wipes local data before the app renders, then reloads. */
@@ -53,12 +53,15 @@ const CLEAR_ROW_NOTE = 'Everything stored on this device is deleted and download
 /** Settings › General's last row, as v2's (web only: native storage is in memory). */
 export function ClearLocalDataRow() {
   const flat = useContext(SettingsFlatContext);
+  const stacked = useContext(SettingsStackedContext);
+  const horizontal = flat && !stacked;
   const [open, setOpen] = useState(false);
   if (Platform.OS !== 'web') return null;
   return <View testID="settings-clear-local-data" className={flat ? '-mx-4 -mt-3' : 'rounded-lg border border-border bg-card p-4'}>
     {flat ? <View testID="settings-group-divider" aria-hidden className="mx-4 mb-2 h-px bg-border" /> : null}
-    <View className={flat ? 'flex-row items-center gap-3 px-4 py-3' : 'items-start gap-3'}>
-      <Text testID="settings-clear-local-data-note" className={`text-sm text-muted-foreground${flat ? ' min-w-0 flex-1' : ''}`}>{CLEAR_ROW_NOTE}</Text>
+    <View className={`${horizontal ? 'items-center' : 'items-start'} gap-3${flat ? ' px-4 py-3' : ''}`}
+      style={horizontal ? { flexDirection: 'row' } : undefined}>
+      <Text testID="settings-clear-local-data-note" className={`text-sm text-muted-foreground${horizontal ? ' min-w-0 flex-1' : ''}`}>{CLEAR_ROW_NOTE}</Text>
       <Button variant="outline" testID="clear-local-data" className="min-h-11 border-destructive" onPress={() => setOpen(true)}>
         <Text>Clear All Local Data</Text>
       </Button>

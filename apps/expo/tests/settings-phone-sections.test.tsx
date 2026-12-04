@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
+import { useOutboxState } from '../lib/outbox-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import SettingsScreen from '../app/settings';
@@ -14,6 +15,10 @@ vi.mock('../lib/pos-connector', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/pos-connector')>(),
   createPosConnector: () => ({ id: 'medusa', searchCustomers }),
 }));
+vi.mock('../lib/outbox-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/outbox-context')>(),
+  useOutboxState: vi.fn(),
+}));
 
 // The phone's section page is /settings?section=<id>; each test sets the screen's own params.
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
@@ -22,8 +27,10 @@ vi.mock('expo-router', () => ({
   router: { replace: vi.fn(), navigate: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), back: vi.fn(), canGoBack: vi.fn(() => false) },
   usePathname: () => '/settings',
   useLocalSearchParams: () => params,
-  Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) => <>
-    <div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
+  Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string;
+    headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) => <>
+    <div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}
+      data-header-title={options.headerTitle} data-has-header-title={String('headerTitle' in options)}>
       {options.headerLeft?.()}</div>
     <div data-testid="header-right">{options.headerRight?.()}</div>
   </> },
@@ -36,6 +43,7 @@ const SECTION_TEST_IDS = ['settings-store', 'settings-tax', 'settings-printers',
   'settings-theme', 'settings-register', 'settings-health'];
 
 beforeEach(() => {
+  vi.mocked(useOutboxState).mockReturnValue(null);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -115,19 +123,35 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
   it('a section page shows only that section, titled with its label, behind a "‹ Settings" back control', async () => {
     params.section = 'tax';
     await mountFramed(390, 844);
-    expect(screen.getByTestId('settings-tax')).toBeTruthy();
+    const card = within(screen.getByRole('main', { name: 'Settings' })).getByTestId('settings-section-card');
+    expect(within(card).getByTestId('settings-tax')).toBeTruthy();
+    expect(within(card).getByTestId('settings-section-title').textContent).toBe('Tax');
     for (const id of SECTION_TEST_IDS.filter((id) => id !== 'settings-tax')) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByTestId('settings-list')).toBeNull();
-    expect(screen.queryByTestId('settings-section-card')).toBeNull();
-    expect(screen.queryByTestId('settings-section-title')).toBeNull();
-    expect(screen.getByRole('main', { name: 'Settings' }).contains(screen.getByTestId('settings-tax'))).toBe(true);
     const headerLeft = screen.getByTestId('header-left');
-    expect(headerLeft.dataset.title).toBe('Tax');
+    expect(headerLeft.dataset).toMatchObject({ title: 'Tax', hasHeaderTitle: 'true', headerTitle: '' });
     expect(headerLeft.dataset.headerShown).toBe('true');
     const back = within(headerLeft).getByTestId('settings-back');
     expect(back.textContent).toBe('Settings');
     expect(back.getAttribute('aria-label')).toBe('Back to Settings');
     expect(within(headerLeft).queryByTestId('frame-menu')).toBeNull();
+  });
+
+  it.each([
+    ['a refused sale', { pending: 1, sending: false, refused: { reason: 'x', status: 400 }, authRequired: false }],
+    ['an expired sign-in', { pending: 1, sending: false, authRequired: true }],
+  ] as const)('leaves the Tax header title to the strip for %s', async (_reason, state) => {
+    vi.mocked(useOutboxState).mockReturnValue(state);
+    params.section = 'tax';
+    await mountFramed(390, 844);
+    expect(screen.getByTestId('header-left').dataset).toMatchObject({ title: 'Tax', hasHeaderTitle: 'false' });
+  });
+
+  it('the General card holds four dividers including the Clear All Local Data row’s divider', async () => {
+    params.section = 'store';
+    await mountFramed(390, 844);
+    const card = within(screen.getByTestId('settings-section-card'));
+    expect(card.getAllByTestId('settings-group-divider')).toHaveLength(4);
   });
 
   it('the back control goes back when there is a page under it, and replaces with the list when there is not', async () => {

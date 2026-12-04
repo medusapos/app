@@ -30,8 +30,9 @@ export function StoreRefused({ header }: ComponentProps<typeof SignInAgain>) {
     </Pressable>
   </View>, [state.pending]);
   useEffect(() => {
-    if (!header) return;
-    header.setOptions({ headerTitle: visible && !expanded ? () => strip : undefined });
+    // A screen may set its own headerTitle when the strip isn't showing.
+    if (!header || !visible || expanded) return;
+    header.setOptions({ headerTitle: () => strip });
     return () => header.setOptions({ headerTitle: undefined });
   }, [header, visible, expanded, strip]);
   if (!visible || (header && !expanded)) return null;

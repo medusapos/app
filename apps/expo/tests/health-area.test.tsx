@@ -22,13 +22,15 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => route.params,
   router: { push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), canGoBack: vi.fn(), back: vi.fn() },
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  Stack: { Screen: ({ options }: { options: { title?: string; headerLeft?: () => React.ReactNode } }) =>
-    <div data-testid="stack-screen" data-title={options.title}>{options.headerLeft?.()}</div> },
+  Stack: { Screen: ({ options }: { options: { title?: string; headerTitle?: string; headerLeft?: () => React.ReactNode } }) =>
+    <div data-testid="stack-screen" data-title={options.title} data-header-title={options.headerTitle}
+      data-has-header-title={String('headerTitle' in options)}>{options.headerLeft?.()}</div> },
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/outbox-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/outbox-context')>(),
   useOutboxContext: () => ({ state: outboxes.sales }),
+  useOutboxState: () => outboxes.sales,
 }));
 vi.mock('../lib/register-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/register-context')>(),
@@ -179,6 +181,7 @@ describe('the /health area', () => {
     route.params = { section: 'logs' };
     await act(async () => { render(<HealthScreen />); });
     expect(screen.getByTestId('health-section-title').textContent).toBe('Logs');
+    expect(screen.getByTestId('stack-screen').dataset).toMatchObject({ title: 'Logs', hasHeaderTitle: 'true', headerTitle: '' });
     expect(screen.getByTestId('settings-health-logs-empty')).toBeTruthy();
     const back = screen.getByTestId('health-back');
     expect(back.getAttribute('aria-label')).toBe('Back to Health');
@@ -190,6 +193,14 @@ describe('the /health area', () => {
     fireEvent.click(back);
     expect(router.replace).toHaveBeenCalledWith('/health');
     expect(router.back).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the Logs header title to the refused-sale strip on a phone', async () => {
+    setWindowWidth(360, 740);
+    route.params = { section: 'logs' };
+    outboxes.sales = { pending: 1, sending: false, refused: { reason: 'x', status: 400 }, authRequired: false };
+    await act(async () => { render(<HealthScreen />); });
+    expect(screen.getByTestId('stack-screen').dataset).toMatchObject({ title: 'Logs', hasHeaderTitle: 'false' });
   });
 
   it('opening the view reads /info afresh, and the badge then shows the same answer', async () => {

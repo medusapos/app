@@ -83,6 +83,12 @@ describe('Sign in again with the real session and outbox', () => {
     expect(getComputedStyle(banner).position).toBe('absolute');
   }, 10000);
 
+  it('leaves the header alone when sign-in is not required', async () => {
+    header = { setOptions: vi.fn() };
+    await mount();
+    expect(header.setOptions).not.toHaveBeenCalled();
+  });
+
   it('changes only the header title while collapsed and restores it for the form and after sending', async () => {
     const setOptions = vi.fn<NonNullable<typeof header>['setOptions']>();
     header = { setOptions };

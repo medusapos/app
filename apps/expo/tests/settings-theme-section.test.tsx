@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveSession } from '../lib/session';
@@ -49,7 +49,8 @@ async function mount(children: ReactNode = <SettingsScreen />) {
 describe('SettingsScreen Theme section', () => {
   it('shows a Theme section after Scanner with System, Light and Dark, Light pressed by default', async () => {
     await mount();
-    expect(screen.getByText('Theme')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Theme' })).toBeTruthy();
+    expect(within(screen.getByTestId('settings-theme')).getByText('Theme')).toBeTruthy();
     expect(screen.getByText("Light, dark, follow this device's setting, or a colour theme. Saved on this till only.")).toBeTruthy();
     for (const label of ['System', 'Light', 'Dark']) expect(screen.getByRole('button', { name: label })).toBeTruthy();
     expect(screen.getByTestId('theme-tile-light').getAttribute('aria-selected')).toBe('true');

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { cameraStub } from './capture/rows';
-import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, signIn, test, wedgeScan } from './helpers';
+import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, closeStoreRegister, expectSwitchThumbInTrack, openArea, openRegister, productsTab, refusedStoreOpen, sellBySku, signIn, test, wedgeScan } from './helpers';
 
 // Settings → Scanner (ADR 0016): minChars gates the phone-cart wedge listener, and the test-scan
 // field judges a scan the same way, against the currently saved settings.
@@ -33,6 +33,32 @@ async function openCart(page: Page) {
   await expect(cartTab(page)).toHaveAttribute('aria-selected', 'true');
 }
 
+test('phone Settings and Health section headers keep the refused-sale strip', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.route('**/tally/v1/commands', (route) => route.fulfill({ status: 400, contentType: 'application/json',
+    body: JSON.stringify({ code: 'unsupported_protocol', message: 'Unsupported protocol' }) }));
+  await sellBySku(page, ['E2E-2'], 'exact');
+  // Earlier screens stay mounted with their own hidden strip.
+  const strip = page.getByText('1 sale not accepted ·', { exact: true }).filter({ visible: true });
+  await expect(strip).toHaveCount(1);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openArea(page, 'Settings');
+  await page.getByTestId('settings-list-tax').click();
+  await expect(page.getByTestId('settings-section-title')).toHaveText('Tax');
+  await expect(strip).toHaveCount(1);
+
+  await page.getByTestId('settings-back').click();
+  await expect(page.getByTestId('settings-list')).toBeVisible();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  await page.getByTestId('health-list-logs').click();
+  await expect(page.getByTestId('health-section-title')).toHaveText('Logs');
+  await expect(strip).toHaveCount(1);
+  await page.unroute('**/tally/v1/commands');
+});
+
 test('Customer display: no display polling before pairing, and Pair a display shows a code', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/tally/v1/display')) requests.push(request.url()); });
@@ -44,6 +70,15 @@ test('Customer display: no display polling before pairing, and Pair a display sh
   await expect(page.getByTestId('pairing-code')).toHaveText(/\S/);
   await page.getByTestId('pairing-cancel').click();
   await expect(page.getByTestId('pairing-start')).toBeVisible();
+});
+
+test('Barcode Scanning spans the phone card’s inner width', async ({ page }) => {
+  await signIn(page);
+  await openSettings(page);
+  await page.getByTestId('settings-list-scanner').click();
+  const scanner = (await page.getByTestId('settings-scanner').boundingBox())!;
+  const card = (await page.getByTestId('settings-section-card').boundingBox())!;
+  expect(scanner.width).toBeGreaterThanOrEqual(card.width - 2);
 });
 
 test('a saved minChars gates the wedge scan, and the test-scan field reports its verdict', async ({ page }) => {
@@ -633,6 +668,18 @@ classic.describe('with a classic scrollbar', () => {
 test.describe('at 390 × 844', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("a phone's section page is v2's titled card: the label sits above its value", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page, 'General');
+    await expect(page.getByTestId('settings-section-card')).toBeVisible();
+    await expect(page.getByTestId('settings-section-title')).toHaveText('General');
+    await expect(page.getByTestId('settings-back')).toHaveText('Settings');
+    const label = (await page.getByText('Store name', { exact: true }).first().boundingBox())!;
+    const value = (await page.getByTestId('settings-store-name').boundingBox())!;
+    expect(label.y + label.height).toBeLessThanOrEqual(value.y + 2);
+    expect(Math.abs(label.x - value.x)).toBeLessThanOrEqual(2);
+  });
+
   test('a phone\'s General page shows "Set in Medusa Admin" under each read-only value', async ({ page }) => {
     await signIn(page);
     await openSettings(page, 'General');
@@ -653,8 +700,26 @@ test.describe('at 390 × 844', () => {
     await signIn(page);
     await openSettings(page);
     await page.getByTestId('settings-list-scanner').click();
+    await expect(page.getByTestId('settings-section-card')).toBeVisible();
+    await expect(page.getByTestId('settings-section-title')).toHaveText('Barcode Scanning');
     const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
     const sound = (await page.getByText('Play a sound on scan', { exact: true }).first().boundingBox())!;
     expect(Math.abs(sound.x - threshold.x)).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('at 1024 × 768', () => {
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test("a tablet's wide card keeps each value beside its label", async ({ page }) => {
+    await signIn(page);
+    await openArea(page, 'Settings');
+    await page.getByTestId('settings-nav-store').click();
+    const card = page.getByTestId('settings-section-card');
+    const label = (await card.getByText('Store name', { exact: true }).boundingBox())!;
+    const value = (await card.getByTestId('settings-store-name').boundingBox())!;
+    expect(label.y).toBeLessThan(value.y + value.height);
+    expect(value.y).toBeLessThan(label.y + label.height);
+    expect(value.x - label.x).toBeGreaterThanOrEqual(150);
   });
 });

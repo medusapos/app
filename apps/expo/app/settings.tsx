@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
@@ -28,9 +28,10 @@ import { medusaAdminUrl, openMedusaAdmin, type MedusaAdminPage } from '../lib/me
 import { defaultStorage, type Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
-import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
+import { SettingsFlatContext, SettingsGroup, SettingsRow, SettingsStackedContext } from '../lib/settings-layout';
 import { DEFAULT_SCANNER_SETTINGS, useScannerSettings } from '../lib/scanner-settings';
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
+import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
 import { useDefaultCustomer } from '../lib/default-customer';
 import { useCashierCustomer } from '../lib/cashier-customer';
@@ -65,12 +66,13 @@ function Field({ label, help, ...input }: { label: string; help?: string } & Com
 }
 export default function SettingsScreen() {
   const { session } = useSession();
+  const phonePageHeaderTitle = usePhonePageHeaderTitle();
   const { available, paired } = useCustomerDisplay();
   const { width } = useWindowDimensions();
   const [chosenSection, setChosenSection] = useState('store');
   // A phone's section page is /settings?section=<id>, its own router entry, so browser and hardware back return to the list.
   const { section } = useLocalSearchParams<{ section?: string }>();
-  // v2's Settings has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
+  // A phone keeps the header for the list's Menu or the section's back control.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
@@ -101,16 +103,7 @@ export default function SettingsScreen() {
       </View>
     } contentSlot={
       <ScrollView className="flex-1 bg-background" contentContainerClassName="px-6 pb-6" contentContainerStyle={{ paddingTop: 24 + topInset }}>
-        {/* v2 draws the chosen section in one full-width card, titled with its nav label. */}
-        <Card testID="settings-section-card" className="w-full">
-          <View className="border-b border-border px-4 py-3">
-            <Text testID="settings-section-title" accessibilityRole="header" className="text-lg font-semibold text-card-foreground">{chosen?.label}</Text>
-          </View>
-          <View className="gap-6 p-4">
-            {/* Its groups are flat, as v2's are: no box of their own, each value beside its label. */}
-            <SettingsFlatContext.Provider value={true}>{chosen?.element}</SettingsFlatContext.Provider>
-          </View>
-        </Card>
+        <SectionCard label={chosen.label}>{chosen.element}</SectionCard>
       </ScrollView>
     } />
   </>;
@@ -128,13 +121,25 @@ export default function SettingsScreen() {
       </View> : chevron} />
     </Pressable>)}
   </ScrollView>;
-  return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" contentContainerClassName="px-6 pb-6"
-    contentContainerStyle={{ paddingTop: 24 + topInset }}>
-    <Stack.Screen options={{ title: opened.label, headerShown: true, headerLeft: () => <SettingsBackButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
-    <View className="w-full max-w-md gap-6 self-center">
-      {opened.element}
-    </View>
+  return <ScrollView className="flex-1 bg-background" role="main" aria-label="Settings" contentContainerClassName="px-4 pb-6"
+    contentContainerStyle={{ paddingTop: 16 + topInset }}>
+    {/* The card carries the section name; the tab keeps it as its title. */}
+    <Stack.Screen options={{ title: opened.label, ...phonePageHeaderTitle, headerShown: true,
+      headerLeft: () => <SettingsBackButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
+    <SectionCard label={opened.label}>
+      <SettingsStackedContext.Provider value={true}>{opened.element}</SettingsStackedContext.Provider>
+    </SectionCard>
   </ScrollView>;
+}
+function SectionCard({ label, children }: { label: string; children: ReactNode }) {
+  return <Card testID="settings-section-card" className="w-full">
+    <View className="border-b border-border px-4 py-3">
+      <Text testID="settings-section-title" accessibilityRole="header" className="text-lg font-semibold text-card-foreground">{label}</Text>
+    </View>
+    <View className="gap-6 p-4">
+      <SettingsFlatContext.Provider value={true}>{children}</SettingsFlatContext.Provider>
+    </View>
+  </Card>;
 }
 // A section page opened directly by URL has nothing under it, so back replaces it with the list.
 function SettingsBackButton() {
@@ -148,6 +153,7 @@ function SettingsBackButton() {
 // As in v2, a phone shows the source and Open link under each read-only value.
 function AdminLink({ session, label, page, testID }: { session: Session; label: string; page: MedusaAdminPage; testID: string }) {
   const flat = useContext(SettingsFlatContext);
+  const stacked = useContext(SettingsStackedContext);
   const { width } = useWindowDimensions();
   const { step } = useScale();
   const link = <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={`Open ${label} in Medusa Admin`}
@@ -155,7 +161,7 @@ function AdminLink({ session, label, page, testID }: { session: Session; label: 
     <Text className="text-sm text-primary">Open</Text>
     <ExternalLinkIcon size={14} className="text-primary" />
   </Pressable>;
-  if (flat && width < ADMIN_SOURCE_MIN_WIDTH[step]) return link;
+  if (flat && !stacked && width < ADMIN_SOURCE_MIN_WIDTH[step]) return link;
   return <View className="flex-row items-center gap-3">
     <Text testID={`${testID}-source`} className="text-sm text-muted-foreground">Set in Medusa Admin</Text>
     {link}
@@ -168,7 +174,7 @@ function StoreSection({ session }: { session: Session }) {
   const cashRounding = !region || !held.pricing ? UNKNOWN
     : tillCashRounding(session.capabilities, region.cashRoundingIncrement, held.pricing.currency)
       ? `Nearest ${region.cashRoundingIncrement}` : 'Off';
-  // In the wide card's value column a two-line value reads from the left, as v2's do; a phone's keeps it at the right edge.
+  // In the section card a two-line value reads from the left, as v2's do.
   const flat = useContext(SettingsFlatContext);
   return <>
   <SettingsGroup title="Store" description="Read-only. Set in Medusa Admin." testID="settings-store">
@@ -412,6 +418,7 @@ function CardReadersSection({ session }: { session: Session }) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
+  const stacked = useContext(SettingsStackedContext);
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -461,7 +468,8 @@ function ScannerSection({ session }: { session: Session }) {
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
-  return <View testID="settings-scanner" className="gap-6">
+  // Give the boxed scanner groups back the phone card's horizontal padding.
+  return <View testID="settings-scanner" className={stacked ? '-mx-4 gap-6' : 'gap-6'}>
     {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
     <SettingsFlatContext.Provider value={false}>
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
