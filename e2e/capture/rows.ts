@@ -100,6 +100,18 @@ async function settings(page: Page, size: Size, id: string) {
   }
 }
 
+async function healthArea(page: Page, size: Size, id: string) {
+  if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  if (phone(size)) {
+    await page.getByTestId(`health-list-${id}`).click();
+    await expect(page.getByTestId('health-back')).toBeVisible();
+  } else {
+    await page.getByTestId(`health-nav-${id}`).click();
+    await expect(page.getByTestId('health-section-title')).toBeVisible();
+  }
+}
+
 // Playwright Chromium has no camera and Linux CI no BarcodeDetector: getUserMedia gets a blank canvas's stream (or
 // NotAllowedError), kept on window.__cameraStream; the detector sees `code` while window.__cameraCode is set, as a code
 // resting in view.
@@ -807,6 +819,20 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'health');
     await expect(page.getByTestId('health-collections-last-check')).toHaveText(/last check: /);
     await page.getByTestId('health-collections-footer').scrollIntoViewIfNeeded();
+  } },
+  { id: '15h.4', title: 'Health area: database', state: 'Health rail area, Database chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await healthArea(page, size, 'database');
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
+  } },
+  { id: '15h.5', title: 'Health area: logs', state: 'Health rail area after one sale, Logs chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
+  } },
+  { id: '15h.6', title: 'Health area on a phone: logs', state: 'Health › Logs page on a phone after one sale', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
