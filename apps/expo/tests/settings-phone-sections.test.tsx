@@ -29,11 +29,11 @@ vi.mock('expo-router', () => ({
   </> },
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
-// Settings' Danger zone imports the approval dialog, which reads the locale.
+// Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const SECTION_TEST_IDS = ['settings-store', 'settings-tax', 'settings-printing', 'settings-card-readers', 'settings-scanner',
-  'settings-theme', 'settings-register', 'settings-health', 'settings-danger'];
+  'settings-theme', 'settings-register', 'settings-health'];
 
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -80,7 +80,7 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     expect(listRows().map((row) => row.textContent)).toEqual(wideLabels);
     expect(listRows().map((row) => row.getAttribute('aria-label'))).toEqual(wideLabels);
     expect(listRows().map((row) => row.dataset.testid)).toEqual(['settings-list-store', 'settings-list-tax', 'settings-list-printing',
-      'settings-list-card-readers', 'settings-list-scanner', 'settings-list-theme', 'settings-list-register', 'settings-list-health', 'settings-list-danger']);
+      'settings-list-card-readers', 'settings-list-scanner', 'settings-list-theme', 'settings-list-register', 'settings-list-health']);
     for (const row of listRows()) expect(within(row).getByTestId('settings-list-chevron').querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('main', { name: 'Settings' }).contains(screen.getByTestId('settings-list'))).toBe(true);
     for (const id of SECTION_TEST_IDS) expect(screen.queryByTestId(id)).toBeNull();
@@ -89,6 +89,21 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     expect(headerLeft.dataset.headerShown).toBe('true');
     expect(headerLeft.contains(screen.getByTestId('frame-menu'))).toBe(true);
     expect(screen.queryByTestId('settings-back')).toBeNull();
+  });
+
+  it('opens General for the retired danger link', async () => {
+    params.section = 'danger';
+    await mountFramed(390, 844);
+    expect(screen.getByTestId('header-left').dataset.title).toBe('General');
+    expect(screen.getByTestId('settings-store')).toBeTruthy();
+    expect(screen.getByTestId('settings-clear-local-data')).toBeTruthy();
+  });
+
+  it('shows the General note above the clear button', async () => {
+    params.section = 'store';
+    await mountFramed(390, 844);
+    const note = screen.getByTestId('settings-clear-local-data-note');
+    expect(note.compareDocumentPosition(screen.getByTestId('clear-local-data')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('tapping Tax pushes the Tax section page', async () => {
@@ -131,7 +146,7 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
   it('an unknown section shows the list', async () => {
     params.section = 'nope';
     await mountFramed(390, 844);
-    expect(listRows()).toHaveLength(9);
+    expect(listRows()).toHaveLength(8);
     for (const id of SECTION_TEST_IDS) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.getByTestId('header-left').dataset.title).toBe('Settings');
   });
@@ -155,7 +170,7 @@ describe('Settings on a phone carries the account avatar at the top right, as v2
     const avatar = screen.getByTestId('area-user-menu');
     expect(screen.getByTestId('header-right').contains(avatar)).toBe(true);
     expect(listRows()).not.toContain(avatar);
-    expect(listRows()).toHaveLength(9);
+    expect(listRows()).toHaveLength(8);
     expect(screen.getByTestId('area-user-menu-avatar').textContent).toBe('DC');
     fireEvent.click(avatar);
     expect(open).toHaveBeenCalledOnce();

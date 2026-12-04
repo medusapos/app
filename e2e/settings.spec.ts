@@ -6,7 +6,7 @@ import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, 
 // field judges a scan the same way, against the currently saved settings.
 test.use({ viewport: { width: 360, height: 740 } });
 
-const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register', 'Health', 'Danger zone'];
+const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register', 'Health'];
 
 // A phone's Settings lists the sections; `section` (its label) opens that section's own page from the list.
 async function openSettings(page: Page, section?: string) {
@@ -353,7 +353,7 @@ test.describe('at 1280 × 800', () => {
       expect(source.x + source.width, row).toBeLessThanOrEqual(open.x);
       expect(Math.abs((open.y + open.height / 2) - (source.y + source.height / 2)), row).toBeLessThanOrEqual(4);
     }
-    await expect(card.getByTestId('settings-group-divider')).toHaveCount(3);
+    await expect(card.getByTestId('settings-group-divider')).toHaveCount(4);
     for (const [group, title] of [['settings-default-customer', 'Customer'], ['settings-currency', 'Currency & numbers'], ['settings-feedback', 'Feedback']]) {
       const section = card.getByTestId(group);
       const divider = (await section.getByTestId('settings-group-divider').boundingBox())!;
