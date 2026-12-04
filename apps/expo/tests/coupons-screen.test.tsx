@@ -53,6 +53,36 @@ const footer = () => screen.getByTestId('coupons-count').textContent;
 const search = (value: string) => fireEvent.change(screen.getByTestId('coupons-search'), { target: { value } });
 
 describe('CouponsScreen', () => {
+  it('puts the table in a bordered card on a wide window', async () => {
+    await mount(() => json(listBody([save10])));
+    const card = within(screen.getByTestId('coupons-table-card'));
+    expect(within(card.getByTestId('coupons-table')).getByTestId('coupon-row-SAVE10')).toBeTruthy();
+    expect(card.queryByTestId('coupons-footer')).toBeNull();
+  });
+
+  it('keeps the heads in the card on a no-match', async () => {
+    await mount(() => json(listBody([save10])));
+    search('zzz');
+    const card = within(screen.getByTestId('coupons-table-card'));
+    expect(card.getByRole('columnheader', { name: 'Code' })).toBeTruthy();
+    expect(card.getByTestId('coupons-no-match')).toBeTruthy();
+    expect(card.getByTestId('coupons-clear-search')).toBeTruthy();
+  });
+
+  it('shows the error and Retry inside the card', async () => {
+    await mount(() => json({}, 500));
+    const card = within(screen.getByTestId('coupons-table-card'));
+    expect(card.getByTestId('coupons-error')).toBeTruthy();
+    expect(card.getByTestId('coupons-retry')).toBeTruthy();
+  });
+
+  it('has no card on a phone', async () => {
+    setWindowWidth(390, 844);
+    await mount(() => json(listBody([save10])));
+    expect(screen.getByTestId('coupons-phone-list')).toBeTruthy();
+    expect(screen.queryByTestId('coupons-table-card')).toBeNull();
+  });
+
   const inactive = { ...save10, id: 'promo_1', status: 'inactive', startsAt: null, usage: { used: 1, limit: 100 }, usable: false };
   const contract17 = () => {
     sessionState.session!.capabilities!.pluginContract = 17;
