@@ -16,6 +16,62 @@ it('accepts a payload shaped like toOrderCreateEnvelope output with customer nul
   expect(payloadShapeErrors(payload)).toEqual([])
 })
 
+describe('version 12 informational fields', () => {
+  const entry = { key: 'table', value: '4' }, taxId = { type: 'eu_vat', value: 'DE123456789' }
+  it.each([
+    ['meta', { meta: [entry] }], ['customer.taxIds', { customer: { taxIds: [taxId] } }],
+    ['lines[0].sku', { lines: [{ ...payload.lines[0], sku: 'EDITED-1' }] }],
+  ] as const)('still refuses %s at version 11', (path, extras) => {
+    expect(payloadShapeErrors({ ...payload, ...extras }, 11)).toEqual([`payload.${path}: requires version 12`])
+  })
+
+  it.each([
+    ['51 entries', Array(51).fill(entry), ': expected an array of at most 50 entries'],
+    ['non-object entry', [null], '[0]: expected an object'],
+    ['hidden key', [{ ...entry, key: '_hidden' }], '[0].key: expected a non-empty string not starting with _'],
+    ['duplicate key', [entry, entry, entry], '[1].key: expected no duplicate of payload.meta[0].key'],
+    ['empty key', [{ ...entry, key: '' }], '[0].key: expected a non-empty string not starting with _'],
+    ['numeric value', [{ ...entry, value: 4 }], '[0].value: expected a string'],
+    ['unknown field', [{ ...entry, label: '' }], '[0].label: unknown field for order.create version 12'],
+    ['256-unit key', [{ ...entry, key: 'x'.repeat(256) }], '[0].key: expected at most 255 characters'],
+    ['1001-unit value', [{ ...entry, value: 'x'.repeat(1001) }], '[0].value: expected at most 1000 characters'],
+    ['lone surrogate', [{ ...entry, key: '\ud800' }], '[0].key: expected well-formed text'],
+  ] as const)('refuses meta with %s', (_, meta, error) => {
+    expect(payloadShapeErrors({ ...payload, meta }, 12)).toEqual([`payload.meta${error}`])
+  })
+
+  it('accepts a 255-unit meta key, 1000-unit value and 100-unit SKU', () => {
+    expect(payloadShapeErrors({ ...payload, meta: [{ key: 'x'.repeat(255), value: '😀'.repeat(500) }],
+      lines: [{ ...payload.lines[0], sku: 'x'.repeat(100) }] }, 12)).toEqual([])
+  })
+
+  it.each([
+    ['11 entries', Array(11).fill(taxId), ': expected an array of at most 10 entries'],
+    ['non-array', {}, ': expected an array of at most 10 entries'],
+    ['non-object entry', [null], '[0]: expected an object'],
+    ['empty type', [{ ...taxId, type: '' }], '[0].type: expected a non-empty string'],
+    ['33-unit type', [{ ...taxId, type: 'x'.repeat(33) }], '[0].type: expected at most 32 characters'],
+    ['65-unit value', [{ ...taxId, value: 'x'.repeat(65) }], '[0].value: expected at most 64 characters'],
+    ['unknown field', [{ ...taxId, label: '' }], '[0].label: unknown field for order.create version 12'],
+  ] as const)('refuses taxIds with %s', (_, taxIds, error) => {
+    expect(payloadShapeErrors({ ...payload, customer: { taxIds } }, 12)).toEqual([`payload.customer.taxIds${error}`])
+  })
+
+  it('refuses a three-letter tax ID country', () => {
+    expect(payloadShapeErrors({ ...payload, customer: { taxIds: [{ ...taxId, country: 'DEU' }] } }, 12)).toEqual([
+      'payload.customer.taxIds[0].country: expected a two-letter country code', 'payload.customer.taxIds[0].country: expected at most 2 characters',
+    ])
+  })
+
+  it.each([
+    ['101-unit SKU', { ...payload.lines[0], sku: 'x'.repeat(101) }, 'at most 100 characters'],
+    ['numeric SKU', { ...payload.lines[0], sku: 5 }, 'a string'],
+    ['SKU on a custom line', { clientLineId: 'c', quantity: 1, unitPriceMinor: 1, custom: { name: 'Item', taxStatus: 'none' }, sku: 'X' }, 'no sku on a custom line'],
+  ] as const)('refuses %s', (_, line, error) => {
+    expect(payloadShapeErrors({ ...payload, lines: [line] }, 12)).toEqual([`payload.lines[0].sku: expected ${error}`])
+  })
+})
+
 it.each([
   ['empty', '', 'a non-empty string'], ['number', 7, 'a non-empty string'],
   ['65 characters', 'x'.repeat(65), 'at most 64 characters'], ['NUL', 'a\0b', 'no NUL character'],

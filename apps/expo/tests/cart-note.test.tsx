@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { useSale } from '@tallyui/pos';
+import { META_INVALID, type useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
@@ -85,6 +85,59 @@ function addNote(note: string) {
   fireEvent.click(screen.getByTestId('cart-note-close'));
 }
 const rowText = () => screen.getByTestId('cart-note-row').textContent;
+
+async function openCustomFields(orderCreate = 12) {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities, orderCreate } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
+  await mount();
+  openOrderDetails();
+}
+
+function addField(key: string, value: string) {
+  fireEvent.click(screen.getByTestId('order-custom-field-add'));
+  fireEvent.change(screen.getByTestId('order-custom-field-new-key'), { target: { value: key } });
+  fireEvent.change(screen.getByTestId('order-custom-field-new-value'), { target: { value } });
+  fireEvent.click(screen.getByTestId('order-custom-field-new-save'));
+}
+
+it('custom fields: shown only when the store takes order.create 12', async () => {
+  await openCustomFields(11);
+  expect(within(screen.getByTestId('cart-note-sheet')).queryByTestId('order-custom-fields')).toBeNull();
+  cleanup();
+  await openCustomFields(12);
+  expect(within(screen.getByTestId('order-custom-fields')).getByRole('button', { name: 'Add custom field' })).toBeTruthy();
+});
+
+it("custom fields: add, edit and remove set the sale's meta", async () => {
+  await openCustomFields();
+  addField('table_number', '12');
+  expect(screen.getByTestId('order-custom-field-key-0').textContent).toBe('table_number');
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '12' }]);
+  fireEvent.change(screen.getByTestId('order-custom-field-value-0'), { target: { value: '14' } });
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '14' }]);
+  fireEvent.click(screen.getByTestId('order-custom-field-remove-0'));
+  expect(observed.sale!.order.meta ?? []).toEqual([]);
+  expect(screen.queryByTestId('order-custom-field-key-0')).toBeNull();
+});
+
+it('custom fields: a duplicate key is refused in the draft', async () => {
+  await openCustomFields();
+  addField('table_number', '12');
+  addField('table_number', '14');
+  expect(screen.getByTestId('order-custom-field-new-error').textContent).toBe('This sale already has a custom field named "table_number".');
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '12' }]);
+});
+
+it("custom fields: a refused key shows TallyUI's reason", async () => {
+  await openCustomFields();
+  addField('_secret', '12');
+  expect(screen.getByTestId('order-custom-fields-error').textContent).toBe(META_INVALID);
+  fireEvent.click(screen.getByTestId('order-custom-field-new-cancel'));
+  expect(screen.queryByTestId('order-custom-fields-error')).toBeNull();
+  expect(observed.sale!.order.meta ?? []).toEqual([]);
+});
 
 it('the cart has no "Add order note" link; the ⋮ beside Checkout holds Order details, then Void', async () => {
   await mount();

@@ -6,7 +6,8 @@ import type { TaxRounding } from '@tallyui/core' with { 'resolution-mode': 'impo
 // an inclusive line's coupon base is recovered from its net till discount.
 // Version 10 records each payment's optional platform methodId without changing its tender method.
 // Version 11 accepts informational customer addresses without changing the sale's tax address.
-export const SUPPORTED_ORDER_CREATE_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+// Version 12 records order meta, customer tax IDs and edited catalogue SKUs without changing the sale's figures.
+export const SUPPORTED_ORDER_CREATE_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 // ADR 0021: Medusa cannot preserve per-line exemptions and has no tax classes.
 export const LINE_TAX = { none: false, classes: false }
 // Version 2 adds take-over fields to the open (ADR to follow).

@@ -1,10 +1,13 @@
+// Custom fields ported from @tallyui/components/src/sale/order-note-sheet.tsx:87–111.
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
   Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Receipt, Tabs, TabsContent, TabsList,
   TabsTrigger, Text, Textarea, XIcon,
+  Input, type OrderNoteSheetProps,
 } from '@tallyui/components';
+import { ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/core';
 import type { SentOrder } from '@tallyui/pos';
 import { formatReceiptDate } from '../lib/format-date';
 import { receiptTaxLabel } from '../lib/order-detail';
@@ -32,19 +35,31 @@ export function CartNoteRow({ note, onPress }: { note: string; onPress: () => vo
  * v2's Order details side sheet (DEMO-PARITY row 04c.3). Form holds the order note: each change goes to the sale as typed,
  * so emptying the field removes the note. JSON shows the open sale read-only. Print (web only) swaps in the sale's draft
  * receipt, Close and ✕ close, and Void (lines and no payments) closes the sheet and asks first, as the ⋮ menu's Void does.
- * As in v2 it opens over the products, away from the cart. v2's Sync order, Currency, Tax exempt and Custom fields are not
- * here: the open sale is local until checkout, so the 3.20.1 connector has nothing truthful to sync or store them in.
+ * As in v2 it opens over the products, away from the cart. Form also holds Custom fields on stores that accept order.create 12.
+ * Sync order, Currency and Tax exempt are not offered here.
  */
-export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSide, phone, order, store, cashier, registerId, onVoid }: {
+export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSide, phone, order, store, cashier, registerId, onVoid, customFields }: {
   open: boolean; onOpenChange: (open: boolean) => void; value: string; onChangeText: (text: string) => void;
   cartSide: 'left' | 'right'; phone: boolean; order: SentOrder; store: { name: string; address?: string };
   cashier: string; registerId: string; onVoid?: () => void;
+  customFields?: OrderNoteSheetProps['customFields'];
 }) {
   const edge = sheetEdge(cartSide, phone);
   const [tab, setTab] = useState('form');
   const [receipt, setReceipt] = useState(false);
+  const [draft, setDraft] = useState<{ key: string; value: string } | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  function add() {
+    if (!draft || !customFields) return;
+    const key = draft.key.trim();
+    if (customFields.entries.some((entry) => !entry.key.startsWith('_') && entry.key === key)) {
+      setDraftError(`This sale already has a custom field named "${key}".`);
+      return;
+    }
+    if (customFields.onSet(draft.key, draft.value)) setDraft(null);
+  }
   // Each opening starts on Form, not the receipt or JSON.
-  useEffect(() => { if (!open) { setTab('form'); setReceipt(false); } }, [open]);
+  useEffect(() => { if (!open) { setTab('form'); setReceipt(false); setDraft(null); setDraftError(null); } }, [open]);
   useEffect(() => { if (receipt) injectReceiptPrintStyle(); }, [receipt]);
   // The same rule as Receipt's own Print receipt button.
   const canPrint = Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function';
@@ -71,6 +86,31 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
               <Label nativeID="cart-note-label">Note</Label>
               <Textarea testID="cart-note-field" multiline autoFocus value={value} onChangeText={onChangeText}
                 placeholder="Order note" accessibilityLabel="Order note" />
+              {customFields ? <View className="gap-2" testID="order-custom-fields">
+                <Label nativeID="order-custom-fields-label">Custom fields</Label>
+                {customFields.entries.map((entry, index) => entry.key.startsWith('_') ? null :
+                  <View key={entry.key} className="flex-row items-center gap-2">
+                    <Text className="flex-1" testID={`order-custom-field-key-${index}`}>{entry.key}</Text>
+                    <Input className="flex-1" disabled={customFields.readOnly}><Input.Field testID={`order-custom-field-value-${index}`} accessibilityLabel={entry.key} aria-disabled={customFields.readOnly}
+                      value={entry.value} maxLength={ORDER_NOTE_MAX} onChangeText={(text) => customFields.onSet(entry.key, text)} /></Input>
+                    {customFields.readOnly ? null : <Button variant="ghost" testID={`order-custom-field-remove-${index}`} accessibilityLabel={`Remove ${entry.key}`}
+                      onPress={() => customFields.onSet(entry.key, null)}><Text>Remove</Text></Button>}
+                  </View>)}
+                {customFields.readOnly ? <Text testID="order-custom-fields-read-only" className="text-sm text-muted-foreground">Custom fields can't change once payment has started.</Text>
+                : draft !== null ? <View className="gap-2" testID="order-custom-field-new">
+                  <Input><Input.Field testID="order-custom-field-new-key" accessibilityLabel="New field key" placeholder="Key" maxLength={ORDER_META_KEY_MAX}
+                    value={draft.key} onChangeText={(key) => { setDraft({ ...draft, key }); setDraftError(null); }} /></Input>
+                  <Input><Input.Field testID="order-custom-field-new-value" accessibilityLabel="New field value" placeholder="Value" maxLength={ORDER_NOTE_MAX}
+                    value={draft.value} onChangeText={(value) => setDraft({ ...draft, value })} /></Input>
+                  {draftError !== null ? <Text accessibilityRole="alert" testID="order-custom-field-new-error" className="text-sm text-destructive">{draftError}</Text> : null}
+                  <View className="flex-row gap-2">
+                    <Button variant="outline" testID="order-custom-field-new-cancel" onPress={() => { setDraft(null); setDraftError(null); customFields.onDismissError?.(); }}><Text>Cancel</Text></Button>
+                    <Button testID="order-custom-field-new-save" disabled={draft.key.trim() === ''} onPress={add}><Text>Add</Text></Button>
+                  </View>
+                </View> : customFields.entries.length < ORDER_META_MAX ?
+                  <Button variant="outline" testID="order-custom-field-add" onPress={() => setDraft({ key: '', value: '' })}><Text>Add custom field</Text></Button> : null}
+                {customFields.error ? <Text accessibilityRole="alert" testID="order-custom-fields-error" className="text-sm text-destructive">{customFields.error}</Text> : null}
+              </View> : null}
             </ScrollView>
           </TabsContent>
           <TabsContent value="json" className="flex-1">

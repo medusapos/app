@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, Share, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { summarizeOutboxHealth, type LogEntry } from '@tallyui/pos';
-import { Button, Text as TallyText, createSvgIcon } from '@tallyui/components';
+import { summarizeOutboxHealth } from '@tallyui/pos';
+import { createSvgIcon } from '@tallyui/components';
 import { AppText as Text } from './app-text';
 import { HealthCollections } from './health-collections';
+import { HealthLogs } from './health-logs';
 import { HealthPerformance } from './health-performance';
 import { WarningIcon } from './warning-icon';
 import { version as appVersion } from '../package.json';
 import { healthReadiness } from '../lib/health-readiness';
-import { formatLogLine, recentLogs, subscribeRecentLogs } from '../lib/logging';
 import { useOutboxContext } from '../lib/outbox-context';
 import { refreshPluginSummary, usePluginSummary } from '../lib/plugin-summary';
 import { useRegister } from '../lib/register-context';
@@ -29,18 +29,6 @@ function Value({ testID, children }: { testID: string; children: string | number
   return <Text testID={testID} className="text-sm text-foreground">{String(children)}</Text>;
 }
 
-// The line without its data part: the list stays one line per entry; Copy logs carries the data.
-const shortLine = (entry: LogEntry) => formatLogLine({ ...entry, data: undefined });
-
-async function copyText(text: string): Promise<void> {
-  if (Platform.OS === 'web') {
-    if (!globalThis.navigator?.clipboard?.writeText) throw new Error('No clipboard');
-    await globalThis.navigator.clipboard.writeText(text);
-  } else {
-    await Share.share({ message: text });
-  }
-}
-
 /** Settings › Health: what this till talks to, what it holds and waits to send, and its recent warnings and errors. Read only. */
 export function HealthSection({ session }: { session: Session }) {
   const { state: sales } = useOutboxContext();
@@ -52,22 +40,12 @@ export function HealthSection({ session }: { session: Session }) {
   const readiness = healthReadiness(plugin, health);
   const { title, strip, text } = banner[readiness.state];
   const [storage, setStorage] = useState<number | null>(null);
-  const [logs, setLogs] = useState(recentLogs);
-  const [copyStatus, setCopyStatus] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void refreshPluginSummary(session);
     void storageUsageBytes().then((bytes) => { if (live) setStorage(bytes); });
     return () => { live = false; };
   }, [session]);
-  useEffect(() => {
-    setLogs(recentLogs());
-    return subscribeRecentLogs(() => setLogs(recentLogs()));
-  }, []);
-  const onCopy = () => {
-    setCopyStatus(null);
-    copyText(logs.map(formatLogLine).join('\n')).then(() => setCopyStatus('Copied'), () => setCopyStatus('Could not copy'));
-  };
   return <>
     <View testID="settings-health-ready" accessibilityLiveRegion="polite" aria-live="polite"
       className={`gap-1 rounded-md border px-3 py-2 ${strip}`}>
@@ -111,22 +89,8 @@ export function HealthSection({ session }: { session: Session }) {
     <SettingsGroup divider title="Database" description="What this till keeps on this device, beside what the store holds.">
       <HealthCollections session={session} salesStuck={salesAttention} />
     </SettingsGroup>
-    <SettingsGroup divider title="Logs" description="The last 200 warnings and errors, kept on this device across reloads.">
-      <View className="gap-3 px-4 py-3">
-        {logs.length === 0
-          ? <Text testID="settings-health-logs-empty" className="text-sm text-muted-foreground">No warnings or errors kept on this device.</Text>
-          : <View className="gap-1">
-            {[...logs].reverse().map((entry, index) => <Text key={`${entry.timestamp}-${logs.length - index}`} testID="settings-health-log-line"
-              className={`text-sm ${entry.level === 'error' ? 'text-destructive' : 'text-foreground'}`}>{shortLine(entry)}</Text>)}
-          </View>}
-        <View className="flex-row items-center gap-3">
-          <Button variant="outline" testID="settings-health-copy" className="min-h-11" disabled={logs.length === 0} onPress={onCopy}>
-            <TallyText>Copy logs</TallyText>
-          </Button>
-          <Text testID="settings-health-copy-status" accessibilityLiveRegion="polite" aria-live="polite"
-            className="text-sm text-muted-foreground">{copyStatus ?? ''}</Text>
-        </View>
-      </View>
+    <SettingsGroup divider title="Logs" description="This till's recent events: the last 200 warnings and errors, and the last 200 other events, kept on this device across reloads.">
+      <HealthLogs waiting={health.sales.pending + health.tillUpdates.pending} />
     </SettingsGroup>
   </>;
 }

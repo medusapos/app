@@ -13,6 +13,7 @@ import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePric
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, useCameraScan, useSaleDisplay, type CatalogueViewState,
+  INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
 
 import { AccountButton } from '../components/account-button';
@@ -220,6 +221,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [addressCustomerId, setAddressCustomerId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [metaRefused, setMetaRefused] = useState(false);
   const [filters, setFilters] = useState<ProductFilters>(() => ({ ...DEFAULT_PRODUCT_FILTERS, inStock: loadSaleInStock(defaultStorage(), session.baseUrl) }));
   const setInStock = (on: boolean) => {
     setFilters({ ...filters, inStock: on });
@@ -769,7 +771,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         update={(id, patch) => connector.updateCustomer!(syncContext, id, patch)}
         onSaved={(c) => sale.setCustomer({ id: c.id, name: c.name, ...(c.email ? { email: c.email } : {}) })}
         onUnauthorized={onUnauthorized} cartSide={cartSettings.settings.cartSide} phone={phone} />}
-      <CartNoteSheet open={noteOpen && sale.stage.kind === 'cart'} onOpenChange={setNoteOpen} value={sale.order.note ?? ''}
+      <CartNoteSheet open={noteOpen && sale.stage.kind === 'cart'} onOpenChange={(open) => { setMetaRefused(false); setNoteOpen(open); }} value={sale.order.note ?? ''}
+        customFields={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {
+          entries: sale.order.meta ?? [],
+          readOnly: capturedMinor(sale.order.payments) !== 0 || sale.order.payments.some(isInMotion),
+          onSet: (key, value) => { const ok = sale.setMeta(key, value); setMetaRefused(!ok); return ok; },
+          onDismissError: () => setMetaRefused(false),
+          error: metaRefused && (sale.error === META_INVALID || sale.error === META_CHANGE_REFUSED) ? sale.error : null,
+        } : undefined}
         onChangeText={(text) => sale.setNote(clampNote(text))} cartSide={cartSettings.settings.cartSide} phone={phone}
         order={sale.order} store={receiptStore} cashier={session.name || session.email} registerId={registerId}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />

@@ -351,6 +351,17 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-order-tab-json')).toBeVisible();
     await page.getByTestId('cart-note-field').fill('Gift wrap, please');
   } },
+  { id: '04c.4', title: 'Order details custom fields', state: 'Custom fields section with one field (order.create 12)', reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-foot-more').click();
+    await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+    await page.getByTestId('order-custom-field-add').click();
+    await page.getByTestId('order-custom-field-new-key').fill('table_number');
+    await page.getByTestId('order-custom-field-new-value').fill('12');
+    await page.getByTestId('order-custom-field-new-save').click();
+    await expect(page.getByTestId('order-custom-field-value-0')).toHaveValue('12');
+  } },
   { id: '05a', title: 'Cart add menu', state: 'Cart "+" menu open', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -717,6 +728,12 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'health');
     await expect(page.getByTestId('health-collection-products-server')).toHaveText(/^\d{1,3}(,\d{3})*$/);
     await page.getByTestId('health-collection-customers').scrollIntoViewIfNeeded();
+  } },
+  { id: '15h.2', title: 'Settings, health: logs', state: 'Settings › Health after one sale, scrolled to the Logs table', only: ['desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await settings(page, size, 'health');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
+    await page.getByTestId('settings-health-logs-showing').scrollIntoViewIfNeeded();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
