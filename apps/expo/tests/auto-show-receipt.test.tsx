@@ -8,7 +8,7 @@ import ProductsScreen from '../app/index';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
-import { loadPrintingSettings, savePrintingSettings } from '../lib/printing-settings';
+import { DEFAULT_PRINTING_SETTINGS, loadPrintingSettings, savePrintingSettings } from '../lib/printing-settings';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
@@ -148,13 +148,31 @@ it('toggling auto-print in Cart Settings changes the setting the print path read
   expect(print).toHaveBeenCalledOnce();
 }, 15000);
 
-it('Restore Default Settings leaves auto-print as it is', async () => {
+it('Restore Default Settings turns auto-print back off, and the next checkout does not print', async () => {
+  savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByTestId('cart-settings-restore'));
+  expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe(String(DEFAULT_PRINTING_SETTINGS.autoPrintReceipt));
+  expect(loadPrintingSettings(localStorage, baseUrl)).toEqual(DEFAULT_PRINTING_SETTINGS);
+  fireEvent.click(screen.getByTestId('cart-settings-close'));
+  await sellShirt();
+  await screen.findByRole('button', { name: 'New sale' });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(print).not.toHaveBeenCalled();
+}, 15000);
+
+it('Restore Default Settings still resets the cart settings alongside auto-print', async () => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, autoShowReceipt: false, cartSide: 'left' });
   savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
   await mount();
   fireEvent.click(screen.getByTestId('cart-settings-button'));
   fireEvent.click(screen.getByTestId('cart-settings-restore'));
-  expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('true');
-  expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(true);
+  expect(loadCartSettings(localStorage, baseUrl)).toEqual(DEFAULT_CART_SETTINGS);
+  expect(screen.getByTestId('cart-settings-auto-show-receipt').getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByTestId('cart-settings-auto-print-receipt').getAttribute('aria-checked')).toBe('false');
 }, 15000);
 
 it('with auto-show off and auto-print on, prints once from the receipt and then starts the next sale', async () => {
