@@ -4,6 +4,7 @@ import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, 
 import { PRODUCTS_AREA_COLUMNS, PRODUCTS_AREA_PRODUCT_LINES, type useProductsAreaColumns } from '../lib/products-area-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './product-settings';
+import { RestoreDefaultsButton } from './restore-defaults-button';
 
 function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
   testID: string; label: string; checked: boolean; onCheckedChange: (on: boolean) => void; className?: string;
@@ -75,7 +76,7 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
         </ScrollView>
         <View className="flex-row justify-between gap-2">
           {/* v2: Restore puts the columns back; Variations stays as chosen. */}
-          <Button variant="outline" testID="products-settings-restore" onPress={reset}><Text>Restore Default Settings</Text></Button>
+          <RestoreDefaultsButton testID="products-settings-restore" onPress={reset} />
           <Button variant="outline" testID="products-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>
       </DialogContent>

@@ -4,6 +4,7 @@ import { Circle, Line } from 'react-native-svg';
 import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
 import { CUSTOMER_COLUMNS, type useCustomerColumns } from '../lib/customer-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
+import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
   <Line x1={3} y1={6} x2={21} y2={6} /><Circle cx={8} cy={6} r={2} />
@@ -51,7 +52,7 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
           <Text className="text-muted-foreground">At least one column always shows.</Text>
         </ScrollView>
         <View className="flex-row justify-between gap-2">
-          <Button variant="outline" testID="customers-settings-restore" onPress={reset}><Text>Restore Default Settings</Text></Button>
+          <RestoreDefaultsButton testID="customers-settings-restore" onPress={reset} />
           <Button variant="outline" testID="customers-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>
       </DialogContent>

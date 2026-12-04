@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
 import { COUPON_COLUMNS, type useCouponColumns } from '../lib/coupon-columns';
 import { SlidersIcon } from './customer-columns-settings';
+import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export function CouponColumnsButton({ settings, save, reset }: ReturnType<typeof useCouponColumns>) {
   const [open, setOpen] = useState(false);
@@ -31,7 +32,7 @@ export function CouponColumnsButton({ settings, save, reset }: ReturnType<typeof
           <Text className="text-muted-foreground">Code always shows.</Text>
         </ScrollView>
         <View className="flex-row justify-between gap-2">
-          <Button variant="outline" testID="coupons-settings-restore" onPress={reset}><Text>Restore Default Settings</Text></Button>
+          <RestoreDefaultsButton testID="coupons-settings-restore" onPress={reset} />
           <Button variant="outline" testID="coupons-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>
       </DialogContent>

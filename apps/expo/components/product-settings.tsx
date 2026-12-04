@@ -5,6 +5,7 @@ import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, I
 import { DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TILE_FIELDS, type CatalogueViewState, type TileField } from '@tallyui/pos';
 import type { useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
+import { RestoreDefaultsButton } from './restore-defaults-button';
 
 // v2's words for the Tile Fields switches.
 const TILE_FIELD_LABELS: Record<TileField, string> = {
@@ -118,12 +119,12 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
             <Label nativeID={`product-settings-tile-field-${field}-label`}>{TILE_FIELD_LABELS[field]}</Label>
           </View>)}
         </ScrollView>
-        <View className="mt-auto flex-row gap-2">
-          <Button variant="outline" testID="product-settings-restore" onPress={() => {
+        <View className="mt-auto flex-row justify-between gap-2">
+          <RestoreDefaultsButton testID="product-settings-restore" onPress={() => {
             onViewStateChange({ ...DEFAULT_CATALOGUE_VIEW_STATE, sort: DEFAULT_CATALOGUE_SORT, categoryId: viewState.categoryId, ...(phone ? { view: 'grid' } : {}) });
             onShowOutOfStockChange(true); reset();
-          }}><Text>Restore Default Settings</Text></Button>
-          <Button testID="product-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
+          }} />
+          <Button variant="outline" testID="product-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>
       </DialogContent>
     </Dialog>

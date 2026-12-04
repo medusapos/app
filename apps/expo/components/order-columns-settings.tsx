@@ -4,6 +4,7 @@ import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, 
 import { ORDER_COLUMNS, type useOrderColumns } from '../lib/order-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './customer-columns-settings';
+import { RestoreDefaultsButton } from './restore-defaults-button';
 
 export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useOrderColumns>) {
   const [open, setOpen] = useState(false);
@@ -42,7 +43,7 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
           })}
         </ScrollView>
         <View className="flex-row justify-between gap-2">
-          <Button variant="outline" testID="orders-settings-restore" onPress={reset}><Text>Restore Default Settings</Text></Button>
+          <RestoreDefaultsButton testID="orders-settings-restore" onPress={reset} />
           <Button variant="outline" testID="orders-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>
       </DialogContent>
