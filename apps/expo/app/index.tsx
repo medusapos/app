@@ -156,8 +156,6 @@ function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pend
 }
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
-  const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
-  const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
   const traits = connector.traits.product;
   const { setSaleHold } = useSession();
   const {
@@ -261,6 +259,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
+  const liveIncrement = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
+  // Pin at the first payment so a late regions re-read or settings retry cannot re-round this sale (#800 / row 93).
+  const pinnedIncrement = useRef<string | undefined | null>(null);
+  if (sale.order.payments.length === 0) pinnedIncrement.current = null;
+  else if (pinnedIncrement.current === null) pinnedIncrement.current = liveIncrement;
+  const increment = pinnedIncrement.current === null ? liveIncrement : pinnedIncrement.current;
+  const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
   const { sale: cartSale, refused } = useGatedSale(sale);
   const display = useCustomerDisplay();
   const displaySale = useMemo(() => customerSafeSale({ order: sale.order, stage: sale.stage }), [sale.order, sale.stage]);

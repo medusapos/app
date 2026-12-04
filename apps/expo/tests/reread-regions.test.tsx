@@ -13,7 +13,7 @@ import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { sessionFixture } from './session-fixture';
-import { take, tenderEntry } from './tender-pane';
+import { pickMethod, take, takeLeg, tenderEntry } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
@@ -102,6 +102,48 @@ it('an increment removed while the till runs is not used at the next checkout', 
   take();
   expect(screen.queryByTestId(/^tender-rounding-/)).toBeNull();
   expect((await complete()).cashRoundings).toBeUndefined();
+}, 15000);
+
+it('a cash leg taken keeps the increment when the re-read removes it before the last leg', async () => {
+  await addShirt();
+  let finish!: (settings: StoreSettings) => void;
+  read.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await checkout();
+  expectDue('€2.50');
+  takeLeg('cash', '1.00');
+  await act(async () => { finish(unrounded); });
+  expect(tenderEntry()).toBe('€1.50');
+  take();
+  const order = await complete();
+  expect(order.cashRoundings).toEqual([{ paymentId: order.payments[1].id, minor: 2 }]);
+}, 15000);
+
+it('a card leg taken keeps the increment for the cash leg after it', async () => {
+  await addShirt();
+  let finish!: (settings: StoreSettings) => void;
+  read.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await checkout();
+  expectDue('€2.50');
+  takeLeg('external', '1.00');
+  await act(async () => { finish(unrounded); });
+  pickMethod('cash');
+  expect(tenderEntry()).toBe('€1.50');
+  take();
+  const order = await complete();
+  expect(order.cashRoundings).toEqual([{ paymentId: order.payments[1].id, minor: 2 }]);
+}, 15000);
+
+it('the next sale after a pinned one uses the new increment', async () => {
+  await addShirt();
+  await checkout();
+  expectDue('€2.50');
+  take();
+  await complete();
+  fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
+  read.mockResolvedValue(unrounded);
+  fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+  await checkout();
+  expectDue('€2.48');
 }, 15000);
 
 it('an increment set while the till runs rounds the next checkout', async () => {
