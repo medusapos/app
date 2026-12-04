@@ -692,7 +692,7 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-vendor-epson').click();
     await form.getByTestId('printer-form-address').fill('192.168.1.50');
     await form.getByRole('switch', { name: 'Open Cash Drawer' }).click();
-    // The form scrolls inside its dialog; the shot shows the drawer switch and its connector.
+    // The form scrolls inside its sheet; the shot shows the drawer switch and its connector.
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
   } },
