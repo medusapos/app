@@ -1,6 +1,6 @@
 import { saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, subscribeRecentLogs } from './logging';
+import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_INFO_LIMIT, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, subscribeRecentLogs } from './logging';
 import { formatBytes, storageUsageBytes } from './storage-usage';
 
 // A web localStorage for the kept log: each test starts with an empty one.
@@ -25,11 +25,32 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('the recent log ring buffer', () => {
-  it('keeps warnings and errors from every TallyUI logger in order, and no info', () => {
+  it('keeps info, warnings and errors from every TallyUI logger in order, and no debug', () => {
     saleLogger.warn('save failed', { a: 1 });
     saleLogger.info('just info');
+    saleLogger.debug('just debug');
     taxLogger.error('tax broke');
-    expect(recentLogs().map(({ level, message }) => [level, message])).toEqual([['warn', 'save failed'], ['error', 'tax broke']]);
+    expect(recentLogs().map(({ level, message }) => [level, message])).toEqual([
+      ['warn', 'save failed'], ['info', 'just info'], ['error', 'tax broke'],
+    ]);
+  });
+
+  it('info has its own cap and never pushes a warning out', () => {
+    saleLogger.warn('kept warning');
+    for (let index = 1; index <= RECENT_INFO_LIMIT + 5; index++) saleLogger.info(`info ${index}`);
+    const entries = recentLogs();
+    expect(RECENT_INFO_LIMIT).toBe(200);
+    expect(entries).toHaveLength(201);
+    expect(entries[0]).toMatchObject({ level: 'warn', message: 'kept warning' });
+    expect(entries[1]?.message).toBe('info 6');
+    expect(entries.at(-1)?.message).toBe('info 205');
+  });
+
+  it('warnings and errors never push info out', () => {
+    saleLogger.info('kept info');
+    for (let index = 1; index <= RECENT_LOG_LIMIT + 1; index++) saleLogger.warn(`warn ${index}`);
+    expect(recentLogs()).toHaveLength(201);
+    expect(recentLogs()[0]).toMatchObject({ level: 'info', message: 'kept info' });
   });
 
   it('drops the oldest past the limit; a listener is called per entry until it unsubscribes', () => {
@@ -100,6 +121,14 @@ describe('the kept log (medusapos.logs)', () => {
     expect(logging.recentLogs()[0]?.message).toBe('old 51');
   });
 
+  it('a restore keeps the newest 200 of each class and drops debug', async () => {
+    const entries = Array.from({ length: 250 }, (_, index) => ['warn', 'info'].map((level) =>
+      ({ level, scope: 'sale', message: `old ${level} ${index + 1}`, timestamp: index }))).flat();
+    storage.setItem(RECENT_LOGS_KEY, JSON.stringify([...entries, { ...entries[0], level: 'debug' }]));
+    const { logging } = await reload();
+    expect(logging.recentLogs()).toEqual(entries.slice(2 * 50));
+  });
+
   it('stores data up to 1000 characters as it is, and truncates larger or unserialisable data', () => {
     const fits = { text: 'x'.repeat(980) };
     expect(JSON.stringify(fits).length).toBeLessThanOrEqual(1000);
@@ -127,7 +156,7 @@ describe('the kept log (medusapos.logs)', () => {
     }
     const good = { level: 'error', scope: 'outbox', message: 'good', timestamp: 5 };
     storage.setItem(RECENT_LOGS_KEY, JSON.stringify([
-      null, 'line', { ...good, timestamp: '5' }, { ...good, level: 'info' }, { ...good, scope: 3 }, { ...good, message: undefined },
+      null, 'line', { ...good, timestamp: '5' }, { ...good, level: 'debug' }, { ...good, scope: 3 }, { ...good, message: undefined },
       { level: 'warn', scope: 'sale', message: 'no time' }, good,
     ]));
     const { logging } = await reload();
