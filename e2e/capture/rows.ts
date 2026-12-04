@@ -597,6 +597,15 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-footer')).toBeVisible();
   } },
+  { id: '12.20', title: 'Products, no match', state: 'Products area: “watch” with In Stock and On Sale on', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const products = page.getByRole('main', { name: 'Products' });
+    await products.getByTestId('products-search').fill('watch');
+    await products.getByTestId('filter-chip-inStock').click();
+    await products.getByTestId('filter-chip-onSale').click();
+    await expect(products.getByTestId('products-no-match')).toBeVisible();
+    await expect(products.getByTestId('products-no-match')).toContainText('In Stock, On Sale');
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
