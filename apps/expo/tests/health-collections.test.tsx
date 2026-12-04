@@ -14,6 +14,8 @@ const salesCollection = { count: () => ({ $: orders }) };
 const refundCollection = { count: () => ({ $: refunds }) };
 const cache = { products: { find: () => ({ $: products }) } };
 const { openProductCacheFor } = vi.hoisted(() => ({ openProductCacheFor: vi.fn() }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('expo-router', () => ({ router: { push } }));
 const { measureCollectionBytes, useCatalogueSnapshot } = vi.hoisted(() => ({ measureCollectionBytes: vi.fn(), useCatalogueSnapshot: vi.fn() }));
 vi.mock('@tallyui/database', () => ({ measureCollectionBytes }));
 vi.mock('../lib/catalogue-snapshot', () => ({ useCatalogueSnapshot }));
@@ -248,8 +250,11 @@ it('the product rows drop to a dash when the cache closes', async () => {
 it('stuck sales show a badge on Orders', async () => {
   const view = await mount(3);
   expect(cell('orders-stuck').textContent).toBe('3 stuck');
+  fireEvent.click(cell('orders-stuck-link'));
+  expect(push).toHaveBeenCalledWith('/orders');
   view.rerender(<HealthCollections session={session} salesStuck={0} />);
   expect(screen.queryByTestId('health-collection-orders-stuck')).toBeNull();
+  expect(screen.queryByTestId('health-collection-orders-stuck-link')).toBeNull();
 });
 
 it('unmount unsubscribes', async () => {

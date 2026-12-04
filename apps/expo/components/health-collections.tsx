@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { router } from 'expo-router';
 import { Circle, Line, Path } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
@@ -50,9 +51,12 @@ export function HealthCollections({ session, salesStuck }: { session: Session; s
         <View className={`min-w-0 flex-1 ${key === 'variants' ? 'pl-2' : ''}`}>
           <View className="flex-row flex-wrap items-center gap-1">
             <Text className="text-sm font-medium text-foreground">{name}</Text>
-            {key === 'orders' && salesStuck > 0 && <Text testID={`${id}-stuck`} className="rounded bg-destructive px-1 text-xs text-destructive-foreground">
-              {`${salesStuck} stuck`}
-            </Text>}
+            {key === 'orders' && salesStuck > 0 && <Pressable accessibilityRole="link" testID={`${id}-stuck-link`}
+              accessibilityLabel={`${salesStuck} stuck · Review in Orders`} onPress={() => router.push('/orders')}>
+              <Text testID={`${id}-stuck`} className="rounded bg-destructive px-1 text-xs text-destructive-foreground">
+                {`${salesStuck} stuck`}
+              </Text>
+            </Pressable>}
           </View>
           {caption ? <Text className="text-xs text-muted-foreground">{caption}</Text> : null}
         </View>
