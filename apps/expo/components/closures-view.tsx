@@ -153,9 +153,9 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
-      onRecount={recount ? (id) => {
-        const row = earlierRows.find((entry) => entry.closureId === id);
-        if (row) setRecountTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
+      onRecount={recount ? (id, row) => {
+        // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
+        setRecountTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
       } : undefined}
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
     {recountTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={recountTarget.scope}

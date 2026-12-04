@@ -7,6 +7,7 @@ import { clearRecentLogs, installLogSinks } from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
 import { version as appVersion } from '../package.json';
+import { setWindowWidth } from './window-width';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('expo-router', () => ({ router: { push } }));
@@ -40,7 +41,14 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   Object.defineProperty(navigator, 'storage', { value: { estimate: async () => ({ usage: 25165824 }) }, configurable: true });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (document.documentElement as { clientWidth?: number }).clientWidth;
+  delete (document.documentElement as { clientHeight?: number }).clientHeight;
+});
 
 async function mount() {
   await act(async () => { render(<HealthSection session={session} />); });
@@ -170,6 +178,24 @@ describe('Settings › Health', () => {
     expect(copied[0]).toMatch(/ WARN \[sale\] x \{"a":1\}$/);
     expect(copied[1]).toMatch(/ ERROR \[sale\] y$/);
     expect(text('settings-health-copy-status')).toBe('Copied');
+  });
+
+  it('logs stack on a phone and keep the table on a wide window', async () => {
+    setWindowWidth(390, 844);
+    saleLogger.warn('x');
+    await mount();
+    expect(screen.queryByTestId('settings-health-logs-header')).toBeNull();
+    const line = within(screen.getByTestId('settings-health-log-line'));
+    expect(line.getByTestId('settings-health-log-event').textContent).toBe('x');
+    expect(line.getByTestId('settings-health-log-level').textContent).toBe('warn');
+    expect(line.getByTestId('settings-health-log-scope').textContent).toBe('sale');
+    expect(line.getByTestId('settings-health-log-status').textContent).toBe('—');
+
+    cleanup();
+    setWindowWidth(1024, 768);
+    await mount();
+    const header = within(screen.getByTestId('settings-health-logs-header'));
+    for (const label of ['TIME', 'LEVEL', 'EVENT', 'STATUS']) expect(header.getByText(label)).toBeTruthy();
   });
 
   it('logs: counts, pills and search', async () => {

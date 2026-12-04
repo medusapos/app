@@ -1,10 +1,10 @@
-// v2's price-check/counting banner sits above Catalogue because it has no slot under the filter chips.
+// v2's notice card is drawn in Catalogue's rowsSlot under the filter chips.
 // Selling itself is gated at Checkout by useGatedSale.
 import type { JSX } from 'react';
 import { View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path, Rect } from 'react-native-svg';
-import { createSvgIcon } from '@tallyui/components';
+import { createSvgIcon, InfoCircleIcon } from '@tallyui/components';
 import { useRegister } from '../lib/register-context';
 
 export const PRICE_CHECK_ONLY = 'Price check only until the register is open.';
@@ -15,14 +15,20 @@ const LockIcon = createSvgIcon('LockIcon', () => <>
   <Path d="M8 11V7a4 4 0 0 1 8 0v4" />
 </>);
 
-export function PriceCheckBanner(): JSX.Element | null {
+export function usePriceCheckNotice(): 'price-check' | 'counting' | null {
   const { register, boundRegisterId } = useRegister();
   const counting = register.session?.status === 'counting' || register.closing;
   if (!register.enabled || boundRegisterId === undefined || (register.session?.status === 'open' && !counting)) return null;
+  return counting ? 'counting' : 'price-check';
+}
 
+export function PriceCheckBanner(): JSX.Element | null {
+  const notice = usePriceCheckNotice();
+  if (notice === null) return null;
+  const Icon = notice === 'counting' ? InfoCircleIcon : LockIcon;
   return <View testID="price-check-banner" dataSet={{ print: 'hide' }}
-    className="flex-row items-center gap-2 border-b border-border bg-muted px-3 py-2">
-    <LockIcon size={16} />
-    <Text className="text-sm text-muted-foreground">{counting ? COUNTING_DRAWER : PRICE_CHECK_ONLY}</Text>
+    className="flex-row items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+    <Icon size={16} />
+    <Text className="text-sm text-foreground">{notice === 'counting' ? COUNTING_DRAWER : PRICE_CHECK_ONLY}</Text>
   </View>;
 }
