@@ -208,12 +208,12 @@ medusaIntegrationTestRunner({
       expect((await post([opening])).data.results[0].status).toBe('applied')
     })
 
-    it('an unsupported register version is rejected unsupported_version with data.register 3 and is not stored', async () => {
+    it('an unsupported register version is rejected unsupported_version with data.register 4 and is not stored', async () => {
       const opening = open()
-      const response = await post([{ ...opening, version: 4 }])
+      const response = await post([{ ...opening, version: 5 }])
       expect(response.status).toBe(200)
       expect(response.data.results[0]).toMatchObject({ id: opening.id, status: 'rejected', error: {
-        code: 'unsupported_version', data: { register: 3 },
+        code: 'unsupported_version', data: { register: 4 },
       } })
       expect(await ledger.listTallyCommands({ id: opening.id })).toHaveLength(0)
       expect((await post([opening])).data.results[0].status).toBe('applied')
@@ -256,7 +256,7 @@ medusaIntegrationTestRunner({
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
       expect(response.data).toEqual({
-        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3], 'order.refund': [1, 2], sync: [1] },
+        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4], 'order.refund': [1, 2], sync: [1] },
         taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
         registerApproval: { thresholdMinor: 500 },
         lineTax: { none: false, classes: false },

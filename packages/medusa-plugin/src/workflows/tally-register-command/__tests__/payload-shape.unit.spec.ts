@@ -16,13 +16,25 @@ const closure = {
   unsyncedCount: 0, unsyncedTotalMinor: 0, tillExpected: { cash: 150 }, counted: { cash: 150 }, orderIds: ['o'], movementIds: ['m'],
 }
 
-it("a closure accepts TallyUI 6.10.0's openingFloat at versions 1, 2 and 3", () => {
+it('a v4 closure accepts openingFloat', () => {
+  for (const openingFloat of [
+    { countedMinor: 5000 },
+    { countedMinor: 5000, expectedMinor: 5000, varianceMinor: 0 },
+    { countedMinor: 4800, expectedMinor: 5000, varianceMinor: -200 },
+  ]) {
+    expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat }, 4)).toEqual([])
+    expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat, approval: 'proof' }, 4)).toEqual([])
+  }
+})
+
+it('a v4 closure without openingFloat is accepted', () => {
+  expect(registerPayloadErrors('register.closure.submit', closure, 4)).toEqual([])
+})
+
+it('a v1, v2 or v3 closure refuses openingFloat as an unknown field, as 0.2.4 does', () => {
   for (const version of [1, 2, 3]) {
-    for (const openingFloat of [
-      { countedMinor: 5000 },
-      { countedMinor: 5000, expectedMinor: 5000, varianceMinor: 0 },
-      { countedMinor: 4800, expectedMinor: 5000, varianceMinor: -200 },
-    ]) expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat }, version)).toEqual([])
+    expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat: { countedMinor: 5000 } }, version))
+      .toEqual([`payload.openingFloat: unknown field for register.closure.submit version ${version}`])
   }
 })
 
@@ -37,8 +49,7 @@ it('a malformed openingFloat is refused field by field', () => {
     [{ countedMinor: 5000, expectedMinor: -1 }, 'payload.openingFloat.expectedMinor: expected a safe integer >= 0'],
     [{ countedMinor: 5000, varianceMinor: 0.5 }, 'payload.openingFloat.varianceMinor: expected a safe integer'],
   ] as const) {
-    for (const version of [1, 2, 3]) expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat }, version))
-      .toEqual([error])
+    expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat }, 4)).toEqual([error])
   }
 })
 
@@ -65,6 +76,7 @@ it('a v3 closure whose counted leaves out cash is refused; versions 1 and 2 acce
 it('a v2 open accepts deviceName and supersedes; a v1 open refuses them as unknown fields for version 1', () => {
   const payload = { ...open, deviceName: '  Till 1  ', supersedes: 'previous-session' }
   expect(registerPayloadErrors('register.session.open', payload, 2)).toEqual([])
+  expect(registerPayloadErrors('register.session.open', payload, 4)).toEqual([])
   expect(registerPayloadErrors('register.session.open', open, 2)).toEqual([])
   expect(registerPayloadErrors('register.session.open', { ...open, deviceName: ` ${'t'.repeat(64)} `, supersedes: 's'.repeat(64) }, 2)).toEqual([])
   for (const version of [undefined, 1]) expect(registerPayloadErrors('register.session.open', payload, version)).toEqual([

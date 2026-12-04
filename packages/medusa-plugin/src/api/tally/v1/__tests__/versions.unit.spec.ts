@@ -23,12 +23,12 @@ it.each([[undefined, 500], [0, 0], [250, 250], [-1, 500], [1.5, 500], [Infinity,
 })
 
 it('accepts supported register versions, subject to the optional minimum', () => {
-  expect(SUPPORTED_REGISTER_VERSIONS).toEqual([1, 2, 3])
-  for (const version of [1, 2, 3]) expect(registerVersionAccepted(version, {})).toBe(true)
+  expect(SUPPORTED_REGISTER_VERSIONS).toEqual([1, 2, 3, 4])
+  for (const version of [1, 2, 3, 4]) expect(registerVersionAccepted(version, {})).toBe(true)
   for (const version of [1, 2]) expect(registerVersionAccepted(version, { minRegisterContract: 3 })).toBe(false)
-  expect(registerVersionAccepted(3, { minRegisterContract: 3 })).toBe(true)
-  expect(registerVersionAccepted(4, {})).toBe(false)
-  expect(registerVersionAccepted(4, { minRegisterContract: 3 })).toBe(false)
+  for (const version of [3, 4]) expect(registerVersionAccepted(version, { minRegisterContract: 3 })).toBe(true)
+  expect(registerVersionAccepted(5, {})).toBe(false)
+  expect(registerVersionAccepted(5, { minRegisterContract: 3 })).toBe(false)
 })
 
 it('PLUGIN_VERSION is the package.json version', () => {

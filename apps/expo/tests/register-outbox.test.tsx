@@ -155,6 +155,41 @@ it('queues and sends nothing for a store without register', async () => {
   expect(context.registerOutbox.state).toEqual({ pending: 0, sending: false });
 });
 
+async function closeOnStore(register: number[]) {
+  await mount();
+  fetchImpl.mockImplementation(async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === '/auth/user/emailpass') return new Response(JSON.stringify({ token }));
+    if (pathname === '/tally/v1/info') return new Response(JSON.stringify({ contracts: { 'order.create': [3], register },
+      registerApproval: { thresholdMinor: 500 } }));
+    if (pathname === '/admin/users/me') return new Response('{}', { status: 404 });
+    return applied(url, init);
+  });
+  await act(async () => { await session.signIn(baseUrl, 'admin@store.test', 'password'); });
+  expect(session.session?.capabilities?.register).toBe(Math.max(...register));
+  await open();
+  await act(async () => { await context.register.actions.closeSession({ counted: { cash: 10000 } }); });
+  const closure = await waitFor(() => {
+    const posted = sent().find((command) => command.type === 'register.closure.submit');
+    expect(posted).toBeDefined();
+    return posted!;
+  });
+  await expectApplied(closure.id);
+  return closure;
+}
+
+it('a 6.11.0 till closes a register on a store whose /info lacks register 4: closure v3 with no openingFloat key', async () => {
+  const { version, payload } = await closeOnStore([1, 2, 3]);
+  expect(version).toBe(3);
+  expect('openingFloat' in payload).toBe(false);
+});
+
+it('a 6.11.0 till closes a register on a store whose /info advertises register 4: closure v4 with openingFloat', async () => {
+  const { version, payload } = await closeOnStore([1, 2, 3, 4]);
+  expect(version).toBe(4);
+  expect(payload.openingFloat).toMatchObject({ countedMinor: 10000 });
+});
+
 it('sends a command left pending when the app reopens', async () => {
   fetchImpl.mockRejectedValue(new TypeError('offline'));
   const first = await mount();
