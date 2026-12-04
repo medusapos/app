@@ -309,6 +309,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('product-settings-browse-tiles').scrollIntoViewIfNeeded();
     await expect(page.getByText('Browse by', { exact: true })).toBeInViewport();
   } },
+  { id: '02d.2', title: 'Tile Size slider and Sort By select', state: 'Product settings open with Tile Size 4 and Browse by: Categories', only: ['desktop', 'tablet'], reach: async (page) => {
+    await browseByCategories(page, '02d.2');
+    const slider = page.getByTestId('product-settings-tile-size');
+    const thumb = slider.getByRole('slider');
+    await thumb.focus();
+    for (let press = 0; press < 3; press++) await thumb.press('ArrowRight');
+    await expect(thumb).toHaveAttribute('aria-valuenow', '4');
+    await slider.scrollIntoViewIfNeeded();
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('capture-02d.2-columns-restored')) return;
+      sessionStorage.setItem('capture-02d.2-columns-restored', '1');
+      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.catalogue.')) localStorage.removeItem(key);
+    });
+  } },
   { id: '02d.4', title: 'Tile fields', state: 'Price off and SKU on in Product settings; grid tiles show name, SKU and stock', reach: async (page) => {
     const field = (name: string) => page.getByTestId(`product-settings-tile-field-${name}`);
     await page.getByTestId('product-settings-button').click();
