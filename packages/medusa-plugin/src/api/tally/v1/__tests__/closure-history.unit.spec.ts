@@ -67,6 +67,17 @@ describe('toClosureHistoryRow', () => {
     expect(toClosureHistoryRow(stored)).not.toHaveProperty('openingFloatMinor')
   })
 
+  it('toClosureHistoryRow carries the stored expected and variance and omits them when null', () => {
+    const figures = { expected: { cash: 1100, card: 500 }, variance: { cash: -100, card: 0 } }
+    const row = toClosureHistoryRow({ ...stored, ...figures })
+    expect(row.expected).toEqual(figures.expected)
+    expect(row.variance).toEqual(figures.variance)
+    expect(toClosureHistoryRow({ ...stored, ...figures, corrections_count: 2 }).variance).toEqual(figures.variance)
+    const unjudged = toClosureHistoryRow({ ...stored, expected: null, variance: null })
+    expect(unjudged).not.toHaveProperty('expected')
+    expect(unjudged).not.toHaveProperty('variance')
+  })
+
   it.each([0, 1, 2])('carries the stored corrections count %i', (count) => {
     expect(toClosureHistoryRow({ ...stored, corrections_count: count }).correctionsCount).toBe(count)
   })

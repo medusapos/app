@@ -169,7 +169,8 @@ export function closureTableRow(row: Closure, registerNames: Record<string, stri
 }
 
 export function historyTableRow(entry: ClosureHistoryEntry, registerName: string, cashierNames: Record<string, string>): ClosureTableRow {
-  const { tillExpected } = entry;
+  const expected = entry.expected ?? entry.tillExpected;
+  const variance = entry.variance ?? (entry.counted && entry.tillExpected ? closureVariance(entry.counted, entry.tillExpected) : null);
   const countedMinor = entry.counted ? Object.values(entry.counted).reduce((total, amount) => total + amount, 0) : null;
   return {
     ...(entry.correctionsCount === undefined ? {} : { correctionsCount: entry.correctionsCount }),
@@ -177,11 +178,9 @@ export function historyTableRow(entry: ClosureHistoryEntry, registerName: string
     registerName: registerName || entry.registerId?.slice(0, 8) || '—',
     cashierName: entry.closedBy ? cashierNames[entry.closedBy] ?? entry.closedBy : '—',
     salesMinor: entry.periodSalesTotalMinor, countedMinor,
-    expectedMinor: entry.counted && tillExpected
-      ? Object.keys(entry.counted).reduce((total, key) => total + (tillExpected[key] ?? 0), 0) : null,
-    // Per counted method, as the server and the sheet this row opens: an uncounted tender is no shortage.
-    varianceMinor: entry.counted && entry.tillExpected
-      ? Object.values(closureVariance(entry.counted, entry.tillExpected)).reduce((total, amount) => total + amount, 0) : null,
+    expectedMinor: entry.counted && expected
+      ? Object.keys(entry.counted).reduce((total, key) => total + (expected[key] ?? 0), 0) : null,
+    varianceMinor: entry.counted && variance ? closureVarianceMinor({ variance }) : null,
   };
 }
 
@@ -232,8 +231,8 @@ export function historyClosure(entry: ClosureHistoryEntry, local: Closure[]): { 
   return { frozen: false, closure: {
     id: entry.closureId, session_id: '', register_id: entry.registerId ?? '',
     ...(entry.businessDay ? { business_day: entry.businessDay } : {}), number: entry.number,
-    opened_at: entry.openedAt, closed_at: entry.closedAt, till_expected: entry.tillExpected, expected: entry.tillExpected,
-    counted: entry.counted, variance: closureVariance(entry.counted, entry.tillExpected),
+    opened_at: entry.openedAt, closed_at: entry.closedAt, till_expected: entry.tillExpected, expected: entry.expected ?? entry.tillExpected,
+    counted: entry.counted, variance: entry.variance ?? closureVariance(entry.counted, entry.tillExpected),
     period_sales_total_minor: entry.periodSalesTotalMinor, period_refunds_total_minor: 0, perpetual_sales_total_minor: 0,
     perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0, software_version: '', breakdowns: {},
     order_ids: [], movement_ids: [], print_count: 0,

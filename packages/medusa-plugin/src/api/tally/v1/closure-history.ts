@@ -50,6 +50,7 @@ export interface ClosureHistoryRow {
   storeKey?: string; deviceName?: string
   openingFloatMinor?: number
   tillExpected: Record<string, number>; counted: Record<string, number>
+  expected?: Record<string, number>; variance?: Record<string, number>
   periodSalesTotalMinor: number; periodRefundsTotalMinor: number
   perpetualSalesTotalMinor: number; perpetualRefundsTotalMinor: number
   /** Only when the server's period refunds replaced the till's (#544): the till's submitted figure. */
@@ -72,6 +73,8 @@ export function toClosureHistoryRow(stored: StoredClosure & { corrections_count?
     ...(stored.device_name === null ? {} : { deviceName: stored.device_name }),
     ...(stored.opening_float_minor === null ? {} : { openingFloatMinor: Number(stored.opening_float_minor) }),
     tillExpected: stored.till_expected, counted: stored.counted,
+    ...(stored.expected == null ? {} : { expected: stored.expected }),
+    ...(stored.variance == null ? {} : { variance: stored.variance }),
     periodSalesTotalMinor: stored.period_sales_total_minor, periodRefundsTotalMinor: stored.period_refunds_total_minor,
     perpetualSalesTotalMinor: stored.perpetual_sales_total_minor, perpetualRefundsTotalMinor: stored.perpetual_refunds_total_minor,
     ...(stored.till_period_refunds_total_minor === null ? {} : { tillPeriodRefundsTotalMinor: stored.till_period_refunds_total_minor }),

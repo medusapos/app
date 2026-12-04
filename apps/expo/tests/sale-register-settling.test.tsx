@@ -60,7 +60,7 @@ function renderSale(registerPending: boolean) {
     stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(), pullNotice: undefined,
     resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
   vi.mocked(useOutboxContext).mockReturnValue({ orders: null, record: vi.fn(), state: { pending: 0, sending: false },
-    recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(),
+    recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(),
     cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn() });
   vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(), registerPending });
   render(<ProductsScreen />);
