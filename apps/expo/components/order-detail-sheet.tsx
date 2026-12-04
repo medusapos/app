@@ -15,7 +15,6 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
-import { recordJson } from '../lib/record-json';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -25,6 +24,7 @@ import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
+import { RecordJsonView } from './record-json-view';
 
 // While a reprint shows, a print keeps only it: other branches collapse, its ancestors stop positioning, clipping and
 // painting, and it moves to the page's top left. Inert without a reprint on the page, so the paid screen prints as before.
@@ -171,9 +171,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
           <Text className="text-lg font-bold text-foreground">{`Order ${orderReference(order)}`}</Text>
-          <View className="rounded-md border border-border p-2">
-            <Text testID="order-detail-json" selectable className="font-mono text-xs text-foreground">{recordJson(order)}</Text>
-          </View>
+          <RecordJsonView record={order} testID="order-detail-json" />
         </ScrollView>
       </TabsContent></>}
       </Tabs>

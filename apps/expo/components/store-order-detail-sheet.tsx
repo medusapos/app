@@ -4,7 +4,6 @@ import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Or
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
-import { recordJson } from '../lib/record-json';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -13,6 +12,7 @@ import { loadCachedSettings } from '../lib/store-settings';
 import { DetailLine } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { RecordJsonView } from './record-json-view';
 
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
 // didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
@@ -85,9 +85,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
           <Text className="text-lg font-bold text-foreground">{`Order #${order.reference}`}</Text>
-          <View className="rounded-md border border-border p-2">
-            <Text testID="store-order-json" selectable className="font-mono text-xs text-foreground">{recordJson(order)}</Text>
-          </View>
+          <RecordJsonView record={order} testID="store-order-json" />
         </ScrollView>
       </TabsContent>
       </Tabs>

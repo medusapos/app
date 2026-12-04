@@ -30,7 +30,6 @@ import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
 import { DEFAULT_SCANNER_SETTINGS, useScannerSettings } from '../lib/scanner-settings';
-import { usePrintingSettings } from '../lib/printing-settings';
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { useTillName } from '../lib/till-name';
 import { useDefaultCustomer } from '../lib/default-customer';
@@ -332,24 +331,8 @@ function DefaultCustomerSection({ session }: { session: Session }) {
     </View> : null}
   </SettingsGroup>;
 }
-// Mirrors v2's "Auto — Print Dialog"; receipts print only through window.print() today.
-const printMethodLabel = () => Platform.OS === 'web' ? 'Print dialog (browser)' : 'Not available on this device';
 function PrintingSection({ session }: { session: Session }) {
-  const { settings, save } = usePrintingSettings(defaultStorage(), session.baseUrl);
   return <>
-  <SettingsGroup title="Printing" testID="settings-printing"
-    description="Receipts print through this device's print dialog. Saved on this till only.">
-    <SettingsRow label="Automatically print receipt after checkout" action={
-      <Switch accessibilityLabel="Automatically print receipt after checkout" testID="settings-printing-auto-print" className="flex-row"
-        checked={settings.autoPrintReceipt} onCheckedChange={(checked) => save({ ...settings, autoPrintReceipt: checked })} />
-    } />
-    <View className="px-4 pb-4">
-      <Text className="text-sm text-muted-foreground">The print window opens after each sale.</Text>
-    </View>
-    <SettingsRow label="Print method" divider action={
-      <Text testID="settings-printing-method" className="max-w-40 text-right text-sm text-foreground">{printMethodLabel()}</Text>
-    } />
-  </SettingsGroup>
   <PrintersGroup session={session} />
   <ReceiptTemplatesGroup session={session} />
   </>;

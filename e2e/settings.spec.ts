@@ -188,7 +188,7 @@ test('a phone lists the sections, opens each on its own page, and back returns t
 
   await list.getByRole('button', { name: 'Printing', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Printing', exact: true })).toBeVisible();
-  await expect(page.getByTestId('settings-printing')).toBeVisible();
+  await expect(page.getByTestId('settings-printers')).toBeVisible();
   await page.goBack();
   await expect(list).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
@@ -310,7 +310,7 @@ test.describe('at 1280 × 800', () => {
   test('Settings\' switch thumbs sit inside their tracks at 1280 wide, at the start off and the end on', async ({ page }) => {
     await signIn(page);
     await openArea(page, 'Settings');
-    for (const [nav, id] of [['store', 'settings-default-customer-is-cashier'], ['printing', 'settings-printing-auto-print'],
+    for (const [nav, id] of [['store', 'settings-default-customer-is-cashier'],
       ['scanner', 'settings-scanner-sound']]) {
       await page.getByTestId(`settings-nav-${nav}`).click();
       const sw = page.getByTestId(id);

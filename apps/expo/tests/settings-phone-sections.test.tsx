@@ -32,7 +32,7 @@ vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 // Settings › General's Clear All Local Data imports the approval dialog, which reads the locale.
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
-const SECTION_TEST_IDS = ['settings-store', 'settings-tax', 'settings-printing', 'settings-card-readers', 'settings-scanner',
+const SECTION_TEST_IDS = ['settings-store', 'settings-tax', 'settings-printers', 'settings-card-readers', 'settings-scanner',
   'settings-theme', 'settings-register', 'settings-health'];
 
 beforeEach(() => {

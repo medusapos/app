@@ -637,6 +637,17 @@ export async function refundInModal(page: Page, { units, reason, adjustment }: {
   return totalMinor;
 }
 
+// When a refund's store copy lands, the sheet reflows and adds the pinned Refund bar.
+// That can move Close mid-click and drop the press (#925).
+// Wait for pending refund cards on both the till-sale and store-order sheets.
+export async function closeOrderDetail(page: Page, kind: 'order' | 'store' = 'order'): Promise<void> {
+  const sheet = page.getByTestId(kind === 'store' ? 'store-order-detail-sheet' : 'order-detail-sheet');
+  const refunds = sheet.getByTestId(kind === 'store' ? 'store-order-refunds' : 'order-refunds');
+  await expect(refunds.getByText('Awaiting store', { exact: true })).toHaveCount(0, { timeout: 15_000 });
+  await sheet.getByTestId(kind === 'store' ? 'store-order-close' : 'order-detail-close').click();
+  await expect(sheet).toHaveCount(0);
+}
+
 // v2's Download PDF: the chosen template saved as a file, no printer involved. Returns the file's bytes and its page's
 // picture, decoded by the browser, and its suggested file name.
 export async function downloadedPdf(page: Page) {

@@ -11,9 +11,9 @@ import { ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/cor
 import type { SentOrder } from '@tallyui/pos';
 import { formatReceiptDate } from '../lib/format-date';
 import { receiptTaxLabel } from '../lib/order-detail';
-import { recordJson } from '../lib/record-json';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { injectReceiptPrintStyle } from './order-detail-sheet';
+import { RecordJsonView } from './record-json-view';
 
 // A sticky note outline, as v2's cart note row shows.
 const NoteIcon = createSvgIcon('NoteIcon', () => <><Path d="M13 20l7-7" />
@@ -114,8 +114,8 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
             </ScrollView>
           </TabsContent>
           <TabsContent value="json" className="flex-1">
-            <ScrollView className="flex-1 rounded-md border border-border p-2">
-              <Text testID="cart-order-json" selectable className="font-mono text-xs text-foreground">{recordJson(order)}</Text>
+            <ScrollView className="flex-1 p-2">
+              <RecordJsonView record={order} testID="cart-order-json" />
             </ScrollView>
           </TabsContent>
         </View>
