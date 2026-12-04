@@ -67,8 +67,13 @@ describe('toClosureHistoryRow', () => {
     expect(toClosureHistoryRow(stored)).not.toHaveProperty('openingFloatMinor')
   })
 
+  it.each([0, 1, 2])('carries the stored corrections count %i', (count) => {
+    expect(toClosureHistoryRow({ ...stored, corrections_count: count }).correctionsCount).toBe(count)
+  })
+
   it('maps every stored field to its wire name, with approvalVerified true when an approval id is stored', () => {
     expect(toClosureHistoryRow(stored)).toStrictEqual({
+      correctionsCount: 0,
       closureId: 'closure_1', sessionId: 'session_1', registerId: 'register_1', number: 1,
       businessDay: '2026-01-01', openedAt: '2026-01-01T08:00:00.000Z', closedAt: '2026-01-01T10:00:00.000Z',
       openedBy: 'user_opener', closedBy: 'user_closer', approvedBy: 'user_approver', approvalVerified: true,
@@ -83,6 +88,7 @@ describe('toClosureHistoryRow', () => {
   it('leaves out null optional fields, and approvalVerified is false without an approval id', () => {
     expect(toClosureHistoryRow({ ...stored, business_day: null, closed_by: null, approved_by: null,
       approval_id: null, store_key: null, device_name: null, opened_by: null })).toStrictEqual({
+      correctionsCount: 0,
       closureId: 'closure_1', sessionId: 'session_1', registerId: 'register_1', number: 1,
       openedAt: '2026-01-01T08:00:00.000Z', closedAt: '2026-01-01T10:00:00.000Z', approvalVerified: false,
       tillExpected: { cash: 1100, card: 500 }, counted: { cash: 1000, card: 500 },

@@ -10,12 +10,14 @@ import { ClosureTable } from './closure-table';
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen,
-  hideIds, quietWhenEmpty, onRecount,
+  hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
   hideIds?: string[]; quietWhenEmpty?: boolean;
   onRecount?: (storeClosureId: string, row: ClosureHistoryEntry) => void;
+  onCorrections?: (counts: Record<string, number>) => void;
+  correctionCounts?: Record<string, number>;
   from?: string; to?: string; cashierId?: string | null; heading?: string | null; onCashiers?: (ids: string[]) => void;
   /** Told how many rows are loaded, whenever they change (Closures' session count). */
   onCount?: (count: number) => void;
@@ -71,6 +73,9 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     onCount?.(rows.length);
     onRows?.(rows);
   }, [fetchedRows, JSON.stringify(hideIds)]);
+  useEffect(() => {
+    onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])));
+  }, [fetchedRows, onCorrections]);
   const filtered = cashierId !== null;
   useEffect(() => {
     if (!onCashiers || !filtered || listedFor.current === inputs) return;
@@ -88,7 +93,12 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     {heading === null ? null : <Text testID="earlier-closures-heading" className="text-lg font-semibold text-foreground">{heading}</Text>}
     {loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
     <ClosureTable testID="earlier-closures-table" rowTestID={(id) => `earlier-closure-${id}`} ctx={ctx} today={today}
-      rows={rows.map((r) => historyTableRow(r, registerName, cashierNames))}
+      rows={rows.map((entry) => {
+        const row = historyTableRow(entry, registerName, cashierNames);
+        const count = correctionCounts?.[entry.closureId];
+        if (count !== undefined) row.correctionsCount = Math.max(row.correctionsCount ?? 0, count);
+        return row;
+      })}
       onRecount={onRecount ? (id) => {
         const row = rows.find((entry) => entry.closureId === id);
         if (row) onRecount(id, row);

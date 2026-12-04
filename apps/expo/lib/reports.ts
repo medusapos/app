@@ -150,6 +150,7 @@ export function closureVarianceMinor(row: Pick<Closure, 'variance'>): number {
 }
 
 export type ClosureTableRow = {
+  correctionsCount?: number;
   id: string; number: number; day: string; openedAt: string; closedAt: string; registerName: string; cashierName: string;
   salesMinor: number; expectedMinor: number | null; countedMinor: number | null; varianceMinor: number | null;
 };
@@ -157,6 +158,7 @@ export type ClosureTableRow = {
 export function closureTableRow(row: Closure, registerNames: Record<string, string>): ClosureTableRow {
   const { register_name, closed_by_name } = row.breakdowns;
   return {
+    ...(typeof row.corrections_count === 'number' ? { correctionsCount: row.corrections_count } : {}),
     id: row.id, number: row.number, day: row.business_day || localDay(new Date(row.closed_at)), openedAt: row.opened_at, closedAt: row.closed_at,
     registerName: typeof register_name === 'string' && register_name ? register_name : registerNames[row.register_id] || row.register_id.slice(0, 8),
     cashierName: typeof closed_by_name === 'string' && closed_by_name ? closed_by_name : '—',
@@ -170,6 +172,7 @@ export function historyTableRow(entry: ClosureHistoryEntry, registerName: string
   const { tillExpected } = entry;
   const countedMinor = entry.counted ? Object.values(entry.counted).reduce((total, amount) => total + amount, 0) : null;
   return {
+    ...(entry.correctionsCount === undefined ? {} : { correctionsCount: entry.correctionsCount }),
     id: entry.closureId, number: entry.number, day: entry.businessDay || localDay(new Date(entry.closedAt)), openedAt: entry.openedAt, closedAt: entry.closedAt,
     registerName: registerName || entry.registerId?.slice(0, 8) || '—',
     cashierName: entry.closedBy ? cashierNames[entry.closedBy] ?? entry.closedBy : '—',

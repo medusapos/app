@@ -43,6 +43,7 @@ export function parseClosuresQuery(query: Record<string, unknown>): { ok: true; 
 }
 
 export interface ClosureHistoryRow {
+  correctionsCount: number
   closureId: string; sessionId: string; registerId: string; number: number
   businessDay?: string; openedAt: string; closedAt: string
   openedBy?: string; closedBy?: string; approvedBy?: string; approvalVerified: boolean
@@ -57,8 +58,9 @@ export interface ClosureHistoryRow {
   orderIds: string[]; movementIds: string[]
 }
 
-export function toClosureHistoryRow(stored: StoredClosure): ClosureHistoryRow {
+export function toClosureHistoryRow(stored: StoredClosure & { corrections_count?: number }): ClosureHistoryRow {
   return {
+    correctionsCount: stored.corrections_count ?? 0,
     closureId: stored.id, sessionId: stored.session_id, registerId: stored.register_id, number: stored.number,
     ...(stored.business_day === null ? {} : { businessDay: stored.business_day }),
     openedAt: stored.opened_at, closedAt: stored.closed_at,

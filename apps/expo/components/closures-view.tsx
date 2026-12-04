@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
@@ -44,6 +44,19 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [recountTarget, setRecountTarget] = useState<{ id: string; scope: string } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const state = useStoreClosure(connector, context, recountTarget ? { id: recountTarget.id } : null);
+  const [correctionCounts, setCorrectionCounts] = useState<Record<string, number>>({});
+  const mergeCorrections = useCallback((counts: Record<string, number>) => {
+    setCorrectionCounts((current) => {
+      const merged = { ...current };
+      for (const [id, count] of Object.entries(counts)) merged[id] = Math.max(current[id] ?? 0, count);
+      return merged;
+    });
+  }, []);
+  useEffect(() => {
+    const closure = state.closure;
+    const count = closure?.correctionsCount ?? closure?.corrections?.length;
+    if (closure && count !== undefined) mergeCorrections({ [closure.id]: count });
+  }, [state.closure, mergeCorrections]);
   const [closures, setClosures] = useState<Closure[]>([]);
   const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set());
   const [exportError, setExportError] = useState(false);
@@ -145,7 +158,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           if (storeId !== null) setRecountTarget({ id: storeId,
             scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}` });
         } : undefined}
-        rows={shownRows.map((row) => closureTableRow(row, registerNames))} onOpen={(id) => {
+        rows={shownRows.map((row) => {
+          const tableRow = closureTableRow(row, registerNames);
+          const storeId = storeIdOf(row);
+          if (storeId !== null) tableRow.correctionsCount = Math.max(tableRow.correctionsCount ?? 0, correctionCounts[storeId] ?? 0);
+          return tableRow;
+        })} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);
           if (closure) setOpened({ closure, frozen: true });
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
@@ -153,6 +171,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
+      onCorrections={mergeCorrections} correctionCounts={correctionCounts}
       onRecount={recount ? (id, row) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
         setRecountTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });

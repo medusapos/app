@@ -37,6 +37,18 @@ const mount = () => render(<ClosureTable rows={rows} ctx={ctx} testID="closures"
 
 afterEach(() => { cleanup(); onOpen.mockReset(); viewport.width = 1024; });
 
+it.each([1024, 400])('shows Corrected only for recounted rows at width %i', (width) => {
+  viewport.width = width;
+  const entries = [{ ...rows[0], correctionsCount: 1 }, { ...rows[1], correctionsCount: 2 }, { ...rows[2], correctionsCount: 0 },
+    { ...rows[2], id: 'legacy' }];
+  render(<ClosureTable rows={entries} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
+  for (const id of ['c12', 'c11']) {
+    const cell = screen.getByTestId(`row-${id}-detail`).closest('[role="cell"]')!;
+    expect(cell.querySelector(`[data-testid="row-${id}-corrected"]`)?.textContent).toBe('Corrected');
+  }
+  for (const id of ['c10', 'legacy']) expect(screen.queryByTestId(`row-${id}-corrected`)).toBeNull();
+});
+
 it('T1: recount presses only the separate row action', () => {
   const onRecount = vi.fn();
   render(<ClosureTable rows={rows} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"

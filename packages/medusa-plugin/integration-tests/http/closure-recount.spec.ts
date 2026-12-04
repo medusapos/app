@@ -58,18 +58,18 @@ medusaIntegrationTestRunner({
       const response = await api.post('/tally/v1/commands', { commands }, { headers: managerHeaders })
       expect(response.data.results.map(result => result.status)).toEqual(commands.map(() => 'applied'))
     }
-    async function openSession() {
-      const opening = command('register.session.open', { sessionId: randomUUID(), registerId: randomUUID(), openedAt, countedFloatMinor: 100 })
+    async function openSession(registerId = randomUUID()) {
+      const opening = command('register.session.open', { sessionId: randomUUID(), registerId, openedAt, countedFloatMinor: 100 })
       await post([opening])
       return opening.payload
     }
-    async function makeClosure() {
-      const { sessionId, registerId } = await openSession()
+    async function makeClosure(registerId = randomUUID(), number = 1) {
+      const { sessionId } = await openSession(registerId)
       const closureId = randomUUID()
       await post([
         command('register.session.transition', { sessionId, status: 'closed', at: closedAt, counted: CLOSE_COUNTED }),
         command('register.closure.submit', {
-          closureId, sessionId, registerId, number: 1, openedAt, closedAt, tillExpected: TILL_EXPECTED, counted: CLOSE_COUNTED,
+          closureId, sessionId, registerId, number, openedAt, closedAt, tillExpected: TILL_EXPECTED, counted: CLOSE_COUNTED,
           periodSalesTotalMinor: 0, periodRefundsTotalMinor: 0, perpetualSalesTotalMinor: 0, perpetualRefundsTotalMinor: 0,
           unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: [], movementIds: [],
         }),
@@ -280,6 +280,18 @@ medusaIntegrationTestRunner({
       expect(response.data.closure).not.toHaveProperty('variance')
       const info = await api.get('/tally/v1/info', { headers: managerHeaders })
       expect(info.data.pluginContract).toBe(17)
+    })
+
+    it("T13: the register closures list counts each closure's corrections: 0, 1 and 2", async () => {
+      const registerId = randomUUID()
+      const expected = [] as { closureId: string; correctionsCount: number }[]
+      for (const count of [0, 1, 2]) {
+        const closureId = await makeClosure(registerId, count + 1)
+        for (let sequence = 1; sequence <= count; sequence++) expect((await recount(closureId, {})).status).toBe(200)
+        expected.unshift({ closureId, correctionsCount: count })
+      }
+      const page = await api.get(`/tally/v1/registers/${registerId}/closures`, { headers: managerHeaders })
+      expect(page.data.closures).toMatchObject(expected)
     })
   },
 })

@@ -404,7 +404,7 @@ export default class TallyRegisterModuleService extends MedusaService({
 
   @InjectManager()
   async closureHistory(registerId: string, page: { limit: number; before?: number; from?: string; to?: string; cashier?: string },
-    @MedusaContext() sharedContext: Context = {}): Promise<{ closures: StoredClosure[]; more: boolean } | null> {
+    @MedusaContext() sharedContext: Context = {}): Promise<{ closures: (StoredClosure & { corrections_count: number })[]; more: boolean } | null> {
     const em = sharedContext.manager as EntityManager
     const [register] = await em.execute('select id from tally_register where id = ?', [registerId])
     if (!register) return null
@@ -415,10 +415,11 @@ export default class TallyRegisterModuleService extends MedusaService({
     if (from !== undefined) { clauses.push('coalesce(c.business_day, substr(c.opened_at, 1, 10)) >= ?'); bindings.push(from) }
     if (to !== undefined) { clauses.push('coalesce(c.business_day, substr(c.opened_at, 1, 10)) <= ?'); bindings.push(to) }
     if (cashier !== undefined) { clauses.push('c.closed_by = ?'); bindings.push(cashier) }
-    const rows = await em.execute<{ closure: StoredClosure }[]>(`select ${CLOSURE_JSON} as closure
+    const rows = await em.execute<{ closure: StoredClosure; corrections_count: number }[]>(`select ${CLOSURE_JSON} as closure,
+      (select count(*)::int from tally_register_closure_correction where closure_id = c.id and deleted_at is null) as corrections_count
       from tally_register_closure c left join tally_register_session s on s.id = c.session_id
       where ${clauses.join(' and ')} order by c.number desc limit ?`, [...bindings, limit + 1])
-    return { closures: rows.slice(0, limit).map(r => r.closure), more: rows.length > limit }
+    return { closures: rows.slice(0, limit).map(({ closure, corrections_count }) => ({ ...closure, corrections_count })), more: rows.length > limit }
   }
 
   @InjectManager()
