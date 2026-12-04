@@ -467,6 +467,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-complete').click();
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   } },
+  { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await page.getByTestId('tender-complete').click();
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+    await page.getByTestId('receipt-email-open').click();
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
+  } },
   { id: '08', title: 'Open orders / parked', state: 'Two open sales as tabs, a third in the cart', reach: async (page, size) => {
     // Every sale holding items has a tab, the one in the cart too.
     const tabs = page.getByTestId(/^open-sale-tab-.*-who$/);
