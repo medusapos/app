@@ -1,25 +1,80 @@
-import { useContext } from 'react';
-import { ScrollView, View } from 'react-native';
-import { Redirect, Stack } from 'expo-router';
+import { useContext, useState } from 'react';
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
+import { Path } from 'react-native-svg';
+import { Card, ChevronRightIcon, createSvgIcon, SettingsLayout } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
-import { HealthSection } from '../components/health-section';
+import { AppText as Text } from '../components/app-text';
+import { HEALTH_PAGES, HealthPage, useHealthOverview } from '../components/health-section';
 import { StripHeightContext } from '../components/store-refused';
+import type { Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
+import { SettingsFlatContext, SettingsRow } from '../lib/settings-layout';
+
+const HEALTH_SPLIT_MIN_WIDTH = 768; // Matches Settings' split width.
+const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
 
 // v2's Health rail entry: the same read-only view as Settings › Health, as its own area.
 export default function HealthScreen() {
   const { session } = useSession();
+  if (!session) return <Redirect href="/login" />;
+  return <HealthArea session={session} />;
+}
+
+function HealthArea({ session }: { session: Session }) {
+  const overview = useHealthOverview(session);
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const opened = HEALTH_PAGES.find(({ id }) => id === section);
+  const [chosen, setChosen] = useState(opened ?? HEALTH_PAGES[0]);
+  const split = useWindowDimensions().width >= HEALTH_SPLIT_MIN_WIDTH;
+  const page = split ? chosen : opened;
   // No title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
-  if (!session) return <Redirect href="/login" />;
+  const headerRight = () => <View className="pr-4"><AreaAccountButton /></View>;
+  const header = <Stack.Screen options={{ title: 'Health', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight }} />;
+  if (!page) return <ScrollView testID="health-area" className="flex-1 bg-background" role="main" aria-label="Health"
+    contentContainerClassName="pb-6" contentContainerStyle={{ paddingTop: 8 + topInset }}>
+    {header}
+    {HEALTH_PAGES.map(({ id, label }) => <Pressable key={id} testID={`health-list-${id}`} accessibilityRole="button" accessibilityLabel={label}
+      onPress={() => router.push({ pathname: '/health', params: { section: id } })} className="min-h-11 justify-center px-2">
+      <SettingsRow label={label} action={<View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>} />
+    </Pressable>)}
+  </ScrollView>;
+  const body = <HealthPage id={page.id} session={session} overview={overview} />;
+  const card = <Card testID="health-section-card" className="w-full">
+    <View className="border-b border-border px-4 py-3">
+      <Text testID="health-section-title" accessibilityRole="header" className="text-lg font-semibold text-card-foreground">{page.label}</Text>
+      <Text testID="health-section-description" className="text-sm text-muted-foreground">{page.description}</Text>
+    </View>
+    <View className="gap-6 p-4">{split ? <SettingsFlatContext.Provider value={true}>{body}</SettingsFlatContext.Provider> : body}</View>
+  </Card>;
+  if (split) return <>
+    {header}
+    <SettingsLayout layout="split" testID="health-area" role="main" aria-label="Health" navSlot={
+      <View testID="health-nav" className="gap-1 px-2 pb-2" style={{ paddingTop: 8 + topInset }}>
+        {HEALTH_PAGES.map((entry) => <Pressable key={entry.id} testID={`health-nav-${entry.id}`} accessibilityRole="button"
+          aria-selected={chosen.id === entry.id} accessibilityState={{ selected: chosen.id === entry.id }} onPress={() => setChosen(entry)}
+          className={`min-h-11 justify-center rounded-md border px-4 ${chosen.id === entry.id ? 'border-border bg-card shadow-sm' : 'border-transparent'}`}>
+          <Text className="text-foreground">{entry.label}</Text>
+        </Pressable>)}
+      </View>
+    } contentSlot={<ScrollView className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
+      contentContainerStyle={{ paddingTop: 24 + topInset }}>{card}</ScrollView>} />
+  </>;
   return <ScrollView testID="health-area" className="flex-1 bg-background" role="main" aria-label="Health"
     contentContainerClassName="px-6 pb-6" contentContainerStyle={{ paddingTop: 24 + topInset }}>
-    <Stack.Screen options={{ title: 'Health', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />,
-      headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
-    <View className="w-full max-w-2xl gap-6 self-center">
-      <HealthSection session={session} />
-    </View>
+    <Stack.Screen options={{ title: page.label, headerTitle: '', headerShown: true, headerLeft: () => <HealthBackButton />, headerRight }} />
+    {card}
   </ScrollView>;
+}
+
+function HealthBackButton() {
+  return <Pressable testID="health-back" accessibilityRole="button" accessibilityLabel="Back to Health"
+    onPress={() => (router.canGoBack() ? router.back() : router.replace('/health'))}
+    className="ml-1 min-h-11 flex-row items-center gap-1 rounded-md pr-2">
+    <View className="text-foreground"><ChevronLeftIcon size={24} /></View>
+    <Text className="text-foreground">Health</Text>
+  </Pressable>;
 }

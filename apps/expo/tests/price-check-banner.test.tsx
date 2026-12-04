@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PriceCheckBanner, PRICE_CHECK_ONLY, COUNTING_DRAWER } from '../components/price-check-banner';
+import { PriceCheckBanner, PRICE_CHECK_ONLY, COUNTING_DRAWER, usePriceCheckNotice } from '../components/price-check-banner';
 import { useRegister } from '../lib/register-context';
 import { OPEN_SESSION, openRegisterFixture } from './register-fixture';
 
@@ -10,6 +10,21 @@ vi.mock('../lib/register-context', async (importOriginal) => ({
 }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('usePriceCheckNotice', () => {
+  it.each([
+    ['unbound', null, null, false, 'price-check'],
+    ['counting', 'register-1', 'counting', false, 'counting'],
+    ['closing', 'register-1', 'open', true, 'counting'],
+    ['open', 'register-1', 'open', false, null],
+    ['before the binding is read', undefined, null, false, null],
+  ] as const)('%s', (_label, boundRegisterId, status, closing, expected) => {
+    const fixture = openRegisterFixture();
+    vi.mocked(useRegister).mockReturnValue({ ...fixture, boundRegisterId,
+      register: { ...fixture.register, closing, session: status === null ? null : { ...OPEN_SESSION, status } } });
+    expect(renderHook(usePriceCheckNotice).result.current).toBe(expected);
+  });
+});
 
 describe('PriceCheckBanner', () => {
   it('shows the price-check text without an alert role when unbound', () => {
