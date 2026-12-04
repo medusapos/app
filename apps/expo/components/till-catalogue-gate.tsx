@@ -30,7 +30,7 @@ type PricingProps = SignedInProps & { connector: TallyConnector; settings: Store
 
 /** What the gate renders inside the store's TaxProvider: the Sale, or the Products area's own catalogue read. */
 export type TillCatalogueLeafProps = PricingProps & {
-  pricing: PricingSettings; syncContext: SyncContext; onRetry?: () => void; onBusy: (busy: boolean) => void;
+  pricing: PricingSettings; syncContext: SyncContext; onBusy: (busy: boolean) => void;
 };
 
 type GateProps = SignedInProps & { Leaf: ComponentType<TillCatalogueLeafProps>; hidden?: boolean };
@@ -97,7 +97,7 @@ export function StoreSettingsGate(props: GateProps) {
   if (plugin.latched) return props.hidden ? null : <UpdateRequired baseUrl={session.baseUrl} checking={plugin.checking} failed={plugin.failed}
     onCheckAgain={plugin.checkAgain} onSignOut={props.signOut} />;
   if (!settings) return props.hidden ? null : <SettingsMessage text={error ?? 'Loading store settings…'} actions={error ? { Retry: () => setAttempt(attempt + 1) } : {}} />;
-  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? 'Offline' : error} />;
+  return <PricingScreen {...props} connector={connector} settings={settings} refreshRegions={refreshRegions} settingsStatus={offline ? null : error} />;
 }
 
 function SettingsMessage({ text, actions }: { text: string; actions: Record<string, () => void> }) {
@@ -187,7 +187,6 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   if (!pos) return hidden ? null : <SettingsMessage text="Loading store settings…" actions={{}} />;
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}
-      settingsStatus={props.settingsStatus ?? (store.state === 'error' ? 'Offline'
-        : store.state === 'choose' || store.state === 'unsupported' ? 'Store settings changed; this applies after the current sale' : null)} onRetry={store.state === 'error' ? store.retry : undefined} />
+      settingsStatus={props.settingsStatus ?? (store.state === 'choose' || store.state === 'unsupported' ? 'Store settings changed; this applies after the current sale' : null)} />
   </TaxProvider>;
 }
