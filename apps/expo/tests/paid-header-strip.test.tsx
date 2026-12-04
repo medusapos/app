@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
+import type { PosOrder } from '@tallyui/pos';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import ProductsScreen from '../app/index';
+import { OpenOrdersStrip } from '../components/open-orders';
+import { PaidFooter } from '../components/paid-footer';
+import { draftsCollection, openOrderStore } from '../lib/order-store';
+import { useOutboxContext } from '../lib/outbox-context';
+import { PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
+import { useRegister } from '../lib/register-context';
+import { useSession } from '../lib/session-context';
+import { fetchStoreSettings } from '../lib/store-settings';
+import { useReplicatedProducts } from '../lib/use-replicated-products';
+import { capabilities, storeSettings } from './pos-connector-mock';
+import { openRegisterFixture } from './register-fixture';
+import { sessionFixture } from './session-fixture';
+import { cartLineCells, takeLeg } from './tender-pane';
+import { setWindowWidth } from './window-width';
+
+vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
+  Stack: { Screen: ({ options }: { options: { title: string; headerShown: boolean; headerRight: () => ReactNode } }) =>
+    <header data-testid="header" data-title={options.title} data-header-shown={options.headerShown}>
+      {options.headerShown && options.headerRight()}
+    </header> },
+}));
+vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
+vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
+vi.mock('../lib/register-context', async (original) => ({
+  ...await original<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
+}));
+vi.mock('../lib/store-settings', async (original) => ({
+  ...await original<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
+}));
+vi.mock('../components/open-orders', async (original) => {
+  const actual = await original<typeof import('../components/open-orders')>();
+  return { ...actual, OpenOrdersStrip: vi.fn(actual.OpenOrdersStrip) };
+});
+vi.mock('../components/paid-footer', async (original) => {
+  const actual = await original<typeof import('../components/paid-footer')>();
+  return { ...actual, PaidFooter: vi.fn(actual.PaidFooter) };
+});
+
+let store: Awaited<ReturnType<typeof openOrderStore>>;
+const record = vi.fn(async (_order: PosOrder) => {});
+beforeEach(async () => {
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  });
+  const session = { baseUrl: `https://paid-${crypto.randomUUID()}.test`, email: 'admin@store.test', token: 'jwt',
+    capabilities: { orderCreate: 4, taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const } } };
+  vi.mocked(useSession).mockReturnValue(sessionFixture(session));
+  capabilities.mockResolvedValue(session.capabilities);
+  storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
+    pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1' } });
+  vi.mocked(fetchStoreSettings).mockResolvedValue({ storeName: 'Test shop', currency: 'EUR',
+    location: { id: 'loc', name: 'Main', countryCode: 'dk' } });
+  vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
+  vi.mocked(useReplicatedProducts).mockReturnValue({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+    variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 19.2, currency_code: 'eur' }] }] }],
+    state: 'synced', error: null, lastSyncedAt: null, stockOverlay: undefined, lastStockCheckAt: null,
+    reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
+  store = await openOrderStore(session.baseUrl);
+  vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders, record, state: { pending: 0, sending: false },
+    recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(),
+    cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn(async () => true) });
+});
+afterEach(async () => {
+  cleanup();
+  document.getElementById('paid-scroll-print-style')?.remove();
+  await store.close();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+async function mount(width = 1280) {
+  setWindowWidth(width, 800);
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+}
+const click = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+async function payCash() {
+  await click('product-tile-Shirt');
+  if (screen.queryByTestId('phone-tab-cart')) await click('phone-tab-cart');
+  await click('cart-checkout');
+  takeLeg('cash', '24.00');
+  await click('tender-complete');
+  await screen.findByTestId('paid-footer');
+}
+
+it('keeps the cart title, register and avatar outside the marked paid receipt', async () => {
+  await mount();
+  const title = screen.getByTestId('header').dataset.title;
+  expect(title).toBe('Test shop · Register 1');
+  await payCash();
+  const header = screen.getByTestId('header');
+  expect(header.dataset.headerShown).toBe('true');
+  expect(header.dataset.title).toBe(title);
+  const avatar = within(header).getByTestId('user-menu');
+  expect(within(header).getByTestId('wide-header-register')).toBeTruthy();
+  expect(screen.getByTestId('paid-receipt').contains(avatar)).toBe(false);
+  expect(screen.getByTestId('paid-pane').dataset.print).toBe(PAID_PANE_PRINT_MARK);
+  expect(document.getElementById('paid-scroll-print-style')).not.toBeNull();
+});
+
+it.each([['user-menu', 'user-sheet'], ['register-bar-open-panel', 'register-panel']])('opens %s from the paid header', async (entry, sheet) => {
+  await mount();
+  await payCash();
+  await click(entry);
+  if (entry === 'register-bar-open-panel') await click('user-sheet-register');
+  expect(await screen.findByTestId(sheet)).toBeTruthy();
+});
+
+it('starts an empty cart from the strip under the summary using the footer handler', async () => {
+  await mount();
+  await payCash();
+  const summary = screen.getByTestId('paid-summary');
+  const strip = screen.getByTestId('open-sale-tabs');
+  expect(summary.parentElement!.closest('[data-print="hide"]')?.contains(strip)).toBe(true);
+  expect(summary.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(vi.mocked(OpenOrdersStrip).mock.lastCall![0].onNew).toBe(vi.mocked(PaidFooter).mock.lastCall![0].newSale);
+  await click('new-sale-tab');
+  expect(screen.queryByTestId('paid-footer')).toBeNull();
+  expect(screen.getByTestId('cart-empty')).toBeTruthy();
+  expect(record).toHaveBeenCalledOnce();
+  expect(await draftsCollection(store.orders)!.find().exec()).toHaveLength(0);
+});
+
+it('opens a parked cart from its tab on the paid screen', async () => {
+  await mount();
+  await click('product-tile-Shirt');
+  await click('product-tile-Shirt');
+  await click('new-sale-tab');
+  const [draft] = await draftsCollection(store.orders)!.find().exec();
+  await payCash();
+  await click(`open-sale-tab-${draft.id}`);
+  expect(screen.queryByTestId('paid-footer')).toBeNull();
+  expect(cartLineCells('Shirt')[0]).toBe('2');
+});
+
+it('keeps the phone header, footer actions and close without a summary or strip', async () => {
+  await mount(390);
+  await payCash();
+  expect(screen.getByTestId('header').dataset.headerShown).toBe('true');
+  for (const id of ['paid-layout', 'paid-summary', 'open-sale-tabs']) expect(screen.queryByTestId(id)).toBeNull();
+  const footer = within(screen.getByTestId('paid-footer'));
+  for (const name of ['Print receipt', 'New sale']) expect(footer.getByRole('button', { name })).toBeTruthy();
+  expect(within(screen.getByTestId('paid-pane')).getByTestId('paid-close')).toBeTruthy();
+});
