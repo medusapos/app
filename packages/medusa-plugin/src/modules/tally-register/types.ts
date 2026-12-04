@@ -53,6 +53,8 @@ export interface RegisterClosureSubmitPayload {
   perpetualSalesTotalMinor: number; perpetualRefundsTotalMinor: number;
   unsyncedCount: number; unsyncedTotalMinor: number; softwareVersion: string;
   orderIds: string[]; movementIds: string[];
+  // TallyUI 6.10.0 sends the session's opening float as the till froze it; informational, not stored (the session row holds it).
+  openingFloat?: { countedMinor: number; expectedMinor?: number; varianceMinor?: number };
 }
 export interface RegisterClosureSubmitV3Payload extends RegisterClosureSubmitPayload { approval?: string }
 

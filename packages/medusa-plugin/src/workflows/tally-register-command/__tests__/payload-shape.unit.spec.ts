@@ -16,6 +16,32 @@ const closure = {
   unsyncedCount: 0, unsyncedTotalMinor: 0, tillExpected: { cash: 150 }, counted: { cash: 150 }, orderIds: ['o'], movementIds: ['m'],
 }
 
+it("a closure accepts TallyUI 6.10.0's openingFloat at versions 1, 2 and 3", () => {
+  for (const version of [1, 2, 3]) {
+    for (const openingFloat of [
+      { countedMinor: 5000 },
+      { countedMinor: 5000, expectedMinor: 5000, varianceMinor: 0 },
+      { countedMinor: 4800, expectedMinor: 5000, varianceMinor: -200 },
+    ]) expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat }, version)).toEqual([])
+  }
+})
+
+it('a malformed openingFloat is refused field by field', () => {
+  for (const [openingFloat, error] of [
+    [5000, 'payload.openingFloat: expected an object'],
+    [null, 'payload.openingFloat: expected an object'],
+    [[], 'payload.openingFloat: expected an object'],
+    [{}, 'payload.openingFloat.countedMinor: expected a safe integer >= 0'],
+    [{ countedMinor: -1 }, 'payload.openingFloat.countedMinor: expected a safe integer >= 0'],
+    [{ countedMinor: 1.5 }, 'payload.openingFloat.countedMinor: expected a safe integer >= 0'],
+    [{ countedMinor: 5000, expectedMinor: -1 }, 'payload.openingFloat.expectedMinor: expected a safe integer >= 0'],
+    [{ countedMinor: 5000, varianceMinor: 0.5 }, 'payload.openingFloat.varianceMinor: expected a safe integer'],
+  ] as const) {
+    for (const version of [1, 2, 3]) expect(registerPayloadErrors('register.closure.submit', { ...closure, openingFloat }, version))
+      .toEqual([error])
+  }
+})
+
 it('accepts an optional approval only on a v3 closure', () => {
   expect(registerPayloadErrors('register.closure.submit', closure, 3)).toEqual([])
   for (const approval of ['proof', 'p'.repeat(128)]) {
