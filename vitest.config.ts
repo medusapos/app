@@ -14,6 +14,8 @@ export default defineConfig({
       // reason: a component's SVG icon (e.g. SearchInput's SearchIcon) must render through
       // react-native-web, never the native (Flow-typed) entry.
       'react-native-svg': path.resolve(__dirname, 'apps/expo/node_modules/react-native-svg/src/elements.web.ts'),
+      // @tallyui/components 6.10.0 imports uniwind, which needs CSSRuleList at import; jsdom lacks it, so TallyUI also aliases it (#1686).
+      'uniwind': path.resolve(__dirname, 'apps/expo/tests/uniwind-stub.ts'),
       react: path.resolve(__dirname, 'apps/expo/node_modules/react'),
       'react-dom': path.resolve(__dirname, 'apps/expo/node_modules/react-dom'),
       // Export subpath aliases must precede general `@tallyui/<name>` aliases:
