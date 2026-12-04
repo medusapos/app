@@ -8,7 +8,7 @@ export type ClosureStats = {
   sessions: number; open: number; closed: number;
   /** Cash at open: the floats of the sessions whose float is known, and how many those are. */
   floatsMinor: number; floatsKnown: number;
-  /** Cash activity: expected cash − float, over the sessions where both are known. */
+  /** Cash activity: the row's expected cash − float, over the sessions where both are known. */
   activityMinor: number; activityKnown: number;
   /** Cash at close: counted totals of the closures that have one. */
   countedMinor: number; counts: number;
@@ -41,14 +41,15 @@ export function closureStats({ open, closures, earlier, local }: { open: OpenSes
   for (const row of closures) {
     const { countedMinor, varianceMinor } = closureTableRow(row, {});
     stats.closed += 1;
-    add(floatOf(row), row.till_expected.cash ?? 0, countedMinor, varianceMinor);
+    add(floatOf(row), row.expected.cash ?? 0, countedMinor, varianceMinor);
   }
   for (const entry of earlier) {
     const own = historyClosure(entry, local);
     const { countedMinor, varianceMinor } = historyTableRow(entry, '', {});
     stats.closed += 1;
     const float = (own?.frozen ? floatOf(own.closure) : null) ?? entry.openingFloatMinor ?? null;
-    add(float, entry.tillExpected ? entry.tillExpected.cash ?? 0 : null, countedMinor, varianceMinor);
+    const expected = entry.expected ?? entry.tillExpected;
+    add(float, expected ? expected.cash ?? 0 : null, countedMinor, varianceMinor);
   }
   return stats;
 }

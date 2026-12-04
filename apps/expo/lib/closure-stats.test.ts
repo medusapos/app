@@ -73,6 +73,31 @@ describe('closureStats', () => {
       varianceMinor: 0, short: 0, over: 0, exact: 0 });
   });
 
+  it('cash activity of a store closure without a stored expected uses the till\'s estimate', () => {
+    // Contract 17 omits expected; contract 18's stored null is parsed into the same shape.
+    const earlier = entry({ openingFloatMinor: 10000, tillExpected: { cash: 10500 }, counted: { cash: 10500 } });
+    expect(closureStats({ open: null, closures: [], earlier: [earlier], local: [] })).toMatchObject({ activityMinor: 500, activityKnown: 1 });
+  });
+
+  it('cash activity of a store closure the store judged uses its stored expected cash', () => {
+    const earlier = entry({ openingFloatMinor: 10000, expected: { cash: 10000 }, tillExpected: { cash: 10500 }, counted: { cash: 10000 } });
+    expect(closureStats({ open: null, closures: [], earlier: [earlier], local: [] })).toMatchObject({ activityMinor: 0, activityKnown: 1 });
+  });
+
+  it('cash activity of the till\'s own closure uses its expected cash, as its row does', () => {
+    const row = { ...closure('own', 10000, { expected: 10200, counted: 10200, variance: 0 }), till_expected: { cash: 10500 } };
+    expect(closureStats({ open: null, closures: [row], earlier: [], local: [] })).toMatchObject({ activityMinor: 200, activityKnown: 1 });
+  });
+
+  it('cash activity of a corrected closure uses the same expected as its row', () => {
+    const earlier = entry({ correctionsCount: 1, openingFloatMinor: 10000, expected: { cash: 10100 },
+      tillExpected: { cash: 10500 }, counted: { cash: 10100 } });
+    const row = { ...closure('own', 10000, { expected: 10300, counted: 10300, variance: 0 }),
+      corrections_count: 1, till_expected: { cash: 10500 } };
+    expect(closureStats({ open: null, closures: [], earlier: [earlier], local: [] }).activityMinor).toBe(100);
+    expect(closureStats({ open: null, closures: [row], earlier: [], local: [] }).activityMinor).toBe(300);
+  });
+
   it('an earlier closure that counted cash only is exact, not short by its uncounted card takings', () => {
     const stats = closureStats({ open: null, closures: [], local: [],
       earlier: [entry({ counted: { cash: 1000 }, tillExpected: { cash: 1000, external: 50000 } })] });

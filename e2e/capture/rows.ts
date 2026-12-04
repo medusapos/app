@@ -857,7 +857,7 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId(/^closure-panel-correction-\d+$/).filter({ hasText: 'Capture recount' })).toBeVisible();
     await expect(corrected).toHaveText('Corrected');
   } },
-  { id: '13b.8', title: 'Closure history: store-judged', state: "Closures view after another till's closure the store judged at €100.00 while the till expected €105.00: Exact",
+  { id: '13b.8', title: 'Closure history: store-judged', state: "Closures view after another till's closure: Exact. Cash activity agrees with the rows, using the store's €100.00, not the till's €105.00.",
     only: ['tablet'], reach: async (page) => {
     await closeRegister(page);
     const counter = await openStoreRegister('Counter till');
