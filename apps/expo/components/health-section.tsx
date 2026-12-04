@@ -87,7 +87,7 @@ export function HealthSection({ session }: { session: Session }) {
       <HealthPerformance baseUrl={session.baseUrl} attention={readiness.state === 'warning'} />
     </SettingsGroup>
     <SettingsGroup divider title="Database" description="What this till keeps on this device, beside what the store holds.">
-      <HealthCollections session={session} salesStuck={salesAttention} />
+      <HealthCollections session={session} salesStuck={salesAttention} storageBytes={storage} />
     </SettingsGroup>
     <SettingsGroup divider title="Logs" description="This till's recent events: the last 200 warnings and errors, and the last 200 other events, kept on this device across reloads.">
       <HealthLogs waiting={health.sales.pending + health.tillUpdates.pending} />

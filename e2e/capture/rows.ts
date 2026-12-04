@@ -735,6 +735,11 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
     await page.getByTestId('settings-health-logs-showing').scrollIntoViewIfNeeded();
   } },
+  { id: '15h.3', title: 'Settings, health: database footer', state: 'Settings › Health, scrolled to the Database footer', only: ['desktop'], reach: async (page, size) => {
+    await settings(page, size, 'health');
+    await expect(page.getByTestId('health-collections-last-check')).toHaveText(/last check: /);
+    await page.getByTestId('health-collections-footer').scrollIntoViewIfNeeded();
+  } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
     await addE2E1(page);

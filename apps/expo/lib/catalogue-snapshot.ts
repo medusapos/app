@@ -9,6 +9,8 @@ export type CatalogueSnapshot = {
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
   // The owner's sync arrow: a sync, a Clear and Refresh, and whether a pull is running.
   sync?: () => void; clearAndRefresh?: () => void; syncing?: boolean;
+  // When the owner's pull last finished and its current state.
+  lastSyncedAt?: Date | null; pullState?: SyncState;
   // The owner's priced sync context and its connector's product edit, for the area's price edit (row 78).
   syncContext?: SyncContext; productEdit?: ProductEdit;
 };

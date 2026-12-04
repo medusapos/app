@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HealthCollections } from '../components/health-collections';
-import { coverage, fetchServerCount } from '../lib/health-collections';
+import { coverage, fetchServerCount, lastCheckText, syncDotTone } from '../lib/health-collections';
 import { authHeaders } from '../lib/pos-connector';
 
 const orders = new BehaviorSubject(7);
@@ -49,12 +49,116 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-async function mount(salesStuck = 0) {
-  const view = render(<HealthCollections session={session} salesStuck={salesStuck} />, { wrapper: ({ children }) => <>{children}<PortalHost /></> });
+async function mount(salesStuck = 0, storageBytes?: number | null) {
+  const view = render(<HealthCollections session={session} salesStuck={salesStuck} storageBytes={storageBytes} />, { wrapper: ({ children }) => <>{children}<PortalHost /></> });
   await act(async () => {});
   return view;
 }
 const cell = (suffix: string) => screen.getByTestId(`health-collection-${suffix}`);
+
+it('lastCheckText describes the pull state and time since the last check', () => {
+  const now = 1_000_000_000_000;
+  expect(lastCheckText(null, undefined, now)).toBe('Watching your store for changes · first check pending…');
+  for (const [seconds, ago] of [
+    [0, '0 seconds ago'], [1, '1 second ago'], [59, '59 seconds ago'], [60, '1 min ago'],
+    [3599, '59 min ago'], [3600, '1 h ago'], [-1, '0 seconds ago'],
+  ] as const) {
+    expect(lastCheckText(new Date(now - seconds * 1000), 'synced', now)).toBe(`Watching your store for changes · last check: ${ago}`);
+  }
+  expect(lastCheckText(new Date(now - 5000), 'offline', now)).toBe('Offline · last check: 5 seconds ago');
+  expect(lastCheckText(null, 'error', now)).toBe("Your store isn't answering · first check pending…");
+});
+
+it('syncDotTone is down only for offline and error states', () => {
+  for (const state of ['synced', 'syncing', 'connecting', undefined] as const) expect(syncDotTone(state)).toBe('live');
+  for (const state of ['offline', 'error'] as const) expect(syncDotTone(state)).toBe('down');
+});
+
+it('the live footer shows the last check and runs the catalogue sync', async () => {
+  useCatalogueSnapshot.mockReturnValue({ ...snapshot, lastSyncedAt: new Date(Date.now() - 5000), pullState: 'synced', syncing: false });
+  await mount();
+  expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/^Watching your store for changes · last check: [5-9] seconds ago$/);
+  expect(screen.getByTestId('health-collections-sync-dot').getAttribute('aria-label')).toBe('Live');
+  expect(screen.getByTestId('health-collections-sync-dot').getAttribute('data-tone')).toBe('live');
+  fireEvent.click(screen.getByTestId('health-collections-check-now'));
+  expect(snapshot.sync).toHaveBeenCalledTimes(1);
+});
+
+it('the footer shows the offline tone and disables the check while syncing', async () => {
+  useCatalogueSnapshot.mockReturnValue({ ...snapshot, pullState: 'offline', syncing: true });
+  await mount();
+  expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/^Offline · /);
+  expect(screen.getByTestId('health-collections-sync-dot').getAttribute('aria-label')).toBe('Not reaching the store');
+  expect(screen.getByTestId('health-collections-sync-dot').getAttribute('data-tone')).toBe('down');
+  const check = screen.getByTestId('health-collections-check-now');
+  expect(check.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(check);
+  expect(snapshot.sync).not.toHaveBeenCalled();
+});
+
+it('the last-check time advances without a new snapshot', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  try {
+    const checked = new Date(1_000_000_000_000);
+    vi.setSystemTime(checked);
+    useCatalogueSnapshot.mockReturnValue({ ...snapshot, lastSyncedAt: checked });
+    await mount();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/last check: 1 min ago$/);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it('unmounting the footer clears its timer', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  try {
+    const before = vi.getTimerCount();
+    const view = await mount();
+    expect(vi.getTimerCount()).toBeGreaterThan(before);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(before);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it('the last-check time is current when the footer appears after Health opened', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  try {
+    const start = 1_000_000_000_000;
+    vi.setSystemTime(start);
+    useCatalogueSnapshot.mockReturnValue(null);
+    openProductCacheFor.mockReturnValue(undefined);
+    await mount();
+    vi.setSystemTime(start + 60_000);
+    useCatalogueSnapshot.mockReturnValue({ ...snapshot, lastSyncedAt: new Date(start + 55_000) });
+    openProductCacheFor.mockReturnValue(cache);
+    await act(async () => cacheListener!());
+    expect(screen.getByTestId('health-collections-last-check').textContent).toMatch(/last check: 5 seconds ago$/);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it('hides the sync footer when no catalogue is open', async () => {
+  useCatalogueSnapshot.mockReturnValue(null);
+  await mount();
+  expect(screen.queryByTestId('health-collections-footer')).toBeNull();
+});
+
+it('explains the browser storage estimate when available', async () => {
+  await mount(0, 86_000_000);
+  expect(screen.getByTestId('health-collections-storage-note').textContent).toBe('Your browser reserves 82 MB for this app. That figure includes privacy padding and internal bookkeeping — the sizes above are what is actually stored.');
+});
+
+it.each([null, undefined])('omits the storage note when the estimate is %s', async (estimate) => {
+  await mount(0, estimate);
+  expect(screen.queryByTestId('health-collections-storage-note')).toBeNull();
+});
 
 it('fetchServerCount reads count and gives null on failure', async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValueOnce(response({ count: 209 }))
