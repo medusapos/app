@@ -1,6 +1,6 @@
 # MedusaPOS capture
 
-Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the throwaway e2e store (e2e/README.md). 140 shots. Row 08.3 was added 2026-12-04 with TallyUI 6.9.1 (#919); no other row was retaken then.
+Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the throwaway e2e store (e2e/README.md). 140 shots. Row 08.3 was added 2026-12-04 with TallyUI 6.9.1 (#919); no other row was retaken then. Row 09a.2 was added and row 09e retaken 2026-12-04 with TallyUI 6.9.1, for v2's price-check and counting notice card; no other row was retaken then.
 
 | Row | Screen | State | Desktop 1280×800 | Tablet 1024×768 | Phone 390×844 |
 |---|---|---|---|---|---|
@@ -32,6 +32,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 08 | Open orders / parked | Two open sales as tabs, a third in the cart | [desktop](08-desktop.jpg) | [tablet](08-tablet.jpg) | [phone](08-phone.jpg) |
 | 08.3 | Open orders list | Three or more parked sales, the strip overflowing, the Open orders list open | [desktop](08.3-desktop.jpg) | [tablet](08.3-tablet.jpg) | [phone](08.3-phone.jpg) |
 | 09a | Choose register | Register picker on a till with no register bound | [desktop](09a-desktop.jpg) | [tablet](09a-tablet.jpg) | [phone](09a-phone.jpg) |
+| 09a.2 | Price check notice | Register closed: v2's price-check card under the filter chips | [desktop](09a.2-desktop.jpg) | [tablet](09a.2-tablet.jpg) | [phone](09a.2-phone.jpg) |
 | 09b | Open register / float | Open-register float form after a close | [desktop](09b-desktop.jpg) | [tablet](09b-tablet.jpg) | [phone](09b-phone.jpg) |
 | 09c | Register panel / cashier sheet | Session open: the header register entry opens the one sheet (#513) | [desktop](09c-desktop.jpg) | [tablet](09c-tablet.jpg) | [phone](09c-phone.jpg) |
 | 09d | Pay in / out | Pay in open | [desktop](09d-desktop.jpg) | [tablet](09d-tablet.jpg) | [phone](09d-phone.jpg) |

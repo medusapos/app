@@ -100,6 +100,18 @@ async function settings(page: Page, size: Size, id: string) {
   }
 }
 
+async function healthArea(page: Page, size: Size, id: string) {
+  if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  if (phone(size)) {
+    await page.getByTestId(`health-list-${id}`).click();
+    await expect(page.getByTestId('health-back')).toBeVisible();
+  } else {
+    await page.getByTestId(`health-nav-${id}`).click();
+    await expect(page.getByTestId('health-section-title')).toBeVisible();
+  }
+}
+
 // Playwright Chromium has no camera and Linux CI no BarcodeDetector: getUserMedia gets a blank canvas's stream (or
 // NotAllowedError), kept on window.__cameraStream; the detector sees `code` while window.__cameraCode is set, as a code
 // resting in view.
@@ -460,6 +472,23 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('receipt-template-select')).toBeVisible();
     await expect(page.getByTestId('receipt-printer-select')).toBeVisible();
   } },
+  { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const undo = await saleOnE2E3();
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
+      await add(page, 'E2E-3');
+      await cart(page, size);
+      await page.getByTestId('cart-checkout').click();
+      await page.getByTestId('tender-quick-exact').click();
+      await page.getByTestId('tender-take').click();
+      await page.getByTestId('tender-complete').click();
+      const regular = page.getByTestId('paid-summary').getByLabel('Regular price €4.25');
+      await expect(regular).toBeVisible();
+      await expect(regular).toHaveCSS('text-decoration-line', 'line-through');
+      await expect(page.getByTestId('paid-summary-title')).toBeVisible();
+    } finally { await undo(); }
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -549,6 +578,11 @@ export const rows: CaptureRow[] = [
     await expect(headerState(page)).toHaveText('Choose register');
     if (phone(size)) await headerState(page).click();
     await expect(page.getByTestId('register-picker')).toBeVisible();
+  } },
+  { id: '09a.2', title: 'Price check notice', state: 'Register closed: v2\'s price-check card under the filter chips', reach: async (page, size) => {
+    await closeRegister(page);
+    if (phone(size)) await productsTab(page).click();
+    await expect(page.getByTestId('price-check-banner')).toBeVisible();
   } },
   { id: '09b', title: 'Open register / float', state: 'Open-register float form after a close', reach: async (page, size) => {
     await closeRegister(page);
@@ -799,6 +833,20 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'health');
     await expect(page.getByTestId('health-collections-last-check')).toHaveText(/last check: /);
     await page.getByTestId('health-collections-footer').scrollIntoViewIfNeeded();
+  } },
+  { id: '15h.4', title: 'Health area: database', state: 'Health rail area, Database chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await healthArea(page, size, 'database');
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
+  } },
+  { id: '15h.5', title: 'Health area: logs', state: 'Health rail area after one sale, Logs chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
+  } },
+  { id: '15h.6', title: 'Health area on a phone: logs', state: 'Health › Logs page on a phone after one sale', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {

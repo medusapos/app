@@ -29,8 +29,14 @@ function Value({ testID, children }: { testID: string; children: string | number
   return <Text testID={testID} className="text-sm text-foreground">{String(children)}</Text>;
 }
 
-/** Settings › Health: what this till talks to, what it holds and waits to send, and its recent warnings and errors. Read only. */
-export function HealthSection({ session }: { session: Session }) {
+export const HEALTH_PAGES = [
+  { id: 'database', label: 'Database', description: 'The store this till talks to, and what it keeps on this device.' },
+  { id: 'performance', label: 'Performance', description: "This till's requests to your store, hour by hour, kept on this device." },
+  { id: 'logs', label: 'Logs', description: "This till's recent events: the last 200 warnings and errors, and the last 200 other events, kept on this device across reloads." },
+] as const;
+export type HealthPageId = typeof HEALTH_PAGES[number]['id'];
+
+export function useHealthOverview(session: Session) {
   const { state: sales } = useOutboxContext();
   const { registerOutbox } = useRegister();
   const health = summarizeOutboxHealth(sales, registerOutbox.state);
@@ -38,7 +44,6 @@ export function HealthSection({ session }: { session: Session }) {
   // The answer the rail's Health dot shows too; opening the view reads /info afresh for both.
   const plugin = usePluginSummary(session);
   const readiness = healthReadiness(plugin, health);
-  const { title, strip, text } = banner[readiness.state];
   const [storage, setStorage] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
@@ -46,7 +51,15 @@ export function HealthSection({ session }: { session: Session }) {
     void storageUsageBytes().then((bytes) => { if (live) setStorage(bytes); });
     return () => { live = false; };
   }, [session]);
-  return <>
+  return { health, salesAttention, plugin, readiness, storage };
+}
+
+type Overview = ReturnType<typeof useHealthOverview>;
+type HealthProps = { session: Session; overview: Overview };
+
+function ReadinessBanner({ readiness }: Pick<Overview, 'readiness'>) {
+  const { title, strip, text } = banner[readiness.state];
+  return (
     <View testID="settings-health-ready" accessibilityLiveRegion="polite" aria-live="polite"
       className={`gap-1 rounded-md border px-3 py-2 ${strip}`}>
       <View className="flex-row items-center gap-2">
@@ -60,6 +73,11 @@ export function HealthSection({ session }: { session: Session }) {
       {readiness.state === 'warning' && readiness.reasons.map((reason) =>
         <Text key={reason} testID="settings-health-ready-reason" className="text-sm text-foreground">{reason}</Text>)}
     </View>
+  );
+}
+
+function StoreConnection({ session, overview: { plugin } }: HealthProps) {
+  return (
     <SettingsGroup title="Store connection" description="Read-only." testID="settings-health">
       <SettingsRow label="Store URL" action={<Value testID="settings-health-store-url">{session.baseUrl}</Value>} />
       <SettingsRow label="Plugin contract" divider
@@ -68,6 +86,11 @@ export function HealthSection({ session }: { session: Session }) {
         action={<Value testID="settings-health-plugin-version">{plugin?.version ?? 'Unknown'}</Value>} />
       <SettingsRow label="App version" divider action={<Value testID="settings-health-app-version">{appVersion}</Value>} />
     </SettingsGroup>
+  );
+}
+
+function ThisDevice({ health, salesAttention, storage }: Overview) {
+  return (
     <SettingsGroup divider title="This device"
       description="Sales keep working when the store cannot be reached; waiting changes send when it can.">
       <SettingsRow label="Storage used" action={<Value testID="settings-health-storage">{formatBytes(storage)}</Value>} />
@@ -83,14 +106,41 @@ export function HealthSection({ session }: { session: Session }) {
           </Text>
         </Pressable> : <Value testID="settings-health-attention">{health.attention}</Value>} />
     </SettingsGroup>
-    <SettingsGroup divider title="Performance" description="This till's requests to your store, hour by hour, kept on this device." testID="health-performance">
-      <HealthPerformance baseUrl={session.baseUrl} attention={readiness.state === 'warning'} />
-    </SettingsGroup>
-    <SettingsGroup divider title="Database" description="What this till keeps on this device, beside what the store holds.">
+  );
+}
+
+function CollectionsGroup({ title, session, overview: { salesAttention, storage } }: HealthProps & { title: string }) {
+  return (
+    <SettingsGroup divider title={title} description="What this till keeps on this device, beside what the store holds.">
       <HealthCollections session={session} salesStuck={salesAttention} storageBytes={storage} />
     </SettingsGroup>
-    <SettingsGroup divider title="Logs" description="This till's recent events: the last 200 warnings and errors, and the last 200 other events, kept on this device across reloads.">
-      <HealthLogs waiting={health.sales.pending + health.tillUpdates.pending} />
+  );
+}
+
+export function HealthPage({ id, session, overview }: HealthProps & { id: HealthPageId }) {
+  if (id === 'logs') return <HealthLogs waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
+  if (id === 'performance') return <HealthPerformance baseUrl={session.baseUrl} attention={overview.readiness.state === 'warning'} />;
+  return <>
+    <ReadinessBanner readiness={overview.readiness} />
+    <StoreConnection session={session} overview={overview} />
+    <ThisDevice {...overview} />
+    <CollectionsGroup title="Collections" session={session} overview={overview} />
+  </>;
+}
+
+/** Settings › Health: what this till talks to, what it holds and waits to send, and its recent warnings and errors. Read only. */
+export function HealthSection({ session }: { session: Session }) {
+  const overview = useHealthOverview(session);
+  return <>
+    <ReadinessBanner readiness={overview.readiness} />
+    <StoreConnection session={session} overview={overview} />
+    <ThisDevice {...overview} />
+    <SettingsGroup divider title="Performance" description={HEALTH_PAGES[1].description} testID="health-performance">
+      <HealthPage id="performance" session={session} overview={overview} />
+    </SettingsGroup>
+    <CollectionsGroup title="Database" session={session} overview={overview} />
+    <SettingsGroup divider title="Logs" description={HEALTH_PAGES[2].description}>
+      <HealthPage id="logs" session={session} overview={overview} />
     </SettingsGroup>
   </>;
 }

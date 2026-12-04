@@ -1,16 +1,16 @@
 import type { JSX } from 'react';
 import { View } from 'react-native';
-import { OrderSummaryLine, Text, orderReference } from '@tallyui/components';
+import { CartColumnHeads, CartLine, CheckoutTitle, OrderSummaryLine, Text } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { SummaryPayments } from './summary-payments';
 
-export function PaidSummary({ order, posOrder, storeName, taxLabel, formatDate, awaiting }: {
+export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, hour12 }: {
   order: SentOrder;
   posOrder: PosOrder;
   storeName: string;
   taxLabel: (ratePpm: number) => string;
-  formatDate: (iso: string) => string;
+  hour12?: boolean;
   /** The paid screen's awaiting-store state (useAwaitingStore): each payment then reads "Recorded offline", as v2. */
   awaiting: boolean;
 }): JSX.Element {
@@ -18,11 +18,17 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, formatDate, 
   const { totals } = receipt;
   const paidMinor = capturedMinor(posOrder.payments);
   return <View testID="paid-summary" dataSet={{ print: 'hide' }} className="flex-1 bg-card border-l border-border gap-3 p-4">
-    <Text className="text-foreground">{`#${orderReference(posOrder)} · ${order.customer?.name ?? 'Guest'} · ${formatDate(posOrder.createdAt)}`}</Text>
-    {receipt.lineItems.map((line, index) => <View key={index} className="flex-row items-start gap-3">
-      <Text className="text-foreground">{line.quantity}</Text>
-      <Text className="flex-1 text-foreground">{line.name}</Text>
-      <Text className="text-foreground">{formatMoney({ amount: line.displayAmountMinor, currency: order.currency })}</Text>
+    <View className="border-b border-border py-1">
+      <CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
+        createdAt: posOrder.createdAt, customer: order.customer ? { name: order.customer.name } : null }} />
+    </View>
+    <CartColumnHeads />
+    {order.lineItems.map((line, index) => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
+      <CartLine name={line.name} attributes={line.attributes} quantity={line.quantity}
+        unitPrice={{ amount: line.unitPriceMinor, currency: order.currency }}
+        regularUnitPrice={line.regularUnitPriceMinor === undefined ? undefined : { amount: line.regularUnitPriceMinor, currency: order.currency }}
+        lineTotal={{ amount: receipt.lineItems[index].displayAmountMinor, currency: order.currency }}
+        sku={line.sku} imageUrl={line.imageUrl} />
     </View>)}
     <OrderSummaryLine label="Subtotal" amount={formatMoney({ amount: totals.subtotalMinor, currency: order.currency })!} />
     {totals.discountMinor > 0 && <OrderSummaryLine label="Discount"

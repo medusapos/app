@@ -104,6 +104,17 @@ test.describe('Health in the rail at 1280 × 800', () => {
     await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveCount(1);
   });
 
+  test('switches the Health card from Database to Logs', async ({ page }) => {
+    await signIn(page);
+    await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
+    await expect(page.getByTestId('health-nav-database')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('health-section-title')).toHaveText('Database');
+    await page.getByTestId('health-nav-logs').click();
+    await expect(page.getByTestId('health-section-title')).toHaveText('Logs');
+    await expect(page.getByTestId('settings-health-logs-header')).toBeVisible();
+    await expect(page.getByTestId('health-collection-products')).toHaveCount(0);
+  });
+
   test('no dot once the banner reads Ready to sell; a dot when /info fails', async ({ page }) => {
     await signIn(page);
     await rail(page).getByRole('button', { name: 'Health', exact: true }).click();
@@ -132,5 +143,22 @@ test.describe('Health in the rail at 1280 × 800', () => {
     expect(colours.dot).not.toBe('rgba(0, 0, 0, 0)');
     await openArea(page, 'Orders');
     await expect(dot).toBeVisible();
+  });
+});
+
+test.describe('Health in the drawer at 390 × 844', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('opens the Logs page and returns to the Health list', async ({ page }) => {
+    await signIn(page);
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+    await expect(page.getByTestId('health-list-logs')).toBeVisible();
+    await page.getByTestId('health-list-logs').click();
+    await expect(page).toHaveURL(/\/health\?section=logs$/);
+    await expect(page.getByTestId('health-section-title')).toHaveText('Logs');
+    await expect(page.getByTestId('health-back')).toBeVisible();
+    await page.getByTestId('health-back').click();
+    await expect(page.getByTestId('health-list-database')).toBeVisible();
   });
 });
