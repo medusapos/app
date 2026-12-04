@@ -159,6 +159,18 @@ async function parkWithLeg(sessionId: string, amountMinor: number) {
 }
 
 describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
+  it('a price typed with a cash leg kept on the cart is refused under the line', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await cashLegOnCart();
+    fireEvent.click(button('Edit price of Shirt'));
+    fireEvent.click(screen.getByTestId('price-popover-keypad-key-9'));
+    fireEvent.click(screen.getByTestId('price-popover-overlay'));
+    expect(screen.getByTestId('cart-line-price-error').textContent).toBe('A payment was taken on this sale. Cancel the payment before changing the sale.');
+    expect(button('Edit price of Shirt').textContent).toBe('€12.00');
+    expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €15.00');
+  });
+
   it('L1: a cash leg kept on the live cart after a cancelled tender is in expected cash and the Z', async () => {
     await openTestRegister(store.orders, baseUrl);
     await mount();
@@ -372,5 +384,5 @@ async function escapeCart() {
   await escape();
   await waitFor(() => expect(screen.queryByTestId('tender-pane')).toBeNull());
   fireEvent.click(button('Edit quantity of Shirt'));
-  fireEvent.click(button('Remove Shirt'));
+  fireEvent.click(screen.getByTestId('quantity-popover-remove'));
 }

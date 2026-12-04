@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { BehaviorSubject } from 'rxjs';
@@ -529,9 +529,55 @@ describe('ProductsScreen catalogue', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
     fireEvent.click(screen.getByRole('button', { name: 'Discount (10%)' }));
-    fireEvent.click(screen.getByTestId('price-popover-apply'));
+    fireEvent.click(screen.getByTestId('price-popover-done'));
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€10.80', '€10.80']);
     expect(within(cartLine('Shirt')).getByLabelText('Regular price €12.00')).toBeTruthy();
+  });
+
+  describe('the cart line keypads', () => {
+    beforeEach(async () => {
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    });
+
+    it('a typed price is written when the price keypad closes by a tap outside', async () => {
+      fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+      expect(screen.queryByTestId('price-popover-apply')).toBeNull();
+      expect(screen.queryByTestId('price-popover-cancel')).toBeNull();
+      for (const key of ['9', 'decimal', '0', '0']) fireEvent.click(screen.getByTestId(`price-popover-keypad-key-${key}`));
+      fireEvent.click(screen.getByTestId('price-popover-overlay'));
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€9.00', '€9.00']);
+      await waitFor(() => expect(screen.queryByTestId('price-popover')).toBeNull());
+    });
+
+    it('Escape closes the price keypad without writing', async () => {
+      fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+      fireEvent.click(screen.getByTestId('price-popover-keypad-key-9'));
+      fireEvent.keyDown(screen.getByTestId('price-popover'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('price-popover')).toBeNull());
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    });
+
+    it('Done writes a typed price', () => {
+      fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+      fireEvent.click(screen.getByTestId('price-popover-keypad-key-9'));
+      fireEvent.click(screen.getByTestId('price-popover-done'));
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00€9.00', '€9.00']);
+    });
+
+    it("the quantity keypad's steppers write at once, and − at 1 is Remove", () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit quantity of Shirt' }));
+      fireEvent.click(screen.getByTestId('quantity-popover-step-up'));
+      expect(cartLineCells('Shirt')[0]).toBe('2');
+      expect(screen.getByTestId('quantity-popover')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('quantity-popover-step-down'));
+      expect(cartLineCells('Shirt')[0]).toBe('1');
+      expect(screen.queryByTestId('quantity-popover-step-down')).toBeNull();
+      fireEvent.click(screen.getByTestId('quantity-popover-remove'));
+      expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+    });
   });
 
   it('shows the outbox status, puts the attention count on the frame\'s Orders and pushes Orders without replacing the route', async () => {

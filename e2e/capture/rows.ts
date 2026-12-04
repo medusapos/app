@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { openRegister, productTiles } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -100,6 +100,18 @@ async function settings(page: Page, size: Size, id: string) {
   }
 }
 
+async function healthArea(page: Page, size: Size, id: string) {
+  if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Health', exact: true }).click();
+  if (phone(size)) {
+    await page.getByTestId(`health-list-${id}`).click();
+    await expect(page.getByTestId('health-back')).toBeVisible();
+  } else {
+    await page.getByTestId(`health-nav-${id}`).click();
+    await expect(page.getByTestId('health-section-title')).toBeVisible();
+  }
+}
+
 // Playwright Chromium has no camera and Linux CI no BarcodeDetector: getUserMedia gets a blank canvas's stream (or
 // NotAllowedError), kept on window.__cameraStream; the detector sees `code` while window.__cameraCode is set, as a code
 // resting in view.
@@ -194,6 +206,41 @@ async function browseByCategories(page: Page, id: string) {
 }
 
 const skip = (id: string, title: string, reason: string): CaptureRow => ({ id, title, state: '—', skip: reason, reach: nothing });
+
+async function jsonTreeRoot(page: Page, prefix: string, openBranch?: string) {
+  const root = `${prefix}-json-toggle-root`;
+  await expect(page.getByTestId(root)).toBeVisible();
+  if (openBranch) {
+    await page.getByTestId(`${root}.${openBranch}`).click();
+    await expect(page.getByTestId(`${root}.${openBranch}.0`)).toBeVisible();
+  }
+}
+
+async function cartJson(page: Page, size: Size, branch?: string) {
+  await addE2E1(page);
+  await cart(page, size);
+  await page.getByTestId('cart-foot-more').click();
+  await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+  await page.getByTestId('cart-note-field').fill('Gift wrap, please');
+  await page.getByTestId('cart-order-tab-json').click();
+  await jsonTreeRoot(page, 'cart-order', branch);
+}
+
+async function tillJson(page: Page, size: Size, branch?: string) {
+  await sell(page, size, 'E2E-2');
+  await openArea(page, 'Orders');
+  await page.getByRole('button', { name: /^Open order / }).first().click();
+  await page.getByTestId('order-detail-sheet').getByTestId('order-detail-tab-json').click();
+  await jsonTreeRoot(page, 'order-detail', branch);
+}
+
+async function storeJson(page: Page, branch?: string) {
+  const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+  await openArea(page, 'Orders');
+  await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+  await page.getByTestId('store-order-detail-sheet').getByTestId('store-order-tab-json').click();
+  await jsonTreeRoot(page, 'store-order', branch);
+}
 
 export const rows: CaptureRow[] = [
   { id: '01', title: 'POS main, empty cart', state: 'Empty Sale', reach: async (page) => {
@@ -351,6 +398,8 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-order-tab-json')).toBeVisible();
     await page.getByTestId('cart-note-field').fill('Gift wrap, please');
   } },
+  { id: '04c.3', title: 'Order details JSON', state: 'Cart Order details sheet, JSON tab as the tree, root open (v2 ref-7 / oa-4)', only: ['tablet', 'phone'], reach: cartJson },
+  { id: '04c.3.1', title: 'Order details JSON, one node open', state: 'Cart JSON tree with lineItems opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => cartJson(page, size, 'lineItems') },
   { id: '04c.4', title: 'Order details custom fields', state: 'Custom fields section with one field (order.create 12)', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -553,6 +602,11 @@ export const rows: CaptureRow[] = [
     if (phone(size)) await headerState(page).click();
     await expect(page.getByTestId('register-picker')).toBeVisible();
   } },
+  { id: '09a.2', title: 'Price check notice', state: 'Register closed: v2\'s price-check card under the filter chips', reach: async (page, size) => {
+    await closeRegister(page);
+    if (phone(size)) await productsTab(page).click();
+    await expect(page.getByTestId('price-check-banner')).toBeVisible();
+  } },
   { id: '09b', title: 'Open register / float', state: 'Open-register float form after a close', reach: async (page, size) => {
     await closeRegister(page);
     if (phone(size)) await headerState(page).click();
@@ -592,6 +646,10 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
   } },
+  { id: '10.3', title: 'Order JSON (till sale)', state: "A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: tillJson },
+  { id: '10.3.1', title: 'Order JSON (till sale), one node open', state: 'Till sale JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => tillJson(page, size, 'lines') },
+  { id: '10.3.2', title: 'Order JSON (store order)', state: "A web order's store-order sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: page => storeJson(page) },
+  { id: '10.3.3', title: 'Order JSON (store order), one node open', state: 'Store order JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: page => storeJson(page, 'lines') },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
@@ -680,6 +738,27 @@ export const rows: CaptureRow[] = [
     await expect(products.getByTestId('products-no-match')).toBeVisible();
     await expect(products.getByTestId('products-no-match')).toContainText('In Stock, On Sale');
   } },
+  { id: '12.21', title: 'Products, phone sliders', state: 'Products area on a phone: the sliders button beside the search', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await expect(page.getByTestId('products-list')).toBeVisible();
+    await expect(page.getByTestId('products-settings-button')).toBeVisible();
+  } },
+  { id: '12.22', title: 'Products, phone settings', state: 'Product Settings open on a phone: Image, Variations, Restore and Close', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await expect(page.getByTestId('products-settings-column-image')).toBeVisible();
+  } },
+  { id: '12.23', title: 'Products, phone Image off', state: 'Products area on a phone with Image off: rows without thumbnails', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-12.23-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-12.23-restored', '1');
+    }, `medusapos.products-area-columns.${backend.replace(/\/+$/, '')}`);
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-image').click();
+    await page.getByTestId('products-settings-close').click();
+    await expect(page.getByTestId('products-settings-sheet')).toBeHidden();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
@@ -729,7 +808,7 @@ export const rows: CaptureRow[] = [
       await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
       await sheet.getByTestId('order-detail-refund').click();
       await refundInModal(page, { reason: 'capture refund' });
-      await sheet.getByTestId('order-detail-close').click();
+      await closeOrderDetail(page);
     } finally {
       const now = await inventoryLevel(token, 'E2E-2');
       if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
@@ -818,6 +897,20 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'health');
     await expect(page.getByTestId('health-collections-last-check')).toHaveText(/last check: /);
     await page.getByTestId('health-collections-footer').scrollIntoViewIfNeeded();
+  } },
+  { id: '15h.4', title: 'Health area: database', state: 'Health rail area, Database chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await healthArea(page, size, 'database');
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
+  } },
+  { id: '15h.5', title: 'Health area: logs', state: 'Health rail area after one sale, Logs chosen in its sub-nav', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
+  } },
+  { id: '15h.6', title: 'Health area on a phone: logs', state: 'Health › Logs page on a phone after one sale', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-line').first()).toBeVisible();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {

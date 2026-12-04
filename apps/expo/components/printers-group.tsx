@@ -86,7 +86,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
   const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
-  return <SettingsGroup divider title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
+  return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
     {profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
       const network = web && !profile.isBuiltIn && profile.connectionType === 'network';

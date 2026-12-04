@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, closeOrderDetail, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 // Partial refunds (#569): order.refund v1 for this till's synced sale, from the Orders sheet's refund form. E2E-1's stock
 // (50) is shared across specs, so each test puts it back where it found it.
@@ -17,8 +17,7 @@ async function openNewestSale(page: Page) {
 
 async function reopenNewestSale(page: Page) {
   const sheet = page.getByTestId('order-detail-sheet');
-  await sheet.getByTestId('order-detail-close').click();
-  await expect(sheet).toHaveCount(0);
+  await closeOrderDetail(page);
   await page.getByRole('button', { name: /^Open order / }).first().click();
   await expect(sheet.getByTestId('order-detail')).toBeVisible();
   return sheet;
