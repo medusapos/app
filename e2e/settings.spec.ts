@@ -633,6 +633,22 @@ classic.describe('with a classic scrollbar', () => {
 test.describe('at 390 × 844', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test('a phone\'s General page shows "Set in Medusa Admin" under each read-only value', async ({ page }) => {
+    await signIn(page);
+    await openSettings(page, 'General');
+    for (const row of ['name', 'currency', 'location', 'sales-channel']) {
+      const id = `settings-store-${row}`;
+      const source = page.getByTestId(`${id}-admin-source`);
+      await expect(source).toBeVisible();
+      await expect(source).toHaveText('Set in Medusa Admin');
+      const valueBox = (await page.getByTestId(id).boundingBox())!;
+      const sourceBox = (await source.boundingBox())!;
+      const linkBox = (await page.getByTestId(`${id}-admin`).boundingBox())!;
+      expect(sourceBox.y).toBeGreaterThanOrEqual(valueBox.y + valueBox.height - 2);
+      expect(sourceBox.x + sourceBox.width).toBeLessThanOrEqual(linkBox.x);
+    }
+  });
+
   test("G2: Barcode Scanning's Sound label starts on the same left line as TU's Scanning labels", async ({ page }) => {
     await signIn(page);
     await openSettings(page);

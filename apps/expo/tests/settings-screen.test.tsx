@@ -136,6 +136,23 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-default-customer-current').textContent).toBe('Guest');
   });
 
+  it('greys out the Default customer field while Default customer is cashier is on', async () => {
+    params.section = 'store';
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    const field = screen.getByTestId('settings-default-customer-field');
+    const toggle = screen.getByRole('switch', { name: 'Default customer is cashier' });
+    expect(field.getAttribute('aria-disabled')).not.toBe('true');
+    searchCustomers.mockResolvedValueOnce([{ id: 'cus_admin', name: 'Store Admin', email: 'admin@store.test' }]);
+    await act(async () => { fireEvent.click(toggle); });
+    expect(field.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(field);
+    expect(screen.queryByTestId('settings-default-customer-dialog')).toBeNull();
+    fireEvent.click(toggle);
+    expect(field.getAttribute('aria-disabled')).not.toBe('true');
+    fireEvent.click(field);
+    expect(screen.getByTestId('settings-default-customer-dialog')).toBeTruthy();
+  });
+
   it('says when no Medusa customer has the cashier\'s email', async () => {
     params.section = 'store';
     searchCustomers.mockResolvedValueOnce([{ id: 'cus_x', name: 'X Admin', email: 'xadmin@store.test' }]);
