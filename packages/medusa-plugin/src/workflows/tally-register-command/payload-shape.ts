@@ -19,7 +19,7 @@ const REGISTER_FIELDS = new Map<string, string[]>([
     number: true, businessDay: true, openedAt: true, closedAt: true, closedBy: true, approvedBy: true, tillExpected: true,
     counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
     perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
-    movementIds: true })],
+    movementIds: true, openingFloat: true })],
 ])
 const OPEN_V2_FIELDS = fields<RegisterSessionOpenV2Payload>({ sessionId: true, registerId: true, storeKey: true,
   businessDay: true, openedAt: true, openedBy: true, expectedFloatMinor: true, countedFloatMinor: true,
@@ -28,7 +28,7 @@ const CLOSURE_V3_FIELDS = fields<RegisterClosureSubmitV3Payload>({ closureId: tr
   number: true, businessDay: true, openedAt: true, closedAt: true, closedBy: true, approvedBy: true, tillExpected: true,
   counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
   perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
-  movementIds: true, approval: true })
+  movementIds: true, openingFloat: true, approval: true })
 // The only keys of the declared maps counted and tillExpected: PaymentMethodKind (@tallyui/core 2.0.0 src/types/commands.ts:68).
 const PAYMENT_METHODS = Object.keys({ cash: true, external: true } satisfies Record<PaymentMethodKind, true>)
 
@@ -112,6 +112,17 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
       // Contract 3: the approved variance is built over counted's keys, so it must carry the cash line.
       if (version >= 3 && object(payload.counted)) check(Object.prototype.hasOwnProperty.call(payload.counted, 'cash'),
         'counted.cash', 'a safe integer; a contract 3 closure counts the cash drawer')
+      if (payload.openingFloat !== undefined) {
+        const float = payload.openingFloat
+        check(object(float), 'openingFloat', 'an object')
+        if (object(float)) {
+          const { countedMinor, expectedMinor, varianceMinor } = float
+          check(Number.isSafeInteger(countedMinor) && (countedMinor as number) >= 0, 'openingFloat.countedMinor', 'a safe integer >= 0')
+          if (expectedMinor !== undefined) check(Number.isSafeInteger(expectedMinor) && (expectedMinor as number) >= 0,
+            'openingFloat.expectedMinor', 'a safe integer >= 0')
+          if (varianceMinor !== undefined) check(Number.isSafeInteger(varianceMinor), 'openingFloat.varianceMinor', 'a safe integer')
+        }
+      }
       for (const field of ['orderIds', 'movementIds']) {
         const value = payload[field]
         check(Array.isArray(value), field, 'an array of ids')
