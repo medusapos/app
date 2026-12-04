@@ -644,7 +644,7 @@ export async function closeOrderDetail(page: Page, kind: 'order' | 'store' = 'or
   const sheet = page.getByTestId(kind === 'store' ? 'store-order-detail-sheet' : 'order-detail-sheet');
   const refunds = sheet.getByTestId(kind === 'store' ? 'store-order-refunds' : 'order-refunds');
   await expect(refunds.getByText('Awaiting store', { exact: true })).toHaveCount(0, { timeout: 15_000 });
-  await sheet.getByTestId(kind === 'store' ? 'store-order-close' : 'order-detail-close').click();
+  await sheet.getByTestId('order-detail-close').click();
   await expect(sheet).toHaveCount(0);
 }
 

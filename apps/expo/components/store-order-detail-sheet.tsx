@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
+import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
@@ -78,9 +78,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
           <OrderRefundsSection storeOrder={tillSale} pending={pendingRefunds} money={money} testID="store-order-refunds" />
         </View>}
         onRefund={onRefund}
-        footerSlot={<View className="flex-row gap-2">
-          <Button variant="outline" className="flex-1" testID="store-order-close" onPress={onClose}><Text>Close</Text></Button>
-        </View>} />
+        onClose={onClose} />
       </TabsContent>
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
