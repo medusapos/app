@@ -6,6 +6,7 @@ import { useOutboxOrders } from './outbox-context';
 import { authHeaders, POS_CONNECTOR_ID } from './pos-connector';
 import { onOpenCachesChange, openProductCacheFor } from './product-cache';
 import type { Session } from './session';
+import type { SyncState } from './use-replicated-products';
 
 const paths = { products: '/admin/products', variants: '/admin/product-variants', customers: '/admin/customers' } as const;
 type ServerKey = keyof typeof paths;
@@ -25,6 +26,19 @@ export function coverage(device: number | null, server: number | null): number |
   if (device === null || server === null) return null;
   if (server === 0) return device === 0 ? 1 : 0;
   return Math.min(device / server, 1);
+}
+
+export function lastCheckText(lastSyncedAt: Date | null | undefined, pullState: SyncState | undefined, now: number): string {
+  const lead = pullState === 'offline' ? 'Offline' : pullState === 'error' ? "Your store isn't answering" : 'Watching your store for changes';
+  if (!lastSyncedAt) return `${lead} · first check pending…`;
+  const seconds = Math.max(0, Math.floor((now - lastSyncedAt.getTime()) / 1000));
+  const ago = seconds < 60 ? `${seconds} ${seconds === 1 ? 'second' : 'seconds'} ago`
+    : seconds < 3600 ? `${Math.floor(seconds / 60)} min ago` : `${Math.floor(seconds / 3600)} h ago`;
+  return `${lead} · last check: ${ago}`;
+}
+
+export function syncDotTone(pullState: SyncState | undefined): 'live' | 'down' {
+  return pullState === 'offline' || pullState === 'error' ? 'down' : 'live';
 }
 
 export function useHealthCollections({ baseUrl, token }: Session) {

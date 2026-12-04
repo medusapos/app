@@ -84,6 +84,11 @@ describe('Settings › Health', () => {
     expect(text('settings-health-storage')).toBe('24 MB');
   });
 
+  it('shows the storage estimate in the Database note', async () => {
+    await mount();
+    expect(text('health-collections-storage-note')).toContain('24 MB');
+  });
+
   it('shows Unknown plugin version for a plugin from before the field', async () => {
     vi.stubGlobal('fetch', info({ contracts: {}, pluginContract: 5 }));
     await mount();

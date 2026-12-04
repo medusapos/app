@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { Circle, Line, Path } from 'react-native-svg';
@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger, IconButton, Text as ButtonText,
 } from '@tallyui/components';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { coverage, useHealthCollections } from '../lib/health-collections';
+import { coverage, lastCheckText, syncDotTone, useHealthCollections } from '../lib/health-collections';
 import type { Session } from '../lib/session';
 import { formatBytes } from '../lib/storage-usage';
 import { AppText as Text } from './app-text';
@@ -27,11 +27,20 @@ const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
 const TrashIcon = createSvgIcon('TrashIcon', () => <><Path d="M3 6h18" /><Path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
   <Path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><Line x1={10} y1={11} x2={10} y2={17} /><Line x1={14} y1={11} x2={14} y2={17} /></>);
 
-export function HealthCollections({ session, salesStuck }: { session: Session; salesStuck: number }) {
+export function HealthCollections({ session, salesStuck, storageBytes }: { session: Session; salesStuck: number; storageBytes?: number | null }) {
   const counts = useHealthCollections(session);
   const snapshot = useCatalogueSnapshot();
   const actions = snapshot?.baseUrl === session.baseUrl && snapshot.sync && snapshot.clearAndRefresh ? snapshot : null;
   const [confirming, setConfirming] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const hasActions = actions !== null;
+  const live = syncDotTone(actions?.pullState) === 'live';
+  const dotLabel = live ? 'Live' : 'Not reaching the store';
+  useEffect(() => {
+    if (!hasActions) return;
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [hasActions]);
   return <View className="px-3 py-2">
     <View className="flex-row items-center py-1">
       <Text className="flex-1 text-xs text-muted-foreground">Collection</Text>
@@ -89,6 +98,19 @@ export function HealthCollections({ session, salesStuck }: { session: Session; s
     {counts.products.device === null && <Text testID="health-collections-products-closed" className="py-1 text-xs text-muted-foreground">
       Product counts show while the Sale is open.
     </Text>}
+    {typeof storageBytes === 'number' && <Text testID="health-collections-storage-note" className="text-xs text-muted-foreground">
+      {`Your browser reserves ${formatBytes(storageBytes)} for this app. That figure includes privacy padding and internal bookkeeping — the sizes above are what is actually stored.`}
+    </Text>}
+    {actions && <View testID="health-collections-footer" className="flex-row items-center gap-3 border-t border-border pt-3 mt-2">
+      <View testID="health-collections-sync-dot" accessible accessibilityLabel={dotLabel} aria-label={dotLabel}
+        className={`h-2 w-2 rounded-full ${live ? 'bg-success' : 'bg-warning'}`} />
+      <Text testID="health-collections-last-check" className="flex-1 text-xs text-muted-foreground">
+        {lastCheckText(actions.lastSyncedAt, actions.pullState, now)}
+      </Text>
+      <Button testID="health-collections-check-now" variant="outline" size="sm" onPress={actions.sync} disabled={actions.syncing}>
+        <ButtonText>Check everything now</ButtonText>
+      </Button>
+    </View>}
     {confirming && actions && <AlertDialog open onOpenChange={setConfirming}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Clear Products from this device?</AlertDialogTitle>
