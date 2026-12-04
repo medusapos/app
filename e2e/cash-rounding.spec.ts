@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, cartTotalRow, discount, addE2E1, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
+import { adminToken, backend, captureCommands, cartTotalRow, closeOrderDetail, discount, addE2E1, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
 
 // AUDIT 11 (ADR-094): with the Europe region's tally_cash_rounding_increment at "0.05", a cash sale whose exact total
 // is not a multiple of €0.05 is tendered at the nearest multiple; the till posts the rounded total and the signed
@@ -268,14 +268,13 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     expect(refunded.reduce((total, amount) => total + amount, 0)).toBe(refund.payload.totalMinor - R);
 
     // 5. Nothing is left to refund.
-    await sheet.getByTestId('order-detail-close').click();
-    await expect(sheet).toHaveCount(0);
+    await closeOrderDetail(page);
     sheet = await openNewestSale(page);
     await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible({ timeout: 15_000 });
     await expect(sheet.getByTestId('order-detail-refund')).toHaveCount(0);
     // Paid and refunded are both on Medusa's exact basis, so an emptied rounded sale nets to zero (#855).
     await expect(sheet.getByTestId('order-detail-net-payment')).toHaveText(eur(0));
-    await sheet.getByTestId('order-detail-close').click();
+    await closeOrderDetail(page);
 
     // 6. The drawer: the float, the rounded sale, less the refund's cash (its total, R included).
     await openArea(page, 'POS');
