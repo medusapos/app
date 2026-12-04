@@ -268,7 +268,7 @@ medusaIntegrationTestRunner({
         expect(text).not.toContain(SECRET)
     })
 
-    it('T12: GET shows the corrections and correctionsCount; /info says pluginContract 16', async () => {
+    it('T12: GET shows the corrections and correctionsCount; /info says pluginContract 17', async () => {
       const closureId = await makeClosure()
       expect((await getClosure(closureId)).data.closure).toMatchObject({ closureId, corrections: [], correctionsCount: 0 })
       const posted = await recount(closureId, { correctionId: 'rc-t12' })
@@ -279,7 +279,7 @@ medusaIntegrationTestRunner({
         correctionsCount: 1, corrections: [{ id: 1, correctionId: 'rc-t12', type: 'recount' }] })
       expect(response.data.closure).not.toHaveProperty('variance')
       const info = await api.get('/tally/v1/info', { headers: managerHeaders })
-      expect(info.data.pluginContract).toBe(16)
+      expect(info.data.pluginContract).toBe(17)
     })
   },
 })

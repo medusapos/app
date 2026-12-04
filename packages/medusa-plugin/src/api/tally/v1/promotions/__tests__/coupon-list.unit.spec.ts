@@ -70,3 +70,50 @@ it('reports a truncated load even when only three coupons pass', () => {
   expect(result.coupons.map(row => row.code)).toEqual(codes)
   expect(result.truncated).toBe(true)
 })
+
+it('all mode lists inactive, draft, ended, not-started and exhausted codes with usable false', () => {
+  const starts_at = new Date(options.now + 1)
+  const { coupons } = tillCoupons([
+    { ...promotion, code: 'inactive', status: 'inactive' }, { ...promotion, code: 'draft', status: 'draft' },
+    { ...promotion, code: 'ended', campaign: { id: 'campaign', ends_at: new Date(options.now) } },
+    { ...promotion, code: 'not-started', campaign: { id: 'campaign', starts_at } },
+    { ...promotion, code: 'exhausted', used: 2, limit: 2 },
+  ], { ...options, all: true })
+  expect(coupons.map(({ code, status, startsAt, usage, usable }) => [code, status, startsAt, usage, usable])).toEqual([
+    ['draft', 'draft', null, null, false], ['ended', 'active', null, null, false],
+    ['exhausted', 'active', null, { used: 2, limit: 2 }, false], ['inactive', 'inactive', null, null, false],
+    ['not-started', 'active', starts_at.toISOString(), null, false],
+  ])
+})
+
+it('all mode usage comes from the promotion limit first, then a usage budget, else null', () => {
+  const { coupons } = tillCoupons([
+    { ...promotion, code: 'own', limit: 4, campaign: campaign('usage') },
+    { ...promotion, code: 'usage', campaign: campaign('usage', 1, 5) },
+    { ...promotion, code: 'unlimited', campaign: { id: 'campaign', budget: { id: 'budget', type: 'usage', limit: null } } },
+    { ...promotion, code: 'spend', campaign: campaign('spend') }, { ...promotion, code: 'none' },
+    { ...promotion, code: 'attribute-spend', campaign: campaign('spend_by_attribute') },
+    { ...promotion, code: 'attribute-use', campaign: campaign('use_by_attribute') },
+    { ...promotion, code: 'unknown', campaign: campaign('future' as CampaignBudgetDTO['type']) },
+  ], { ...options, all: true })
+  expect(coupons.map(({ code, usage }) => [code, usage])).toEqual([
+    ['attribute-spend', null], ['attribute-use', null], ['none', null], ['own', { used: 0, limit: 4 }],
+    ['spend', null], ['unknown', null], ['unlimited', { used: 0, limit: null }], ['usage', { used: 1, limit: 5 }],
+  ])
+})
+
+it('all mode still drops other-channel, buyget, order-target and other-currency codes', () => {
+  expect(tillCoupons([
+    { ...promotion, rules: [rule('in', 'other')] }, { ...promotion, type: 'buyget' },
+    { ...promotion, application_method: { ...method, target_type: 'order' } },
+    { ...promotion, application_method: { ...method, currency_code: 'usd' } },
+    { ...promotion, application_method: { ...method, type: 'fixed' } }, { ...promotion, is_automatic: true },
+  ], { ...options, all: true }).coupons).toEqual([])
+})
+
+it('all mode marks a usable code usable true with the same six fields as picker mode', () => {
+  const [picker] = tillCoupons([promotion], options).coupons
+  expect(tillCoupons([promotion], { ...options, all: true }).coupons).toStrictEqual([
+    { ...picker, id: promotion.id, status: 'active', startsAt: null, usage: null, usable: true },
+  ])
+})
