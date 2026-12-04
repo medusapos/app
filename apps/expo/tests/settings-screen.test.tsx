@@ -4,8 +4,10 @@ import type { ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
+import { WEDGE_END_OF_SCAN_MS } from '@tallyui/pos';
 import { router } from 'expo-router';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, useScannerSettings } from '../lib/scanner-settings';
+import { playScanBeep } from '../lib/scan-beep';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { loadTillName, useTillName } from '../lib/till-name';
@@ -16,6 +18,7 @@ import { AppFrame } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));
+vi.mock('../lib/scan-beep', () => ({ playScanBeep: vi.fn() }));
 vi.mock('../lib/pos-connector', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/pos-connector')>(),
   createPosConnector: () => ({ id: 'medusa', searchCustomers }),
@@ -390,20 +393,28 @@ describe('SettingsScreen', () => {
     expect(screen.queryByTestId('settings-scanner-camera')).toBeNull();
   });
 
-  it('reports the stripped test scan with timing from the raw buffer', async () => {
+  async function mountScannerTest(settings: Partial<typeof DEFAULT_SCANNER_SETTINGS> = {}) {
     params.section = 'scanner';
-    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100 });
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, ...settings });
     await mount();
-    fireEvent.change(screen.getByLabelText('Barcode Scanner Prefix'), { target: { value: '#' } });
-    fireEvent.change(screen.getByLabelText('Barcode Scanner Suffix'), { target: { value: '!' } });
-    const field = screen.getByLabelText('Test scan here');
     vi.useFakeTimers();
-    for (const [index, key] of ['#', 'A', 'B', 'C', '!'].entries()) {
-      vi.setSystemTime(1_000 + index * 80); fireEvent.keyDown(field, { key });
-    }
-    fireEvent.keyDown(field, { key: 'Enter' });
-    expect(screen.getByText(/^Last scan: ABC · 3 characters · average 80 ms per key/)).toBeTruthy();
-    expect(screen.getByText('Counts as a scan')).toBeTruthy();
+    const field = screen.getByLabelText('Keypress Event');
+    return (keys: readonly string[], gap = 10) => {
+      for (const key of keys) {
+        vi.setSystemTime(Date.now() + gap);
+        fireEvent.keyDown(field, { key });
+      }
+    };
+  }
+
+  it('shows the stripped barcode and charts every captured key including Enter', async () => {
+    const press = await mountScannerTest({ prefix: '#', suffix: '!' });
+    press([...'#ABC!', 'Enter']);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → ABC');
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('ABC');
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('#ABC!↵');
+    expect(screen.getAllByTestId(/^barcode-test-bar-\d+$/).map(bar => bar.dataset.testid)).toEqual(
+      [0, 1, 2, 3, 4, 5].map(index => `barcode-test-bar-${index}`));
   });
 
   it("B3 the section draws v2's Scanning, Sound and Barcode Scanning Test groups and no Save button", async () => {
@@ -444,35 +455,69 @@ describe('SettingsScreen', () => {
     expect(loadTillName(localStorage, baseUrl)).toBeNull();
   });
 
-  it('the test field reports the average and verdict for a fast input', async () => {
-    params.section = 'scanner';
-    await mount();
-    const field = screen.getByLabelText('Test scan here');
-    vi.useFakeTimers();
-    const start = 1_000;
-    for (const [index, key] of ['E', '2', 'E'].entries()) { vi.setSystemTime(start + index * 20); fireEvent.keyDown(field, { key }); }
-    vi.setSystemTime(start + 3 * 20);
-    fireEvent.keyDown(field, { key: 'Enter' });
-    expect(screen.getByText(/Last scan: E2E · 3 characters · average 20 ms per key/)).toBeTruthy();
-    expect(screen.getByText('Counts as a scan')).toBeTruthy();
+  it('marks a slow trace as typing in both verdict and history', async () => {
+    const press = await mountScannerTest();
+    press([...'ABCD', 'Enter'], 150);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Treated as typing/);
+    expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('typing');
   });
 
-  it('the test field reports the verdict for a slow input', async () => {
-    params.section = 'scanner';
-    await mount();
-    const field = screen.getByLabelText('Test scan here');
-    vi.useFakeTimers();
-    const start = 1_000;
-    for (const [index, key] of ['A', 'B', 'C', 'D'].entries()) { vi.setSystemTime(start + index * 150); fireEvent.keyDown(field, { key }); }
-    vi.setSystemTime(start + 4 * 150);
-    fireEvent.keyDown(field, { key: 'Enter' });
-    expect(screen.getByText('Too slow / too short')).toBeTruthy();
+  it('finishes an unterminated trace after the quiet period', async () => {
+    const press = await mountScannerTest();
+    press([...'E2E12345']);
+    expect(screen.queryByTestId('barcode-test-headline')).toBeNull();
+    act(() => { vi.advanceTimersByTime(WEDGE_END_OF_SCAN_MS); });
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → E2E12345');
+  });
+
+  it('applies the suggested threshold to storage and the threshold field', async () => {
+    const press = await mountScannerTest({ avgKeyMs: 24 });
+    press([...'12345678', 'Enter'], 30);
+    expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 38ms/);
+    fireEvent.click(screen.getByTestId('barcode-test-apply-raise-threshold'));
+    expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(38);
+    expect((screen.getByLabelText('Barcode Average Time Input Threshold (ms)') as HTMLInputElement).value).toBe('38');
+  });
+
+  it('keeps the five latest attempts, newest first', async () => {
+    const press = await mountScannerTest();
+    press([...'111', 'Enter']);
+    press([...'222', 'Enter']);
+    expect(screen.getByTestId('barcode-test-history-0-code').textContent).toBe('222');
+    expect(screen.getByTestId('barcode-test-history-1-code').textContent).toBe('111');
+    for (const code of ['333', '444', '555', '666']) press([...code, 'Enter']);
+    expect(screen.getByTestId('barcode-test-history-4-code').textContent).toBe('222');
+    expect(screen.queryByTestId('barcode-test-history-5-code')).toBeNull();
+  });
+
+  it('beeps for a counting scan but not for a too-short scan', async () => {
+    const press = await mountScannerTest({ playSound: true, minChars: 8 });
+    press([...'12345678', 'Enter']);
+    expect(playScanBeep).toHaveBeenCalledTimes(1);
+    press([...'ABC', 'Enter']);
+    expect(playScanBeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a fast tail after a hiccup and suggests enough headroom for the broken gap', async () => {
+    const press = await mountScannerTest({ playSound: true, avgKeyMs: 24 });
+    press(['2']); press(['0'], 40); press([...'00000000011', 'Enter']);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Treated as typing/);
+    expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 48ms/);
+    expect(playScanBeep).not.toHaveBeenCalled();
+  });
+
+  it('accepts fast digits when only Enter arrives late', async () => {
+    const press = await mountScannerTest({ avgKeyMs: 24 });
+    press([...'12345678'], 10); press(['Enter'], 30);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → 12345678');
+    expect(screen.queryByTestId('barcode-test-suggestion-raise-threshold')).toBeNull();
   });
 
   it('shows help text for the test field', async () => {
-    params.section = 'scanner';
-    await mount();
-    expect(screen.getByText('Scan a barcode into this field to check it counts as a scan')).toBeTruthy();
+    const press = await mountScannerTest();
+    press([...'ABC', 'Enter']);
+    expect(screen.getByText('Click or tap here, then scan a barcode.')).toBeTruthy();
+    expect(screen.queryByText('Counts as a scan')).toBeNull();
   });
 
   it('on a phone Settings shows one control in the header, the frame\'s Menu (walkthrough item 10)', async () => {

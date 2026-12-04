@@ -689,6 +689,14 @@ export const rows: CaptureRow[] = [
   skip('15e', 'Settings, customer display', 'gap, no section: no customer-facing display'),
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
   { id: '15f.2', title: 'Settings, barcode scanning: Use camera', state: 'Settings › Barcode Scanning, Use camera on', only: ['desktop'], reach: (page, size) => cameraOn(page, size, '15f.2') },
+  { id: '15f.4', title: 'Settings, barcode scanning: test panel', state: 'Settings › Barcode Scanning, a slow then a fast scan in the test', only: ['desktop'], reach: async (page, size) => {
+    await settings(page, size, 'scanner');
+    await page.getByLabel('Keypress Event', { exact: true }).click();
+    await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
+    await wedgeScan(page, '4006381333931', { enter: true });
+    await expect(page.getByTestId('barcode-test-history-1')).toBeVisible();
+    await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();
+  } },
   { id: '15g', title: 'Settings, theme', state: 'Settings › Theme', reach: (page, size) => settings(page, size, 'theme') },
   { id: '15h', title: 'Settings, health', state: 'Settings › Health', reach: async (page, size) => {
     await settings(page, size, 'health');
