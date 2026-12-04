@@ -560,6 +560,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
   } },
+  { id: '07e.2', title: 'Email receipt, empty field', state: 'Email receipt open with an empty Email Address field', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-field').fill('');
+    const send = page.getByTestId('receipt-email-send');
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveText('Send');
+  } },
+  { id: '07e.3', title: 'Email receipt, empty Send pressed', state: 'Send pressed on an empty Email Address field', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07e.2')!.reach(page, size);
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('receipt-email-required')).toHaveText('Enter an email address');
+    await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
+  } },
   { id: '08', title: 'Open orders / parked', state: 'Two open sales as tabs, a third in the cart', reach: async (page, size) => {
     // Every sale holding items has a tab, the one in the cart too.
     const tabs = page.getByTestId(/^open-sale-tab-.*-who$/);

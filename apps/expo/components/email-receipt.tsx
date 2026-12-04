@@ -31,11 +31,13 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(defaultEmail ?? '');
+  const [emailRequired, setEmailRequired] = useState(false);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const willQueue = !online || orderId === undefined;
   function openDialog() {
     setText(defaultEmail ?? '');
+    setEmailRequired(false);
     setMessage(null);
     onSentChange(null);
     setOpen(true);
@@ -46,7 +48,11 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   }
   async function submit() {
     const email = text.trim();
-    if (!email || sending) return;
+    if (sending) return;
+    if (!email) {
+      setEmailRequired(true);
+      return;
+    }
     if (willQueue) {
       queue(email, false);
       onSentChange({ email, queued: true });
@@ -87,16 +93,21 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
         </View>
         <View className="gap-2">
           <Label nativeID="receipt-email-label">Email Address</Label>
-          <Input><Input.Field testID="receipt-email-field" value={text} onChangeText={setText} autoFocus
+          <Input className={emailRequired ? 'border-destructive' : undefined}><Input.Field testID="receipt-email-field" value={text} autoFocus
+            onChangeText={value => {
+              setText(value);
+              if (value.trim()) setEmailRequired(false);
+            }}
             accessibilityLabel="Email Address" accessibilityLabelledBy="receipt-email-label" keyboardType="email-address"
             autoCapitalize="none" autoComplete="email" onSubmitEditing={() => { void submit(); }} /></Input>
+          {emailRequired ? <Text testID="receipt-email-required" className="text-destructive" accessibilityRole="alert">Enter an email address</Text> : null}
           {!online ? <Text className="text-muted-foreground">The till is offline. The receipt is emailed when it is back online.</Text>
             : orderId === undefined ? <Text className="text-muted-foreground">The receipt is emailed once this sale reaches the store.</Text> : null}
           {message !== null ? <Text className="text-destructive" accessibilityRole="alert">{message}</Text> : null}
         </View>
         <DialogFooter>
           <Button variant="outline" testID="receipt-email-cancel" disabled={sending} onPress={close}><Text>Cancel</Text></Button>
-          <Button testID="receipt-email-send" disabled={!text.trim() || sending}
+          <Button testID="receipt-email-send" disabled={sending}
             onPress={() => { void submit(); }}><Text>{sending ? 'Sending…' : willQueue ? 'Send when online' : 'Send'}</Text></Button>
         </DialogFooter>
       </DialogContent>

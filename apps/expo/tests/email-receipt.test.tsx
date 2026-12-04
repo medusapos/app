@@ -44,15 +44,30 @@ describe('EmailReceipt', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('opens with an empty field and Send disabled when there is no email, also for whitespace', () => {
-    render(<Harness {...props} defaultEmail={undefined} />, { wrapper: Host });
+  it.each([
+    { online: true, value: '', submit: 'Send' },
+    { online: true, value: '   ', submit: 'Enter' },
+    { online: false, value: '', submit: 'Send' },
+  ])('requires an address on $submit with input "$value" (online: $online)', async ({ online, value, submit }) => {
+    render(<Harness {...props} online={online} defaultEmail={undefined} />, { wrapper: Host });
     fireEvent.click(screen.getByTestId('receipt-email-open'));
     expect(field().value).toBe('');
-    expect(sendButton().getAttribute('aria-disabled')).toBe('true');
-    fireEvent.change(field(), { target: { value: '   ' } });
-    expect(sendButton().getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(sendButton());
+    expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
+    if (value) fireEvent.change(field(), { target: { value } });
+    expect(screen.queryByTestId('receipt-email-required')).toBeNull();
+    if (submit === 'Enter') fireEvent.keyDown(field(), { key: 'Enter' });
+    else fireEvent.click(sendButton());
     expect(send).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+    expect(onSentChange).toHaveBeenCalledExactlyOnceWith(null);
+    expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
+    expect(screen.getByTestId('receipt-email-required').textContent).toBe('Enter an email address');
+    fireEvent.change(field(), { target: { value: 'other@example.com' } });
+    expect(screen.queryByTestId('receipt-email-required')).toBeNull();
+    if (online) {
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com');
+    }
   });
 
   it('sends the trimmed address once, closes on success and reports the address', async () => {
