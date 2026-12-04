@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text } from '@tallyui/components';
+import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, XIcon } from '@tallyui/components';
 import { DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TILE_FIELDS, type CatalogueViewState, type TileField } from '@tallyui/pos';
 import type { useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
@@ -34,7 +34,12 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
     <IconButton testID="product-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="product-settings-sheet" className="flex-col gap-4">
-        <DialogTitle>Product settings</DialogTitle>
+        <View className="flex-row items-center justify-between">
+          <DialogTitle>Product settings</DialogTitle>
+          <IconButton testID="product-settings-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => setOpen(false)}>
+            <View className="text-foreground"><XIcon size={24} /></View>
+          </IconButton>
+        </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
           {!phone && <>
             <Text>View Mode</Text>

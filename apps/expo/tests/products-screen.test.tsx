@@ -739,6 +739,26 @@ describe('Product settings sheet', () => {
       categoryId: 'fruit', sort: { field: 'price', dir: 'asc' } });
   });
 
+  it('closes from the title X, as Cart Settings does, without changing a setting', async () => {
+    await mount();
+    click('button');
+    const sheet = within(screen.getByTestId('product-settings-sheet'));
+    const close = sheet.getByTestId('product-settings-x');
+    expect(close.getAttribute('aria-label')).toBe('Close');
+    expect(close.parentElement).toBe(sheet.getByText('Product settings').parentElement);
+    click('variations-popover');
+    click('view-table');
+    const viewBefore = localStorage.getItem(viewKey);
+    const settingsBefore = localStorage.getItem(settingsKey);
+    fireEvent.click(close);
+    expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+    expect(localStorage.getItem(viewKey)).toBe(viewBefore);
+    expect(localStorage.getItem(settingsKey)).toBe(settingsBefore);
+    click('button');
+    expect(screen.getByTestId('product-settings-close')).toBeTruthy();
+    expect(screen.getByTestId('product-settings-restore')).toBeTruthy();
+  });
+
   it('keeps Show out-of-stock products and the In Stock chip inverse in both directions', async () => {
     await mount();
     click('button');
