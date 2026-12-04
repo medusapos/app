@@ -4,7 +4,7 @@ import { addE2E1, openArea, signIn, test } from './helpers';
 // Wipe tests assert the exact stored keys, so the suite's Scale seed must not reappear after the wipe reloads the app.
 test.use({ freshScale: true });
 
-// Settings › Danger zone › Clear all local data (WCPOS v2's): the reload wipes the OPFS pool, the legacy Dexie
+// Settings › General › Clear All Local Data (WCPOS v2's): the reload wipes the OPFS pool, the legacy Dexie
 // databases and every medusapos. key before anything opens, and lands on sign-in.
 test.use({ viewport: { width: 360, height: 740 } });
 
@@ -28,9 +28,10 @@ test('Clear all local data wipes the device and returns to sign-in', async ({ pa
 
   await openArea(page, 'Settings');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  // A phone lists Settings' sections; Danger zone opens on its own page.
-  await page.getByTestId('settings-list-danger').click();
-  await expect(page.getByRole('heading', { name: 'Danger zone', exact: true })).toBeVisible();
+  // A phone lists Settings' sections; General opens on its own page.
+  await page.getByTestId('settings-list-store').click();
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
+  await page.getByTestId('clear-local-data').scrollIntoViewIfNeeded();
   await page.getByTestId('clear-local-data').click();
   await expect(page.getByTestId('clear-local-data-warning')).toHaveText('Nothing is waiting to be sent, so your server already has your sales.');
   // signIn left the till open, so the dialog names it and asks for the typed word.
@@ -53,7 +54,9 @@ test('Clear all local data wipes the device and returns to sign-in', async ({ pa
 test('after a wipe the open server session is taken over, not lost', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Settings');
-  await page.getByTestId('settings-list-danger').click();
+  await page.getByTestId('settings-list-store').click();
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
+  await page.getByTestId('clear-local-data').scrollIntoViewIfNeeded();
   await page.getByTestId('clear-local-data').click();
   await page.getByTestId('clear-local-data-word').fill('CLEAR');
   await page.getByTestId('clear-local-data-confirm').click();
@@ -84,7 +87,7 @@ test.describe('with a parked sale', () => {
     await expect(page.getByTestId('cart-empty')).toBeVisible();
 
     await openArea(page, 'Settings');
-    await page.getByTestId('settings-nav-danger').click();
+    await page.getByTestId('clear-local-data').scrollIntoViewIfNeeded();
     await page.getByTestId('clear-local-data').click();
     await expect(page.getByTestId('clear-local-data-warning'))
       .toHaveText('1 parked sale on this device has never reached your server and will be permanently lost.');

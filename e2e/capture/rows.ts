@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { productTiles } from '../helpers';
+import { openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -605,8 +605,8 @@ export const rows: CaptureRow[] = [
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
-    await openArea(page, 'Settings');
-    await page.getByTestId(phone(size) ? 'settings-list-danger' : 'settings-nav-danger').click();
+    await settings(page, size, 'store');
+    await page.getByTestId('clear-local-data').scrollIntoViewIfNeeded();
     await page.getByTestId('clear-local-data').click();
     await page.getByTestId('clear-local-data-word').fill('CLEAR');
     await page.getByTestId('clear-local-data-confirm').click();
@@ -784,6 +784,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('register-strip-open-closures').click();
     await expect(page.getByTestId('closures-view')).toBeVisible();
   } },
+  { id: '13b.6', title: 'Closure history: columns', state: 'Closures view after an exact close and a close €2.00 short',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await openRegister(page, '100.00', true, false);
+    const cash = await startClose(page);
+    const count = page.getByTestId('register-count');
+    await count.getByTestId('count-amount').fill((Number(cash) - 2).toFixed(2));
+    await count.getByTestId('count-close').click();
+    await expect(page.getByTestId('closure-sheet')).toBeVisible();
+    await page.getByTestId('closure-done').click();
+    await expect(page.getByTestId('closure-sheet')).toHaveCount(0);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-view')).toBeVisible();
+    await expect(page.getByTestId(/^closure-row-.+-result$/).filter({ hasText: /^Short$/ }).first()).toBeVisible();
+  } },
   { id: '13c', title: 'Closure recount', state: "Recount sheet over a closure's store panel", reach: async (page) => {
     await closeRegister(page);
     await openArea(page, 'Reports');
@@ -838,6 +854,12 @@ export const rows: CaptureRow[] = [
   skip('14e', 'Store health', 'N/A: WordPress/WooCommerce plugin health'),
   skip('14f', 'Support', 'N/A: WCPOS product support chat'),
   { id: '15a', title: 'Settings, general', state: 'Settings › General', reach: (page, size) => settings(page, size, 'store') },
+  { id: '15a.6', title: 'Settings, general: clear local data', state: 'Settings › General scrolled to its foot, Clear All Local Data', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'store');
+    const row = page.getByTestId('settings-clear-local-data');
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeVisible();
+  } },
   skip('15b', 'Settings, tax', 'N/A: Medusa sets tax per region in Medusa Admin'),
   { id: '15c', title: 'Settings, printing', state: 'Settings › Printing', reach: (page, size) => settings(page, size, 'printing') },
   { id: '15c.4', title: 'Settings, printing: printer form', state: 'Add printer open, an Epson with Open Cash Drawer on; nothing saved', only: ['desktop', 'phone'], reach: async (page, size) => {
