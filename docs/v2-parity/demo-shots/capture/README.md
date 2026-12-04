@@ -1,6 +1,6 @@
 # MedusaPOS capture
 
-Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the throwaway e2e store (e2e/README.md). 140 shots.
+Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the throwaway e2e store (e2e/README.md). 140 shots. Row 08.3 was added 2026-12-04 with TallyUI 6.9.1 (#919); no other row was retaken then.
 
 | Row | Screen | State | Desktop 1280×800 | Tablet 1024×768 | Phone 390×844 |
 |---|---|---|---|---|---|
@@ -30,6 +30,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 07e | Email receipt (paid screen) | Email receipt open on the paid screen | [desktop](07e-desktop.jpg) | [tablet](07e-tablet.jpg) | [phone](07e-phone.jpg) |
 | 07f | Paid, offline (awaiting store) | Paid while offline: Awaiting store | [desktop](07f-desktop.jpg) | [tablet](07f-tablet.jpg) | [phone](07f-phone.jpg) |
 | 08 | Open orders / parked | Two open sales as tabs, a third in the cart | [desktop](08-desktop.jpg) | [tablet](08-tablet.jpg) | [phone](08-phone.jpg) |
+| 08.3 | Open orders list | Three or more parked sales, the strip overflowing, the Open orders list open | [desktop](08.3-desktop.jpg) | [tablet](08.3-tablet.jpg) | [phone](08.3-phone.jpg) |
 | 09a | Choose register | Register picker on a till with no register bound | [desktop](09a-desktop.jpg) | [tablet](09a-tablet.jpg) | [phone](09a-phone.jpg) |
 | 09b | Open register / float | Open-register float form after a close | [desktop](09b-desktop.jpg) | [tablet](09b-tablet.jpg) | [phone](09b-phone.jpg) |
 | 09c | Register panel / cashier sheet | Session open: the header register entry opens the one sheet (#513) | [desktop](09c-desktop.jpg) | [tablet](09c-tablet.jpg) | [phone](09c-phone.jpg) |

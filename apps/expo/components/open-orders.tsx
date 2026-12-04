@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
-import { IconButton, OpenSaleTabs, XIcon } from '@tallyui/components';
+import { Path } from 'react-native-svg';
+import { Avatar, avatarInitials, createSvgIcon, IconButton, OpenSaleTabs, XIcon } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import type { OpenSale } from '@tallyui/pos';
+import { openOrderAge, openOrderState } from '../lib/open-order-row';
 import { AppText as Text } from './app-text';
 
 /** Whether the open-sale tabs overflow their strip, read from OpenSaleTabs' `[role="tablist"]` scroller on the web. */
@@ -49,10 +51,21 @@ export function OpenOrdersStrip({ sales, currency, listOpen, onListOpenChange, o
   </View>;
 }
 
+const AGE_TICK_MS = 60_000; // the age shows whole minutes
+const ClockIcon = createSvgIcon('ClockIcon', () => <>
+  <Path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+  <Path d="M12 7v5l3 3" />
+</>);
+
 /** v2's Open orders list: one row per open sale, oldest first, the one on screen highlighted; a tap switches to it. */
 export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
   sales: OpenSale[]; currency: string; onSelect: (id: string) => void; onClose: () => void;
 }) {
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), AGE_TICK_MS);
+    return () => clearInterval(interval);
+  }, []);
   return <View testID="open-orders-list" className="flex-1">
     <View className="flex-row items-center justify-between border-b border-border pl-3">
       <Text className="font-semibold text-foreground">Open orders</Text>
@@ -61,23 +74,38 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
       </IconButton>
     </View>
     <ScrollView>
-      {sales.map((sale) => <Pressable key={sale.id} testID={`open-orders-row-${sale.id}`} accessibilityRole="button"
-        accessibilityState={{ selected: sale.current }} aria-selected={sale.current} onPress={() => onSelect(sale.id)}
-        className={`border-b border-border px-3 py-2${sale.current ? ' bg-muted border-l-2 border-l-primary' : ''}`}>
-        <View className="flex-row items-center gap-3">
-          <View className="min-w-0 flex-1">
-            <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-medium text-foreground">
-              {sale.customerName ?? 'Guest'}
-            </Text>
-            <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-sm text-muted-foreground">
-              {sale.itemCount >= 3 ? `${sale.itemCount} items · ${sale.firstItem}` : sale.firstItem ?? ''}
-            </Text>
+      {sales.map((sale) => {
+        const age = openOrderAge(sale.parkedAt, nowMs);
+        return <Pressable key={sale.id} testID={`open-orders-row-${sale.id}`} accessibilityRole="button"
+          accessibilityState={{ selected: sale.current }} aria-selected={sale.current} onPress={() => onSelect(sale.id)}
+          className={`border-b border-border px-3 py-2${sale.current ? ' bg-muted border-l-2 border-l-primary' : ''}`}>
+          <View className="flex-row items-center gap-3">
+            <Avatar size="sm" tone="primary" fallback={avatarInitials(sale.customerName ?? 'Guest')}
+              testID={`open-orders-row-${sale.id}-avatar`} />
+            <View className="min-w-0 flex-1">
+              <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-medium text-foreground">
+                {sale.customerName ?? 'Guest'}
+              </Text>
+              <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-sm text-muted-foreground">
+                {sale.itemCount >= 3 ? `${sale.itemCount} items · ${sale.firstItem}` : sale.firstItem ?? ''}
+              </Text>
+            </View>
+            <View className="items-end">
+              <Text testID={`open-orders-row-${sale.id}-total`} numberOfLines={1} className="font-semibold text-foreground tabular-nums">
+                {formatMoney({ amount: sale.totalMinor, currency })}
+              </Text>
+              <View className="flex-row items-center gap-1 text-muted-foreground">
+                {age !== undefined && <>
+                  <ClockIcon size={12} />
+                  <Text testID={`open-orders-row-${sale.id}-age`} className="text-xs text-muted-foreground">{age}</Text>
+                </>}
+                <View className="h-1.5 w-1.5 rounded-full bg-primary" />
+                <Text testID={`open-orders-row-${sale.id}-state`} className="text-xs text-muted-foreground">{openOrderState(sale)}</Text>
+              </View>
+            </View>
           </View>
-          <Text testID={`open-orders-row-${sale.id}-total`} className="font-semibold text-foreground tabular-nums">
-            {formatMoney({ amount: sale.totalMinor, currency })}
-          </Text>
-        </View>
-      </Pressable>)}
+        </Pressable>;
+      })}
     </ScrollView>
   </View>;
 }
