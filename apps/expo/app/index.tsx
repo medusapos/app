@@ -398,7 +398,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (cameraHeight === scannerSettings.cameraHeight) return;
     try { saveScannerSettings({ ...scannerSettings, cameraHeight }); } catch { /* keep the saved height */ }
   };
-  const { settings: printingSettings } = usePrintingSettings(defaultStorage(), session.baseUrl);
+  const printing = usePrintingSettings(defaultStorage(), session.baseUrl);
   const cartSettings = useCartSettings(defaultStorage(), session.baseUrl);
   // Sort items changes only the cart view: display rows follow their lines, and the sale's stored order is untouched.
   const sortedCartSale = useMemo(() => {
@@ -598,7 +598,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
           readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} />
-        <CartSettingsButton {...cartSettings} phone={phone} />
+        <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
     </View>
     {/* Medusa keeps the note in the order's metadata.tally_note, seen only in Admin, so it is an order note (ADR 0024). */}
@@ -691,7 +691,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return () => downloadReceiptPdf(thermalPage !== undefined ? { html: thermalPage }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
-  const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printingSettings.autoPrintReceipt,
+  const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
     printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : sale.newSale, footerKey);
   // With no headline beside the ✕, the leading block starts under it (the ✕ is 44 px, 8 px down).
   const leadInset = topInset + (paidHeadline ? 0 : 52);
