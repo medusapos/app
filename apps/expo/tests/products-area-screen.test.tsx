@@ -534,13 +534,17 @@ describe('ProductsAreaScreen', () => {
         return found.join(' | ');
       };
       const label = (text: string) => within(chip()).getByText(text);
-      expect(classes(label('Tags'))).toContain('rounded-full border px-3 border-border bg-card');
+      expect(classes(label('Tags'))).toContain('rounded-full border border-border bg-card');
+      expect(classes(label('Tags'))).toContain('min-h-11 justify-center pl-3 pr-3');
       expect(classes(label('Tags'))).toContain('text-sm text-foreground');
       pick(organic);
       cleanup();
       mountTags();
-      expect(classes(label('Organic'))).toContain('rounded-full border px-3 border-primary/30 bg-primary/10');
+      expect(classes(label('Organic'))).toContain('rounded-full border border-primary/30 bg-primary/10');
+      expect(classes(label('Organic'))).toContain('min-h-11 justify-center pl-3 pr-[3px]');
       expect(classes(label('Organic'))).toContain('text-sm text-primary');
+      expect(classes(screen.getByTestId('products-tags-remove'))).toContain('min-h-11');
+      expect(classes(screen.getByTestId('products-tags-remove'))).toContain('pl-[3px] pr-3');
       expect(classes(screen.getByTestId('products-tags-remove'))).toContain('text-primary');
     });
 
