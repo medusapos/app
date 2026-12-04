@@ -776,7 +776,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customers-search').fill('zzz-no-such-customer');
     await expect(page.getByTestId('customers-clear-search')).toBeVisible();
   } },
-  { id: '11.9', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
+  { id: '11.10', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);
     const key = `medusapos.customer-columns.${backend.replace(/\/+$/, '')}`;
