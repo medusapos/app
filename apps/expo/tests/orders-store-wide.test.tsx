@@ -781,6 +781,16 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(screen.getByTestId(`orders-attention-row-${warned.id}-billing`).textContent).toBe('Shop St 1, Copenhagen, DK');
   });
 
+  it('a warned applied sale without a local note shows its store note in Needs attention', async () => {
+    const warned: PosOrder = { ...sale('Red hat', 'applied'), warnings: [{ code: 'insufficient_stock', variantId: 'Red hat', quantity: 1 }] };
+    withSales(warned);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: warned.id })]));
+    billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_9', metadata: { tally_note: 'Leave at the door' } }]));
+    await mount();
+    await settle();
+    expect(screen.getByTestId(`orders-attention-row-${warned.id}-note`).textContent).toBe('Leave at the door');
+  });
+
   it('a warned sale whose store order is not listed reads — in Needs attention', async () => {
     const warned: PosOrder = { ...sale('Red hat', 'applied'), warnings: [{ code: 'insufficient_stock', variantId: 'Red hat', quantity: 1 }] };
     withSales(warned);
