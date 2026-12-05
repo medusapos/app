@@ -160,7 +160,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         {group.rows.map((item) => {
         const { row, cells, notices, open } = line(item);
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
+        const cellText = (value: string) => value || (onRetry ? '—' : '');
         const address = orderBillingCell(item, billing);
+        const billingText = cellText(address);
         const customerId = item.order.customer?.id;
         return <Fragment key={item.key}>
           {/* The notices row below carries the line under an attention row. */}
@@ -177,11 +179,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
                   <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
-                {columns.customerBilling && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
+                {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
               </TableCell>;
-              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>;
+              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(billingText)}>{billingText}</Text></TableCell>;
               case 'note': {
-                const text = orderNoteCell(item, notes) || (onRetry ? '—' : '');
+                const text = cellText(orderNoteCell(item, notes));
                 return <TableCell key={id} testID={`${row}-note`}><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
               }
               case 'date': return <TableCell key={id} testID={`${row}-date`}>

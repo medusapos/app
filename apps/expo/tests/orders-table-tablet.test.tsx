@@ -5,6 +5,7 @@ import type { PosOrder } from '@tallyui/pos';
 import { Text } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OrdersTable } from '../components/orders-table';
+import { DEFAULT_ORDER_COLUMNS } from '../lib/order-columns';
 import { setWindowWidth } from './window-width';
 
 const sale: StoreOrder = { id: 'one', reference: 'one', status: 'completed', placedAt: '2026-11-24T09:00:00Z', currency: 'EUR',
@@ -124,4 +125,28 @@ it("the attention table's empty note cell reads —", () => {
   expect(screen.getByTestId('orders-row-local-note').textContent).toBe('—');
   table.rerender(<OrdersTable {...props} />);
   expect(screen.getByTestId('orders-row-local-note').textContent).toBe('');
+});
+
+it("the attention table's empty billing cell reads —", () => {
+  const order: PosOrder = { id: 'local', createdAt: sale.placedAt, updatedAt: sale.placedAt, currency: 'EUR', pricesIncludeTax: false,
+    lines: [], payments: [], customer: null, subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0,
+    taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, syncStatus: 'pending', commandId: 'cmd' };
+  const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), rows: [{ kind: 'local' as const, key: order.id, order, storeId: 'missing' }] };
+  const table = render(<OrdersTable {...props} onRetry={vi.fn()} />);
+  expect(screen.getByTestId('orders-row-local-billing').textContent).toBe('—');
+  table.rerender(<OrdersTable {...props} />);
+  expect(screen.getByTestId('orders-row-local-billing').textContent).toBe('');
+});
+
+it('an empty billing sub-line is not drawn', () => {
+  const order: PosOrder = { id: 'local', createdAt: sale.placedAt, updatedAt: sale.placedAt, currency: 'EUR', pricesIncludeTax: false,
+    lines: [], payments: [], customer: { id: 'ada', name: 'Ada Lovelace' }, subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0,
+    taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, syncStatus: 'pending', commandId: 'cmd' };
+  const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), onRetry: vi.fn(), columns: { ...DEFAULT_ORDER_COLUMNS, customerBilling: true },
+    rows: [{ kind: 'local' as const, key: order.id, order, storeId: 'missing' }] };
+  const table = render(<OrdersTable {...props} />);
+  expect(screen.queryByTestId('orders-row-local-customer-billing')).toBeNull();
+  const address = 'Shop St 1, Copenhagen, DK';
+  table.rerender(<OrdersTable {...props} billing={new Map([['missing', address]])} />);
+  expect(screen.getByTestId('orders-row-local-customer-billing').textContent).toBe(address);
 });

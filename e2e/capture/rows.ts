@@ -797,6 +797,26 @@ export const rows: CaptureRow[] = [
     expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   } },
+  { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address and Customer Note both read “—”.',
+    only: ['tablet'], reach: async (page, size) => {
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-4');
+    const details = (url: URL) => url.pathname.endsWith('/admin/orders') && url.searchParams.has('id[]');
+    try {
+      await setInventoryLevel(token, start.inventoryItemId, start.locationId, 0);
+      await page.route(details, route => route.request().method() === 'GET' ? route.abort() : route.continue());
+      await sell(page, size, 'E2E-4');
+      await openArea(page, 'Orders');
+      const billing = page.getByTestId('orders-attention').getByTestId(/-billing$/).first();
+      const billingId = (await billing.getAttribute('data-testid'))!;
+      await expect(page.getByTestId(billingId.replace('orders-attention-row-', 'orders-row-'))).toHaveText('');
+      await expect(billing).toHaveText('—');
+      await expect(page.getByTestId(billingId.replace(/-billing$/, '-note'))).toHaveText('—');
+    } finally {
+      await page.unroute(details);
+      await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+  } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
