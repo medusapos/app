@@ -144,13 +144,13 @@ async function admin(method: string, route: string, body?: object) {
   return response.json();
 }
 
-// Row 02a.2's sale price list on E2E-3. A price list moves no updated_at, so the till sees it at its 30-minute price
-// check; a metadata touch on product 3 brings it into the cached catalogue at the next sync, and a second one (an empty
+// A price list moves no updated_at, so the till sees it at its 30-minute price
+// check; a metadata touch on the product brings it into the cached catalogue at the next sync, and a second one (an empty
 // value) takes it back out on the next row's reload, once the list is gone.
-async function saleOnE2E3(): Promise<() => Promise<void>> {
-  const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-3&fields=id,product_id')).variants;
+async function saleOn(sku: string): Promise<() => Promise<void>> {
+  const [variant] = (await admin('GET', `/admin/product-variants?limit=1&sku[]=${sku}&fields=id,product_id`)).variants;
   const touch = (value: string) => admin('POST', `/admin/products/${variant.product_id}`, { metadata: { capture_sale: value } });
-  const { price_list } = await admin('POST', '/admin/price-lists', { title: 'Capture sale', description: 'Capture row 02a.2',
+  const { price_list } = await admin('POST', '/admin/price-lists', { title: 'Capture sale', description: `Capture sale on ${sku}`,
     type: 'sale', status: 'active', prices: [{ variant_id: variant.id, currency_code: 'eur', amount: 3 }] });
   await touch('1');
   return async () => {
@@ -259,7 +259,7 @@ export const rows: CaptureRow[] = [
   } },
   // The seed tags products 1 and 3 Organic and puts product 2 in the Featured collection; a sale list makes On Sale show.
   { id: '02a.2', title: 'Filter pills', state: 'In Stock, On Sale, Tag and Collection pills; Tag → Organic leaves products 1 and 3', reach: async (page) => {
-    const undo = await saleOnE2E3();
+    const undo = await saleOn('E2E-3');
     try {
       await page.getByTestId('catalogue-sync').click();
       await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
@@ -288,6 +288,26 @@ export const rows: CaptureRow[] = [
       for (const n of [1, 4]) await expect(page.getByTestId(`product-tile-E2E product ${n}`).locator('img')).toHaveCount(0);
     } finally {
       await undo();
+    }
+  } },
+  { id: '02a.4', title: 'Save as button', state: 'The Save as button sheet over On Sale + Drinks, named "Sale drinks"', reach: async (page) => {
+    const undo = await saleOn('E2E-2');
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await page.getByTestId('filter-chip-onSale').click();
+      await page.getByRole('radiogroup', { name: 'Categories' }).getByRole('radio', { name: 'Drinks', exact: true }).click();
+      await page.getByTestId('save-as-button').click();
+      await page.getByTestId('save-as-name').fill('Sale drinks');
+      await expect(page.getByTestId('save-as-matches')).toHaveText('1 product match on this device');
+    } finally {
+      await undo();
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem('capture-02a.4-dropped')) return;
+        sessionStorage.setItem('capture-02a.4-dropped', '1');
+        for (const key of Object.keys(localStorage)) {
+          if (['medusapos.sale-filters.', 'medusapos.saved-filter-buttons.', 'medusapos.catalogue.'].some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
+        }
+      });
     }
   } },
   { id: '02b', title: 'Product table', state: 'Table view (a phone has no table view)', only: ['desktop', 'tablet'], reach: async (page) => {
@@ -468,7 +488,7 @@ export const rows: CaptureRow[] = [
     await expect(grip).toBeInViewport();
   } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
-    const undo = await saleOnE2E3();
+    const undo = await saleOn('E2E-3');
     try {
       await page.getByTestId('catalogue-sync').click();
       await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
@@ -529,7 +549,7 @@ export const rows: CaptureRow[] = [
     await page.emulateMedia({ media: 'print' });
   } },
   { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
-    const undo = await saleOnE2E3();
+    const undo = await saleOn('E2E-3');
     try {
       await page.getByTestId('catalogue-sync').click();
       await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
