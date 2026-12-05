@@ -517,6 +517,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const settling = registerPending && sale.stage.kind === 'cart';
   const catalogue = settling ? <View testID="catalogue-settling" className="flex-1" /> : <View className="flex-1">
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
+    {/* onCodeMiss: Enter on an unknown code shows the cart scan's miss toast and keeps the code in the search box (v2 bs-2, DEMO 02f). */}
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
     {/* tableRow: v2's j12-5 puts the thumbnail first and "+" or "›" last; the thumbnail and "{count} variations" show variants in place. */}
     {/* In Stock starts off until the cashier turns it on, and is kept per store on this device. */}
@@ -528,6 +529,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
+      onCodeMiss={(code) => scanToast.show({ kind: 'not-found', code })}
       onSelect={add} cartLines={sale.order.lineItems} statusText={statusText} statusAccessory={statusAccessory}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }}

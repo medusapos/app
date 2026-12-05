@@ -31,6 +31,16 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
 });
 
+test('Enter in the sale search on a code that matches nothing shows Barcode not found and keeps the code', async ({ page }) => {
+  await signIn(page);
+  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  await search.fill('ZZZ-NOPE');
+  await search.press('Enter');
+  await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
+  await expect(page.getByTestId('scan-toast')).toContainText('ZZZ-NOPE — not in this store');
+  await expect(search).toHaveValue('ZZZ-NOPE');
+});
+
 // v2 puts a scan on Orders into the Orders search, never the cart. It never sells.
 test('a keyboard-wedge scan on Orders fills Search Orders and adds nothing to the cart', async ({ page }) => {
   await signIn(page);

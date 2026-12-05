@@ -350,6 +350,12 @@ export const rows: CaptureRow[] = [
     await wedgeScan(page, 'E2E-2', { enter: true });
     await expect(page.getByTestId('scan-toast')).toContainText('Added to cart');
   } },
+  { id: '02f.5', title: 'Sale search, code miss', state: 'Barcode not found toast after Enter on an unknown code typed in the sale search; the code stays in the box', only: ['tablet'], reach: async (page) => {
+    await search(page).fill('4006381333931');
+    await search(page).press('Enter');
+    await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
+    await expect(search(page)).toHaveValue('4006381333931');
+  } },
   { id: '02.20', title: 'Camera scanner open', state: 'The Sale with the camera scanner open (stubbed camera)', only: ['desktop'], reach: async (page, size) => {
     await cameraOn(page, size, '02.20');
     await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
