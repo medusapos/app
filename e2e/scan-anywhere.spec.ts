@@ -41,6 +41,15 @@ test('Enter in the sale search on a code that matches nothing shows Barcode not 
   await expect(search).toHaveValue('ZZZ-NOPE');
 });
 
+test('Enter in the sale search on a product name keeps the search without a miss toast', async ({ page }) => {
+  await signIn(page);
+  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  await search.fill('E2E product 2');
+  await search.press('Enter');
+  await expect(page.getByTestId('scan-toast')).toHaveCount(0);
+  await expect(search).toHaveValue('E2E product 2');
+});
+
 // v2 puts a scan on Orders into the Orders search, never the cart. It never sells.
 test('a keyboard-wedge scan on Orders fills Search Orders and adds nothing to the cart', async ({ page }) => {
   await signIn(page);

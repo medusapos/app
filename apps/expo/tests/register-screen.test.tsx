@@ -515,6 +515,34 @@ describe('closing the register', () => {
     return dialog;
   }
 
+  it('an admin-rejected cash sale leaves the Z and expected cash; a standing cash sale stays (TU 6.13.0, item 6)', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await screen.findByRole('button', { name: 'Open register panel' });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(checkoutButton()); });
+    pickMethod('cash');
+    take();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    const sale = record.mock.calls[0][0];
+    await act(async () => {
+      await store.orders.insert({ ...sale, id: 'rejected-sale', syncStatus: 'rejected',
+        payments: sale.payments.map((payment, index) => ({ ...payment, id: `rejected-payment-${index}` })),
+        error: { code: 'platform_error', message: 'Refused', data: { platformCode: 'TALLY_ADMIN_REJECTED' } },
+      });
+    });
+    // No rejected sale + refund test: an admin reject cancels the Medusa order, and tally-order-refund refuses a cancelled order.
+    await act(async () => { fireEvent.click(button('New sale')); });
+    const panel = await openPanel();
+    expect(panel.getByTestId('register-panel-session-sales').textContent).toMatch(/1 sale$/);
+    expect(panel.getByTestId('register-panel-expected').textContent).toContain('€115.00');
+    fireEvent.click(panel.getByTestId('register-panel-dismiss'));
+    await closeWith(await startCount(), '115.00');
+    const [closure] = await closures();
+    expect(closure).toMatchObject({ breakdowns: { transaction_count: 1 }, period_sales_total_minor: 1500,
+      expected: { cash: 11500 }, variance: { cash: 0 } });
+  });
+
   it('under the threshold: the count closes, the closure sheet shows, and Done brings back the open card prefilled with the count', async () => {
     await openTestRegister(store.orders, baseUrl);
     await mount();

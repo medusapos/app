@@ -2543,6 +2543,26 @@ describe('ProductsScreen search code miss', () => {
     expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
   });
 
+  it('Enter on a product name shows no toast and keeps the search', () => {
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    for (const term of ['Shirt', 'shir']) {
+      fireEvent.change(search, { target: { value: term } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(search.value).toBe(term);
+    }
+  });
+
+  it('Enter straight after a search that matched shows the toast for an unknown code', () => {
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'Shi' } });
+    fireEvent.change(search, { target: { value: 'ZZ999' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.textContent).toContain('Barcode not found');
+    expect(toast.textContent).toContain('ZZ999 — not in this store');
+  });
+
   it('Enter on a known code adds the product and shows no toast', () => {
     const search = screen.getByRole('searchbox') as HTMLInputElement;
     fireEvent.change(search, { target: { value: 'AB123' } });
