@@ -12,6 +12,11 @@ const sale: StoreOrder = { id: 'one', reference: 'one', status: 'completed', pla
   pricesIncludeTax: false, customer: { id: 'cus_1', name: 'Ada Lovelace' }, lines: [], fees: [], shipping: [], coupons: [],
   taxLines: [], discountMinor: 0, discountTaxMinor: 0, taxMinor: 0, totalMinor: 0, payments: [], refunds: [] };
 const guest: StoreOrder = { ...sale, id: 'two', reference: 'two', customer: null };
+const local: PosOrder = { id: 'local', createdAt: sale.placedAt, updatedAt: sale.placedAt, currency: 'EUR', pricesIncludeTax: false,
+  lines: [], payments: [], customer: null, subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0,
+  taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, syncStatus: 'pending', commandId: 'cmd' };
+const receiptTable = { testID: 'orders', formatDate: String, columns: { ...DEFAULT_ORDER_COLUMNS, receipt: true },
+  rows: [{ kind: 'local' as const, key: local.id, order: local }, { kind: 'store' as const, key: sale.id, order: sale }] };
 
 beforeEach(() => setWindowWidth(1024, 768));
 afterEach(cleanup);
@@ -31,6 +36,37 @@ function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.f
     notes={new Map([['one', 'Ring the bell'], ['two', null]])}
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} onFilterStatus={onFilterStatus} />);
 }
+
+it("with Receipt on, a till sale's row has a printer button and a store order's cell is empty", () => {
+  render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
+  expect(screen.getByRole('columnheader', { name: 'Receipt' })).toBeTruthy();
+  const button = within(screen.getByTestId('orders-row-local-receipt')).getByTestId('orders-row-local-receipt-button');
+  expect(button.getAttribute('aria-label')).toBe('Print receipt for order local');
+  expect(screen.getByTestId('orders-row-one-receipt').childNodes).toHaveLength(0);
+});
+
+it('pressing the printer button reprints that sale and does not open the row', () => {
+  const onOpen = vi.fn(), onReceipt = vi.fn();
+  render(<OrdersTable {...receiptTable} onOpen={onOpen} onReceipt={onReceipt} />);
+  fireEvent.click(screen.getByTestId('orders-row-local-receipt-button'));
+  expect(onReceipt).toHaveBeenCalledExactlyOnceWith(local.id);
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
+it('with Receipt off there is no Receipt head and no printer button', () => {
+  render(<OrdersTable {...receiptTable} columns={DEFAULT_ORDER_COLUMNS} onOpen={vi.fn()} onReceipt={vi.fn()} />);
+  expect(screen.queryByRole('columnheader', { name: 'Receipt' })).toBeNull();
+  expect(screen.queryAllByTestId(/-receipt(-button)?$/)).toHaveLength(0);
+});
+
+it('a phone row has no printer button even with Receipt on', () => {
+  setWindowWidth(390, 844);
+  const table = render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
+  expect(screen.getByTestId('orders-row-local')).toBeTruthy();
+  expect(screen.queryAllByTestId(/-receipt(-button)?$/)).toHaveLength(0);
+  table.unmount();
+  setWindowWidth(1024, 768);
+});
 
 it('pressing the status badge filters instead of opening the order', () => {
   const onFilterStatus = vi.fn(), onOpenStore = vi.fn();

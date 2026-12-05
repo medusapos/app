@@ -70,6 +70,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   useDeviceScans(pathname === '/orders', onScan);
   const [filters, setFilters] = useState<OrderFilterValue>({});
   const [openId, setOpenId] = useState<string | null>(null);
+  const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
+  const onOpen = (id: string) => { setInitialView('detail'); setOpenId(id); };
+  const onReceipt = (id: string) => { setInitialView('receipt'); setOpenId(id); };
   const [openStoreId, setOpenStoreId] = useState<string | null>(null);
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
   // to list it: the refund form reads what is left of each line from the store's copy.
@@ -140,7 +143,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onHandled={markAttentionHandled}
-          formatDate={formatPaidDate} onOpen={setOpenId} days />
+          formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">
         <Text role="alert" className="text-sm text-muted-foreground">
@@ -148,7 +151,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         <Button size="sm" variant="outline" testID="orders-retry" accessibilityLabel="Retry loading the store's orders"
           disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
       </View> : null}
-      <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={setOpenId}
+      <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
         columns={columns.settings} order={columns.order}
@@ -176,7 +179,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
-    <OrderDetailSheet order={openSale} onClose={() => setOpenId(null)}
+    <OrderDetailSheet order={openSale} initialView={initialView} onClose={() => setOpenId(null)}
       receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}

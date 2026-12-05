@@ -42,17 +42,37 @@ it('keeps the default column order without an order prop', () => {
 });
 
 it('round-trips the order per store and resets both order and switches', () => {
+  const order: OrderedColumn[] = ['receipt', ...dateFirst];
   const mount = (url: string) => renderHook(() => useOrderColumns(window.sessionStorage, url));
   const first = mount('https://a.test');
-  act(() => { first.result.current.saveOrder(dateFirst); first.result.current.save({ ...DEFAULT_ORDER_COLUMNS, date: false }); });
+  act(() => { first.result.current.saveOrder(order); first.result.current.save({ ...DEFAULT_ORDER_COLUMNS, date: false }); });
   first.unmount();
   expect(mount('https://b.test').result.current.order).toEqual(DEFAULT_ORDER_COLUMN_ORDER);
   const { result } = mount('https://a.test');
-  expect(result.current.order).toEqual(dateFirst);
+  expect(result.current.order).toEqual(order);
   expect(result.current.settings.date).toBe(false);
   act(() => result.current.reset());
   expect(result.current.order).toEqual(DEFAULT_ORDER_COLUMN_ORDER);
   expect(result.current.settings).toEqual(DEFAULT_ORDER_COLUMNS);
+});
+
+it('Receipt is a column, off by default and last in the default order', async () => {
+  expect(DEFAULT_ORDER_COLUMNS.receipt).toBe(false);
+  expect(DEFAULT_ORDER_COLUMN_ORDER.at(-1)).toBe('receipt');
+  render(<><OrderColumnsButton settings={DEFAULT_ORDER_COLUMNS} order={DEFAULT_ORDER_COLUMN_ORDER} save={vi.fn()} saveOrder={vi.fn()} reset={vi.fn()} /><PortalHost /></>);
+  fireEvent.click(screen.getByTestId('orders-settings-button'));
+  const sheet = within(await screen.findByTestId('orders-settings-sheet'));
+  expect(sheet.getByRole('switch', { name: 'Receipt', checked: false })).toBe(sheet.getByTestId('orders-settings-column-receipt'));
+});
+
+it('a column choice and order saved before Receipt existed load with Receipt off and last', () => {
+  const url = 'https://old.test';
+  const saved = { status: true, number: false, customer: true, customerBilling: true, billing: false, note: true, date: true, cashier: false, payment: true };
+  window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
+  window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(dateFirst));
+  const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
+  expect(result.current.settings).toEqual({ ...saved, receipt: false });
+  expect(result.current.order).toEqual([...dateFirst, 'receipt']);
 });
 
 it('restores the Customer Note head after its switch is turned off', () => {

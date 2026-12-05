@@ -58,9 +58,10 @@ describe('order detail Receipt (row 10.3)', () => {
   }
   const formatDate = (iso: string) => iso.slice(0, 10);
   // The app's root layout holds the PortalHost the sheet renders into.
-  function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>, receiptEmail?: React.ComponentProps<typeof OrderDetailSheet>['receiptEmail']) {
+  function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>, receiptEmail?: React.ComponentProps<typeof OrderDetailSheet>['receiptEmail'],
+    initialView?: 'detail' | 'receipt') {
     return <SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={vi.fn()}
-      onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} /><PortalHost /></SessionProvider>;
+      onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} initialView={initialView} /><PortalHost /></SessionProvider>;
   }
 
   it('with no saved template the reprint is the Standard receipt and shows the Template and Printer pickers on web', async () => {
@@ -75,6 +76,20 @@ describe('order detail Receipt (row 10.3)', () => {
   });
 
   const emailProps = () => ({ online: true, send: vi.fn(async () => {}), drain: vi.fn(), onUnauthorized: vi.fn() });
+  it('initialView receipt opens straight into the reprint with the Email Receipt footer', async () => {
+    render(sheet({ ...sale(), serverRefs: { orderId: 'order_123', totalMinor: 1200 } }, undefined, emailProps(), 'receipt'));
+    expect(await screen.findByTestId('order-detail-receipt-view')).toBeTruthy();
+    const footer = within(screen.getByTestId('paid-footer'));
+    expect(footer.getByTestId('receipt-email-open')).toBeTruthy();
+  });
+
+  it('Back from a reprint opened by initialView returns to the order detail', async () => {
+    render(sheet(sale(), undefined, undefined, 'receipt'));
+    fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Back' }));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('order-detail-receipt-view')).toBeNull();
+  });
+
   it('R1/R2: the Standard footer offers Email Receipt alongside Print and PDF, and sends the synced sale', async () => {
     const props = emailProps();
     render(sheet({ ...sale(), serverRefs: { orderId: 'order_123', totalMinor: 1200 } }, undefined, props));
