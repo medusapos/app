@@ -29,7 +29,7 @@ test('a saved Sale drinks button restores its filters and toggles off after relo
     await onSale.click();
     await categories.getByRole('radio', { name: 'All products', exact: true }).click();
     await expect(productTiles(page)).toHaveCount(5);
-    const saved = page.getByTestId('saved-filter-Sale drinks');
+    const saved = page.getByTestId('saved-filter-0');
     await saved.click();
     await expect(saved).toHaveAttribute('aria-pressed', 'true');
     await expect(onSale).toHaveAttribute('aria-pressed', 'true');

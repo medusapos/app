@@ -5,13 +5,13 @@ import {
   Button, Checkbox, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuTrigger, IconButton, Input, Text, XIcon,
 } from '@tallyui/components';
-import { anyFilter, sameFilters, tapSavedButton, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
+import { anyFilter, savedButtonLit, tapSavedButton, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
 const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
 
-function SavedButton({ button, lit, onApply, onRemove }: {
-  button: SavedFilterButton; lit: boolean; onApply: () => void; onRemove: () => void;
+function SavedButton({ button, index, lit, onApply, onRemove }: {
+  button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<View & { open?: () => void }>(null);
@@ -24,7 +24,7 @@ function SavedButton({ button, lit, onApply, onRemove }: {
   const contextMenu = { onContextMenu: (event: { preventDefault(): void }) => { event.preventDefault(); openMenu(); } };
   return <DropdownMenu open={open} onOpenChange={(next) => { if (!next || opening.current) setOpen(next); }}>
     <DropdownMenuTrigger ref={trigger} asChild onPress={onApply}>
-      <Pressable role="button" testID={`saved-filter-${button.name}`} accessibilityLabel={button.name} aria-pressed={lit}
+      <Pressable role="button" testID={`saved-filter-${index}`} accessibilityLabel={button.name} aria-pressed={lit}
         accessibilityHint="Press and hold for more options" delayLongPress={400} onLongPress={openMenu} {...contextMenu}
         className={`${chip} ${lit ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
         <Text className={`text-sm ${lit ? 'text-primary' : 'text-foreground'}`}>{button.name}</Text>
@@ -36,8 +36,9 @@ function SavedButton({ button, lit, onApply, onRemove }: {
   </DropdownMenu>;
 }
 
-export function SavedFilterBar({ buttons, current, labels, matchNames, onApply, onAdd, onRemove }: {
+export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, labels, matchNames, onApply, onAdd, onRemove }: {
   buttons: readonly SavedFilterButton[]; current: SavedFilters;
+  picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters;
   labels: { category: string | null; tag: string | null; collection: string | null };
   matchNames: (filters: SavedFilters) => string[]; onApply: (filters: SavedFilters) => void;
   onAdd: (name: string, filters: SavedFilters) => void; onRemove: (id: string) => void;
@@ -45,18 +46,22 @@ export function SavedFilterBar({ buttons, current, labels, matchNames, onApply, 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [unchecked, setUnchecked] = useState<(keyof SavedFilters)[]>([]);
-  const kept = { categoryId: unchecked.includes('categoryId') ? null : current.categoryId,
-    onSale: current.onSale && !unchecked.includes('onSale'), tag: unchecked.includes('tag') ? null : current.tag,
-    collection: unchecked.includes('collection') ? null : current.collection };
+  const active = livePicks(current);
+  const kept = { categoryId: unchecked.includes('categoryId') ? null : active.categoryId,
+    onSale: active.onSale && !unchecked.includes('onSale'), tag: unchecked.includes('tag') ? null : active.tag,
+    collection: unchecked.includes('collection') ? null : active.collection };
   const names = open ? matchNames(kept) : [];
   const rows = [
-    ['categoryId', `In category: ${labels.category ?? current.categoryId}`], ['onSale', 'On Sale'],
-    ['tag', `Tag: ${labels.tag ?? current.tag}`], ['collection', `Collection: ${labels.collection ?? current.collection}`],
+    ['categoryId', `In category: ${labels.category ?? active.categoryId}`], ['onSale', 'On Sale'],
+    ['tag', `Tag: ${labels.tag ?? active.tag}`], ['collection', `Collection: ${labels.collection ?? active.collection}`],
   ] as const;
   return <View className="flex-row items-center gap-2">
-    {buttons.map((button) => <SavedButton key={button.id} button={button} lit={sameFilters(current, button.filters)}
-      onApply={() => onApply(tapSavedButton(current, button))} onRemove={() => onRemove(button.id)} />)}
-    {anyFilter(current) && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
+    {buttons.map((button, index) => {
+      const live = livePicks(button.filters);
+      return <SavedButton key={button.id} button={button} index={index} lit={savedButtonLit(picked, button, live)}
+        onApply={() => onApply(tapSavedButton(picked, button, live))} onRemove={() => onRemove(button.id)} />;
+    })}
+    {anyFilter(active) && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
       setName(''); setUnchecked([]); setOpen(true);
     }}><View className="text-muted-foreground"><BookmarkIcon size={16} /></View></IconButton>}
     <Dialog open={open} onOpenChange={setOpen}>
@@ -79,7 +84,7 @@ export function SavedFilterBar({ buttons, current, labels, matchNames, onApply, 
         </View>
         <View className="gap-1">
           <Text className="text-sm font-medium">Keeps what is on screen now</Text>
-          {rows.map(([key, label]) => current[key] ? <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
+          {rows.map(([key, label]) => active[key] ? <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
             <Checkbox testID={`save-as-row-${key === 'categoryId' ? 'category' : key}`} accessibilityLabel={label} checked={!unchecked.includes(key)}
               onCheckedChange={(checked) => setUnchecked((prev) => checked ? prev.filter((item) => item !== key) : [...prev, key])} />
             <Text>{label}</Text>

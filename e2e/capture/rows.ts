@@ -312,6 +312,30 @@ export const rows: CaptureRow[] = [
       });
     }
   } },
+  { id: '02a.5', title: 'Saved filter button', state: 'Phone filter bar with the saved "Sale drinks" button lit after the pills', only: ['phone'], reach: async (page) => {
+    const undo = await saleOn('E2E-2');
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await page.getByTestId('filter-chip-onSale').click();
+      await page.getByRole('radiogroup', { name: 'Categories' }).getByRole('radio', { name: 'Drinks', exact: true }).click();
+      await page.getByTestId('save-as-button').click();
+      await page.getByTestId('save-as-name').fill('Sale drinks');
+      await page.getByTestId('save-as-add').click();
+      const saved = page.getByTestId('saved-filter-0');
+      await expect(saved).toBeVisible();
+      await expect(saved).toHaveAttribute('aria-pressed', 'true');
+      await saved.scrollIntoViewIfNeeded();
+    } finally {
+      await undo();
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem('capture-02a.5-dropped')) return;
+        sessionStorage.setItem('capture-02a.5-dropped', '1');
+        for (const key of Object.keys(localStorage)) {
+          if (['medusapos.sale-filters.', 'medusapos.saved-filter-buttons.', 'medusapos.catalogue.'].some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key);
+        }
+      });
+    }
+  } },
   { id: '02b', title: 'Product table', state: 'Table view (a phone has no table view)', only: ['desktop', 'tablet'], reach: async (page) => {
     await page.getByTestId('view-toggle-table').click();
     await expect(page.getByTestId('product-table-sort-name')).toBeVisible();

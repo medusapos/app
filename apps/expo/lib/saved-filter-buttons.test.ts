@@ -3,7 +3,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ProductTraits } from '@tallyui/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  filterLabels, loadSavedFilterButtons, matchingProducts, NO_SAVED_FILTERS, saveSavedFilterButtons, tapSavedButton, useSavedFilterButtons,
+  dropDeadPicks, filterLabels, knownPicks, loadSavedFilterButtons, matchingProducts, NO_SAVED_FILTERS, savedButtonLit,
+  saveSavedFilterButtons, tapSavedButton, useSavedFilterButtons,
 } from './saved-filter-buttons';
 import type { SessionStorage } from './session';
 
@@ -62,12 +63,35 @@ it('applies all four picks when any differs, or clears all four when lit', () =>
   expect(tapSavedButton({ ...filters }, button)).toEqual(NO_SAVED_FILTERS);
 });
 
+const docs = [{ name: 'Wine', drink: true, red: true }, { name: 'Water', drink: true, red: false }, { name: 'Apple', drink: false, red: true }];
+const traits = {
+  getName: (doc) => doc.name, getCategories: (doc) => doc.drink ? [{ id: 'drinks', name: 'Drinks' }] : [],
+  getTerms: (doc) => doc.red ? [{ group: 'tag', groupName: 'Tag', id: 'red', name: 'Red' }] : [],
+} as ProductTraits<typeof docs[number]>;
+
+it('knows categories and tags from products and collections even without titles', () => {
+  expect(knownPicks([], traits, [])).toBeNull();
+  expect(knownPicks(docs, traits, ['summer'])).toEqual({
+    categories: new Set(['drinks']), tags: new Set(['red']), collections: new Set(['summer']),
+  });
+});
+
+it('drops only missing picks once the catalogue is known', () => {
+  const known = { categories: new Set(['drinks']), tags: new Set(['red']), collections: new Set(['summer']) };
+  expect(dropDeadPicks(filters, null)).toBe(filters);
+  expect(dropDeadPicks(filters, known)).toEqual(filters);
+  for (const key of ['categoryId', 'tag', 'collection'] as const) {
+    expect(dropDeadPicks({ ...filters, [key]: 'gone' }, known)).toEqual({ ...filters, [key]: null });
+  }
+});
+
+it('leaves a button with a dead pick unlit and applies its remaining picks', () => {
+  const live = { ...filters, tag: null };
+  expect(savedButtonLit(filters, button, live)).toBe(false);
+  expect(tapSavedButton(filters, button, live)).toEqual(live);
+});
+
 it('matches category and tag together and looks up their display names', () => {
-  const docs = [{ name: 'Wine', drink: true, red: true }, { name: 'Water', drink: true, red: false }, { name: 'Apple', drink: false, red: true }];
-  const traits = {
-    getName: (doc) => doc.name, getCategories: (doc) => doc.drink ? [{ id: 'drinks', name: 'Drinks' }] : [],
-    getTerms: (doc) => doc.red ? [{ group: 'tag', groupName: 'Tag', id: 'red', name: 'Red' }] : [],
-  } as ProductTraits<typeof docs[number]>;
   const picks = { ...NO_SAVED_FILTERS, categoryId: 'drinks', tag: 'red' };
   expect(matchingProducts(docs, picks, traits, 'EUR')).toEqual([docs[0]]);
   expect(filterLabels(docs, picks, traits)).toEqual({ category: 'Drinks', tag: 'Red', collection: null });

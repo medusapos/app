@@ -3399,6 +3399,30 @@ describe('ProductsScreen sale filter pills', () => {
     expect(pills()).toEqual(['filter-chip-inStock']);
   });
 
+  it('lights and clears the stored On Sale button even when no product is on sale', async () => {
+    products([doc('plain', 'Plain', 'PLN-1')]);
+    const filters = { onSale: true };
+    localStorage.setItem(key, JSON.stringify(filters));
+    localStorage.setItem('medusapos.saved-filter-buttons.https://store.test', JSON.stringify([{ id: 'one', name: 'On Sale', filters }]));
+    await mount();
+    const saved = screen.getByTestId('saved-filter-0');
+    expect(saved.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(saved);
+    expect(stored().onSale).toBe(false);
+  });
+
+  it('keeps a dead tag button unlit, hides the bookmark and drops the tag on tap', async () => {
+    const filters = { tag: 'ptag_gone' };
+    localStorage.setItem(key, JSON.stringify(filters));
+    localStorage.setItem('medusapos.saved-filter-buttons.https://store.test', JSON.stringify([{ id: 'one', name: 'Gone tag', filters }]));
+    await mount();
+    const saved = screen.getByTestId('saved-filter-0');
+    expect(saved.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByTestId('save-as-button')).toBeNull();
+    fireEvent.click(saved);
+    expect(stored().tag).toBeNull();
+  });
+
   it('draws Tag but not On Sale or Collection when only tags are there', async () => {
     products([doc('date', 'Date', 'DAT-1', { tags: [organic] })]);
     await mount();

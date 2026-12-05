@@ -16,8 +16,28 @@ export function sameFilters(a: SavedFilters, b: SavedFilters): boolean {
   return a.categoryId === b.categoryId && a.onSale === b.onSale && a.tag === b.tag && a.collection === b.collection;
 }
 
-export function tapSavedButton(current: SavedFilters, button: SavedFilterButton): SavedFilters {
-  return sameFilters(current, button.filters) ? NO_SAVED_FILTERS : button.filters;
+export type KnownPicks = { categories: ReadonlySet<string>; tags: ReadonlySet<string>; collections: ReadonlySet<string> };
+
+export function knownPicks<Doc>(docs: readonly Doc[], traits: ProductTraits<Doc>, collectionIds: readonly string[]): KnownPicks | null {
+  if (!docs.length) return null;
+  const tags = listTermGroups(docs, traits).find(({ id }) => id === 'tag');
+  return { categories: new Set(listCategories(docs, traits).map(({ id }) => id)),
+    tags: new Set(tags?.terms.map(({ id }) => id)), collections: new Set(collectionIds) };
+}
+
+export function dropDeadPicks(filters: SavedFilters, known: KnownPicks | null): SavedFilters {
+  if (!known) return filters;
+  return { ...filters, categoryId: filters.categoryId !== null && known.categories.has(filters.categoryId) ? filters.categoryId : null,
+    tag: filters.tag !== null && known.tags.has(filters.tag) ? filters.tag : null,
+    collection: filters.collection !== null && known.collections.has(filters.collection) ? filters.collection : null };
+}
+
+export function savedButtonLit(picked: SavedFilters, button: SavedFilterButton, live: SavedFilters): boolean {
+  return sameFilters(live, button.filters) && sameFilters(picked, button.filters);
+}
+
+export function tapSavedButton(current: SavedFilters, button: SavedFilterButton, live = button.filters): SavedFilters {
+  return savedButtonLit(current, button, live) ? NO_SAVED_FILTERS : live;
 }
 
 export function matchingProducts<Doc>(docs: readonly Doc[], filters: SavedFilters, traits: ProductTraits<Doc>, currency: string): Doc[] {
