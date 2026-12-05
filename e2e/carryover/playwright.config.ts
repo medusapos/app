@@ -10,7 +10,8 @@ export default defineConfig({
   workers: 1,
   expect: { timeout: 30_000 },
   reporter: isCI() ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: `http://localhost:${E2E_RUN.appPort}`, trace: isCI() ? 'retain-on-failure' : 'on-first-retry' },
+  // Reduced motion, as e2e/playwright.config.ts (#914).
+  use: { baseURL: `http://localhost:${E2E_RUN.appPort}`, trace: isCI() ? 'retain-on-failure' : 'on-first-retry', reducedMotion: 'reduce' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: 'node e2e/server-watchdog.mjs & bash e2e/store/start.sh', cwd: '../..',

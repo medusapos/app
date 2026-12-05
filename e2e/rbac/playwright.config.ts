@@ -13,7 +13,8 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 30_000 },
   reporter: isCI() ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: appLocalUrl, trace: isCI() ? 'retain-on-failure' : 'on-first-retry' },
+  // Reduced motion, as e2e/playwright.config.ts (#914).
+  use: { baseURL: appLocalUrl, trace: isCI() ? 'retain-on-failure' : 'on-first-retry', reducedMotion: 'reduce' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
