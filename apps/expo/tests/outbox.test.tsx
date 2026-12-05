@@ -633,7 +633,7 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
   const signOutDisabled = () => {
     fireEvent.click(screen.getByTestId('user-menu'));
     const disabled = button('Sign out').getAttribute('aria-disabled') === 'true';
-    fireEvent.click(screen.getByTestId('user-sheet-close'));
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
     return disabled;
   };
 

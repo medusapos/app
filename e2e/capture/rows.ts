@@ -43,7 +43,7 @@ async function sell(page: Page, size: Size, ...skus: string[]) {
 // Signs out from the user sheet, past "Sign out anyway" while the register is open; ends on the Sign in screen.
 async function signOut(page: Page) {
   await page.getByTestId('user-menu').click();
-  await page.getByTestId('user-sheet-sign-out').click();
+  await page.getByTestId('cashier-sheet-sign-out').click();
   const confirm = page.getByTestId('switch-confirm-confirm');
   await expect(confirm.or(page.getByLabel('Email', { exact: true }))).toBeVisible();
   if (await confirm.isVisible()) await confirm.click();
@@ -61,10 +61,10 @@ async function keypad(page: Page, amount: string) {
 async function startClose(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId('user-menu').click();
   else await page.getByRole('button', { name: 'Open register panel', exact: true }).click();
-  const drawer = await page.getByTestId('user-sheet-drawer').textContent();
+  const drawer = await page.getByTestId('cashier-sheet-drawer').textContent();
   const cash = drawer?.match(/([\d.,]+)\D*$/)?.[1];
   if (!cash) throw new Error(`no cash in the drawer on the user sheet: ${drawer}`);
-  await page.getByTestId('user-sheet-register').click();
+  await page.getByTestId('cashier-sheet-drawer').click();
   await page.getByTestId('register-panel').getByTestId('register-panel-close').click();
   return cash.replace(/,/g, '');
 }
@@ -661,7 +661,7 @@ export const rows: CaptureRow[] = [
   { id: '09c', title: 'Register panel / cashier sheet', state: 'Session open: the header register entry opens the one sheet (#513)', reach: async (page, size) => {
     if (phone(size)) await page.getByTestId('user-menu').click();
     else await page.getByRole('button', { name: 'Open register panel', exact: true }).click();
-    await expect(page.getByTestId('user-sheet-register')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet-drawer')).toBeVisible();
   } },
   { id: '09d', title: 'Pay in / out', state: 'Pay in open', reach: async (page) => {
     await openRegisterPanel(page);
@@ -1000,13 +1000,13 @@ export const rows: CaptureRow[] = [
   } },
   { id: '14b', title: 'User menu', state: 'User sheet open', reach: async (page) => {
     await page.getByTestId('user-menu').click();
-    await expect(page.getByTestId('user-sheet')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
   } },
   { id: '14b.offline', title: 'User menu, offline', state: 'User sheet open while offline', reach: async (page) => {
     await page.context().setOffline(true);
     await expect(headerState(page)).toHaveText('Offline');
     await page.getByTestId('user-menu').click();
-    await expect(page.getByTestId('user-sheet')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
   } },
   { id: '14b.hand', title: 'User menu, hand the till to', state: 'User sheet with two other cashiers recorded on this device', reach: async (page) => {
     await page.evaluate(() => {
@@ -1021,7 +1021,7 @@ export const rows: CaptureRow[] = [
         'ana@example.com': 'Ana Silva', 'ben@example.com': 'Ben Okafor' }));
     });
     await page.getByTestId('user-menu').click();
-    await expect(page.getByTestId('user-sheet-hand-to-1')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet-hand-to-ana@example.com')).toBeVisible();
   } },
   skip('14c', 'Notifications', 'N/A: WCPOS notification service; Medusa has no cashier inbox'),
   { id: '14d', title: 'Online / sync status', state: 'Offline header state', reach: async (page) => {

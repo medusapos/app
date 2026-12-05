@@ -112,7 +112,7 @@ const sessions = () => registerCollections(store.orders).sessions;
  * entry) opens the user sheet, whose "Pay in · Pay out · Close register" row opens the panel. */
 async function openPanel(phone = false, entry?: HTMLElement) {
   fireEvent.click(entry ?? await (phone ? screen.findByTestId('user-menu') : screen.findByRole('button', { name: 'Open register panel' })));
-  fireEvent.click(await screen.findByTestId('user-sheet-register'));
+  fireEvent.click(await screen.findByTestId('cashier-sheet-drawer'));
   return within(await screen.findByTestId('register-panel'));
 }
 /** The panel's Close register: RegisterCount replaces the cart. */
@@ -1085,10 +1085,10 @@ describe('the register control', () => {
     await mount();
     await waitFor(() => expect(headerState()).toBe('Offline'));
     fireEvent.click(width === 360 ? screen.getByTestId('header-register-state') : button('Open register panel'));
-    const sheet = within(await screen.findByTestId('user-sheet'));
-    expect(sheet.getByTestId('user-sheet-drawer')).toBeTruthy();
+    const sheet = within(await screen.findByTestId('cashier-sheet'));
+    expect(sheet.getByTestId('cashier-sheet-drawer')).toBeTruthy();
     expect(screen.queryByTestId('register-panel')).toBeNull();
-    fireEvent.click(sheet.getByTestId('user-sheet-register'));
+    fireEvent.click(sheet.getByTestId('cashier-sheet-drawer'));
     expect(await screen.findByTestId('register-panel')).toBeTruthy();
   });
 
@@ -1139,7 +1139,7 @@ describe('the register control', () => {
     expect(screen.getByRole('tab', { name: /^Cart/ }).getAttribute('aria-selected')).toBe('true');
     noRegisterRow();
     fireEvent.click(screen.getByTestId('user-menu'));
-    fireEvent.click(await screen.findByTestId('user-sheet-register'));
+    fireEvent.click(await screen.findByTestId('cashier-sheet-drawer'));
     expect(await screen.findByTestId('register-panel')).toBeTruthy();
   });
 });

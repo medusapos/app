@@ -1454,9 +1454,10 @@ async function mount(signedIn = true, orders = false, name?: string, email = 'ad
 }
 // As _layout.tsx renders the sale: under the app frame, on the wide window beforeEach sets (the rail).
 const mountFramed = () => mount(true, false, undefined, undefined, true);
-function signOutButton(description?: string) {
-  if (!screen.queryByTestId('user-sheet')) fireEvent.click(screen.getByTestId('user-menu'));
-  return screen.getByRole('button', { name: 'Sign out', ...(description ? { description } : {}) });
+function signOutButton(lockMessage?: string) {
+  if (!screen.queryByTestId('cashier-sheet')) fireEvent.click(screen.getByTestId('user-menu'));
+  if (lockMessage) expect(screen.getByTestId('user-sheet-locked').textContent).toBe(lockMessage);
+  return screen.getByRole('button', { name: 'Sign out' });
 }
 function openMenu(name: string) {
   fireEvent.click(screen.getByTestId('cart-add-menu'));
@@ -1891,9 +1892,9 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await checkout();
     act(() => { fireEvent.click(screen.getByTestId('user-menu')); });
-    expect(screen.getByTestId('user-sheet')).toBeTruthy();
+    expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
     escape();
-    expect(screen.queryByTestId('user-sheet')).toBeNull();
+    expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     expect(button('Complete sale')).toBeTruthy();
     escape();
     expect(screen.queryByRole('button', { name: 'Complete sale' })).toBeNull();
@@ -2188,18 +2189,18 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
     expect(signOutButton().getAttribute('aria-disabled')).toBeNull();
-    fireEvent.click(screen.getByTestId('user-sheet-close'));
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(record).toHaveBeenCalledTimes(1);
 
-    // Held: disabled in place, described by the tender's lock message, and a press signs nothing out.
+    // Held: disabled in place, with the tender's lock message, and a press signs nothing out.
     const signOut = signOutButton(SALE_SAVING);
     expect(signOut.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(signOut);
     expect(signedOut()).toBe(false);
     expect(router.replace).not.toHaveBeenCalled();
     expect(screen.queryByText('redirect:/login')).toBeNull();
-    fireEvent.click(screen.getByTestId('user-sheet-close'));
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
     // The frame's Orders, Reports and Settings stay live: they push onto the stack, over the mounted sale.
     const rail = within(screen.getByTestId('nav-rail'));
     fireEvent.click(rail.getByRole('button', { name: 'Orders' }));
@@ -2210,7 +2211,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     if (settles === 'stored') {
       await act(async () => { save(); });
       expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
-      expect(screen.queryByTestId('user-sheet')).toBeNull();
+      expect(screen.queryByTestId('cashier-sheet')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
     } else {
       await act(async () => { fail(new Error('Storage full')); });
@@ -2220,7 +2221,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       expect(signOutButton().getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(signOutButton());
       expect(signedOut()).toBe(false);
-      fireEvent.click(screen.getByTestId('user-sheet-close'));
+      fireEvent.click(screen.getByTestId('cashier-sheet-close'));
       fireEvent.click(continueButton);
       expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
     }
@@ -2277,10 +2278,10 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     fireEvent.click(signOutButton());
     expect(signedOut()).toBe(false);
     expect(router.replace).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('user-sheet-close'));
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
-    expect(screen.queryByTestId('user-sheet')).toBeNull();
+    expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
     fireEvent.click(signOutButton());
     fireEvent.click(screen.getByTestId('switch-confirm-confirm'));
@@ -2325,7 +2326,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
   const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   const signOutDisabled = () => {
     const disabled = signOutButton().getAttribute('aria-disabled');
-    fireEvent.click(screen.getByTestId('user-sheet-close'));
+    fireEvent.click(screen.getByTestId('cashier-sheet-close'));
     return disabled;
   };
   /** Continue on a hung save confirmed stored at the first 5 s check: the new sale shows, Sign out waits for the old save. */
@@ -2362,7 +2363,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       expect(signOutDisabled()).toBe('true');
       fireEvent.click(signOutButton());
       expect(signedOut()).toBe(false);
-      fireEvent.click(screen.getByTestId('user-sheet-close'));
+      fireEvent.click(screen.getByTestId('cashier-sheet-close'));
       fireEvent.click(continueButton);
       expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
       // The #85 review: the abandoned save is still in flight, and RxDB's close would wait on it, so Sign out stays
@@ -2371,7 +2372,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       expect(screen.queryByText(SALE_SAVING)).toBeNull();
       fireEvent.click(signOutButton());
       expect(signedOut()).toBe(false);
-      fireEvent.click(screen.getByTestId('user-sheet-close'));
+      fireEvent.click(screen.getByTestId('cashier-sheet-close'));
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
       // The poll has stopped.
@@ -2471,10 +2472,10 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  // (e) Sign out's lock, shown: the visible note under the header, not the hidden description (#sign-out-locked).
+  // (e) Sign out's lock, shown: the visible note under the header, not the lock reason in the sheet.
   it.each(['without', 'with'] as const)('shows why Sign out is locked after Continue on a hung save (%s a deferred 401) until the save settles', async (deferred) => {
     const DEFERRED_NOTE = 'An earlier sale is still being saved. You\'ll be signed out once it\'s saved.';
-    const visible = (text: string) => screen.queryByText(text, { ignore: '#sign-out-locked, script, style' });
+    const visible = (text: string) => screen.queryByText(text, { ignore: '[data-testid="user-sheet-locked"], script, style' });
     try {
       await hungSale(vi.fn().mockResolvedValue(true));
       expect(visible(EARLIER_SALE_SAVING)).toBeNull();
@@ -2488,7 +2489,7 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
         expect(visible(DEFERRED_NOTE)).toBeTruthy();
         expect(screen.queryByText('Signed out after this sale is saved')).toBeNull();
       }
-      // The accessible description is unchanged.
+      // The sheet still explains the lock.
       expect(signOutButton(EARLIER_SALE_SAVING)).toBeTruthy();
 
       await act(async () => { settle.resolve(); });
@@ -2760,7 +2761,7 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
 
   const paths: Record<string, { token?: () => string; arm?: () => void; request: () => void }> = {
     // Disabled while saving (a press does nothing); the request it would make is the context's signOut.
-    'the Sign out button': { request: () => { fireEvent.click(signOutButton()); fireEvent.click(screen.getByTestId('user-sheet-close')); context.signOut(); } },
+    'the Sign out button': { request: () => { fireEvent.click(signOutButton()); fireEvent.click(screen.getByTestId('cashier-sheet-close')); context.signOut(); } },
     'a product replication 401': { request: () => vi.mocked(useReplicatedProducts).mock.lastCall![2]() },
     'the capabilities check': {
       arm: () => { capabilities.mockImplementation(held); },
@@ -2851,9 +2852,9 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
 describe('ProductsScreen earlier-sale note wording', () => {
   let context: ReturnType<typeof useSession>;
   function SessionProbe() { context = useSession(); return null; }
-  // The hidden Sign out description shares EARLIER_SALE_SAVING's exact text while signOutLocked, so plain-text
+  // The sheet’s Sign out reason shares EARLIER_SALE_SAVING's exact text while signOutLocked, so plain-text
   // checks must ignore it (as the hung-save tests above do), or getByText matches both nodes.
-  const visible = (text: string) => screen.getByText(text, { ignore: '#sign-out-locked, script, style' });
+  const visible = (text: string) => screen.getByText(text, { ignore: '[data-testid="user-sheet-locked"], script, style' });
   beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
 
@@ -2900,13 +2901,13 @@ describe('ProductsScreen earlier-sale note wording', () => {
   });
   it('shows no note with nothing pending', async () => {
     await arrange(0, vi.fn<(order: PosOrder) => Promise<void>>());
-    expect(screen.queryByText(/signed out|being saved/i, { ignore: '#sign-out-locked, script, style' })).toBeNull();
+    expect(screen.queryByText(/signed out|being saved/i, { ignore: '[data-testid="user-sheet-locked"], script, style' })).toBeNull();
   });
 });
 
 // #86 review, item 3: the Reload hint, appended to the earlier-sale note once storage reports a stall.
 describe('ProductsScreen earlier-sale reload hint', () => {
-  const visible = (text: string) => screen.getByText(text, { ignore: '#sign-out-locked, script, style' });
+  const visible = (text: string) => screen.getByText(text, { ignore: '[data-testid="user-sheet-locked"], script, style' });
   function drive(status: 'ok' | 'stalled') {
     return watchStorageHealth(new BehaviorSubject<StorageHealthReading>({ status, stalledWrites: status === 'stalled' ? 1 : 0 }));
   }
@@ -3277,7 +3278,7 @@ describe('ProductsScreen user sheet opened from an area', () => {
   beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
   const tab = (name: RegExp) => screen.getByRole('tab', { name });
-  const switchRegister = () => act(async () => { fireEvent.click(screen.getByTestId('user-sheet-register-switch')); });
+  const switchRegister = () => act(async () => { fireEvent.click(screen.getByTestId('cashier-sheet-register-switch')); });
 
   async function mountWithAreaAvatar() {
     const { useFrameAccount } = await import('../components/app-frame');
@@ -3299,9 +3300,9 @@ describe('ProductsScreen user sheet opened from an area', () => {
     await payByCard();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
-    expect(screen.queryByTestId('user-sheet')).toBeNull();
+    expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     openFromArea();
-    expect(screen.getByTestId('user-sheet')).toBeTruthy();
+    expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
   });
 
   // Switch register is disabled while a session exists, so the till is bound with no session (a finished close).
