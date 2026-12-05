@@ -1,0 +1,47 @@
+import { expect } from '@playwright/test';
+import { adminToken, backend, productTiles, signIn, test, variantIdBySku } from './helpers';
+
+test('a saved Sale drinks button restores its filters and toggles off after reload', async ({ page }) => {
+  const token = await adminToken();
+  const variants = await Promise.all(['E2E-2', 'E2E-3'].map((sku) => variantIdBySku(token, sku)));
+  const created = await fetch(`${backend}/admin/price-lists`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'E2E saved filters', description: 'Sale drinks', type: 'sale', status: 'active',
+      prices: variants.map((variant_id) => ({ variant_id, currency_code: 'eur', amount: 3 })) }),
+  });
+  expect(created.ok, await created.clone().text()).toBeTruthy();
+  const priceListId: string = (await created.json()).price_list.id;
+  try {
+    await signIn(page);
+    const categories = page.getByRole('radiogroup', { name: 'Categories' });
+    const onSale = page.getByTestId('filter-chip-onSale');
+    const product2 = page.getByTestId('product-tile-E2E product 2');
+    await onSale.click();
+    await categories.getByRole('radio', { name: 'Drinks', exact: true }).click();
+    await expect(productTiles(page)).toHaveCount(1);
+    await expect(product2).toBeVisible();
+    await page.getByTestId('save-as-button').click();
+    await expect(page.getByTestId('save-as-row-category')).toBeVisible();
+    await expect(page.getByTestId('save-as-row-onSale')).toBeVisible();
+    await expect(page.getByTestId('save-as-matches')).toHaveText('1 product match on this device');
+    await page.getByTestId('save-as-name').fill('Sale drinks');
+    await page.getByTestId('save-as-add').click();
+    await onSale.click();
+    await categories.getByRole('radio', { name: 'All products', exact: true }).click();
+    await expect(productTiles(page)).toHaveCount(5);
+    const saved = page.getByTestId('saved-filter-Sale drinks');
+    await saved.click();
+    await expect(saved).toHaveAttribute('aria-pressed', 'true');
+    await expect(onSale).toHaveAttribute('aria-pressed', 'true');
+    await expect(productTiles(page)).toHaveCount(1);
+    await expect(product2).toBeVisible();
+    await page.reload();
+    await expect(saved).toHaveAttribute('aria-pressed', 'true');
+    await saved.click();
+    await expect(productTiles(page)).toHaveCount(5);
+    await expect(saved).toHaveAttribute('aria-pressed', 'false');
+  } finally {
+    const removed = await fetch(`${backend}/admin/price-lists/${priceListId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    expect(removed.ok, await removed.clone().text()).toBeTruthy();
+  }
+});

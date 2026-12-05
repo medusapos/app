@@ -24,6 +24,7 @@ import { CartAddMenu } from '../components/cart-add-menu';
 import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { SavedFilterBar } from '../components/saved-filter-buttons';
 import { CouponField, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
@@ -79,6 +80,7 @@ import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
+import { filterLabels, matchingProducts, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
 import { printSalePage, RECEIPT_TEMPLATES, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
@@ -505,6 +507,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const catalogueTraits = useMemo(() => ({ ...traits, getTerms: (doc: unknown) => saleTerms(doc, collectionTitles) }), [traits, collectionTitles]);
   const anyOnSale = useMemo(() => sorted.some((doc) => isOnSale(doc, traits, pricing.currency)), [sorted, traits, pricing.currency]);
   const onSale = anyOnSale && saleFilters.onSale;
+  const savedButtons = useSavedFilterButtons(defaultStorage(), session.baseUrl);
+  const current = useMemo<SavedFilters>(() => ({ categoryId: viewState.categoryId, onSale, tag: saleFilters.tag, collection: saleFilters.collection }),
+    [viewState.categoryId, onSale, saleFilters.tag, saleFilters.collection]);
+  const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
+  const matchNames = (filters: SavedFilters) => matchingProducts(sorted, filters, catalogueTraits, pricing.currency).map((doc) => catalogueTraits.getName(doc));
+  const onApply = (next: SavedFilters) => {
+    changeSaleFilters({ onSale: next.onSale, tag: next.tag, collection: next.collection });
+    if (next.categoryId !== viewState.categoryId) onViewStateChange({ ...viewState, categoryId: next.categoryId });
+  };
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
@@ -521,6 +532,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
     {/* tableRow: v2's j12-5 puts the thumbnail first and "+" or "›" last; the thumbnail and "{count} variations" show variants in place. */}
     {/* In Stock starts off until the cashier turns it on, and is kept per store on this device. */}
+    {/* The bar ends with v2's saved buttons and Save as button, kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
@@ -539,6 +551,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
       }} termPills={['tag', 'collection']} termPicks={termPicks}
+      filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
+        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} />}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}
