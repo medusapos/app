@@ -53,8 +53,10 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
     const dir = activeSort?.field === field ? activeSort.dir : null;
     return <TableHead key={field} className={className} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`customers-sort-${field}`}
+        className="min-w-0 shrink flex-row items-center"
         onPress={() => setSort(sort?.field === field ? { field, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { field, dir: 'asc' })}>
-        <TableText>{label}{dir === 'asc' ? ' ▲' : dir === 'desc' ? ' ▼' : ''}</TableText>
+        <TableText numberOfLines={1} className="min-w-0 shrink">{label}</TableText>
+        {dir ? <TableText className="shrink-0">{dir === 'asc' ? ' ▲' : ' ▼'}</TableText> : null}
       </Pressable>
     </TableHead>;
   };
@@ -63,11 +65,11 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
       <TableHeader><TableRow>
         {visible.map((id) => { switch (id) {
           case 'avatar': return <TableHead key={id} className="w-16 flex-none" />;
-          case 'id': return <TableHead key={id}><TableText>ID</TableText></TableHead>;
+          case 'id': return <TableHead key={id}><TableText numberOfLines={1}>ID</TableText></TableHead>;
           case 'firstName': return sortHead(id, 'First name');
           case 'lastName': return sortHead(id, 'Last name');
           case 'email': return sortHead(id, 'Email', 'flex-[2]');
-          case 'billing': case 'shipping': return <TableHead key={id} className="flex-[2]"><TableText>{id === 'billing' ? 'Billing address' : 'Shipping address'}</TableText></TableHead>;
+          case 'billing': case 'shipping': return <TableHead key={id} className="flex-[2]"><TableText numberOfLines={1}>{id === 'billing' ? 'Billing address' : 'Shipping address'}</TableText></TableHead>;
           case 'createdAt': return sortHead(id, 'Date created');
         } })}
         {onOpen ? <TableHead className="w-10 flex-none" /> : null}
