@@ -109,8 +109,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       }
       // The way openRegisterPanel goes, reading the signed-in cashier's display name off the user sheet on the way.
       await (phone ? page.getByTestId('user-menu') : page.getByRole('button', { name: 'Open register panel', exact: true })).click();
-      const displayName = (await page.getByTestId('user-sheet-name').textContent())!;
-      await page.getByTestId('user-sheet-register').click();
+      const displayName = (await page.getByTestId('cashier-sheet').getByRole('heading').textContent())!;
+      await page.getByTestId('cashier-sheet-drawer').click();
       const panel = page.getByTestId('register-panel');
       await expect(panel.getByTestId('register-panel-session-sales')).toHaveText(/1 sale$/);
       // v2's opener (09c.5): the header line ends with whoever opened the session, here the signed-in cashier, not "Cashier".
@@ -118,7 +118,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(header).toHaveText(new RegExp(` · ${displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
       await expect(header).not.toHaveText(/ · Cashier$/);
       await expect(panel.getByTestId('register-panel-opened-by')).toHaveText(/^opened \d{2}:\d{2} by/);
-      await expect(page.getByTestId('user-sheet')).toHaveCount(0);
+      await expect(page.getByTestId('cashier-sheet')).toHaveCount(0);
       await shot(page, 'panel-opener');
       const expectedCash = panel.getByTestId('register-panel-expected').getByText(/\d/);
       await expect(expectedCash).toHaveText(money(100 + total));

@@ -99,7 +99,7 @@ async function mount(withScreen = true) {
 }
 async function openPanel() {
   fireEvent.click(await screen.findByRole('button', { name: 'Open register panel' }));
-  fireEvent.click(await screen.findByTestId('user-sheet-register'));
+  fireEvent.click(await screen.findByTestId('cashier-sheet-drawer'));
   return within(await screen.findByTestId('register-panel'));
 }
 async function confirmVoid(button: HTMLElement) {

@@ -54,10 +54,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expectTopRight(avatar);
         if (area === 'Orders') {
           await avatar.click();
-          await expect(page.getByTestId('user-sheet')).toBeVisible();
-          await expect(page.getByTestId('user-sheet-name')).toBeVisible();
-          await page.getByTestId('user-sheet-close').click();
-          await expect(page.getByTestId('user-sheet')).toHaveCount(0);
+          await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+          await expect(page.getByTestId('cashier-sheet').getByRole('heading')).toBeVisible();
+          await page.getByTestId('cashier-sheet-close').click();
+          await expect(page.getByTestId('cashier-sheet')).toHaveCount(0);
         }
       }
       await openArea(page, 'Settings');
@@ -73,10 +73,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const sectionAvatar = page.getByTestId('area-user-menu').filter({ visible: true });
       await expectTopRight(sectionAvatar);
       await sectionAvatar.click();
-      await expect(page.getByTestId('user-sheet')).toBeVisible();
-      await expect(page.getByTestId('user-sheet-name')).toBeVisible();
-      await page.getByTestId('user-sheet-close').click();
-      await expect(page.getByTestId('user-sheet')).toHaveCount(0);
+      await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+      await expect(page.getByTestId('cashier-sheet').getByRole('heading')).toBeVisible();
+      await page.getByTestId('cashier-sheet-close').click();
+      await expect(page.getByTestId('cashier-sheet')).toHaveCount(0);
     });
   });
 }

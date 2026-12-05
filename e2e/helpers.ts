@@ -158,7 +158,7 @@ export async function openRegister(page: Page, float = '100.00', synced = true, 
 export async function openRegisterPanel(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId('user-menu').click();
   else await page.getByRole('button', { name: 'Open register panel', exact: true }).click();
-  await page.getByTestId('user-sheet-register').click();
+  await page.getByTestId('cashier-sheet-drawer').click();
   await expect(page.getByTestId('register-panel')).toBeVisible();
 }
 

@@ -139,11 +139,11 @@ it('downloads the same receipt column and file name before and after picking a z
   }
 });
 
-it.each([['user-menu', 'user-sheet'], ['register-bar-open-panel', 'register-panel']])('opens %s from the paid header', async (entry, sheet) => {
+it.each([['user-menu', 'cashier-sheet'], ['register-bar-open-panel', 'register-panel']])('opens %s from the paid header', async (entry, sheet) => {
   await mount();
   await payCash();
   await click(entry);
-  if (entry === 'register-bar-open-panel') await click('user-sheet-register');
+  if (entry === 'register-bar-open-panel') await click('cashier-sheet-drawer');
   expect(await screen.findByTestId(sheet)).toBeTruthy();
 });
 
