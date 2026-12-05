@@ -20,7 +20,7 @@ export function ReceiptZoom({ children }: { children: ReactNode }) {
   const preview = <View dataSet={{ print: RECEIPT_ZOOM_BOX }} className={scaled ? undefined : 'w-full max-w-md self-center'} style={scaled ? {
     width: scaledWidth, height: natural.height * scale, overflow: 'hidden', alignSelf: scaledWidth <= column ? 'center' : 'flex-start',
   } : undefined}>
-    <View dataSet={{ print: RECEIPT_ZOOM_SCALE }} className="web:min-w-min" onLayout={({ nativeEvent: { layout } }) =>
+    <View dataSet={{ print: RECEIPT_ZOOM_SCALE }} onLayout={({ nativeEvent: { layout } }) =>
       setNatural({ width: layout.width, height: layout.height })}
       style={scaled ? { width: Math.min(column, RECEIPT_COLUMN_WIDTH), transformOrigin: 'top left', transform: [{ scale }] } : undefined}>
       {children}

@@ -303,6 +303,7 @@ async function thermalFrame(page: Page, templateId: string, size: { width: numbe
 
 test('the 80mm thermal page fits a phone frame whole, scaled down', async ({ page }) => {
   const fit = await thermalFrame(page, 'thermal-80mm', { width: 390, height: 844 });
+  await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('100%');
   expect(Math.abs(fit.height - 520)).toBeLessThanOrEqual(1);
   expect(fit.pageRight * fit.scale).toBeLessThanOrEqual(fit.visible + 0.5);
   expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
