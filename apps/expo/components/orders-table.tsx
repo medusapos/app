@@ -154,8 +154,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
-  const visible = order.filter((id) => columns[id]);
-  const heads = visible.map((id) => ORDER_COLUMNS.find((column) => column.id === id)!.label).concat('Total');
+  const visible: (OrderedColumn | 'total')[] = order.filter((id) => columns[id]);
+  // v2 puts Receipt after Total when Receipt is the last visible column.
+  visible.splice(visible[visible.length - 1] === 'receipt' ? visible.length - 1 : visible.length, 0, 'total');
+  const heads = visible.map((id) => id === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === id)!.label);
   return <Card testID={`${testID}-card`} className={items.length === 0 ? 'overflow-hidden flex-1' : 'overflow-hidden'}>
     <Table testID={testID} className="w-full">
       <TableHeader><TableRow>
@@ -216,10 +218,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   <PrinterIcon size={18} className="text-muted-foreground" />
                 </Pressable>}
               </TableCell>;
-              } })}
-              <TableCell testID={`${row}-total`} className="items-end tabular-nums">
+              case 'total': return <TableCell key={id} testID={`${row}-total`} className="items-end tabular-nums">
                 <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
-              </TableCell>
+              </TableCell>;
+              } })}
               <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell>
             </Pressable>
           </TableRow>

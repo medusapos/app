@@ -41,6 +41,24 @@ it('keeps the default column order without an order prop', () => {
   expect(renderTable().heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Date Created', 'Cashier', 'Payment Method', 'Total', '']);
 });
 
+it('with Receipt on in the default order, Total comes before Receipt as in v2', () => {
+  setWindowWidth(1280, 800);
+  render(table(undefined, { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
+  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
+    'Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Date Created', 'Cashier', 'Payment Method', 'Total', 'Receipt', '',
+  ]);
+  expect(within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')))
+    .toEqual(['status', 'number', 'customer', 'billing', 'note', 'date', 'cashier', 'payment', 'total', 'receipt', undefined]);
+});
+
+it('a Receipt dragged away from last stays where it was put, and Total stays before the chevron', () => {
+  setWindowWidth(1280, 800);
+  render(table(['receipt', ...dateFirst], { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
+  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Receipt', ...labels, 'Total', '']);
+  expect(within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')))
+    .toEqual(['receipt', ...dateFirst, 'total', undefined]);
+});
+
 it('round-trips the order per store and resets both order and switches', () => {
   const order: OrderedColumn[] = ['receipt', ...dateFirst];
   const mount = (url: string) => renderHook(() => useOrderColumns(window.sessionStorage, url));
