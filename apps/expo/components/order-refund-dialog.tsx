@@ -97,9 +97,9 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onClose, no
     <DialogContent testID="order-refund-dialog" className="gap-4">
       <DialogTitle>{`Refund order ${order.reference}`}</DialogTitle>
       <View className="gap-1">
-        {lines.map((line) => <View key={line.orderLineId} className="flex-row justify-between">
-          <Text className="text-sm text-foreground">{order.lines.find((entry) => entry.id === line.orderLineId)?.name ?? ''}</Text>
-          <Text className="text-sm text-foreground">{`× ${line.quantity}`}</Text>
+        {lines.map((line) => <View key={line.orderLineId} className="flex-row items-start justify-between gap-2">
+          <Text className="min-w-0 shrink text-sm text-foreground">{order.lines.find((entry) => entry.id === line.orderLineId)?.name ?? ''}</Text>
+          <Text className="shrink-0 text-sm text-foreground">{`× ${line.quantity}`}</Text>
         </View>)}
         {shippingMinor > 0 ? <View className="flex-row justify-between">
           <Text className="text-sm text-foreground">Shipping</Text><Text className="text-sm text-foreground">{money(shippingMinor)}</Text>

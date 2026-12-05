@@ -147,7 +147,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     <Table testID={testID} className="w-full">
       <TableHeader><TableRow>
         {heads.map((label) => <TableHead key={label} className={HEAD_CLASS[label]}>
-          <TableText className={label === 'Total' ? 'text-right' : undefined}>{label}</TableText>
+          <TableText numberOfLines={1} className={label === 'Total' ? 'text-right' : undefined}>{label}</TableText>
         </TableHead>)}
         <TableHead className="w-10 flex-none" />
       </TableRow></TableHeader>

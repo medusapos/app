@@ -346,7 +346,7 @@ test.describe('at 1280 × 800', () => {
     await signIn(page);
     await openArea(page, 'Settings');
     for (const [nav, id] of [['store', 'settings-default-customer-is-cashier'],
-      ['scanner', 'settings-scanner-sound']]) {
+      ['scanner', 'barcode-sound-enabled']]) {
       await page.getByTestId(`settings-nav-${nav}`).click();
       const sw = page.getByTestId(id);
       await sw.scrollIntoViewIfNeeded();

@@ -1,9 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SessionStorage } from './session';
+import type { BarcodeSoundTheme } from './scan-tones';
 
 export type ScannerSettings = {
   avgKeyMs: number; minChars: number; prefix: string; suffix: string; playSound: boolean; camera: boolean; cameraHeight: number;
+  soundTheme: BarcodeSoundTheme; soundVolume: number; soundSuccess: boolean; soundFailure: boolean; soundHaptic: boolean;
 };
+
+export type ScannerSoundChange = {
+  enabled?: boolean; theme?: BarcodeSoundTheme; volume?: number; success?: boolean; failure?: boolean; haptic?: boolean;
+};
+
+export function applySoundChange(settings: ScannerSettings, change: ScannerSoundChange): ScannerSettings {
+  return {
+    ...settings, playSound: change.enabled ?? settings.playSound, soundTheme: change.theme ?? settings.soundTheme,
+    // TU's volume slider uses a 0.05 step (1/20).
+    soundVolume: change.volume === undefined ? settings.soundVolume : Math.round(change.volume * 20) / 20,
+    soundSuccess: change.success ?? settings.soundSuccess, soundFailure: change.failure ?? settings.soundFailure,
+    soundHaptic: change.haptic ?? settings.soundHaptic,
+  };
+}
 
 // TU @tallyui/components SCANNER_MIN_HEIGHT, SCANNER_MAX_HEIGHT, SCANNER_DEFAULT_HEIGHT (camera-scanner-panel), copied
 // so this plain module does not load the component bundle.
@@ -14,7 +30,7 @@ const CAMERA_DEFAULT_HEIGHT = 176;
 // Medusa SKUs such as "E2E-2" are shorter than WCPOS's default minimum of 8.
 // Prefix/suffix follow v2's single-key-at-the-edge rule, via TallyUI's stripBoundary.
 export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = { avgKeyMs: 24, minChars: 3, prefix: '', suffix: '', playSound: false,
-  camera: false, cameraHeight: CAMERA_DEFAULT_HEIGHT };
+  soundTheme: 'classic', soundVolume: 0.15, soundSuccess: true, soundFailure: true, soundHaptic: true, camera: false, cameraHeight: CAMERA_DEFAULT_HEIGHT };
 
 const PREFIX = 'medusapos.scanner.';
 const AVG_KEY_MS_RANGE = [10, 500] as const;
@@ -26,15 +42,25 @@ const isValidThresholds = (v: unknown): v is ScannerSettings => typeof v === 'ob
   && inRange((v as ScannerSettings).avgKeyMs, AVG_KEY_MS_RANGE) && inRange((v as ScannerSettings).minChars, MIN_CHARS_RANGE)
   && typeof (v as ScannerSettings).prefix === 'string' && Array.from((v as ScannerSettings).prefix).length <= 1
   && typeof (v as ScannerSettings).suffix === 'string' && Array.from((v as ScannerSettings).suffix).length <= 1
-  && typeof (v as ScannerSettings).playSound === 'boolean' && typeof (v as ScannerSettings).camera === 'boolean';
+  && typeof (v as ScannerSettings).camera === 'boolean';
 const isValidSettings = (v: unknown): v is ScannerSettings => isValidThresholds(v) && inRange(v.cameraHeight, CAMERA_HEIGHT_RANGE);
+const soundFields = ['playSound', 'soundTheme', 'soundVolume', 'soundSuccess', 'soundFailure', 'soundHaptic'] as const;
+function validSoundField(settings: ScannerSettings, field: typeof soundFields[number]): boolean {
+  if (field === 'soundTheme') return ['classic', 'checkout', 'soft'].includes(settings.soundTheme);
+  if (field === 'soundVolume') return Number.isFinite(settings.soundVolume) && settings.soundVolume >= 0.05 && settings.soundVolume <= 0.4;
+  return typeof settings[field] === 'boolean';
+}
 
 /** Tolerates a missing or corrupt value, falling back to the defaults (same style as store-settings.ts). */
 export function loadScannerSettings(storage: SessionStorage | null, baseUrl: string): ScannerSettings {
   try {
     const value: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
     const merged = typeof value === 'object' && value !== null ? { ...DEFAULT_SCANNER_SETTINGS, ...value } : null;
-    return isValidSettings(merged) ? merged : DEFAULT_SCANNER_SETTINGS;
+    if (!isValidSettings(merged)) return DEFAULT_SCANNER_SETTINGS;
+    for (const field of soundFields) {
+      if (!validSoundField(merged, field)) Object.assign(merged, { [field]: DEFAULT_SCANNER_SETTINGS[field] });
+    }
+    return merged;
   } catch { return DEFAULT_SCANNER_SETTINGS; }
 }
 
@@ -45,6 +71,7 @@ export function saveScannerSettings(storage: SessionStorage | null, baseUrl: str
     + 'Barcode Scanner Prefix and Suffix must be at most one character each.');
   if (!isValidSettings(settings)) throw new Error(
     `The camera scanner height must be a whole number from ${CAMERA_HEIGHT_RANGE[0]} to ${CAMERA_HEIGHT_RANGE[1]}.`);
+  for (const field of soundFields) if (!validSoundField(settings, field)) throw new Error(`Invalid scanner sound setting: ${field}.`);
   storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));
 }
 

@@ -25,7 +25,7 @@ export function OrderDiscountRow({ sale }: { sale: Sale }): JSX.Element | null {
     return <View key={discount.id} testID={`order-discount-row-${index}`} className="flex-row items-center justify-between gap-2">
       <DiscountChip label={discount.type === 'percentage' || discounts.length > 1 ? `Discount (${own})` : 'Discount'}
         removeLabel={`Remove discount ${own}`} removeTestID={`order-discount-remove-${index}`} onRemove={() => sale.removeDiscount(discount.id)} />
-      {amount ? <Text className="text-sm">−{amount}</Text> : null}
+      {amount ? <Text className="text-sm shrink-0">−{amount}</Text> : null}
     </View>;
   })}</>;
 }

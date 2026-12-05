@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, classic, downloadedPdf, inventoryLevel, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, classic, downloadedPdf, inventoryLevel, openArea, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
 
 // v2's paid screen: one footer bar along the bottom of the left pane (Email receipt, Download PDF, Print receipt,
 // New sale) and a ✕ at the pane's top right that starts the next sale.
@@ -209,6 +209,24 @@ test('paid screen downloads the thermal 80mm receipt as a PDF', async ({ page })
   const [x0, y0, x1, y1] = media!.slice(1).map(Number);
   expect(x1 - x0).toBeLessThan(y1 - y0);
   await expect(page.getByTestId('paid-pdf-status')).toHaveCount(0);
+});
+
+test('a paid sale waiting on the Sale screen leaves Orders printing its own page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await paidWithChange(page);
+  await openArea(page, 'Orders');
+  const search = page.getByPlaceholder('Search Orders', { exact: true });
+  await expect(search).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(search).toBeVisible();
+  expect(await search.boundingBox()).not.toBeNull();
+  await page.emulateMedia({ media: 'screen' });
+  await openArea(page, 'POS');
+  await expect(page.getByTestId('paid-receipt')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('user-menu')).toBeHidden();
+  await expect(page.getByTestId('paid-receipt')).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
 });
 
 test('the paid receipt prints whole on a short window', async ({ page }) => {

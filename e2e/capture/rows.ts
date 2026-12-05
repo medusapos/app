@@ -522,6 +522,12 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
+  { id: '07p', title: 'Orders in print, paid sale waiting', state: 'Orders printed (print media) while a cash sale waits on the paid screen (r2)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await openArea(page, 'Orders');
+    await expect(page.getByPlaceholder('Search Orders', { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: 'print' });
+  } },
   { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
     const undo = await saleOnE2E3();
     try {
@@ -1044,6 +1050,17 @@ export const rows: CaptureRow[] = [
   } },
   skip('15e', 'Settings, customer display', 'gap, no section: no customer-facing display'),
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
+  { id: '15f.1', title: 'Settings, barcode scanning: Sound', state: "Settings › Barcode Scanning, Play a sound on scan on, the Sound section's themes, volume and switches", only: ['tablet'], reach: async (page, size) => {
+    await settings(page, size, 'scanner');
+    await page.getByTestId('barcode-sound-enabled').click();
+    await expect(page.getByTestId('barcode-sound-options')).toBeVisible();
+    await page.getByTestId('barcode-sound').scrollIntoViewIfNeeded();
+    await page.addInitScript(flag => {
+      if (sessionStorage.getItem(flag)) return; sessionStorage.setItem(flag, '1');
+      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.scanner.'))
+        localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), playSound: false }));
+    }, 'capture-15f.1-sound-off');
+  } },
   { id: '15f.2', title: 'Settings, barcode scanning: Use camera', state: 'Settings › Barcode Scanning, Use camera on', only: ['desktop'], reach: (page, size) => cameraOn(page, size, '15f.2') },
   { id: '15f.4', title: 'Settings, barcode scanning: test panel', state: 'Settings › Barcode Scanning, a slow then a fast scan in the test', only: ['desktop'], reach: async (page, size) => {
     await settings(page, size, 'scanner');

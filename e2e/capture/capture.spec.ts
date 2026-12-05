@@ -42,6 +42,7 @@ async function pay(page: Page) {
 
 // Back to a signed-in, open, empty Sale: online, reloaded, every open sale voided (or paid, once it has a payment).
 async function reset(page: Page, size: Size) {
+  await page.emulateMedia({ media: 'screen' });
   const phone = size === 'phone';
   await page.context().setOffline(false);
   await page.goto('/');
