@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PortalHost } from '@tallyui/primitives';
+import { formatMoney } from '@tallyui/core';
+import { createOrderBuilder, finalizeOrder, type PaymentLegStatus, type PosOrder } from '@tallyui/pos';
+import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { saveSession } from '../lib/session';
+import { SessionProvider } from '../lib/session-context';
+import { saveCachedSettings } from '../lib/store-settings';
+
+beforeEach(() => {
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  });
+  saveSession(localStorage, { baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' });
+  saveCachedSettings(localStorage, 'https://store.test', { storeName: 'Default Store', currency: 'EUR',
+    location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', countryCode: 'dk' } });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const money = (amount: number) => formatMoney({ amount, currency: 'EUR' });
+
+async function showSale(...payments: (PosOrder['payments'][number] & { status?: PaymentLegStatus })[]) {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+  builder.addPayment({ method: 'cash', amountMinor: 1200 });
+  const order = { ...finalizeOrder(builder.getSnapshot()), payments };
+  render(<SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)}
+    onRetry={vi.fn(async () => 1)} onFlush={vi.fn(async () => {})} /><PortalHost /></SessionProvider>);
+  await screen.findByTestId('order-detail');
+}
+
+it('cash sale with change shows Paid status, the tendered line and Paid in full', async () => {
+  await showSale({ id: 'cash', method: 'cash', amountMinor: 1200, tenderedMinor: 2000, changeMinor: 800, status: 'captured' });
+  expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
+  expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(2000)} · change ${money(800)}`);
+  expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');
+  expect(screen.queryByTestId('order-detail-payment-change-cash')).toBeNull();
+});
+
+it('split sale draws each leg with its status, only the cash leg has a tendered line', async () => {
+  await showSale({ id: 'card', method: 'external', amountMinor: 500 },
+    { id: 'cash', method: 'cash', amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 });
+  expect(screen.getByTestId('order-detail-payment-card-status').textContent).toBe('Paid');
+  expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
+  expect(screen.queryByTestId('order-detail-payment-card-tendered')).toBeNull();
+  expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(1000)} · change ${money(300)}`);
+  expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');
+});
+
+it('paid below the total draws no Paid in full', async () => {
+  await showSale({ id: 'cash', method: 'cash', amountMinor: 1000 });
+  expect(screen.queryByTestId('order-detail-paid-in-full')).toBeNull();
+});
+
+it('a voided leg is struck through, reads Cancelled and does not count toward Paid in full', async () => {
+  const voided = { id: 'card', method: 'external', amountMinor: 1200, status: 'voided' } as const;
+  await showSale(voided, { id: 'cash', method: 'cash', amountMinor: 1200, status: 'captured' });
+  expect(screen.getByTestId('order-detail-payment-card-label').style.textDecoration).toContain('line-through');
+  expect(screen.getByTestId('order-detail-payment-card-amount').style.textDecoration).toContain('line-through');
+  expect(screen.getByTestId('order-detail-payment-card-status').textContent).toBe('Cancelled');
+  expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');
+  cleanup();
+  await showSale(voided);
+  expect(screen.queryByTestId('order-detail-paid-in-full')).toBeNull();
+});
+
+it('a leg without status draws as captured (Paid)', async () => {
+  await showSale({ id: 'cash', method: 'cash', amountMinor: 1200 });
+  expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
+});
+
+it('a leg with change and no tendered amount keeps its Change row', async () => {
+  await showSale({ id: 'cash', method: 'cash', amountMinor: 1200, changeMinor: 300 });
+  expect(screen.getByTestId('order-detail-payment-change-cash').textContent).toBe(`Change${money(300)}`);
+  expect(screen.queryByTestId('order-detail-payment-cash-tendered')).toBeNull();
+});
