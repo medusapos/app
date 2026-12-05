@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, cartTotalRow, closeOrderDetail, discount, addE2E1, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
+import { adminToken, backend, captureCommands, closeOrderDetail, discount, addE2E1, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
 
 // AUDIT 11 (ADR-094): with the Europe region's tally_cash_rounding_increment at "0.05", a cash sale whose exact total
 // is not a multiple of €0.05 is tendered at the nearest multiple; the till posts the rounded total and the signed
@@ -61,7 +61,7 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     await addE2E1(page);
     await discount(page, 'order', 'Amount', '0.02');
     // TallyUI 5's cart foot has no Total row: Checkout names the exact total, read once the discount row shows.
-    await expect(cartTotalRow(page, 'Discount').getByText('−€0.02', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('order-discount-row-0')).toHaveText(/^Discount−€0\.02$/);
     await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout €\d+\.\d{2}$/);
     const exact = minorOf(await page.getByTestId('cart-checkout').textContent());
     expect(exact % 5, `exact total ${exact} must not be a multiple of 5 minor units`).not.toBe(0);

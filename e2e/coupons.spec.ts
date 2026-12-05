@@ -77,7 +77,7 @@ test('a €1.00 coupon typed in lower case prices the cart at €3.75, and Medus
     await addE2E1(page);
     await applyCode(page, promotion.code.toLowerCase());
     const row = page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`);
-    await expect(row).toContainText(`Coupon ${promotion.code}`);
+    await expect(row).toContainText(promotion.code);
     await expect(row).toContainText(/−\D*1\.00/);
     await expect(field(page).getByRole('alert')).toHaveCount(0);
     // 2 × €2.00 less the €1.00 coupon is €3.00 net, plus 25% VAT (€0.75) = €3.75.

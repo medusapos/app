@@ -51,7 +51,7 @@ describe('CouponField', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl).toHaveBeenCalledWith('https://store.test/tally/v1/promotions/preview', expect.objectContaining({ method: 'POST' }));
     const row = within(screen.getByTestId('coupon-row-save5'));
-    expect(row.getByText('Coupon SAVE5')).toBeTruthy();
+    expect(row.getByText('SAVE5')).toBeTruthy();
     expect(row.getByText(`−${money(500)}`)).toBeTruthy();
     expect(input().value).toBe('');
     expect(sale.order.totalMinor).toBe(2500);
