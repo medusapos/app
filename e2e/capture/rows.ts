@@ -709,6 +709,17 @@ export const rows: CaptureRow[] = [
     await page.context().setOffline(true);
     await expect(page.getByTestId('orders-offline')).toBeVisible();
   } },
+  { id: '10.8', title: 'Orders on a tablet, in the card', state: 'Orders with every column on: a till sale (Guest) and a web order whose customer is a chip; Total and › inside the card', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    const card = page.getByTestId('orders-table-card');
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId(`orders-row-${order.id}-customer-chip`)).toBeVisible();
+    const row = card.getByTestId(`orders-row-${order.id}`);
+    expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
@@ -764,6 +775,21 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Customers');
     await page.getByTestId('customers-search').fill('zzz-no-such-customer');
     await expect(page.getByTestId('customers-clear-search')).toBeVisible();
+  } },
+  { id: '11.10', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    const id = await customer(email);
+    const key = `medusapos.customer-columns.${backend.replace(/\/+$/, '')}`;
+    try {
+      await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ avatar: true, id: true, firstName: true,
+        lastName: true, email: true, billing: true, shipping: true, createdAt: true })), key);
+      await page.reload();
+      await openArea(page, 'Customers');
+      await page.getByTestId('customers-search').fill(email);
+      const row = page.getByTestId(`customer-row-${id}`);
+      await expect(row).toBeVisible();
+      expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
   } },
   { id: '12', title: 'Products', state: 'Products area', reach: async (page) => {
     await openArea(page, 'Products');

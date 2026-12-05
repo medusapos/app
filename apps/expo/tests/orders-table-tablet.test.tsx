@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { StoreOrder } from '@tallyui/core';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { OrdersTable } from '../components/orders-table';
+import { setWindowWidth } from './window-width';
+
+const sale: StoreOrder = { id: 'one', reference: 'one', status: 'completed', placedAt: '2026-11-24T09:00:00Z', currency: 'EUR',
+  pricesIncludeTax: false, customer: { id: 'cus_1', name: 'Ada Lovelace' }, lines: [], fees: [], shipping: [], coupons: [],
+  taxLines: [], discountMinor: 0, discountTaxMinor: 0, taxMinor: 0, totalMinor: 0, payments: [], refunds: [] };
+const guest: StoreOrder = { ...sale, id: 'two', reference: 'two', customer: null };
+
+beforeEach(() => setWindowWidth(1024, 768));
+afterEach(cleanup);
+
+function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.fn()) {
+  return render(<OrdersTable testID="orders" rows={[sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
+    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} />);
+}
+
+it('the customer chip sets the customer filter and does not open the order', () => {
+  const onFilterCustomer = vi.fn(), onOpenStore = vi.fn();
+  renderTable(onFilterCustomer, onOpenStore);
+  const chip = screen.getByTestId('orders-row-one-customer-chip');
+  expect(chip.getAttribute('aria-label')).toBe('Filter orders by Ada Lovelace');
+  expect(chip.getAttribute('role')).not.toBe('button');
+  expect(chip.closest('button')).toBe(screen.getByRole('button', { name: 'Open order #one' }));
+  fireEvent.click(chip);
+  expect(onFilterCustomer).toHaveBeenCalledTimes(1);
+  expect(onFilterCustomer).toHaveBeenCalledWith('cus_1');
+  expect(onOpenStore).not.toHaveBeenCalled();
+});
+
+it('pressing the row still opens the order', () => {
+  const onFilterCustomer = vi.fn(), onOpenStore = vi.fn();
+  renderTable(onFilterCustomer, onOpenStore);
+  fireEvent.click(screen.getByRole('button', { name: 'Open order #one' }));
+  expect(onOpenStore).toHaveBeenCalledWith(sale);
+  expect(onFilterCustomer).not.toHaveBeenCalled();
+});
+
+it('a guest or a table without onFilterCustomer draws no chip', () => {
+  const table = renderTable(vi.fn());
+  expect(screen.queryByTestId('orders-row-two-customer-chip')).toBeNull();
+  expect(screen.getByTestId('orders-row-two-customer').textContent).toBe('Guest');
+  table.unmount();
+  renderTable();
+  expect(screen.queryByTestId('orders-row-one-customer-chip')).toBeNull();
+  expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
+});
+
+it('Customer, Cashier and Payment Method are cut to one line', () => {
+  renderTable(vi.fn());
+  for (const [cell, label] of [['one-customer-chip', 'Ada Lovelace'], ['two-customer', 'Guest'],
+    ['one-cashier', '—'], ['one-payment', '—']] as const) {
+    const text = within(screen.getByTestId(`orders-row-${cell}`)).getByText(label);
+    expect(getComputedStyle(text).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+  }
+});
+
+it('the wide table sits in the card and is not a sideways scroll', () => {
+  renderTable();
+  expect(screen.getByTestId('orders').parentElement).toBe(screen.getByTestId('orders-card'));
+});
+
+it('a phone row has no chip and no card', () => {
+  setWindowWidth(390, 844);
+  renderTable(vi.fn());
+  expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
+  expect(screen.queryByTestId('orders-row-one-customer-chip')).toBeNull();
+  expect(screen.queryByTestId('orders-card')).toBeNull();
+});

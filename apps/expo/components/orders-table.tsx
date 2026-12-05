@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
-  Button, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   Text as TableText,
 } from '@tallyui/components';
 import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
@@ -15,7 +15,7 @@ import type { OrdersRow } from '../lib/store-orders';
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
 const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', Total: 'items-end' };
-// ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the 1160 px table. The row leaves
+// ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address, Cashier and Payment Method; the detail sheet it opens shows all three (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
 
@@ -29,6 +29,7 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 // `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   onHandled,
+  onFilterCustomer,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
@@ -41,6 +42,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
   onHandled?: (orderId: string) => Promise<boolean>;
+  onFilterCustomer?: (customerId: string) => void;
 }) {
   const items = useMemo<OrdersRow[]>(() => rows ?? (orders ?? []).map((order) => ({ kind: 'local', key: order.id, order })),
     [rows, orders]);
@@ -140,8 +142,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   </Fragment>)}</View>;
   const visible = order.filter((id) => columns[id]);
   const heads = visible.map((id) => ORDER_COLUMNS.find((column) => column.id === id)!.label).concat('Total');
-  return <ScrollView horizontal contentContainerClassName="grow">
-    <Table testID={testID} className="min-w-[1160px] w-full">
+  return <Card testID={`${testID}-card`} className="overflow-hidden">
+    <Table testID={testID} className="w-full">
       <TableHeader><TableRow>
         {heads.map((label) => <TableHead key={label} className={HEAD_CLASS[label]}>
           <TableText className={label === 'Total' ? 'text-right' : undefined}>{label}</TableText>
@@ -157,6 +159,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         const { row, cells, notices, open } = line(item);
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
         const address = orderBillingCell(item, billing);
+        const customerId = item.order.customer?.id;
         return <Fragment key={item.key}>
           {/* The notices row below carries the line under an attention row. */}
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
@@ -165,7 +168,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>;
               case 'number': return <TableCell key={id} testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>;
-              case 'customer': return <TableCell key={id} testID={`${row}-customer`}><Text className="text-foreground">{cells.customer}</Text>
+              case 'customer': return <TableCell key={id} testID={`${row}-customer`}>
+                {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}
+                  accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                  accessibilityLabel={`Filter orders by ${cells.customer}`} className="max-w-full self-start rounded-full border border-border px-2"
+                  onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
+                  <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>
+                </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
                 {columns.customerBilling && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
               </TableCell>;
               case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>;
@@ -177,8 +186,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   </View>}
                 </View>
               </TableCell>;
-              case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
-              case 'payment': return <TableCell key={id} testID={`${row}-payment`}><Text className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
+              case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
+              case 'payment': return <TableCell key={id} testID={`${row}-payment`}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
               } })}
               <TableCell testID={`${row}-total`} className="items-end tabular-nums">
                 <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
@@ -195,5 +204,5 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         })}
       </Fragment>)}</TableBody>
     </Table>
-  </ScrollView>;
+  </Card>;
 }

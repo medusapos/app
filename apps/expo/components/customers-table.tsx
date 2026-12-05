@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import {
   Avatar, avatarInitials, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
 } from '@tallyui/components';
@@ -58,8 +58,8 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
       </Pressable>
     </TableHead>;
   };
-  return <ScrollView horizontal contentContainerClassName="grow">
-    <Table testID="customers-table" className="min-w-[960px] w-full">
+  return (
+    <Table testID="customers-table" className="w-full">
       <TableHeader><TableRow>
         {visible.map((id) => { switch (id) {
           case 'avatar': return <TableHead key={id} className="w-16 flex-none" />;
@@ -80,10 +80,10 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
             case 'avatar': return <TableCell key={id} testID={`${cell}-avatar`} className="w-16 flex-none justify-center">
               <Avatar fallback={avatarInitials(customer.name)} tone="primary" />
             </TableCell>;
-            case 'id': return <TableCell key={id} testID={`${cell}-id`}><Text className="text-foreground">{customer.id}</Text></TableCell>;
+            case 'id': return <TableCell key={id} testID={`${cell}-id`}><Text numberOfLines={1} className="text-foreground">{customer.id}</Text></TableCell>;
             case 'firstName': return <TableCell key={id} testID={`${cell}-first`}><Text className="text-foreground">{customer.firstName ?? ''}</Text></TableCell>;
             case 'lastName': return <TableCell key={id} testID={`${cell}-last`}><Text className="text-foreground">{customer.lastName ?? ''}</Text></TableCell>;
-            case 'email': return <TableCell key={id} testID={`${cell}-email`} className="flex-[2]"><Text className="text-foreground">{customer.email ?? ''}</Text></TableCell>;
+            case 'email': return <TableCell key={id} testID={`${cell}-email`} className="flex-[2]"><Text numberOfLines={1} className="text-foreground">{customer.email ?? ''}</Text></TableCell>;
             case 'billing': case 'shipping': return <TableCell key={id} testID={`${cell}-${id}`} className="flex-[2]">
               {customerAddressLines(customer[id]).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
             </TableCell>;
@@ -98,5 +98,5 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         </TableRow>;
       })}</TableBody>
     </Table>
-  </ScrollView>;
+  );
 }
