@@ -686,6 +686,29 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
   } },
+  { id: '10.1', title: 'Orders no match, in the card', state: 'Orders searched to "zzz": the card keeps its heads, with the search icon, "No orders match these filters" and Clear filters in its body (v2 or-2-no-match)', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await openArea(page, 'Orders');
+    const card = page.getByTestId('orders-table-card');
+    await expect(card.getByTestId(/^orders-row-(?!day-)/).first()).toBeVisible();
+    await page.getByTestId('orders-search').fill('zzz');
+    await expect(card.getByTestId('orders-table-empty').getByTestId('orders-empty')).toHaveText('No orders match these filters');
+    await expect(card.getByTestId('orders-clear-filters')).toBeVisible();
+    await expect(card.getByRole('columnheader').first()).toBeVisible();
+  } },
+  { id: '10.1e', title: 'Orders, empty store, in the card', state: 'Orders for a store with no orders (the list read answered empty): "No orders yet." in the card body under its heads', only: ['tablet'], reach: async (page) => {
+    const orders = '**/admin/orders?**';
+    await page.route(orders, route => route.request().method() === 'GET'
+      ? route.fulfill({ status: 200, json: { orders: [], count: 0, offset: 0, limit: 20 } })
+      : route.continue());
+    try {
+      await openArea(page, 'Orders');
+      const card = page.getByTestId('orders-table-card');
+      await expect(card.getByTestId('orders-table-empty').getByTestId('orders-empty')).toHaveText('No orders yet.');
+    } finally {
+      await page.unroute(orders);
+    }
+  } },
   { id: '10.3', title: 'Order JSON (till sale)', state: "A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: tillJson },
   { id: '10.3z', title: 'Orders reprint zoom', state: "A till sale's Orders Receipt with the zoom control, zoomed out to 80%", only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');

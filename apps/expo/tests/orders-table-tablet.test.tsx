@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreOrder } from '@tallyui/core';
+import type { PosOrder } from '@tallyui/pos';
+import { Text } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OrdersTable } from '../components/orders-table';
 import { setWindowWidth } from './window-width';
@@ -90,4 +92,36 @@ it('a phone row has no chip and no card', () => {
   expect(screen.queryByTestId('orders-row-one-customer-chip')).toBeNull();
   expect(screen.queryByTestId('orders-card')).toBeNull();
   expect(screen.queryAllByTestId(/-note$/)).toHaveLength(0);
+});
+
+it('with no rows on a tablet the card keeps its heads and shows the empty state in its body', () => {
+  render(<OrdersTable rows={[]} testID="orders-table" emptyState={<Text>Nothing here</Text>} formatDate={String} onOpen={vi.fn()} />);
+  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(expect.arrayContaining(['Customer', 'Total']));
+  const empty = within(screen.getByTestId('orders-table-card')).getByTestId('orders-table-empty');
+  expect(within(empty).getByText('Nothing here')).toBeTruthy();
+});
+
+it('with no rows on a phone it shows only the bare empty state', () => {
+  setWindowWidth(390, 844);
+  render(<OrdersTable rows={[]} testID="orders-table" emptyState={<Text>Nothing here</Text>} formatDate={String} onOpen={vi.fn()} />);
+  expect(screen.getByText('Nothing here')).toBeTruthy();
+  expect(screen.queryByTestId('orders-table-card')).toBeNull();
+  expect(screen.queryByTestId('orders-table-empty')).toBeNull();
+  expect(screen.queryAllByRole('columnheader')).toHaveLength(0);
+});
+
+it('with no rows and no emptyState it draws nothing', () => {
+  render(<OrdersTable rows={[]} testID="orders-table" formatDate={String} onOpen={vi.fn()} />);
+  expect(screen.queryByTestId('orders-table-card')).toBeNull();
+});
+
+it("the attention table's empty note cell reads —", () => {
+  const order: PosOrder = { id: 'local', createdAt: sale.placedAt, updatedAt: sale.placedAt, currency: 'EUR', pricesIncludeTax: false,
+    lines: [], payments: [], customer: null, subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0,
+    taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, syncStatus: 'pending', commandId: 'cmd' };
+  const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), rows: [{ kind: 'local' as const, key: order.id, order, storeId: 'missing' }] };
+  const table = render(<OrdersTable {...props} onRetry={vi.fn()} />);
+  expect(screen.getByTestId('orders-row-local-note').textContent).toBe('—');
+  table.rerender(<OrdersTable {...props} />);
+  expect(screen.getByTestId('orders-row-local-note').textContent).toBe('');
 });

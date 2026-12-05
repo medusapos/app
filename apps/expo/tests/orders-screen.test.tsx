@@ -610,11 +610,24 @@ describe('orders table (row 10.1)', () => {
     expect(screen.queryByTestId('orders-empty')).toBeNull();
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'no such sale' } });
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
-    expect(screen.queryByTestId('orders-table')).toBeNull();
+    expect(screen.getByTestId('orders-table-card')).toBeTruthy();
+    expect(within(screen.getByTestId('orders-table-empty')).getByTestId('orders-empty')).toBeTruthy();
     fireEvent.click(screen.getByTestId('orders-clear-filters'));
     expect((screen.getByTestId('orders-search') as HTMLInputElement).value).toBe('');
     expect(screen.queryByTestId('orders-empty')).toBeNull();
     expect(screen.getByTestId('orders-table')).toBeTruthy();
+  });
+
+  it('on a phone the no-match block shows bare with no table card', async () => {
+    setWindowWidth(390, 844);
+    withSales(sold());
+    await mount();
+    const search = screen.getByTestId('orders-search') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'no such sale' } });
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_NO_MATCH_TEXT);
+    expect(screen.queryByTestId('orders-table-card')).toBeNull();
+    fireEvent.click(screen.getByTestId('orders-clear-filters'));
+    expect(search.value).toBe('');
   });
 
   it('Clear filters also puts the filter pills back', async () => {
