@@ -175,7 +175,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
               <Text className="text-sm text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
             </View> : null}
           </SummaryPaymentRow>)}
-          {capturedMinor(order.payments) >= detailReceipt.totals.totalMinor && <Text testID="order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text>}
+          {refundedMinor === null && capturedMinor(order.payments) >= detailReceipt.totals.totalMinor && <Text testID="order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text>}
           {refundDueOf(order) > 0 ? <View testID="order-detail-refund-due" className="flex-row justify-between">
             <Text className="text-sm text-foreground">Refund due</Text>
             <Text className="text-sm text-foreground">{money(refundDueOf(order))}</Text>

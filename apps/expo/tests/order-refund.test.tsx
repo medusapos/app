@@ -175,6 +175,7 @@ describe('Refund in the Orders sheet (#569)', () => {
       const view = render(sheet());
       await screen.findByTestId('order-detail');
       expect(screen.queryByTestId('order-detail-refund')).toBeNull();
+      expect(screen.getByTestId('order-detail-paid-in-full')).toBeTruthy();
       view.unmount();
     }
     sessionState.session = { ...sessionState.session!, capabilities: REFUND_ON };
@@ -315,6 +316,7 @@ describe('Refund in the Orders sheet (#569)', () => {
     const local: PosOrder = { ...order, payments: [{ ...order.payments[0], amountMinor: 2400 }, failed] };
     render(sheet({ store: { ...twoUnits, refunds: [unitRefund('refund_01')] }, local }));
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
+    expect(screen.queryByTestId('order-detail-paid-in-full')).toBeNull();
     expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(1200));
     expect(screen.getByTestId('order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
     expect(screen.getByTestId('order-refunds-card-0-line-0').textContent).toBe(`Blue shirt−1−${money(0)}−${money(1200)}`);
@@ -330,6 +332,7 @@ describe('Refund in the Orders sheet (#569)', () => {
     await submit(form);
     await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(600)}`);
+    expect(screen.queryByTestId('order-detail-paid-in-full')).toBeNull();
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     // A store refund that is not this one leaves the record unlanded: Refunded adds both.
     view.rerender(sheet({ store: { ...twoHalves, refunds: [{ id: 'refund_00', amountMinor: 100, lines: [] }] } }));
