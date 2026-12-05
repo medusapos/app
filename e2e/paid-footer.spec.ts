@@ -108,6 +108,38 @@ test('the thermal template keeps one Print receipt and one New sale in the foote
   await expect(page.getByTestId('cart-empty')).toBeVisible();
 });
 
+test('the receipt preview zooms on screen only, and print and Download PDF stay unzoomed', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await paidWithChange(page);
+  const column = page.getByTestId('receipt-order').locator('..');
+  const unzoomed = (await column.boundingBox())!.width;
+  const percent = page.getByTestId('receipt-zoom-percent');
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+  await expect(percent).toHaveText('100%');
+  await zoomIn.click();
+  await zoomIn.click();
+  await expect(percent).toHaveText('120%');
+  const zoomed = (await column.boundingBox())!;
+  expect(Math.abs(zoomed.width - unzoomed * 1.2)).toBeLessThanOrEqual(2);
+  const pane = await box(page, 'paid-scroll');
+  expect(zoomed.x).toBeGreaterThanOrEqual(pane.x);
+  expect(zoomed.x + zoomed.width).toBeLessThanOrEqual(pane.x + pane.width);
+  const scroller = page.getByTestId('paid-scroll').locator('[data-print="zoom-box"]').first();
+  expect(await scroller.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  while (await zoomIn.isEnabled()) await zoomIn.click();
+  await expect(percent).toHaveText('200%');
+  const { picture } = await downloadedPdf(page);
+  expect(Math.abs(picture.width / 2 - unzoomed)).toBeLessThanOrEqual(2);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('receipt-zoom-control')).toBeHidden();
+  expect(Math.abs((await column.boundingBox())!.width - unzoomed)).toBeLessThanOrEqual(2);
+  await page.emulateMedia({ media: 'screen' });
+  const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+  while (await zoomOut.isEnabled()) await zoomOut.click();
+  await expect(percent).toHaveText('50%');
+});
+
 test('paid screen downloads the Standard receipt as a PDF', async ({ page }) => {
   await paidWithChange(page);
   await expect(page.getByTestId('paid-receipt')).toBeVisible();

@@ -15,6 +15,7 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
+import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -24,6 +25,7 @@ import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
+import { ReceiptZoom } from './receipt-zoom';
 import { RecordJsonView } from './record-json-view';
 
 // While a reprint shows, a print keeps only it: other branches collapse, its ancestors stop positioning, clipping and
@@ -33,6 +35,7 @@ const RECEIPT_PRINT_CSS = `@media print {
   body:has(${RECEIPT}) *:not(:has(${RECEIPT})):not(${RECEIPT}):not(${RECEIPT} *) { display: none !important }
   :has(${RECEIPT}) { visibility: hidden; position: static !important; overflow: visible !important; transform: none !important }
   ${RECEIPT} { visibility: visible; position: absolute !important; top: 0; left: 0; width: 100%; height: auto !important; overflow: visible !important }
+  ${RECEIPT_ZOOM_PRINT_RULES}
 }`;
 export function injectReceiptPrintStyle() {
   if (Platform.OS !== 'web' || typeof document === 'undefined' || document.getElementById('order-receipt-print-style')) return;
@@ -111,13 +114,13 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
       </View>
       {receipt ? <ScrollView testID="order-detail-receipt-view" dataSet={{ print: 'receipt' }} className="flex-1">
         {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
-        {page ? <><ThermalPaidReceipt page={page} />
+        {page ? <><ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
           <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`}
             print={paper && networkPrinter && reprintReceipt ? () => printReceiptToNetwork(networkPrinter, reprintReceipt, paper) : () => printSalePage(page)}
             doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
-        </> : <><View ref={receiptRef}>
+        </> : <><ReceiptZoom><View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={order} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
-        </View>
+        </View></ReceiptZoom>
           <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
         </>}
       </ScrollView> : <><TabsContent value="view" className="mt-0 flex-1">

@@ -47,6 +47,7 @@ import { storeRegisterTitle } from '../lib/store-register-title';
 import { HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { ReceiptZoom } from '../components/receipt-zoom';
 import { ProductSettingsButton } from '../components/product-settings';
 import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
@@ -702,12 +703,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </View>}
       {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
         printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
-      {thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
+      <ReceiptZoom>{thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} actions={false}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
-        </View>}
+        </View>}</ReceiptZoom>
     </ScrollView>
     {/* A pending or failed print belongs to this template and printer only. */}
     <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale} downloadPdf={downloadPdf}

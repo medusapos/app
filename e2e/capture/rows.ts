@@ -509,6 +509,13 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('receipt-template-select')).toBeVisible();
     await expect(page.getByTestId('receipt-printer-select')).toBeVisible();
   } },
+  { id: '07z', title: 'Paid receipt zoom', state: 'Paid screen after a cash sale, the preview zoomed out to 80% (v2 j2-6)', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+    await zoomOut.click();
+    await zoomOut.click();
+    await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
+  } },
   { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
     const undo = await saleOnE2E3();
     try {
@@ -674,6 +681,16 @@ export const rows: CaptureRow[] = [
     await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
   } },
   { id: '10.3', title: 'Order JSON (till sale)', state: "A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: tillJson },
+  { id: '10.3z', title: 'Orders reprint zoom', state: "A till sale's Orders Receipt with the zoom control, zoomed out to 80%", only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await page.getByTestId('order-detail-receipt').click();
+    const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+    await zoomOut.click();
+    await zoomOut.click();
+    await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
+  } },
   { id: '10.3.1', title: 'Order JSON (till sale), one node open', state: 'Till sale JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => tillJson(page, size, 'lines') },
   { id: '10.3.2', title: 'Order JSON (store order)', state: "A web order's store-order sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: page => storeJson(page) },
   { id: '10.3.3', title: 'Order JSON (store order), one node open', state: 'Store order JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: page => storeJson(page, 'lines') },

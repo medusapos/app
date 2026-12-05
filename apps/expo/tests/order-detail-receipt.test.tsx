@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
@@ -11,6 +11,7 @@ import { formatMoney } from '@tallyui/core';
 import { addPrinterProfileCollection, createOrderBuilder, finalizeOrder, SYSTEM_PRINTER_ID, type PosOrder } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
+import { RECEIPT_ZOOM_PRINT_RULES, setReceiptZoom } from '../lib/receipt-zoom';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -32,6 +33,7 @@ const settings: StoreSettings = {
 const PRINT_STYLE_ID = 'order-receipt-print-style';
 
 beforeEach(() => {
+  setReceiptZoom(null);
   vi.mocked(printSalePage).mockClear();
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -74,6 +76,18 @@ describe('order detail Receipt (row 10.3)', () => {
     render(sheet(sale('alex@store.test'), { 'alex@store.test': 'Alex Smith' }));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     expect(screen.getByText('Cashier: Alex Smith')).toBeTruthy();
+  });
+
+  it('zooms only the Standard reprint below the controls, not its footer', async () => {
+    render(sheet(sale()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    const control = screen.getByTestId('receipt-zoom-control');
+    const receipt = screen.getByTestId('receipt-order');
+    expect(control.compareDocumentPosition(receipt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(receipt.closest('[data-print="zoom-scale"]')).not.toBeNull();
+    expect(screen.getByTestId('paid-footer').closest('[data-print="zoom-box"]')).toBeNull();
+    act(() => setReceiptZoom(130));
+    expect(screen.getByTestId('receipt-zoom-percent').textContent).toBe('130%');
   });
 
   it('the Standard reprint shows the cashier email when no name is known', async () => {
@@ -195,6 +209,7 @@ describe('order detail Receipt (row 10.3)', () => {
     fireEvent.click(screen.getByTestId('order-detail-receipt'));
     await screen.findByTestId('order-detail-receipt-view');
     expect(document.getElementById(PRINT_STYLE_ID)?.textContent).toContain('@media print');
+    expect(document.getElementById(PRINT_STYLE_ID)?.textContent).toContain(RECEIPT_ZOOM_PRINT_RULES);
   });
 
   describe('the Orders reprint to a network printer', () => {
