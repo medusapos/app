@@ -83,7 +83,7 @@ import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { cameraScanSupported } from '../lib/camera-scan';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanFeedback } from '../lib/scan-feedback';
 import { forgetDeletedDefaultCustomer, useDefaultCustomer } from '../lib/default-customer';
 import { forgetDeletedCashierCustomer, useCashierCustomer } from '../lib/cashier-customer';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
@@ -399,9 +399,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string) => {
-    if (scannerSettings.playSound) playScanBeep();
     const entry = findEntryByCode(entries, code);
-    if (!entry) { scanToast.show({ kind: 'not-found', code }); return; }
+    if (!entry) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
+    playScanFeedback(scannerSettings, 'success');
     const added = add(entry);
     if (typeof added === 'object') scanToast.show({ kind: 'added',
       description: scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1) });

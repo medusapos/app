@@ -7,7 +7,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { WEDGE_END_OF_SCAN_MS } from '@tallyui/pos';
 import { router } from 'expo-router';
 import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, useScannerSettings } from '../lib/scanner-settings';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanTone } from '../lib/scan-beep';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { loadTillName, useTillName } from '../lib/till-name';
@@ -18,7 +18,7 @@ import { AppFrame } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));
-vi.mock('../lib/scan-beep', () => ({ playScanBeep: vi.fn() }));
+vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 vi.mock('../lib/pos-connector', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/pos-connector')>(),
   createPosConnector: () => ({ id: 'medusa', searchCustomers }),
@@ -376,10 +376,24 @@ describe('SettingsScreen', () => {
     params.section = 'scanner';
     await mount();
     fireEvent.change(screen.getByLabelText('Barcode Minimum Length'), { target: { value: '6' } });
-    fireEvent.click(screen.getByRole('switch', { name: 'Play a sound on scan' }));
+    expect(screen.getByTestId('barcode-sound')).toBeTruthy();
+    expect(screen.queryByTestId('settings-scanner-sound')).toBeNull();
+    fireEvent.click(screen.getByTestId('barcode-sound-enabled'));
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, minChars: 6, playSound: true });
-    expect(screen.getByTestId('settings-scanner-sound').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('barcode-sound-enabled').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('barcode-sound-options')).toBeTruthy();
+    expect(screen.queryByTestId('barcode-sound-haptic')).toBeNull();
+    fireEvent.click(screen.getByTestId('barcode-sound-theme-soft'));
+    expect(loadScannerSettings(localStorage, baseUrl).soundTheme).toBe('soft');
     expect((screen.getByLabelText('Barcode Minimum Length') as HTMLInputElement).value).toBe('6');
+  });
+
+  it('previews the requested theme and outcome at the stored volume even with failure sound off', async () => {
+    params.section = 'scanner';
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundVolume: 0.3, soundFailure: false });
+    await mount();
+    fireEvent.click(screen.getByTestId('barcode-sound-preview-failure-checkout'));
+    expect(playScanTone).toHaveBeenCalledWith('checkout', 'failure', 0.3);
   });
 
   // jsdom has no camera API or BarcodeDetector: the camera tests stub a supported browser.
@@ -407,7 +421,7 @@ describe('SettingsScreen', () => {
     Platform.OS = 'ios';
     try {
       await mount();
-      expect(screen.getByTestId('settings-scanner-sound')).toBeTruthy();
+      expect(screen.getByTestId('barcode-sound-enabled')).toBeTruthy();
       expect(screen.getByTestId('settings-scanner-camera')).toBeTruthy();
       expect(screen.getByText("Shows a camera button beside the Sale's search box. The device asks for the camera the first time.")).toBeTruthy();
     } finally { Platform.OS = original; }
@@ -417,7 +431,7 @@ describe('SettingsScreen', () => {
     params.section = 'scanner';
     supportedBrowser({ detector: false });
     await mount();
-    expect(screen.getByTestId('settings-scanner-sound')).toBeTruthy();
+    expect(screen.getByTestId('barcode-sound-enabled')).toBeTruthy();
     expect(screen.queryByTestId('settings-scanner-camera')).toBeNull();
   });
 
@@ -520,11 +534,18 @@ describe('SettingsScreen', () => {
   });
 
   it('beeps for a counting scan but not for a too-short scan', async () => {
-    const press = await mountScannerTest({ playSound: true, minChars: 8 });
+    const press = await mountScannerTest({ playSound: true, soundTheme: 'soft', soundVolume: 0.25, minChars: 8 });
     press([...'12345678', 'Enter']);
-    expect(playScanBeep).toHaveBeenCalledTimes(1);
+    expect(playScanTone).toHaveBeenCalledWith('soft', 'success', 0.25);
+    expect(playScanTone).toHaveBeenCalledTimes(1);
     press([...'ABC', 'Enter']);
-    expect(playScanBeep).toHaveBeenCalledTimes(1);
+    expect(playScanTone).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not play the test scan when success sound is off', async () => {
+    const press = await mountScannerTest({ playSound: true, soundSuccess: false });
+    press([...'12345678', 'Enter']);
+    expect(playScanTone).not.toHaveBeenCalled();
   });
 
   it('rejects a fast tail after a hiccup and suggests enough headroom for the broken gap', async () => {
@@ -532,7 +553,7 @@ describe('SettingsScreen', () => {
     press(['2']); press(['0'], 40); press([...'00000000011', 'Enter']);
     expect(screen.getByTestId('barcode-test-headline').textContent).toMatch(/^Treated as typing/);
     expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 48ms/);
-    expect(playScanBeep).not.toHaveBeenCalled();
+    expect(playScanTone).not.toHaveBeenCalled();
   });
 
   it('accepts fast digits when only Enter arrives late', async () => {

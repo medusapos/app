@@ -23,7 +23,7 @@ import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { orderBillingCell } from '../lib/orders-table';
 import { requestReopen } from '../lib/reopen-order';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -54,7 +54,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box".
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
   const pathname = usePathname();
-  const onScan = (code: string) => { if (scannerSettings.playSound) playScanBeep(); setSearch(code); };
+  const onScan = (code: string) => { playScanFeedback(scannerSettings, 'success'); setSearch(code); };
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan);
   useWedgeScan(pathname === '/orders', scannerSettings, onScan);
   useDeviceScans(pathname === '/orders', onScan);

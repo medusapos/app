@@ -35,12 +35,14 @@ describe('scanner-settings', () => {
 
   it('round-trips a saved value', () => {
     const storage = fakeStorage();
-    const settings: ScannerSettings = { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 4 };
+    const settings: ScannerSettings = { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, minChars: 4, soundTheme: 'soft',
+      soundVolume: 0.3, soundSuccess: false, soundFailure: false, soundHaptic: false };
     saveScannerSettings(storage, 'https://a.test', settings);
     expect(loadScannerSettings(storage, 'https://a.test')).toEqual(settings);
   });
 
   it('falls back to the defaults when nothing is stored', () => {
+    expect(DEFAULT_SCANNER_SETTINGS).toMatchObject({ soundTheme: 'classic', soundVolume: 0.15, soundSuccess: true, soundFailure: true, soundHaptic: true });
     expect(loadScannerSettings(fakeStorage(), 'https://a.test')).toEqual(DEFAULT_SCANNER_SETTINGS);
   });
 
@@ -92,7 +94,19 @@ describe('scanner-settings', () => {
   it('loads a value saved before the camera fields existed with the camera off at 176', () => {
     const old = { avgKeyMs: 60, minChars: 4, prefix: '#', suffix: '', playSound: true };
     const storage = fakeStorage({ 'medusapos.scanner.https://a.test': JSON.stringify(old) });
-    expect(loadScannerSettings(storage, 'https://a.test')).toEqual({ ...old, camera: false, cameraHeight: 176 });
+    expect(loadScannerSettings(storage, 'https://a.test')).toEqual({ ...DEFAULT_SCANNER_SETTINGS, ...old, camera: false, cameraHeight: 176 });
+  });
+
+  it('defaults only the invalid stored sound fields', () => {
+    const stored = { avgKeyMs: 60, soundTheme: 'loud', soundVolume: 0.9, soundFailure: false };
+    const storage = fakeStorage({ 'medusapos.scanner.https://a.test': JSON.stringify(stored) });
+    expect(loadScannerSettings(storage, 'https://a.test')).toEqual({ ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 60, soundFailure: false });
+  });
+
+  it.each([['soundVolume', 0.5], ['soundTheme', 'loud']] as const)('rejects invalid %s without writing', (field, invalid) => {
+    const storage = fakeStorage();
+    expect(() => saveScannerSettings(storage, 'https://a.test', { ...DEFAULT_SCANNER_SETTINGS, [field]: invalid })).toThrow(field);
+    expect(storage.getItem('medusapos.scanner.https://a.test')).toBeNull();
   });
 
   it.each([[95, false], [96, true], [480, true], [481, false], [200.5, false]])('cameraHeight %d is accepted: %s', (cameraHeight, ok) => {

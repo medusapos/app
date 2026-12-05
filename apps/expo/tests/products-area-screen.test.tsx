@@ -15,7 +15,7 @@ import {
   PRODUCTS_TAGS_NONE, PRODUCTS_TAGS_SEARCH, loadProductsAreaCategory, saveProductsAreaCategory, saveProductsAreaTag,
 } from '../lib/products-area';
 import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../lib/store-settings';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanTone } from '../lib/scan-beep';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { useProductSettings } from '../lib/product-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
@@ -48,7 +48,7 @@ vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/pos-connector', async (importOriginal) => (await import('./pos-connector-mock')).mockPosConnector(importOriginal));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: () => ({ savesInFlight: 0 }) }));
-vi.mock('../lib/scan-beep', () => ({ playScanBeep: vi.fn() }));
+vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 vi.mock('@tallyui/pos', async (importOriginal) => ({
   ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn(),
 }));
@@ -1240,7 +1240,7 @@ describe('a barcode scan', () => {
     act(() => { vi.advanceTimersByTime(150); });
   };
 
-  beforeEach(() => { vi.useFakeTimers(); vi.mocked(playScanBeep).mockClear(); });
+  beforeEach(() => { vi.useFakeTimers(); vi.mocked(playScanTone).mockClear(); });
   afterEach(() => vi.useRealTimers());
 
   it('typed into the search box puts the bare code in the box, filters the table and beeps', () => {
@@ -1248,7 +1248,7 @@ describe('a barcode scan', () => {
     typeInBox('#E2E-4B!', 10);
     expect(box().value).toBe('E2E-4B');
     expect(rowIds()).toEqual(['p4', 'v4b']);
-    expect(playScanBeep).toHaveBeenCalledOnce();
+    expect(vi.mocked(playScanTone).mock.calls).toEqual([[scanner.soundTheme, 'success', scanner.soundVolume]]);
     const toast = within(screen.getByTestId('scan-toast'));
     expect(toast.getByText('Barcode scanned: E2E-4B')).toBeTruthy();
     expect(toast.getByText('1 product matches')).toBeTruthy();
@@ -1260,7 +1260,7 @@ describe('a barcode scan', () => {
     scanOnBody('#E2E-4B!');
     expect(box().value).toBe('E2E-4B');
     expect(rowIds()).toEqual(['p4', 'v4b']);
-    expect(playScanBeep).toHaveBeenCalledOnce();
+    expect(vi.mocked(playScanTone).mock.calls).toEqual([[scanner.soundTheme, 'success', scanner.soundVolume]]);
     const toast = within(screen.getByTestId('scan-toast'));
     expect(toast.getByText('Barcode scanned: E2E-4B')).toBeTruthy();
     expect(toast.getByText('1 product matches')).toBeTruthy();
@@ -1294,7 +1294,7 @@ describe('a barcode scan', () => {
     typeInBox('#E2E-4B!', 10);
     expect(box().value).toBe('E2E-4B');
     expect(rowIds()).toEqual(['p4', 'v4b']);
-    expect(playScanBeep).not.toHaveBeenCalled();
+    expect(playScanTone).not.toHaveBeenCalled();
   });
 
   it('leaves slow typing as typed, with no beep', () => {
@@ -1302,7 +1302,7 @@ describe('a barcode scan', () => {
     typeInBox('E2E-4B', 200);
     expect(box().value).toBe('E2E-4B');
     expect(rowIds()).toEqual(['p4', 'v4b']);
-    expect(playScanBeep).not.toHaveBeenCalled();
+    expect(playScanTone).not.toHaveBeenCalled();
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 });

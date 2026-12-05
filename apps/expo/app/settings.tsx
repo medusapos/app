@@ -38,7 +38,8 @@ import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { THEME_CHOICES, useThemeChoice } from '../lib/theme-choice';
 import { SCALE_CHOICES, useScaleChoice, type ScaleChoice } from '../lib/scale-choice';
 import { brokenScanGap, keyTimeMs } from '../lib/use-wedge-scan';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanTone } from '../lib/scan-beep';
+import { playScanFeedback } from '../lib/scan-feedback';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
@@ -445,7 +446,7 @@ function ScannerSection({ session }: { session: Session }) {
   const analysis = history[0] ?? null;
   useEffect(() => () => clearTimeout(timer.current), []);
   function finishTrace() {
-    const { avgKeyMs: threshold, minChars, prefix, suffix, playSound } = latest.current;
+    const { avgKeyMs: threshold, minChars, prefix, suffix } = latest.current;
     let result = analyzeScanTrace(trace.current, { threshold, minChars, prefix, suffix, gapRule: 'every' });
     const printable = trace.current.filter(entry => entry.key.length === 1);
     const gaps = printable.map((entry, index) => index === 0 ? 0 : entry.timeMs - printable[index - 1].timeMs);
@@ -459,7 +460,7 @@ function ScannerSection({ session }: { session: Session }) {
     setKeys(trace.current.map(entry => entry.key));
     setHistory(previous => [result, ...previous].slice(0, 5));
     trace.current = [];
-    if (playSound && result.detectedAsScan && !result.tooShort) playScanBeep();
+    if (result.detectedAsScan && !result.tooShort) playScanFeedback(latest.current, 'success');
   }
   function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
     clearTimeout(timer.current);
@@ -474,6 +475,16 @@ function ScannerSection({ session }: { session: Session }) {
     {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
     <SettingsFlatContext.Provider value={false}>
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
+      sound={{ values: { enabled: settings.playSound, theme: settings.soundTheme, volume: settings.soundVolume,
+        success: settings.soundSuccess, failure: settings.soundFailure, ...(Platform.OS !== 'web' && { haptic: settings.soundHaptic }) },
+        onChange: ({ enabled, theme, volume, success, failure, haptic }) => {
+          try {
+            save({ ...settings, playSound: enabled ?? settings.playSound, soundTheme: theme ?? settings.soundTheme,
+              soundVolume: volume === undefined ? settings.soundVolume : Math.round(volume * 20) / 20,
+              soundSuccess: success ?? settings.soundSuccess, soundFailure: failure ?? settings.soundFailure, soundHaptic: haptic ?? settings.soundHaptic });
+            setSwitchError(null);
+          } catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
+        }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
       onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history, capture: <View className="gap-3 px-4 py-3">
         <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" help="Click or tap here, then scan a barcode."
           value={keyDisplay} onKeyPress={captureKey} blurOnSubmit={false} submitBehavior="submit" />
@@ -487,14 +498,6 @@ function ScannerSection({ session }: { session: Session }) {
       setError(null);
       setResetCount(count => count + 1);
     }}><TallyText>Reset to defaults</TallyText></Button>
-    <SettingsGroup title="Sound">
-      <SettingsRow label="Play a sound on scan" actionAlign="end" action={
-        <Switch accessibilityLabel="Play a sound on scan" testID="settings-scanner-sound" className="flex-row" checked={settings.playSound} onCheckedChange={(checked) => {
-          try { save({ ...settings, playSound: checked }); setSwitchError(null); }
-          catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
-        }} />
-      } />
-    </SettingsGroup>
     {cameraSupported ? <SettingsGroup title="Camera">
       <SettingsRow label="Use camera" actionAlign="end"
         description={`Shows a camera button beside the Sale's search box. The ${Platform.OS === 'web' ? 'browser' : 'device'} asks for the camera the first time.`} action={

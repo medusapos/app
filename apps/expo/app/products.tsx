@@ -34,7 +34,7 @@ import { useEditProducts } from '../lib/product-edit-permission';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -183,7 +183,7 @@ export default function ProductsAreaScreen() {
   const scanToast = useScanToast();
   const pathname = usePathname();
   const onScan = (code: string) => {
-    if (scannerSettings.playSound) playScanBeep();
+    playScanFeedback(scannerSettings, 'success');
     setSearch(code);
     scanToast.show({ kind: 'scanned', code, count: filterProductAreaRows(chipRows, code).length });
   };
