@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
-import { NO_SAVED_FILTERS, type SavedFilters } from '../lib/saved-filter-buttons';
+import { NO_SAVED_FILTERS, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
 
 const current = { ...NO_SAVED_FILTERS, categoryId: 'drinks', onSale: true };
 const button = { id: 'one', name: 'Sale drinks', filters: current };
@@ -14,8 +14,9 @@ const typeName = (value: string) => fireEvent.change(get('save-as-name'), { targ
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-function mount(picks: SavedFilters = current, saved = false) {
-  render(<><SavedFilterBar buttons={saved ? [button] : []} current={picks} labels={{ category: 'Drinks', tag: null, collection: null }}
+function mount(picks: SavedFilters = current, buttons: SavedFilterButton[] = [],
+  options: { picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters } = {}) {
+  render(<><SavedFilterBar buttons={buttons} current={picks} {...options} labels={{ category: 'Drinks', tag: null, collection: null }}
     matchNames={(filters) => filters.onSale ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']}
     onAdd={onAdd} onApply={onApply} onRemove={onRemove} /><PortalHost /></>);
 }
@@ -71,25 +72,58 @@ it('disables Add when nothing is ticked and resets the sheet after cancel', () =
 });
 
 it('applies an unlit button, replacing other picks', () => {
-  mount({ ...NO_SAVED_FILTERS, tag: 'organic' }, true);
-  expect(get('saved-filter-Sale drinks').getAttribute('aria-pressed')).toBe('false');
-  click('saved-filter-Sale drinks');
+  mount({ ...NO_SAVED_FILTERS, tag: 'organic' }, [button]);
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+  click('saved-filter-0');
   expect(onApply).toHaveBeenCalledWith(current);
 });
 
 it('clears all four filters when the button is lit', () => {
-  mount(current, true);
-  expect(get('saved-filter-Sale drinks').getAttribute('aria-pressed')).toBe('true');
-  click('saved-filter-Sale drinks');
+  mount(current, [button]);
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+  click('saved-filter-0');
   expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS);
 });
 
 it('long press opens Remove from bar without applying the filters', async () => {
-  mount(NO_SAVED_FILTERS, true);
-  await longPress(get('saved-filter-Sale drinks'));
+  mount(NO_SAVED_FILTERS, [button]);
+  await longPress(get('saved-filter-0'));
   expect(screen.getAllByRole('menuitem')).toHaveLength(1);
   expect(get('saved-filter-remove').textContent).toBe('Remove from bar');
   click('saved-filter-remove');
   expect(onRemove).toHaveBeenCalledWith(button.id);
   expect(onApply).not.toHaveBeenCalled();
+});
+
+it('identifies same-name buttons by position and applies the second one', () => {
+  const second = { ...button, id: 'two', filters: { ...current, onSale: false } };
+  mount(current, [button, second]);
+  expect(get('saved-filter-0').textContent).toBe('Sale drinks');
+  expect(get('saved-filter-1').textContent).toBe('Sale drinks');
+  click('saved-filter-1');
+  expect(onApply).toHaveBeenCalledWith(second.filters);
+});
+
+it('does not light a button with a dead tag, and applies its remaining picks', () => {
+  const picked = { ...current, tag: 'gone' };
+  mount(picked, [{ ...button, filters: picked }], { picked, livePicks: (filters) => ({ ...filters, tag: null }) });
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenCalledWith(current);
+});
+
+it('omits a dead tag from both the sheet and the saved filters', () => {
+  mount({ ...current, tag: 'gone' }, [], { livePicks: (filters) => ({ ...filters, tag: null }) });
+  click('save-as-button');
+  expect(screen.queryByTestId('save-as-row-tag')).toBeNull();
+  typeName('Sale drinks'); click('save-as-add');
+  expect(onAdd).toHaveBeenCalledWith('Sale drinks', current);
+});
+
+it('lights and clears a stored On Sale pick that is not in effect', () => {
+  const picked = { ...NO_SAVED_FILTERS, onSale: true };
+  mount(NO_SAVED_FILTERS, [{ ...button, filters: picked }], { picked });
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS);
 });

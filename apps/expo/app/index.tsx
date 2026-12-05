@@ -80,7 +80,7 @@ import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
-import { filterLabels, matchingProducts, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
+import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
 import { printSalePage, RECEIPT_TEMPLATES, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
@@ -510,6 +510,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const savedButtons = useSavedFilterButtons(defaultStorage(), session.baseUrl);
   const current = useMemo<SavedFilters>(() => ({ categoryId: viewState.categoryId, onSale, tag: saleFilters.tag, collection: saleFilters.collection }),
     [viewState.categoryId, onSale, saleFilters.tag, saleFilters.collection]);
+  // The bar lights from stored picks and drops picks no product carries.
+  const picked = useMemo<SavedFilters>(() => ({ categoryId: viewState.categoryId, ...saleFilters }), [viewState.categoryId, saleFilters]);
+  const known = useMemo(() => knownPicks(sorted, catalogueTraits, collectionIds), [sorted, catalogueTraits, collectionIds]);
   const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
   const matchNames = (filters: SavedFilters) => matchingProducts(sorted, filters, catalogueTraits, pricing.currency).map((doc) => catalogueTraits.getName(doc));
   const onApply = (next: SavedFilters) => {
@@ -552,6 +555,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
       }} termPills={['tag', 'collection']} termPicks={termPicks}
       filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
+        picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)}
         onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} />}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
