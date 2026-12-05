@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -34,7 +34,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
-  billing = NO_BILLING, notes = NO_NOTES, days }: {
+  billing = NO_BILLING, notes = NO_NOTES, days, emptyState }: {
+  emptyState?: ReactNode;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
@@ -64,7 +65,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     for (const id of handling.current) if (!items.some(({ kind, order }) => kind === 'local' && order.id === id)) handling.current.delete(id);
     setHandlingIds(new Set(handling.current));
   }, [items]);
-  if (items.length === 0) return null;
+  if (items.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const retry = async (id: string) => {
     if (!onRetry || retrying.current.has(id)) return;
     retrying.current.add(id);
@@ -151,7 +152,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         </TableHead>)}
         <TableHead className="w-10 flex-none" />
       </TableRow></TableHeader>
-      <TableBody>{groups.map((group) => <Fragment key={group.day ?? ''}>
+      <TableBody>{items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
         {group.day ? <TableRow testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50">
           <TableCell className="py-2"><Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">
             {dayLabel(group)}</Text></TableCell>
@@ -180,7 +181,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               </TableCell>;
               case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>;
               case 'note': {
-                const text = orderNoteCell(item, notes);
+                const text = orderNoteCell(item, notes) || (onRetry ? '—' : '');
                 return <TableCell key={id} testID={`${row}-note`}><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
               }
               case 'date': return <TableCell key={id} testID={`${row}-date`}>
