@@ -747,6 +747,12 @@ export const rows: CaptureRow[] = [
     await expect(card.getByTestId('orders-table-empty').getByTestId('orders-empty')).toHaveText('No orders match these filters');
     await expect(card.getByTestId('orders-clear-filters')).toBeVisible();
     await expect(card.getByRole('columnheader').first()).toBeVisible();
+    const cardBox = await card.boundingBox();
+    const footerBox = await page.getByTestId('orders-footer').boundingBox();
+    if (!cardBox || !footerBox) throw new Error('Orders card or footer not laid out');
+    const gap = footerBox.y - (cardBox.y + cardBox.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(32);
   } },
   { id: '10.1e', title: 'Orders, empty store, in the card', state: 'Orders for a store with no orders (the list read answered empty): "No orders yet." in the card body under its heads', only: ['tablet'], reach: async (page) => {
     const orders = '**/admin/orders?**';
@@ -757,6 +763,12 @@ export const rows: CaptureRow[] = [
       await openArea(page, 'Orders');
       const card = page.getByTestId('orders-table-card');
       await expect(card.getByTestId('orders-table-empty').getByTestId('orders-empty')).toHaveText('No orders yet.');
+      const cardBox = await card.boundingBox();
+      const footerBox = await page.getByTestId('orders-footer').boundingBox();
+      if (!cardBox || !footerBox) throw new Error('Orders card or footer not laid out');
+      const gap = footerBox.y - (cardBox.y + cardBox.height);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(32);
     } finally {
       await page.unroute(orders);
     }

@@ -47,6 +47,17 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
 
 const emptyText = 'No orders yet.';
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string; contentContainerClassName?: string }; return: Fiber | null };
+function classes(node: Element, prop: 'className' | 'contentContainerClassName' = 'className') {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    const value = fiber.memoizedProps?.[prop];
+    if (value) return value.split(/\s+/);
+  }
+  return [];
+}
+
 beforeEach(() => {
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -616,6 +627,15 @@ describe('orders table (row 10.1)', () => {
     expect((screen.getByTestId('orders-search') as HTMLInputElement).value).toBe('');
     expect(screen.queryByTestId('orders-empty')).toBeNull();
     expect(screen.getByTestId('orders-table')).toBeTruthy();
+  });
+
+  it('stretches the tablet card in the scroll area when a search filters every sale out', async () => {
+    withSales(sold());
+    await mount();
+    expect(classes(screen.getByTestId('orders-table-card'))).not.toContain('flex-1');
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'no such sale' } });
+    expect(classes(screen.getByTestId('orders-table-card'))).toContain('flex-1');
+    expect(classes(screen.getByTestId('orders-scroll'), 'contentContainerClassName')).toContain('grow');
   });
 
   it('on a phone the no-match block shows bare with no table card', async () => {

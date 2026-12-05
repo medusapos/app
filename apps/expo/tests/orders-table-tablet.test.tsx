@@ -16,6 +16,16 @@ const guest: StoreOrder = { ...sale, id: 'two', reference: 'two', customer: null
 beforeEach(() => setWindowWidth(1024, 768));
 afterEach(cleanup);
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.fn()) {
   return render(<OrdersTable testID="orders" rows={[sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
     notes={new Map([['one', 'Ring the bell'], ['two', null]])}
@@ -100,6 +110,15 @@ it('with no rows on a tablet the card keeps its heads and shows the empty state 
   expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(expect.arrayContaining(['Customer', 'Total']));
   const empty = within(screen.getByTestId('orders-table-card')).getByTestId('orders-table-empty');
   expect(within(empty).getByText('Nothing here')).toBeTruthy();
+});
+
+it('stretches the tablet card only when it has no rows', () => {
+  const props = { testID: 'orders-table', emptyState: <Text>Nothing here</Text>, formatDate: String, onOpen: vi.fn() };
+  const table = render(<OrdersTable {...props} rows={[]} />);
+  expect(classes(screen.getByTestId('orders-table-card'))).toContain('flex-1');
+  table.unmount();
+  render(<OrdersTable {...props} rows={[{ kind: 'store', key: sale.id, order: sale }]} />);
+  expect(classes(screen.getByTestId('orders-table-card'))).not.toContain('flex-1');
 });
 
 it('with no rows on a phone it shows only the bare empty state', () => {

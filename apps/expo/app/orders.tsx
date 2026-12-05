@@ -118,7 +118,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       <OrderFilterBar value={filters} onChange={setFilters} fields={store.filterFields}
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>
-    <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="gap-3 p-4">
+    <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4">
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} onRetry={requeue} stuck={state.stuck}

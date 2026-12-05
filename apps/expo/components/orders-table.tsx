@@ -144,7 +144,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   </Fragment>)}</View>;
   const visible = order.filter((id) => columns[id]);
   const heads = visible.map((id) => ORDER_COLUMNS.find((column) => column.id === id)!.label).concat('Total');
-  return <Card testID={`${testID}-card`} className="overflow-hidden">
+  return <Card testID={`${testID}-card`} className={items.length === 0 ? 'overflow-hidden flex-1' : 'overflow-hidden'}>
     <Table testID={testID} className="w-full">
       <TableHeader><TableRow>
         {heads.map((label) => <TableHead key={label} className={HEAD_CLASS[label]}>
