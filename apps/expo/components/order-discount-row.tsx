@@ -1,8 +1,9 @@
 import { type JSX } from 'react';
 import { View } from 'react-native';
-import { discountLabel, IconButton, Text, XIcon } from '@tallyui/components';
+import { discountLabel, Text } from '@tallyui/components';
 import { useFormatMoney } from '@tallyui/core';
 import { type useSale } from '@tallyui/pos';
+import { DiscountChip } from './discount-chip';
 
 type Sale = ReturnType<typeof useSale>;
 
@@ -22,12 +23,9 @@ export function OrderDiscountRow({ sale }: { sale: Sale }): JSX.Element | null {
     const own = discountLabel(discount, currency, format);
     const amount = discounts.length === 1 ? format({ amount: display.orderDiscountMinor, currency }) : null;
     return <View key={discount.id} testID={`order-discount-row-${index}`} className="flex-row items-center justify-between gap-2">
-      <Text className="flex-1 text-sm text-muted-foreground">{discount.type === 'percentage' || discounts.length > 1 ? `Discount (${own})` : 'Discount'}</Text>
+      <DiscountChip label={discount.type === 'percentage' || discounts.length > 1 ? `Discount (${own})` : 'Discount'}
+        removeLabel={`Remove discount ${own}`} removeTestID={`order-discount-remove-${index}`} onRemove={() => sale.removeDiscount(discount.id)} />
       {amount ? <Text className="text-sm">−{amount}</Text> : null}
-      <IconButton size="sm" testID={`order-discount-remove-${index}`} accessibilityLabel={`Remove discount ${own}`}
-        onPress={() => sale.removeDiscount(discount.id)}>
-        <View className="text-muted-foreground"><XIcon size={16} /></View>
-      </IconButton>
     </View>;
   })}</>;
 }

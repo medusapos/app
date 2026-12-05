@@ -1,8 +1,9 @@
 import { useRef, useState, type JSX } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { Button, Input, Text } from '@tallyui/components';
 import { formatMoney, type ServerCapabilities } from '@tallyui/core';
 import { type Order, type useSale } from '@tallyui/pos';
+import { DiscountChip } from './discount-chip';
 
 type Sale = ReturnType<typeof useSale>;
 
@@ -58,14 +59,10 @@ export function CouponField({ sale }: { sale: Sale }): JSX.Element {
   const entry = useCouponEntry(sale);
   const { setMessage } = entry;
   return <View testID="coupon-field" className="gap-2">
-    {sale.order.display.coupons?.map(({ code, amountMinor }) => <View key={code} testID={`coupon-row-${code}`} className="flex-row items-center gap-3">
-      <Text className="flex-1 text-foreground">Coupon {code.toUpperCase()}</Text>
+    {sale.order.display.coupons?.map(({ code, amountMinor }) => <View key={code} testID={`coupon-row-${code}`} className="flex-row items-center justify-between gap-2">
+      <DiscountChip label={code.toUpperCase()} removeLabel={`Remove coupon ${code.toUpperCase()}`}
+        onRemove={() => setMessage(sale.removeCoupon(code))} />
       <Text className="text-foreground">−{formatMoney({ amount: amountMinor, currency: sale.order.currency })}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Remove coupon ${code.toUpperCase()}`}
-        onPress={() => setMessage(sale.removeCoupon(code))}
-        className="rounded-md border border-border bg-card px-3 py-2 min-h-11 items-center justify-center">
-        <Text className="text-foreground">Remove</Text>
-      </Pressable>
     </View>)}
     {sale.couponsRepricing ? <Text className="text-muted-foreground">Checking coupon prices…</Text> : null}
     {sale.order.couponPricesStale && !sale.couponsRepricing ? <Button variant="outline" testID="coupon-reprice"
