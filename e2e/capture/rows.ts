@@ -784,6 +784,37 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
+  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Email Receipt, Download PDF, Print receipt and Back', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
+  } },
+  { id: '10.3e.1', title: 'Orders reprint, receipt sent', state: 'The reprint footer confirms the email address sent to', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3e')!.reach(page, size);
+    await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}', headers: {
+      'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS',
+    } }));
+    try {
+      await page.getByTestId('order-detail-sheet').getByTestId('receipt-email-open').click();
+      await page.getByTestId('receipt-email-field').fill('reprint@example.com');
+      await page.getByTestId('receipt-email-send').click();
+      await expect(page.getByTestId('order-detail-sheet').getByTestId('receipt-email-sent')).toBeVisible();
+    } finally { await page.unroute('**/receipt-email'); }
+  } },
+  { id: '10.3e.2', title: 'Orders reprint, receipt queued offline', state: 'The offline reprint footer shows the queued address', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3e')!.reach(page, size);
+    await page.context().setOffline(true);
+    await page.getByTestId('order-detail-sheet').getByTestId('receipt-email-open').click();
+    await page.getByTestId('receipt-email-field').fill('reprint@example.com');
+    const send = page.getByTestId('receipt-email-send');
+    await expect(send).toHaveText('Send when online');
+    await send.click();
+    await expect(page.getByTestId('order-detail-sheet').getByTestId('receipt-email-queued')).toBeVisible();
+  } },
   { id: '10.3.1', title: 'Order JSON (till sale), one node open', state: 'Till sale JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: (page, size) => tillJson(page, size, 'lines') },
   { id: '10.3.2', title: 'Order JSON (store order)', state: "A web order's store-order sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: page => storeJson(page) },
   { id: '10.3.3', title: 'Order JSON (store order), one node open', state: 'Store order JSON tree with lines opened (v2 ref-9)', only: ['tablet'], reach: page => storeJson(page, 'lines') },

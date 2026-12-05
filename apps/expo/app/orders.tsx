@@ -22,6 +22,8 @@ import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { orderBillingCell } from '../lib/orders-table';
+import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { requestReopen } from '../lib/reopen-order';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
@@ -48,6 +50,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();
+  const connector = useMemo(() => createPosConnector(), []);
+  const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
+    [connector.id, session.baseUrl, session.token]);
+  const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
+  const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
+  const drain = useReceiptEmailQueueDrain(networkOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
+    emailQueue.some(row => row.status === 'pending'), { storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
+      resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
   const [search, setSearch] = useState('');
@@ -167,6 +177,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
     <OrderDetailSheet order={openSale} onClose={() => setOpenId(null)}
+      receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
