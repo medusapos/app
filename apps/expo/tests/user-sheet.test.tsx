@@ -250,11 +250,11 @@ it('shows zero expected cash for an open session with empty expected totals', as
   expect(within(screen.getByTestId('cashier-sheet-drawer')).getByText('€0.00')).toBeTruthy();
 });
 
-it('shows this till’s sales count instead of cash while blind', async () => {
+it('shows the register session’s sales count instead of cash while blind', async () => {
   sales.orders = todayOrders([[500, 'device-till-1', 'EUR', 'admin@store.test'], [800, 'device-till-1', 'EUR', 'other@store.test']]);
-  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, blind: true } });
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, blind: true, salesCount: 5 } });
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-drawer-figure').textContent).toBe('2 sales');
+  expect(screen.getByTestId('cashier-sheet-drawer-figure').textContent).toBe('5 sales');
   expect(screen.getByTestId('cashier-sheet-drawer').textContent).not.toContain('€');
   fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open. Close it first?');

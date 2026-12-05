@@ -70,7 +70,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
       salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
       drawer={drawerOpen ? {
         state: drawerStatus,
-        figure: register.blind ? { kind: 'blind', salesCount: sales.length } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
+        figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
         openedAt: since ?? '—', opener: { name: opener ?? '—' }, registerName: registerName ?? undefined,
         countingSince: register.session?.counting_started_at_gmt
           ? formatClosureDate(register.session.counting_started_at_gmt, closureContext(currency, { name: storeName })).time : undefined,
