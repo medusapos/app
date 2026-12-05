@@ -439,12 +439,19 @@ export async function openStoreRegister(deviceName: string, registerId = 'regist
   return sessionId;
 }
 
-// Another till's closure counted at openStoreRegister's €100.00 float: v1 by default, v3 for a store-judged close.
+// apps/expo/lib/reports.ts localDay: the till's Today is local; the store files by business_day, else the UTC date of openedAt.
+function localDay(at: Date): string {
+  return `${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+}
+
+// Another till's closure counted at openStoreRegister's €100.00 float, filed on the till's local day: v1 by default, v3 for a store-judged close.
 export async function submitStoreClosure(sessionId: string, number: number, registerId = 'register-1', judged?: { tillExpectedMinor: number }) {
   const { counters } = await storeRegister(registerId);
-  const at = new Date().toISOString();
+  const now = new Date();
+  const at = now.toISOString();
   const closureId = crypto.randomUUID();
   await storeRegisterCommand('register.closure.submit', judged ? 3 : 1, { closureId, sessionId, registerId, number,
+    businessDay: localDay(now),
     openedAt: at, closedAt: at, tillExpected: { cash: judged?.tillExpectedMinor ?? 10000 }, counted: { cash: 10000 }, periodSalesTotalMinor: 0, periodRefundsTotalMinor: 0,
     perpetualSalesTotalMinor: counters?.perpetualSalesTotalMinor ?? 0, perpetualRefundsTotalMinor: counters?.perpetualRefundsTotalMinor ?? 0,
     unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: 'e2e', orderIds: [], movementIds: [] });
