@@ -144,7 +144,7 @@ test('a browser without BarcodeDetector shows no camera button and no Use camera
 
   await openArea(page, 'Settings');
   await page.getByTestId('settings-nav-scanner').click();
-  await expect(page.getByTestId('settings-scanner-sound')).toBeVisible();
+  await expect(page.getByTestId('barcode-sound-enabled')).toBeVisible();
   await expect(page.getByTestId('settings-scanner-camera')).toHaveCount(0);
 });
 

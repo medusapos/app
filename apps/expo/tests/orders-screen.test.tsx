@@ -9,7 +9,7 @@ import { orderReference } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { formatMoney } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, ScanHubProvider, useScanHub, type PosOrder } from '@tallyui/pos';
-import { playScanBeep } from '../lib/scan-beep';
+import { playScanTone } from '../lib/scan-beep';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
@@ -19,7 +19,7 @@ import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
 
-vi.mock('../lib/scan-beep', () => ({ playScanBeep: vi.fn() }));
+vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/orders',
@@ -101,14 +101,14 @@ describe('a barcode scan (Orders)', () => {
     await mount();
     typeInBox('#1042!', 10);
     expect(box().value).toBe('1042');
-    expect(playScanBeep).toHaveBeenCalledOnce();
+    expect(vi.mocked(playScanTone).mock.calls).toEqual([[scanner.soundTheme, 'success', scanner.soundVolume]]);
   });
 
   it('with nothing focused fills Search Orders the same way', async () => {
     await mount();
     scanOnBody('#1042!');
     expect(box().value).toBe('1042');
-    expect(playScanBeep).toHaveBeenCalledOnce();
+    expect(vi.mocked(playScanTone).mock.calls).toEqual([[scanner.soundTheme, 'success', scanner.soundVolume]]);
   });
 
   it('a directly connected scanner fills Search Orders', async () => {
@@ -126,14 +126,14 @@ describe('a barcode scan (Orders)', () => {
     await mount();
     typeInBox('#1042!', 10);
     expect(box().value).toBe('1042');
-    expect(playScanBeep).not.toHaveBeenCalled();
+    expect(playScanTone).not.toHaveBeenCalled();
   });
 
   it('slow typing stays as typed, with no beep', async () => {
     await mount();
     typeInBox('1042', 200);
     expect(box().value).toBe('1042');
-    expect(playScanBeep).not.toHaveBeenCalled();
+    expect(playScanTone).not.toHaveBeenCalled();
   });
 });
 

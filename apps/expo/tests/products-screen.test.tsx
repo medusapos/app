@@ -18,6 +18,7 @@ import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../li
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { clearProductCache } from '../lib/product-cache';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
+import { playScanTone } from '../lib/scan-beep';
 import { forgetDeletedDefaultCustomer, loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-customer';
 import { loadCashierCustomer, saveDefaultCustomerIsCashier } from '../lib/cashier-customer';
 import { login, LoginError, refreshSession, saveSession } from '../lib/session';
@@ -3124,6 +3125,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
 
 // Row 02f.4: on a phone the Products view takes a wedge scan as the Cart view does, and stays on Products; the search
 // box keeps its own input, and an area over the Sale takes none.
+vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -3147,10 +3149,12 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
   }
 
   it('adds the scanned product with nothing focused, stays on Products and shows the Added to cart toast', async () => {
+    saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundTheme: 'soft', soundVolume: 0.25 });
     await mountPhone();
     blurSearch();
     expect(document.activeElement).toBe(document.body);
     wedgeScan('AB123');
+    expect(vi.mocked(playScanTone).mock.calls).toEqual([['soft', 'success', 0.25]]);
     expect(screen.getByRole('tab', { name: 'Cart, 1 item' })).toBeTruthy();
     expect(productsTab().getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
@@ -3180,9 +3184,11 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
   });
 
   it('shows the Barcode not found toast for an unknown code, and the cart stays new', async () => {
+    saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundTheme: 'checkout', soundVolume: 0.3 });
     await mountPhone();
     blurSearch();
     wedgeScan('NOPE1');
+    expect(vi.mocked(playScanTone).mock.calls).toEqual([['checkout', 'failure', 0.3]]);
     expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode not found');
     expect(screen.getByTestId('scan-toast').textContent).toContain('NOPE1 — not in this store');
     expect(screen.getByRole('tab', { name: 'Cart, New' })).toBeTruthy();

@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
+import { Vibration } from 'react-native';
 import { beforeEach, expect, it, vi } from 'vitest';
-import scanBeep from '../assets/scan-beep.wav';
+import classicSuccess from '../assets/scan-tones/classic-success.wav';
+import softFailure from '../assets/scan-tones/soft-failure.wav';
 
 const { player, createAudioPlayer, setAudioModeAsync } = vi.hoisted(() => {
-  const player = { isLoaded: true, currentStatus: { isLoaded: true }, seekTo: vi.fn<(seconds: number) => Promise<void>>(), play: vi.fn() };
+  const player = { volume: 0, isLoaded: true, currentStatus: { isLoaded: true }, seekTo: vi.fn<(seconds: number) => Promise<void>>(), play: vi.fn() };
   return { player, createAudioPlayer: vi.fn(() => player), setAudioModeAsync: vi.fn() };
 });
 vi.mock('expo-audio', () => ({ createAudioPlayer, setAudioModeAsync }));
@@ -29,20 +29,28 @@ it('B1 creates no player on import', async () => {
   expect(setAudioModeAsync).not.toHaveBeenCalled();
 });
 
-it('B2 creates one player from the bundled beep on the first call and reuses it', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
-  playScanBeep();
-  expect(createAudioPlayer).toHaveBeenCalledWith(scanBeep);
-  playScanBeep();
-  expect(createAudioPlayer).toHaveBeenCalledTimes(1);
+it('B2 creates and reuses one player per requested asset, setting volume before play', async () => {
+  const { playScanTone } = await import('../lib/scan-beep.native');
+  const other = { ...player, play: vi.fn() };
+  const volumes: number[] = [];
+  player.play.mockImplementation(() => volumes.push(player.volume));
+  other.play.mockImplementation(() => volumes.push(other.volume));
+  createAudioPlayer.mockReturnValueOnce(player).mockReturnValueOnce(other);
+  playScanTone('classic', 'success', 0.2);
+  playScanTone('soft', 'failure', 0.3);
+  playScanTone('classic', 'success', 0.1);
+  expect(createAudioPlayer.mock.calls).toEqual([[classicSuccess], [softFailure]]);
+  await flush();
+  expect(volumes).toEqual([0.2, 0.3, 0.1]);
+  expect(setAudioModeAsync).toHaveBeenCalledTimes(1);
 });
 
 it('B3 rewinds then plays on every call', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
+  const { playScanTone } = await import('../lib/scan-beep.native');
   const rewound: (() => void)[] = [];
   player.seekTo.mockImplementation(() => new Promise(resolve => rewound.push(resolve)));
-  playScanBeep();
-  playScanBeep();
+  playScanTone('classic', 'success', 0.2);
+  playScanTone('classic', 'success', 0.2);
   await flush();
   expect(player.seekTo.mock.calls).toEqual([[0], [0]]);
   expect(player.play).not.toHaveBeenCalled();
@@ -55,61 +63,52 @@ it('B3 rewinds then plays on every call', async () => {
 });
 
 it('B4 sets mixWithOthers and silent-mode-off once', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
+  const { playScanTone } = await import('../lib/scan-beep.native');
   setAudioModeAsync.mockRejectedValueOnce(new Error('Mode unavailable'));
-  playScanBeep();
+  playScanTone('classic', 'success', 0.2);
   expect(setAudioModeAsync).toHaveBeenCalledWith({ interruptionMode: 'mixWithOthers', playsInSilentMode: false });
-  playScanBeep();
+  playScanTone('classic', 'success', 0.2);
   expect(setAudioModeAsync).toHaveBeenCalledTimes(1);
   await flush();
   expect(player.play).toHaveBeenCalledTimes(2);
 });
 
 it('B5 swallows a throwing createAudioPlayer and a rejected seekTo', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
+  const { playScanTone } = await import('../lib/scan-beep.native');
   createAudioPlayer.mockImplementationOnce(() => { throw new Error('Player unavailable'); });
-  expect(playScanBeep).not.toThrow();
+  expect(() => playScanTone('classic', 'success', 0.2)).not.toThrow();
   player.seekTo.mockRejectedValueOnce(new Error('Seek failed'));
-  expect(playScanBeep).not.toThrow();
+  expect(() => playScanTone('classic', 'success', 0.2)).not.toThrow();
   await flush();
   expect(player.seekTo).toHaveBeenCalledWith(0);
   expect(player.play).not.toHaveBeenCalled();
 });
 
-it('B6 the bundled WAV is 0.1 s mono 16-bit at 22050 Hz', () => {
-  const wav = readFileSync(new URL('../assets/scan-beep.wav', import.meta.url));
-  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
-  expect(wav.toString('ascii', 8, 16)).toBe('WAVEfmt ');
-  expect(wav.readUInt16LE(20)).toBe(1);
-  expect(wav.readUInt16LE(22)).toBe(1);
-  expect(wav.readUInt32LE(24)).toBe(22050);
-  expect(wav.readUInt16LE(34)).toBe(16);
-  expect(wav.toString('ascii', 36, 40)).toBe('data');
-  expect(wav.readUInt32LE(40)).toBe(2205 * 2);
-  expect(wav.length - 44).toBe(2205 * 2);
-  let peak = 0;
-  for (let offset = 44; offset < wav.length; offset += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(offset)));
-  expect(peak).toBeGreaterThan(0);
-  expect(peak).toBeLessThanOrEqual(Math.ceil(0.08 * 32767));
+it('requests a 200 ms failure vibration and swallows a device error', async () => {
+  const vibrate = vi.spyOn(Vibration, 'vibrate').mockImplementation(() => { throw new Error('Unavailable'); });
+  const { vibrateScanFailure } = await import('../lib/scan-beep.native');
+  expect(vibrateScanFailure).not.toThrow();
+  expect(vibrate).toHaveBeenCalledWith(200);
+  vibrate.mockRestore();
 });
 
 it('B7 plays a player that is not loaded yet without seeking', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
+  const { playScanTone } = await import('../lib/scan-beep.native');
   player.isLoaded = false;
   player.currentStatus.isLoaded = false;
-  playScanBeep();
+  playScanTone('classic', 'success', 0.2);
   await flush();
   expect(player.seekTo).not.toHaveBeenCalled();
   expect(player.play).toHaveBeenCalledTimes(1);
 });
 
 it('B8 waits for the audio mode before the first play', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
+  const { playScanTone } = await import('../lib/scan-beep.native');
   let modeReady!: () => void;
   setAudioModeAsync.mockReturnValueOnce(new Promise<void>(resolve => { modeReady = resolve; }));
   player.isLoaded = false;
   player.currentStatus.isLoaded = false;
-  playScanBeep();
+  playScanTone('classic', 'success', 0.2);
   await flush();
   expect(player.seekTo).not.toHaveBeenCalled();
   expect(player.play).not.toHaveBeenCalled();
@@ -122,9 +121,9 @@ it('B8 waits for the audio mode before the first play', async () => {
 });
 
 it('B9 rewinds an ended Android player that reports isLoaded false', async () => {
-  const { playScanBeep } = await import('../lib/scan-beep.native');
+  const { playScanTone } = await import('../lib/scan-beep.native');
   player.isLoaded = false;
-  playScanBeep();
+  playScanTone('classic', 'success', 0.2);
   await flush();
   expect(player.seekTo).toHaveBeenCalledWith(0);
   expect(player.play).toHaveBeenCalledTimes(1);
