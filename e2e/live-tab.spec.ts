@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { appliedResponse, backend, sellBySku, signIn, test } from './helpers';
+import { appliedResponse, backend, expectSalesSynced, sellBySku, signIn, test } from './helpers';
 
 const SEARCH_PLACEHOLDER = 'Search or scan barcode / SKU';
 
@@ -84,5 +84,5 @@ test('pageshow after pagehide re-opens both databases', async ({ page }) => {
   const saleApplied = appliedResponse(page);
   await sellBySku(page, ['E2E-1'], 'exact');
   await saleApplied;
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
 });

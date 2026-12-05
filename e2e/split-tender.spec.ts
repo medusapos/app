@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, backend, captureCommands, ordersByClientId, signIn, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, expectSalesSynced, ordersByClientId, signIn, test } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
   payments: { method: string; amountMinor: number; tenderedMinor?: number; changeMinor?: number }[] };
@@ -42,7 +42,7 @@ test('a split card-and-cash sale reaches Medusa once at the till\'s total, with 
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands).toHaveLength(1);
   const [{ id, payload }] = commands;
   expect(results.filter((result: { id: string }) => result.id === id)).toEqual([

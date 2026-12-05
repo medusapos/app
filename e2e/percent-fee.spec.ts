@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, backend, captureCommands, inventoryLevel, ordersByClientId,
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, expectSalesSynced, inventoryLevel, ordersByClientId,
   setInventoryLevel, signIn, tenderCash, test } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
@@ -36,7 +36,7 @@ test("a 10% fee reaches Medusa once, as its amount, at the till's total", async 
   await applied;
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
 
   expect(commands).toHaveLength(1);
   const [{ version, payload }] = commands;

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, closeOrderDetail, discount, addE2E1, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
+import { adminToken, backend, captureCommands, closeOrderDetail, discount, addE2E1, expectSalesSynced, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
 
 // AUDIT 11 (ADR-094): with the Europe region's tally_cash_rounding_increment at "0.05", a cash sale whose exact total
 // is not a multiple of €0.05 is tendered at the nearest multiple; the till posts the rounded total and the signed
@@ -202,7 +202,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     expect(R, sale).toBe(rounded - exact);
     expect(R, sale).not.toBe(0);
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
-    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+    await expectSalesSynced(page);
 
     // 2. The form, every line at its remaining quantity: its Rounding row is the line remainder plus R.
     let sheet = await openNewestSale(page);
