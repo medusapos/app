@@ -40,7 +40,7 @@ import { drainReceiptEmailQueue, enqueueReceiptEmail, paidEmailNotice, useReceip
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
-import { injectPaidPrintStyle, PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
+import { PAID_PANE_PRINT_MARK, usePaidPrintStyle } from '../lib/paid-print-style';
 import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
@@ -632,7 +632,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidPosOrder = paidLive ?? paid;
   // v2's "Awaiting store" headline while the paid sale's outbox entry is unsent (offline, or a send failed).
   const awaiting = useAwaitingStore(paidLive, online, outboxState);
-  useEffect(() => { if (sale.stage.kind === 'receipt') injectPaidPrintStyle(); }, [sale.stage.kind]);
+  usePaidPrintStyle(sale.stage.kind === 'receipt' && pathname === '/');
   const wide = width >= ROW_BREAKPOINT;
   const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0);
   // Settings shows printers only in a browser, so the paid screen's pickers are there alone (and a thermal choice with them).

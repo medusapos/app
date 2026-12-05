@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { RECEIPT_ZOOM_PRINT_RULES } from './receipt-zoom';
 
@@ -17,4 +18,18 @@ export function injectPaidPrintStyle(): void {
   style.id = 'paid-scroll-print-style';
   style.textContent = PAID_PRINT_CSS;
   document.head.appendChild(style);
+}
+
+export function removePaidPrintStyle(): void {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+  document.getElementById('paid-scroll-print-style')?.remove();
+}
+
+// Sale stays mounted under other areas, so the print rule must not outlive the focused paid screen.
+export function usePaidPrintStyle(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    injectPaidPrintStyle();
+    return removePaidPrintStyle;
+  }, [active]);
 }

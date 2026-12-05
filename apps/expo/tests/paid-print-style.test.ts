@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { renderHook } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { injectPaidPrintStyle, PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
+import { injectPaidPrintStyle, PAID_PANE_PRINT_MARK, removePaidPrintStyle, usePaidPrintStyle } from '../lib/paid-print-style';
 
 const styleId = 'paid-scroll-print-style';
 afterEach(() => {
@@ -36,6 +37,21 @@ it('prints the unclipped paid pane without the header or rail, unless an Orders 
 
   document.body.appendChild(document.createElement('section')).dataset.print = 'receipt';
   expect(document.querySelectorAll(hide.selectorText)).toHaveLength(0);
+});
+
+it('keeps the paid print style only while active and mounted', () => {
+  const { rerender, unmount } = renderHook(({ active }) => usePaidPrintStyle(active), { initialProps: { active: true } });
+  expect(document.querySelectorAll(`#${styleId}`)).toHaveLength(1);
+  rerender({ active: false });
+  expect(document.getElementById(styleId)).toBeNull();
+  rerender({ active: true });
+  expect(document.querySelectorAll(`#${styleId}`)).toHaveLength(1);
+  unmount();
+  expect(document.getElementById(styleId)).toBeNull();
+});
+
+it('can remove the paid print style when it is already absent', () => {
+  expect(removePaidPrintStyle).not.toThrow();
 });
 
 it('hides the zoom controls and restores the natural receipt geometry in print', () => {

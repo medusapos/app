@@ -115,6 +115,8 @@ it('keeps the cart title, register and avatar outside the marked paid receipt', 
   expect(screen.getByTestId('paid-receipt').contains(avatar)).toBe(false);
   expect(screen.getByTestId('paid-pane').dataset.print).toBe(PAID_PANE_PRINT_MARK);
   expect(document.getElementById('paid-scroll-print-style')).not.toBeNull();
+  await click('paid-new-sale');
+  expect(document.getElementById('paid-scroll-print-style')).toBeNull();
 });
 
 it('downloads the same receipt column and file name before and after picking a zoom', async () => {
