@@ -96,6 +96,25 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   expect(headersAbove).toEqual([`orders-row-day-${today}`, `orders-row-day-${today}`]);
 });
 
+test('pressing a Completed badge filters out the pending web order without opening a sheet', async ({ page }) => {
+  await signIn(page);
+  await sellBySku(page, ['E2E-3'], 'exact');
+  await expect.poll(() => commands.length > 0 && commands.every(({ status }) => status === 'applied'), { timeout: 30_000 }).toBe(true);
+  const web = await createStoreOnlyOrder(token, 'E2E-3', `status-${crypto.randomUUID()}@example.com`);
+  await openArea(page, 'Orders');
+  const card = page.getByTestId('orders-table-card');
+  const pending = card.getByTestId(`orders-row-${web.id}`);
+  await expect(pending).toBeVisible();
+  await card.getByTestId(/^orders-row-.*-status-chip$/).and(page.getByLabel('Filter orders by Completed', { exact: true })).first().click();
+  await expect(page.getByTestId('order-filter-status')).toContainText('Completed');
+  await expect(pending).toHaveCount(0);
+  await expect(page.getByTestId('order-detail-close')).not.toBeVisible();
+  await expect(page.getByTestId('store-order-detail-sheet')).not.toBeVisible();
+  const statuses = card.getByTestId(/-status$/).filter({ visible: true });
+  await expect(statuses.first()).toHaveText('Completed');
+  for (const cell of await statuses.all()) await expect(cell).toHaveText('Completed');
+});
+
 test('the Cashier cell names the signed-in cashier, not their email', async ({ page }) => {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   const response = await fetch(`${backend}/admin/users/me`, { headers });

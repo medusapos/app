@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, openArea, sellBySku, signIn, submitSignIn, test } from '../helpers';
+import { captureCommands, expectSalesSynced, openArea, sellBySku, signIn, submitSignIn, test } from '../helpers';
 
 // ADR 0023, "Who may use the POS", on a store with RBAC on: the users come from seed-e2e-rbac and the
 // roles from the plugin's tally-pos-roles, as a store owner would create them.
@@ -14,7 +14,7 @@ async function signInAndSell(page: Page, as?: typeof cashier) {
   const sales = captureCommands(page);
   await signIn(page, 'Europe', true, as);
   await sellBySku(page, ['E2E-1'], 'exact');
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(new Set(sales.map(({ id }) => id)).size).toBe(1);
   await expect.poll(() => sales.at(-1)?.status).toBe('applied');
   expect(refused, 'requests the store refused with 403').toEqual([]);

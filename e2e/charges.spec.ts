@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, ordersByClientId, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, expectSalesSynced, ordersByClientId, signIn, tenderCash, test } from './helpers';
 import { appliedResponse } from './helpers';
 
 // OrderCreatePayload v5: charges are fees/shipping; custom items are lines[].custom.
@@ -37,7 +37,7 @@ test('a sale with a fee, shipping and a custom item reaches Medusa once at the t
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands).toHaveLength(1);
   const [{ id, version, payload }] = commands;
   expect(version).toBe(5);
@@ -114,7 +114,7 @@ test('an edited fee and shipping switched to Amount Includes Tax reach Medusa ta
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands).toHaveLength(1);
   const [{ id, payload }] = commands;
   expect(payload.totalMinor).toBe(totalMinor);
@@ -174,7 +174,7 @@ test('a fee and shipping added with Amount Includes Tax on reach Medusa tax-incl
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands).toHaveLength(1);
   const [{ id, payload }] = commands;
   expect(payload.totalMinor).toBe(totalMinor);

@@ -14,6 +14,7 @@ import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
+import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
@@ -21,6 +22,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
 import { printReceiptToNetwork } from '../lib/thermal-printing';
+import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from './email-receipt';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PaidFooter } from './paid-footer';
@@ -56,7 +58,8 @@ export function DetailLine({ testID, label, value }: { testID: string; label: st
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing, cashierNames }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing, cashierNames, receiptEmail }: {
+  receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
   cashierNames?: Readonly<Record<string, string>>;
   order: PosOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   onRetry: (orderIds: string[]) => Promise<number>; onFlush: () => Promise<void>;
@@ -70,8 +73,14 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const [reprint, setReprint] = useState(false);
   const [tab, setTab] = useState<'view' | 'json'>('view');
   const [syncing, setSyncing] = useState(false);
+  const [sent, setSent] = useState<{ saleId: string; email: string; at: number } | null>(null);
+  const baseUrl = session?.baseUrl ?? '';
+  const emailQueue = useReceiptEmailQueue(defaultStorage(), baseUrl);
+  useReceiptEmailSent(baseUrl, row => {
+    if (receiptEmail && row.saleId === order?.id) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
+  });
   // Each sale opens on its detail; keyed on the id, so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(false); setTab('view'); }, [order?.id]);
+  useEffect(() => { setReprint(false); setTab('view'); setSent(null); }, [order?.id]);
   const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   useEffect(() => { if (reprint) injectReceiptPrintStyle(); }, [reprint]);
@@ -99,6 +108,19 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     return () => downloadReceiptPdf(page ? { html: page }
       : { element: (receiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
+  const outcome = receiptEmail ? paidEmailNotice(emailQueue, order?.id, sent) : undefined;
+  const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
+    : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
+    : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
+  const emailReceipt = receiptEmail && order && session ? <EmailReceipt orderId={order.serverRefs?.orderId} defaultEmail={order.customer?.email}
+    online={receiptEmail.online} send={receiptEmail.send} onUnauthorized={receiptEmail.onUnauthorized}
+    queue={(email, attempted) => {
+      enqueueReceiptEmail(defaultStorage(), session.baseUrl, order.id, email, Date.now(), attempted);
+      receiptEmail.drain();
+    }} onSentChange={result => {
+      if (result === null) setSent(null);
+      else if (!result.queued) setSent({ saleId: order.id, email: result.email, at: Date.now() });
+    }} /> : undefined;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="order-detail-sheet" className="flex-col p-0">
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
@@ -119,11 +141,11 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         {page ? <><ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
           <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`}
             print={paper && networkPrinter && reprintReceipt ? () => printReceiptToNetwork(networkPrinter, reprintReceipt, paper) : () => printSalePage(page)}
-            doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
+            doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
         </> : <><ReceiptZoom><View ref={receiptRef}>
           <Receipt receipt={receipt} posOrder={order} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
         </View></ReceiptZoom>
-          <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} />
+          <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
         </>}
       </ScrollView> : detailReceipt && <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}

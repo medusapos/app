@@ -22,6 +22,8 @@ import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { orderBillingCell } from '../lib/orders-table';
+import { authHeaders, createPosConnector } from '../lib/pos-connector';
+import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { requestReopen } from '../lib/reopen-order';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
@@ -48,6 +50,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();
+  const connector = useMemo(() => createPosConnector(), []);
+  const context = useMemo(() => ({ connectorId: connector.id, baseUrl: session.baseUrl, headers: authHeaders(session.token) }),
+    [connector.id, session.baseUrl, session.token]);
+  const send = (orderId: string, email: string) => connector.emailReceipt!(context, orderId, email);
+  const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
+  const drain = useReceiptEmailQueueDrain(networkOnline && !!connector.emailReceipt, recent.filter(order => order.serverRefs?.orderId).length,
+    emailQueue.some(row => row.status === 'pending'), { storage: defaultStorage(), baseUrl: session.baseUrl, now: Date.now, onUnauthorized, send,
+      resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
   const [search, setSearch] = useState('');
@@ -69,6 +79,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const store = useStoreOrders(session, search, filters, appliedCount, onUnauthorized);
   const onFilterCustomer = store.filterFields.includes('customerId')
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
+  const onFilterStatus = store.filterFields.includes('status')
+    ? (status: string) => setFilters((current) => ({ ...current, status })) : undefined;
   // The Register pill's one option is this till: its sales carry its device id (outbox-context.tsx), as tally_register_id.
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
@@ -123,6 +135,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
+          onFilterStatus={onFilterStatus}
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
@@ -137,6 +150,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       </View> : null}
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={setOpenId}
         onFilterCustomer={onFilterCustomer}
+        onFilterStatus={onFilterStatus}
         columns={columns.settings} order={columns.order}
         paymentKinds={store.paymentKinds}
         cashierNames={cashierNames}
@@ -163,6 +177,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
     <OrderDetailSheet order={openSale} onClose={() => setOpenId(null)}
+      receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}

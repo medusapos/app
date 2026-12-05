@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { adminToken, captureSales, openArea, ordersByClientId, sellBySku, signIn, stockBySku, test } from './helpers';
+import { adminToken, captureSales, expectSalesSynced, openArea, ordersByClientId, sellBySku, signIn, stockBySku, test } from './helpers';
 
 // Compare exact EUR minor units at the API decimal's scale, preserving sub-cent precision.
 function expectEurAmount(major: number, minor: number, toleranceMinor: number) {
@@ -19,7 +19,6 @@ test('25 sales, 20 offline, land exactly once', async ({ page, context }) => {
   const receiptTotals: number[] = [];
   await signIn(page);
   // TallyUI's status line (#271): its label is its text; sending or retrying is a line of its own.
-  const upToDate = page.getByText('Sales are up to date.', { exact: true });
   // Repeated scans add quantity; these baskets have 1–3 lines and 1–3 of each SKU.
   const baskets = [
     ['E2E-1'],
@@ -33,7 +32,7 @@ test('25 sales, 20 offline, land exactly once', async ({ page, context }) => {
     const basket = baskets[i];
     receiptTotals.push(await sellBySku(page, basket, i % 2 === 0 ? 'exact' : 100));
     for (const sku of basket) sold[sku]++;
-    await expect(upToDate).toBeVisible();
+    await expectSalesSynced(page);
     expect(sales.size).toBe(i + 1);
     expectEurAmount(receiptTotals[i], [...sales.values()][i].totalMinor, 0);
   }
@@ -48,7 +47,7 @@ test('25 sales, 20 offline, land exactly once', async ({ page, context }) => {
     await expect(page.getByLabel(label, { exact: true })).toHaveText(label);
   }
   await context.setOffline(false);
-  await expect(upToDate).toBeVisible({ timeout: 3 * 60_000 });
+  await expectSalesSynced(page, { timeout: 3 * 60_000 });
 
   expect(sales.size).toBe(25);
   expect(receiptTotals).toHaveLength(25);

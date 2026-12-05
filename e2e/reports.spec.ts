@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { finishClose } from './capture/rows';
-import { adminToken, closeOrderDetail, credentials, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, closeOrderDetail, credentials, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 async function openNewestSale(page: Page) {
   await openArea(page, 'Orders');
@@ -75,7 +75,7 @@ test.describe('at 1280 × 800', () => {
     try {
       await signIn(page);
       await sellBySku(page, ['E2E-1'], 'exact');
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await openArea(page, 'Reports');
       const card = page.getByTestId('card-categories');
       await expect(card).toContainText('Drinks');
@@ -94,7 +94,7 @@ test.describe('at 1280 × 800', () => {
     try {
       await signIn(page);
       await sellBySku(page, skus, 'exact');
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await openArea(page, 'Reports');
       await page.getByTestId('card-products-open').click();
       const sheet = page.getByTestId('report-sheet');
@@ -208,7 +208,7 @@ test.describe('at 1280 × 800', () => {
     try {
       await signIn(page);
       await sellBySku(page, ['E2E-1', 'E2E-1'], 'exact');
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await openArea(page, 'Reports');
       const hero = page.getByTestId('hero-total');
       await expect.poll(async () => minorOf(await hero.textContent())).toBeGreaterThan(0);

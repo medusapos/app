@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import {
-  addE2E1, adminToken, captureCommands, createAdminCustomer, cspViolations, discount, ordersByClientId, sellBySku, signIn, storeRegister, test,
+  addE2E1, adminToken, captureCommands, createAdminCustomer, cspViolations, discount, expectSalesSynced, ordersByClientId, sellBySku, signIn, storeRegister, test,
   type StoreRegisterSession,
 } from '../helpers';
 import { E2E_RUN } from '../ports';
@@ -241,7 +241,7 @@ test('released till documents survive the web storage upgrade intact', async ({ 
       // RegisterPanelSheet shows LastClosureSheet only when there is no open session.
       // The poll proves "once" only when it first matches: settle the till, then count every sale again.
       await page.reload();
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await page.getByRole('button', { name: /^Orders(?: \(\d+\))?$/ }).click();
       // Orders lists the whole store: each carried sale's own row, there once, reads Completed.
       for (const order of OLD.docs.pos_orders) {
@@ -291,7 +291,7 @@ test('a 3.2.x till (pos_orders v7) upgrades to 3.3.0 (v8): sales, split payments
       const page = await context.newPage();
       await signIn(page, 'Europe', 'unsynced');
       const sale1 = await sellBySku(page, ['E2E-1'], 'exact');
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await page.route('**/tally/v1/commands', route => route.abort());
       await addE2E1(page);
       await addE2E1(page);
@@ -389,7 +389,7 @@ test('a 3.2.x till (pos_orders v7) upgrades to 3.3.0 (v8): sales, split payments
       const resumed = await sellBySku(page, [], 'exact');
       expect(resumed).toStrictEqual(2.5);
       await page.reload();
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       const settled = await ordersByClientId(token);
       expect(OLD.docs.pos_orders.map(order => settled.filter(sent => sent.metadata.tally_client_id === order.id).length))
         .toStrictEqual([1, 1, 1]);
@@ -426,7 +426,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.14.0 with pos
       const voids = captureCommands(page, 'register.movement.void');
       await signIn(page, 'Europe');
       const sale1 = await sellBySku(page, ['E2E-1'], 'exact');
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await page.getByRole('button', { name: 'Open register panel', exact: true }).click();
       const panel = page.getByTestId('register-panel');
       await panel.getByTestId('register-panel-paid-in').click();
@@ -573,7 +573,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.14.0 with pos
       const resumed = await sellBySku(page, [], 'exact');
       expect(resumed).toStrictEqual(2.5);
       await page.reload();
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       const settled = await ordersByClientId(token);
       expect(OLD.docs.pos_orders.map(order => settled.filter(sent => sent.metadata.tally_client_id === order.id).length))
         .toStrictEqual([1, 1, 1]);

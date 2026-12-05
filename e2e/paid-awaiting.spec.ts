@@ -21,7 +21,7 @@ test('an offline sale\'s paid screen says Awaiting store until the store has it'
   await expect(summary.getByText('Recorded offline', { exact: true })).toBeVisible();
   await expect(summary.getByText('Captured', { exact: true })).toBeVisible();
   await context.setOffline(false);
-  // As offline.spec waits for "Sales are up to date.": the outbox's next attempt after reconnecting.
+  // As in offline.spec’s expectSalesSynced wait: the outbox's next attempt after reconnecting.
   await expect(page.getByTestId('paid-awaiting')).toBeHidden({ timeout: 3 * 60_000 });
   await expect(summary.getByText('Recorded offline', { exact: true })).toHaveCount(0);
   await expect(summary.getByText('Captured', { exact: true })).toBeVisible();

@@ -9,6 +9,7 @@ import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tally
 import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
+import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 
@@ -31,6 +32,7 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   onHandled,
   onFilterCustomer,
+  onFilterStatus,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
@@ -45,6 +47,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
   onHandled?: (orderId: string) => Promise<boolean>;
   onFilterCustomer?: (customerId: string) => void;
+  onFilterStatus?: (status: string) => void;
 }) {
   const items = useMemo<OrdersRow[]>(() => rows ?? (orders ?? []).map((order) => ({ kind: 'local', key: order.id, order })),
     [rows, orders]);
@@ -87,15 +90,23 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   };
   const groups = days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
   const dayLabel = (group: (typeof groups)[number]) => formatDayHeader(orderRowDate(group.rows[0]!));
-  const line = (item: OrdersRow) => ({
-    row: `${rowTestID}-${item.key}`,
-    cells: item.kind === 'local'
+  const line = (item: OrdersRow) => {
+    const row = `${rowTestID}-${item.key}`;
+    const cells = item.kind === 'local'
       ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order),
         date: item.order.createdAt }
-      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id)), retryable: false },
-    notices: onRetry && item.kind === 'local' ? item.order : null,
-    open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order),
-  });
+      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id)), retryable: false };
+    const status = onFilterStatus && orderRowFilterStatus(item);
+    const badge = <OrderStatusBadge status={cells.status} />;
+    const statusBadge = onFilterStatus && status ? <Pressable testID={`${row}-status-chip`}
+      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+      accessibilityLabel={`Filter orders by ${MEDUSA_ORDER_STATUS_OPTIONS.find(({ value }) => value === status)!.label}`}
+      onPress={(event) => { event.stopPropagation?.(); onFilterStatus(status); }}>
+      {badge}
+    </Pressable> : badge;
+    return { row, cells, statusBadge, notices: onRetry && item.kind === 'local' ? item.order : null,
+      open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order) };
+  };
   // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
   // the stamp, so neither gets the button.
   const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && storeOrderLeft(order) === undefined;
@@ -117,7 +128,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
     </View> : null}
     {group.rows.map((item) => {
-      const { row, cells, notices, open } = line(item);
+      const { row, cells, statusBadge, notices, open } = line(item);
       return <Fragment key={item.key}>
         <View testID={row} className={notices ? undefined : 'border-b border-border'}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="gap-1 px-4 py-3">
@@ -126,7 +137,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               <Text testID={`${row}-total`} className="text-right tabular-nums text-foreground">{cells.total}</Text>
             </View>
             <View className="flex-row items-center gap-2">
-              <View testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></View>
+              <View testID={`${row}-status`}>{statusBadge}</View>
               {/* Only the customer truncates; the date keeps its width. */}
               <View className="min-w-0 flex-1 flex-row">
                 <Text testID={`${row}-customer`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{cells.customer}</Text>
@@ -158,7 +169,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             {dayLabel(group)}</Text></TableCell>
         </TableRow> : null}
         {group.rows.map((item) => {
-        const { row, cells, notices, open } = line(item);
+        const { row, cells, statusBadge, notices, open } = line(item);
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
         const cellText = (value: string) => value || (onRetry ? '—' : '');
         const address = orderBillingCell(item, billing);
@@ -170,7 +181,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
               onPress={open} className="flex-1 flex-row">
               {visible.map((id) => { switch (id) {
-              case 'status': return <TableCell key={id} testID={`${row}-status`}><OrderStatusBadge status={cells.status} /></TableCell>;
+              case 'status': return <TableCell key={id} testID={`${row}-status`}>{statusBadge}</TableCell>;
               case 'number': return <TableCell key={id} testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`}>
                 {onFilterCustomer && customerId ? <Pressable testID={`${row}-customer-chip`}

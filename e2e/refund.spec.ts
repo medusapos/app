@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, closeOrderDetail, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 // Partial refunds (#569): order.refund v1 for this till's synced sale, from the Orders sheet's refund form. E2E-1's stock
 // (50) is shared across specs, so each test puts it back where it found it.
@@ -29,7 +29,7 @@ test('Two refunds on a cash sale: one unit, then the last unit, restocking each;
   try {
     await signIn(page);
     const totalMinor = Math.round(await sellBySku(page, ['E2E-1', 'E2E-1'], 'exact') * 100);
-    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+    await expectSalesSynced(page);
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity - 2);
 
     let sheet = await openNewestSale(page);
@@ -72,7 +72,7 @@ test('A refund with no lines, then the last units: Refund is offered again; no t
   try {
     await signIn(page);
     const totalMinor = Math.round(await sellBySku(page, ['E2E-1', 'E2E-1'], 'exact') * 100);
-    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+    await expectSalesSynced(page);
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity - 2);
 
     let sheet = await openNewestSale(page);
@@ -117,7 +117,7 @@ test('A card sale offers Refund to Card (label only)', async ({ page }) => {
   try {
     await signIn(page);
     await sellBySku(page, ['E2E-1'], 'external');
-    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+    await expectSalesSynced(page);
     const sheet = await openNewestSale(page);
     await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
     await sheet.getByTestId('order-detail-refund').click();

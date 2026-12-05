@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartTab, closeStoreRegister, credentials, inventoryLevel, nextStoreClosure, openArea, openRegisterPanel, openStoreRegister, ordersByClientId, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, test, type PostedCommand } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartTab, closeStoreRegister, credentials, expectSalesSynced, inventoryLevel, nextStoreClosure, openArea, openRegisterPanel, openStoreRegister, ordersByClientId, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, test, type PostedCommand } from './helpers';
 
 // The store's closure history row for `sessionId`'s closure (closure-history.ts), read with the e2e admin token.
 async function storeClosure(sessionId: string): Promise<{ sessionId: string; number: number; approvalVerified: boolean } | undefined> {
@@ -435,7 +435,7 @@ test('two sales taken offline: the count says 2 sales not yet on the server, and
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.getByTestId('count-cancel').click();
     await context.setOffline(false);
-    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible({ timeout: 3 * 60_000 });
+    await expectSalesSynced(page, { timeout: 3 * 60_000 });
     await openRegisterPanel(page);
     await page.getByTestId('register-panel-close').click();
     await expect(page.getByTestId('register-panel')).toHaveCount(0);

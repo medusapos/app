@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, captureCommands, cartLine, cartTab, discount, ordersByClientId, productsTab, sellBySku, signIn, test } from './helpers';
+import { addE2E1, adminToken, captureCommands, cartLine, cartTab, discount, expectSalesSynced, ordersByClientId, productsTab, sellBySku, signIn, test } from './helpers';
 import { appliedResponse } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
@@ -30,7 +30,7 @@ test('park a sale, sell another, resume the first and complete it: both orders r
   expect(await sellBySku(page, [], 'exact')).toBe(5);
   const first = (await (await firstApplied).json()).results;
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands).toHaveLength(2);
   expect(new Set(commands.map(({ payload }) => payload.clientOrderId)).size).toBe(2);
   const orders = await ordersByClientId(token);
@@ -63,7 +63,7 @@ test('an edited unit price settles in Medusa at the till\'s total with no warnin
   expect(await sellBySku(page, [], 'exact')).toBe(7.2);
   const { results } = await (await applied).json();
   await page.reload();
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands).toHaveLength(1);
   const [{ id, payload }] = commands;
   expect(payload.totalMinor).toBe(720);

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartLineRow, cartTaxRow, cartTotalRow, discount, ordersByClientId, sellBySku, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartLineRow, cartTaxRow, cartTotalRow, discount, expectSalesSynced, ordersByClientId, sellBySku, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // Discounts in the cart: the plugin reports order.create [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] at GET /tally/v1/info,
@@ -140,7 +140,7 @@ test('below order.create v2 the till refuses a discount when it is applied, and 
   expect(commands).toHaveLength(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(await sellBySku(page, [], 'exact')).toBe(2.5);
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(commands.map((command) => command.version)).toEqual([1]);
 });
 

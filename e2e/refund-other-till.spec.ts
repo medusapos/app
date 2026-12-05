@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { adminToken, closeOrderDetail, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 // Row 84: a till refunds a sale another till took, from the store order's sheet, through the same refund form (#569).
 // Till B is a second browser context: fresh storage, so another device with no pos_orders of its own. E2E-1's stock
@@ -15,7 +15,7 @@ test("Another till's cash sale refunds in full from the store order's sheet; no 
   try {
     await signIn(page);
     const totalMinor = Math.round(await sellBySku(page, ['E2E-1'], 'exact') * 100);
-    await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+    await expectSalesSynced(page);
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity - 1);
 
     const tillB = await contextB.newPage();

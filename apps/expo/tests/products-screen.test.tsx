@@ -143,6 +143,58 @@ beforeEach(() => {
   vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], record: vi.fn().mockResolvedValue(undefined), flush: vi.fn().mockResolvedValue(undefined), requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false) });
 });
 
+describe('Sale sync line (syncStatusQuiet)', () => {
+  it('hides the idle sales line', async () => {
+    await mount();
+    expect(screen.queryByText('Sales are up to date.')).toBeNull();
+    expect(screen.getByTestId('sync-status-quiet')).toBeTruthy();
+  });
+
+  it('shows a waiting sale', async () => {
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), state: { pending: 1, sending: false } });
+    await mount();
+    expect(screen.getByText('1 sale waiting to sync')).toBeTruthy();
+    expect(screen.queryByTestId('sync-status-quiet')).toBeNull();
+  });
+
+  it('shows a waiting till update when no sale is queued', async () => {
+    const register = openRegisterFixture();
+    vi.mocked(useRegister).mockReturnValue({ ...register,
+      registerOutbox: { ...register.registerOutbox, state: { pending: 1, sending: false } },
+    });
+    await mount();
+    expect(screen.getByText('1 till update waiting to sync')).toBeTruthy();
+    expect(screen.queryByTestId('sync-status-quiet')).toBeNull();
+  });
+
+  it('shows a refused sale', async () => {
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), state: { pending: 0, sending: false, rejected: 1 } });
+    await mount();
+    expect(screen.getByText(/^1 sale needs attention/)).toBeTruthy();
+    expect(screen.queryByTestId('sync-status-quiet')).toBeNull();
+  });
+
+  it('shows the missing plugin detail even when nothing is queued', async () => {
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(),
+      state: { pending: 0, sending: false, backendMissing: { since: 0 } },
+    });
+    await mount();
+    expect(screen.getByText('Sales are up to date.')).toBeTruthy();
+    expect(screen.getByText(/couldn't find the Medusa POS plugin on the online store/)).toBeTruthy();
+    expect(screen.queryByTestId('sync-status-quiet')).toBeNull();
+  });
+
+  it('shows a stopped pull even when nothing is queued', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({
+      pullNotice: { code: 'unauthorized', since: 0, fixedBy: 'till' },
+    }));
+    await mount();
+    expect(screen.getByText("Products aren't updating: this till needs to sign in to the online store again.")).toBeTruthy();
+    expect(screen.getByText('Sales are up to date.')).toBeTruthy();
+    expect(screen.queryByTestId('sync-status-quiet')).toBeNull();
+  });
+});
+
 describe('ProductsScreen catalogue', () => {
   it('starts the cart on the saved default customer', async () => {
     saveDefaultCustomer(localStorage, 'https://store.test', { id: 'ada', name: 'Ada Lovelace' });
@@ -362,7 +414,8 @@ describe('ProductsScreen catalogue', () => {
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
       .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Sync products', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
     expect(screen.queryByTestId('cart-checkout')).toBeNull(); // the empty cart draws no foot (TallyUI 3.19.0)
-    expect(screen.getByLabelText('Sales are up to date.').textContent).toBe('Sales are up to date.');
+    expect(screen.queryByText('Sales are up to date.')).toBeNull();
+    expect(screen.getByTestId('sync-status-quiet')).toBeTruthy();
     fireEvent.click(screen.getByTestId('product-tile-Apple'));
     expect(cartLineCells('Apple')).toEqual(['1', 'Apple', '€12.50', '€12.50']);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zebra' } });
