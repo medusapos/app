@@ -16,7 +16,8 @@ export default defineConfig({
   timeout: appUrl ? 5 * 60_000 : 90_000,
   expect: { timeout: 30_000 },
   reporter: isCI() ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: appUrl || appLocalUrl, trace: isCI() ? 'retain-on-failure' : 'on-first-retry' },
+  // Reduced motion: TallyUI shows sheets and dialogs at rest, so a click right after one opens cannot land on a moving button (#914, #988).
+  use: { baseURL: appUrl || appLocalUrl, trace: isCI() ? 'retain-on-failure' : 'on-first-retry', reducedMotion: 'reduce' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   // Reuse only on request (E2E_REUSE=1, never in CI), since a reused server may be built from
   // older code; the derived ports and database are unique to this checkout, so it is always its own.
