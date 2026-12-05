@@ -1,0 +1,18 @@
+import { Platform } from 'react-native';
+
+export const PAID_PANE_PRINT_MARK = 'paid';
+const pane = `[data-print="${PAID_PANE_PRINT_MARK}"]`;
+
+// The paid receipt scrolls on screen above the pinned footer bar; a print unclips that pane so the page holds the whole receipt.
+export const PAID_PRINT_CSS = `@media print {
+  [data-print="scroll"] { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important }
+  body:has(${pane}):not(:has([data-print="receipt"])) *:not(:has(${pane})):not(${pane}):not(${pane} *) { display: none !important }
+}`;
+
+export function injectPaidPrintStyle(): void {
+  if (Platform.OS !== 'web' || typeof document === 'undefined' || document.getElementById('paid-scroll-print-style')) return;
+  const style = document.createElement('style');
+  style.id = 'paid-scroll-print-style';
+  style.textContent = PAID_PRINT_CSS;
+  document.head.appendChild(style);
+}

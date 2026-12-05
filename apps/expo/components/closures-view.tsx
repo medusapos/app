@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
-import { ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
+import { Card, ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
 import type { SyncContext } from '@tallyui/core';
 import { exportCsv, presetRange, selectClosureRows, useClosureRecount, useStoreClosure, watchFresh, type Closure, type ClosureContext } from '@tallyui/pos';
 import { AreaAccountButton, useFrameMenu } from './app-frame';
@@ -28,6 +28,9 @@ import { byCashier, closureCashierOptions, closureScopeFor, closuresCsvFilename,
 import { defaultStorage, type Session } from '../lib/session';
 
 const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
+// lucide download
+const DownloadIcon = createSvgIcon('DownloadIcon', () => <><Path d="M12 15V3" /><Path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <Path d="m7 10 5 5 5-5" /></>);
 
 /** v2's Closures view, opened from the Reports strip's ›: back arrow and store · register, the filter row, the list. */
 export function ClosuresView({ session, registers, boundRegisterId, register, ctx, currency, storeName, storeAddress, today, onBack }: {
@@ -119,7 +122,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     closures: tab === 'open' || !showsToday ? [] : shownRows, earlier: showsEarlier ? earlierRows : [], local: closures });
   const exports = tab !== 'open' && showsToday && Platform.OS === 'web' && rows.length > 0;
 
-  return <View testID="closures-view" className="gap-4">
+  const header = <>
     <View testID="closures-header" className="flex-row items-center gap-2">
       <IconButton testID="closures-back" accessibilityRole="button" accessibilityLabel="Back to Reports" variant="ghost" onPress={onBack}>
         <View className="text-foreground"><ChevronLeftIcon size={24} /></View>
@@ -132,7 +135,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     <ClosureFiltersBar filters={{ ...closureFilters, registerId: chosenRegister }} onChange={setClosureFilters}
       cashierOptions={cashierOptions} trailing={exports ?
         <Pressable testID="closures-export" accessibilityRole="button"
-          className="min-h-11 items-center justify-center rounded-md px-4 border border-border"
+          className={`min-h-11 items-center justify-center rounded-md px-4 border border-border${openMenu ? '' : ' flex-row gap-2'}`}
           onPress={() => {
             try {
               downloadCsv(closuresCsvFilename(scope), exportCsv(rows, ctx.exponent, csvLabel,
@@ -140,11 +143,13 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
               setExportError(false);
             } catch { setExportError(true); }
           }}>
+          {!openMenu ? <View className="text-foreground"><DownloadIcon size={16} /></View> : null}
           <Text className="text-foreground">Export CSV</Text>
         </Pressable> : undefined} />
     {exports && exportError ?
       <Text testID="closures-export-error" accessibilityRole="alert">Export failed. Try again.</Text> : null}
-    {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} /> : null}
+  </>;
+  const list = <>
     <ClosuresTabs value={tab} onChange={setTab} count={stats.sessions} />
     {tab === 'open' ? openRow ? <ClosureTable testID="closures-table" rowTestID={(id) => `closure-row-${id}`} ctx={ctx}
       today={today} rows={[]} todayLead={openRow} /> : <Text testID="closures-open-empty">No open session</Text>
@@ -177,6 +182,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
         setRecountTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
       } : undefined}
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
+  </>;
+
+  return <View testID="closures-view" className="gap-4">
+    {header}
+    {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} /> : null}
+    {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
     {recountTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={recountTarget.scope}
       onRecount={recount ? () => setSheetOpen(true) : undefined} onClose={() => { setRecountTarget(null); setSheetOpen(false); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
