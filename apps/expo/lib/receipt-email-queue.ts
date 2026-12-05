@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
 import { RECEIPT_EMAIL_FAILED } from './receipt-email';
 import type { SessionStorage } from './session';
@@ -80,7 +80,7 @@ export function retryableReceiptEmailError(error: unknown): 'retry' | 'unauthori
   return 'surface';
 }
 
-type DrainArgs = {
+export type DrainArgs = {
   storage: SessionStorage | null; baseUrl: string; now: () => number;
   resolveOrderId: (saleId: string) => Promise<string | undefined>;
   send: (orderId: string, email: string) => Promise<void>;
@@ -133,4 +133,40 @@ export function drainReceiptEmailQueue(args: DrainArgs): Promise<void> {
   }) };
   drains.set(args.baseUrl, pass);
   return pass.running;
+}
+
+const sentListeners = new Set<(baseUrl: string, row: QueuedReceiptEmail) => void>();
+export function useReceiptEmailSent(baseUrl: string, onSent: DrainArgs['onSent']) {
+  useEffect(() => {
+    const listener = (store: string, row: QueuedReceiptEmail) => { if (store === baseUrl) onSent?.(row); };
+    sentListeners.add(listener);
+    return () => { sentListeners.delete(listener); };
+  }, [baseUrl, onSent]);
+}
+
+const timers = new Map<string, { timer: ReturnType<typeof setInterval>; callers: Set<() => void> }>();
+export function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pending: boolean, args: DrainArgs): () => void {
+  const { baseUrl } = args;
+  const latest = useRef(args);
+  latest.current = args;
+  useReceiptEmailSent(baseUrl, args.onSent);
+  const drain = useCallback(() => {
+    if (enabled) void drainReceiptEmailQueue({ ...latest.current, onSent: row => sentListeners.forEach(notify => notify(baseUrl, row)) });
+  }, [enabled, baseUrl]);
+  useEffect(() => { drain(); }, [drain, resolvedCount]);
+  useEffect(() => {
+    if (!enabled || !pending) return;
+    let active = timers.get(baseUrl);
+    if (!active) {
+      const callers = new Set<() => void>();
+      active = { callers, timer: setInterval(() => callers.values().next().value?.(), 60_000) };
+      timers.set(baseUrl, active);
+    }
+    active.callers.add(drain);
+    return () => {
+      active.callers.delete(drain);
+      if (!active.callers.size) { clearInterval(active.timer); timers.delete(baseUrl); }
+    };
+  }, [enabled, pending, drain, baseUrl]);
+  return drain;
 }

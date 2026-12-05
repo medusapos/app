@@ -37,7 +37,7 @@ import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-d
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
-import { drainReceiptEmailQueue, enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue } from '../lib/receipt-email-queue';
+import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
@@ -132,19 +132,6 @@ export default function ProductsScreen() {
   lastEmail.current = session.email;
   return <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
     onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={SignedInProducts} />;
-}
-
-function useReceiptEmailQueueDrain(enabled: boolean, resolvedCount: number, pending: boolean, args: Parameters<typeof drainReceiptEmailQueue>[0]) {
-  const latest = useRef(args);
-  latest.current = args;
-  const drain = useCallback(() => { if (enabled) void drainReceiptEmailQueue(latest.current); }, [enabled]);
-  useEffect(() => { drain(); }, [drain, resolvedCount]);
-  useEffect(() => {
-    if (!enabled || !pending) return;
-    const timer = setInterval(drain, 60_000);
-    return () => clearInterval(timer);
-  }, [enabled, pending, drain]);
-  return drain;
 }
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {

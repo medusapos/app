@@ -11,6 +11,7 @@ import { formatMoney } from '@tallyui/core';
 import { addPrinterProfileCollection, createOrderBuilder, finalizeOrder, SYSTEM_PRINTER_ID, type PosOrder } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
+import { receiptEmailQueueKey } from '../lib/receipt-email-queue';
 import { RECEIPT_ZOOM_PRINT_RULES, setReceiptZoom } from '../lib/receipt-zoom';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
@@ -57,9 +58,9 @@ describe('order detail Receipt (row 10.3)', () => {
   }
   const formatDate = (iso: string) => iso.slice(0, 10);
   // The app's root layout holds the PortalHost the sheet renders into.
-  function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>) {
+  function sheet(order: PosOrder | null, cashierNames?: Readonly<Record<string, string>>, receiptEmail?: React.ComponentProps<typeof OrderDetailSheet>['receiptEmail']) {
     return <SessionProvider><OrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} onRetry={vi.fn()}
-      onFlush={vi.fn()} cashierNames={cashierNames} /><PortalHost /></SessionProvider>;
+      onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} /><PortalHost /></SessionProvider>;
   }
 
   it('with no saved template the reprint is the Standard receipt and shows the Template and Printer pickers on web', async () => {
@@ -70,6 +71,46 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
+    expect(screen.queryByTestId('receipt-email-open')).toBeNull();
+  });
+
+  const emailProps = () => ({ online: true, send: vi.fn(async () => {}), drain: vi.fn(), onUnauthorized: vi.fn() });
+  it('R1/R2: the Standard footer offers Email Receipt alongside Print and PDF, and sends the synced sale', async () => {
+    const props = emailProps();
+    render(sheet({ ...sale(), serverRefs: { orderId: 'order_123', totalMinor: 1200 } }, undefined, props));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    const footer = within(screen.getByTestId('paid-footer'));
+    expect(footer.getByTestId('paid-download-pdf')).toBeTruthy();
+    expect(footer.getByTestId('paid-print')).toBeTruthy();
+    fireEvent.click(footer.getByTestId('receipt-email-open'));
+    fireEvent.change(await screen.findByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    expect((await footer.findByTestId('receipt-email-sent')).textContent).toBe('Receipt sent to buyer@example.com.');
+    expect(props.send).toHaveBeenCalledExactlyOnceWith('order_123', 'buyer@example.com');
+  });
+
+  it('R3: an unresolved sale queues by local order id, triggers a drain and shows the queued address', async () => {
+    const props = emailProps();
+    const order = sale();
+    render(sheet(order, undefined, props));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.change(await screen.findByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    expect((await screen.findByTestId('receipt-email-queued')).textContent).toContain('buyer@example.com');
+    expect(JSON.parse(localStorage.getItem(receiptEmailQueueKey('https://store.test'))!)).toMatchObject([
+      { saleId: order.id, email: 'buyer@example.com', status: 'pending', attempts: 0 },
+    ]);
+    expect(props.drain).toHaveBeenCalledTimes(1);
+    expect(props.send).not.toHaveBeenCalled();
+  });
+
+  it('R4: the thermal 80mm reprint also offers Email Receipt', async () => {
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(sale(), undefined, emailProps()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    expect(screen.getByTestId('receipt-thermal-frame')).toBeTruthy();
+    expect(within(screen.getByTestId('paid-footer')).getByTestId('receipt-email-open')).toBeTruthy();
   });
 
   it('the Standard reprint names the cashier who rang the sale', async () => {

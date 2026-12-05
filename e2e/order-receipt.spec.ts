@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import { downloadedPdf, openArea, sellBySku, signIn, test } from './helpers';
 
 // The Orders sheet's Receipt (DEMO-PARITY row 10.3): v2's reprint of a stored sale, through TallyUI's Receipt and its
@@ -81,6 +81,45 @@ async function openReprint(page: Page) {
   const receipt = page.getByTestId('order-detail-receipt-view');
   await expect(receipt.getByTestId('receipt-order')).toHaveText(/^Order /);
   return { sheet, receipt };
+}
+
+for (const offline of [false, true]) {
+  test(offline ? 'an offline reprint queues its receipt until reconnect' : 'a synced reprint emails its receipt', async ({ page, context }) => {
+    test.setTimeout(5 * 60_000);
+    const requests: Request[] = [];
+    const email = 'reprint@example.com';
+    await page.route('**/receipt-email', route => {
+      requests.push(route.request());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}', headers: {
+        'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS',
+      } });
+    });
+    await signIn(page);
+    await sellBySku(page, ['E2E-2'], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
+    if (offline) await context.setOffline(true);
+    await sheet.getByTestId('order-detail-receipt').click();
+    const footer = sheet.getByTestId('paid-footer');
+    await expect(footer.getByTestId('paid-download-pdf')).toBeVisible();
+    await expect(footer.getByTestId('paid-print')).toBeVisible();
+    await footer.getByTestId('receipt-email-open').click();
+    await page.getByTestId('receipt-email-field').fill(email);
+    const send = page.getByTestId('receipt-email-send');
+    await expect(send).toHaveText(offline ? 'Send when online' : 'Send');
+    await send.click();
+    if (offline) {
+      await expect(footer.getByTestId('receipt-email-queued')).toContainText(email);
+      expect(requests).toHaveLength(0);
+      await context.setOffline(false);
+    }
+    await expect(footer.getByTestId('receipt-email-sent')).toHaveText(`Receipt sent to ${email}.`, { timeout: 3 * 60_000 });
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]!.url()).pathname).toMatch(/\/tally\/v1\/orders\/order_[^/]+\/receipt-email$/);
+    expect(requests[0]!.postDataJSON()).toMatchObject({ email });
+  });
 }
 
 test('the reprint zooms like the paid screen, screen only', async ({ page }) => {
