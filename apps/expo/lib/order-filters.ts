@@ -1,6 +1,7 @@
 import type { OrderFilterBarProps, OrderFilterOption } from '@tallyui/components';
 import { ORDER_FILTER_FIELDS, type OrderFilterField, type StoreOrder } from '@tallyui/core';
 import { inRange, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
+import type { OrdersRow } from './store-orders';
 
 // The bar's candidate fields, in the bar's order (cashier, store and channel are left out of the bar). Register
 // is a candidate; Medusa advertises it from plugin contract 3.
@@ -14,7 +15,7 @@ export function ordersScreenFilterFields(supported: readonly OrderFilterField[] 
 
 export type MedusaOrderStatus = 'completed' | 'pending' | 'canceled';
 
-export const MEDUSA_ORDER_STATUS_OPTIONS: OrderFilterOption[] = [
+export const MEDUSA_ORDER_STATUS_OPTIONS: (OrderFilterOption & { value: MedusaOrderStatus })[] = [
   { value: 'completed', label: 'Completed' },
   { value: 'pending', label: 'Pending' },
   // Label is British spelling to match TallyUI's badge; the value stays Medusa's `canceled`.
@@ -29,6 +30,12 @@ export function medusaOrderStatus(order: PosOrder): MedusaOrderStatus {
     case 'pending': return 'pending';
     case 'rejected': return 'canceled';
   }
+}
+
+export function orderRowFilterStatus(row: OrdersRow): MedusaOrderStatus | undefined {
+  if (row.kind === 'local') return medusaOrderStatus(row.order);
+  // Other store statuses stay plain because the Status pill offers only these three.
+  return MEDUSA_ORDER_STATUS_OPTIONS.find(({ value }) => value === row.order.status)?.value;
 }
 
 // Customers come from the till's sales and the store orders on screen; the till's sales name them first.

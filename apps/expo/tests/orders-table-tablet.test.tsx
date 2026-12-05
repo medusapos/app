@@ -26,11 +26,54 @@ function classes(node: Element) {
   return [];
 }
 
-function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.fn()) {
+function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.fn(), onFilterStatus?: (status: string) => void) {
   return render(<OrdersTable testID="orders" rows={[sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
     notes={new Map([['one', 'Ring the bell'], ['two', null]])}
-    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} />);
+    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} onFilterStatus={onFilterStatus} />);
 }
+
+it('pressing the status badge filters instead of opening the order', () => {
+  const onFilterStatus = vi.fn(), onOpenStore = vi.fn();
+  renderTable(undefined, onOpenStore, onFilterStatus);
+  const chip = screen.getByTestId('orders-row-one-status-chip');
+  expect(chip.getAttribute('aria-label')).toBe('Filter orders by Completed');
+  expect(chip.getAttribute('role')).not.toBe('button');
+  expect(chip.closest('button')).toBe(screen.getByRole('button', { name: 'Open order #one' }));
+  fireEvent.click(chip);
+  expect(onFilterStatus).toHaveBeenCalledTimes(1);
+  expect(onFilterStatus).toHaveBeenCalledWith('completed');
+  expect(onOpenStore).not.toHaveBeenCalled();
+});
+
+it('pressing the row opens the order without filtering by status', () => {
+  const onFilterStatus = vi.fn(), onOpenStore = vi.fn();
+  renderTable(undefined, onOpenStore, onFilterStatus);
+  fireEvent.click(screen.getByRole('button', { name: 'Open order #one' }));
+  expect(onOpenStore).toHaveBeenCalledWith(sale);
+  expect(onFilterStatus).not.toHaveBeenCalled();
+});
+
+it('an archived order keeps its plain Completed badge', () => {
+  render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: { ...sale, status: 'archived' } }]}
+    formatDate={String} onOpen={vi.fn()} onFilterStatus={vi.fn()} />);
+  expect(screen.queryByTestId('orders-row-one-status-chip')).toBeNull();
+  expect(screen.getByTestId('orders-row-one-status').textContent).toBe('Completed');
+});
+
+it('without onFilterStatus no row draws a status chip', () => {
+  renderTable();
+  expect(screen.queryAllByTestId(/-status-chip$/)).toHaveLength(0);
+  expect(screen.getByTestId('orders-row-one-status').textContent).toBe('Completed');
+});
+
+it('pressing the phone status badge filters instead of opening the order', () => {
+  setWindowWidth(390, 844);
+  const onFilterStatus = vi.fn(), onOpenStore = vi.fn();
+  renderTable(undefined, onOpenStore, onFilterStatus);
+  fireEvent.click(screen.getByTestId('orders-row-one-status-chip'));
+  expect(onFilterStatus).toHaveBeenCalledWith('completed');
+  expect(onOpenStore).not.toHaveBeenCalled();
+});
 
 it('the customer chip sets the customer filter and does not open the order', () => {
   const onFilterCustomer = vi.fn(), onOpenStore = vi.fn();
