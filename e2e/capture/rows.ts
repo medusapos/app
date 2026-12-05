@@ -516,6 +516,12 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
+  { id: '07p', title: 'Orders in print, paid sale waiting', state: 'Orders printed (print media) while a cash sale waits on the paid screen (r2)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await openArea(page, 'Orders');
+    await expect(page.getByPlaceholder('Search Orders', { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: 'print' });
+  } },
   { id: '07.1', title: 'Paid summary table', state: 'Paid screen after an exact cash sale of E2E-3 on sale: the summary heads and the struck regular price', only: ['desktop', 'tablet'], reach: async (page, size) => {
     const undo = await saleOnE2E3();
     try {
