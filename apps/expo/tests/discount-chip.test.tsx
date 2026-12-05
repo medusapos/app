@@ -58,6 +58,17 @@ it('the chip is used by both rows', async () => {
   }
 });
 
+it("a long code's label is clamped to one line", async () => {
+  const fetchImpl = start();
+  const code = 'much-longer-code-x-12345678901234567';
+  await applyCode(fetchImpl, code, { [code]: 100 });
+  const chip = within(within(screen.getByTestId(`coupon-row-${code}`)).getByTestId('discount-chip'));
+  const label = chip.getByText(code.toUpperCase());
+  expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+  expect(getComputedStyle(label).textOverflow).toBe('ellipsis');
+  expect(chip.getByRole('button', { name: `Remove coupon ${code.toUpperCase()}` })).toBeTruthy();
+});
+
 it('✕ removes the code', async () => {
   const fetchImpl = start();
   await applyCode(fetchImpl, 'save5', { save5: 500 });
