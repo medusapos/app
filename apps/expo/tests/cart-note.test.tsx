@@ -172,7 +172,7 @@ it('shows exactly one note row, in the cart footer before Checkout', async () =>
   expect(row.compareDocumentPosition(checkout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-it("the sheet is v2's Order details: title, ✕, Form | JSON tabs, the note field and a Print, Close, Void footer, over the products", async () => {
+it("the sheet is v2's Order details: title, ✕, Form | JSON tabs, the note field and a one-row footer with Void first, over the products", async () => {
   await mount();
   openOrderDetails();
   expect(within(screen.getByTestId('cart-note-sheet')).getByText('Order details')).toBeTruthy();
@@ -182,12 +182,12 @@ it("the sheet is v2's Order details: title, ✕, Form | JSON tabs, the note fiel
   expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
   expect(side()).toBe('left');
-  // v2's Form | JSON tabs, and its stacked footer: Print, Close, Void, one per row.
+  // v2's Form | JSON tabs, and its one-row footer: Void first, then Close and Print.
   expect(screen.getByTestId('cart-order-tab-form')).toBeTruthy();
   expect(screen.getByTestId('cart-order-tab-json')).toBeTruthy();
   const footer = screen.getByTestId('cart-note-footer');
-  expect(within(footer).getAllByRole('button').map((button) => button.textContent)).toEqual(['Print', 'Close', 'Void']);
-  expect(footer.getAttribute('data-layout')).toBe('stacked'); // a column, not a row
+  expect(within(footer).getAllByRole('button').map((button) => button.textContent)).toEqual(['Void', 'Close', 'Print']);
+  expect(footer.getAttribute('data-layout')).toBe('row');
   // An empty cart has no ⋮, but its note row opens the sheet, and there is nothing to void.
   fireEvent.change(field(), { target: { value: 'Gift wrap, please' } });
   fireEvent.click(screen.getByTestId('cart-note-close'));
@@ -196,6 +196,32 @@ it("the sheet is v2's Order details: title, ✕, Form | JSON tabs, the note fiel
   fireEvent.click(screen.getByTestId('cart-note-row'));
   expect(screen.getByTestId('cart-note-close')).toBeTruthy();
   expect(screen.queryByTestId('cart-note-void')).toBeNull();
+});
+
+it('on a phone, the footer and note field stay stacked', async () => {
+  setWindowWidth(360, 780);
+  await mount();
+  fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
+  openOrderDetails();
+  const footer = screen.getByTestId('cart-note-footer');
+  expect(footer.getAttribute('data-layout')).toBe('stacked');
+  expect(within(footer).getAllByRole('button').map((button) => button.textContent)).toEqual(['Print', 'Close', 'Void']);
+  expect(screen.getByTestId('order-form-note-row').getAttribute('data-layout')).toBe('stacked');
+});
+
+it('on a tablet, the form has label columns, a compact Custom field button and a footer row', async () => {
+  setWindowWidth(800, 1000);
+  await openCustomFields();
+  const note = screen.getByTestId('order-form-note-row');
+  expect(note.getAttribute('data-layout')).toBe('columns');
+  expect(within(note).getByText('Note')).toBeTruthy();
+  expect(within(note).getByTestId('cart-note-field')).toBeTruthy();
+  const fields = screen.getByTestId('order-form-custom-fields-row');
+  expect(fields.getAttribute('data-layout')).toBe('columns');
+  const add = within(fields).getByTestId('order-custom-field-add');
+  expect(add.textContent).toBe('Custom field');
+  expect(within(fields).getByRole('button', { name: 'Add custom field' })).toBe(add);
+  expect(screen.getByTestId('cart-note-footer').getAttribute('data-layout')).toBe('row');
 });
 
 it('the JSON tab shows the open sale as JSON, read-only', async () => {
