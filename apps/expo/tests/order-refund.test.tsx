@@ -19,6 +19,16 @@ import { useStoreOrderWithRefundLines } from '../lib/store-orders';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { openRegisterFixture } from './register-fixture';
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 const { sessionState } = vi.hoisted(() => ({ sessionState: { session: null as Session | null } }));
 const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn<(context: SyncContext, ids: readonly string[]) => Promise<StoreOrder[]>>() }));
 vi.mock('../lib/pos-connector', async (original) => ({
@@ -512,6 +522,20 @@ describe('Contract 7 refunds in the Orders sheet (#636)', () => {
     expect(screen.getByTestId('order-detail')).toBeTruthy();
     expect(screen.queryByTestId('order-detail-refund')).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it(`C19: the resume dialog's "× n" keeps its width beside the product name, which shrinks and wraps unclamped`, async () => {
+    send.mockResolvedValueOnce({ kind: 'retry', reason: 'network' });
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    const dialog = within(await screen.findByTestId('order-refund-dialog'));
+    const name = dialog.getByText('Blue shirt');
+    expect(classes(dialog.getByText('× 1'))).toContain('shrink-0');
+    expect(classes(name)).toEqual(expect.arrayContaining(['min-w-0', 'shrink']));
+    expect(getComputedStyle(name).whiteSpace).not.toBe('nowrap');
   });
 });
 
