@@ -10,6 +10,8 @@ import { PaidFooter } from '../components/paid-footer';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
+import { downloadReceiptPdf } from '../lib/receipt-pdf';
+import { getReceiptZoom, setReceiptZoom } from '../lib/receipt-zoom';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { fetchStoreSettings } from '../lib/store-settings';
@@ -21,6 +23,9 @@ import { cartLineCells, takeLeg } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
+vi.mock('../lib/receipt-pdf', async (original) => ({
+  ...await original<typeof import('../lib/receipt-pdf')>(), downloadReceiptPdf: vi.fn(async () => {}),
+}));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
   Stack: { Screen: ({ options }: { options: { title: string; headerShown: boolean; headerRight: () => ReactNode } }) =>
     <header data-testid="header" data-title={options.title} data-header-shown={options.headerShown}>
@@ -49,6 +54,7 @@ vi.mock('../components/paid-footer', async (original) => {
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 const record = vi.fn(async (_order: PosOrder) => {});
 beforeEach(async () => {
+  setReceiptZoom(null);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -109,6 +115,26 @@ it('keeps the cart title, register and avatar outside the marked paid receipt', 
   expect(screen.getByTestId('paid-receipt').contains(avatar)).toBe(false);
   expect(screen.getByTestId('paid-pane').dataset.print).toBe(PAID_PANE_PRINT_MARK);
   expect(document.getElementById('paid-scroll-print-style')).not.toBeNull();
+});
+
+it('downloads the same receipt column and file name before and after picking a zoom', async () => {
+  await mount();
+  await payCash();
+  const receipt = screen.getByTestId('paid-receipt');
+  const column = receipt.lastElementChild;
+  expect(column).not.toBeNull();
+  expect(receipt.contains(within(screen.getByTestId('paid-pane')).getByTestId('receipt-zoom-control'))).toBe(false);
+  await click('paid-download-pdf');
+  await click('receipt-zoom-in');
+  expect(getReceiptZoom()).toBe(110);
+  await click('paid-download-pdf');
+  const calls = vi.mocked(downloadReceiptPdf).mock.calls;
+  expect(calls).toHaveLength(2);
+  for (const [source, fileName] of calls) {
+    expect('element' in source && source.element).toBe(column);
+    expect(fileName).toMatch(/^receipt.*\.pdf$/);
+    expect(fileName).toBe(calls[0][1]);
+  }
 });
 
 it.each([['user-menu', 'user-sheet'], ['register-bar-open-panel', 'register-panel']])('opens %s from the paid header', async (entry, sheet) => {

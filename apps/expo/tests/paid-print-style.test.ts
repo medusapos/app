@@ -37,3 +37,22 @@ it('prints the unclipped paid pane without the header or rail, unless an Orders 
   document.body.appendChild(document.createElement('section')).dataset.print = 'receipt';
   expect(document.querySelectorAll(hide.selectorText)).toHaveLength(0);
 });
+
+it('hides the zoom controls and restores the natural receipt geometry in print', () => {
+  injectPaidPrintStyle();
+  const sheet = (document.getElementById(styleId) as HTMLStyleElement).sheet!;
+  const media = sheet.cssRules[0] as CSSMediaRule;
+  expect(media.conditionText).toBe('print');
+  const rules = Array.from(media.cssRules) as CSSStyleRule[];
+  for (const [mark, properties] of [
+    ['zoom-control', { display: 'none' }], ['zoom-scale', { transform: 'none' }],
+    ['zoom-box', { width: 'auto', height: 'auto', overflow: 'visible' }],
+  ] as const) {
+    const element = document.createElement('div');
+    element.dataset.print = mark;
+    for (const [property, value] of Object.entries(properties)) {
+      expect(rules.some((rule) => element.matches(rule.selectorText) && rule.style.getPropertyValue(property) === value
+        && rule.style.getPropertyPriority(property) === 'important')).toBe(true);
+    }
+  }
+});

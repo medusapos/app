@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { RECEIPT_ZOOM_PRINT_RULES } from './receipt-zoom';
 
 export const PAID_PANE_PRINT_MARK = 'paid';
 const pane = `[data-print="${PAID_PANE_PRINT_MARK}"]`;
@@ -7,6 +8,7 @@ const pane = `[data-print="${PAID_PANE_PRINT_MARK}"]`;
 export const PAID_PRINT_CSS = `@media print {
   [data-print="scroll"] { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important }
   body:has(${pane}):not(:has([data-print="receipt"])) *:not(:has(${pane})):not(${pane}):not(${pane} *) { display: none !important }
+  ${RECEIPT_ZOOM_PRINT_RULES}
 }`;
 
 export function injectPaidPrintStyle(): void {

@@ -83,6 +83,20 @@ async function openReprint(page: Page) {
   return { sheet, receipt };
 }
 
+test('the reprint zooms like the paid screen, screen only', async ({ page }) => {
+  const { receipt } = await openReprint(page);
+  const percent = receipt.getByTestId('receipt-zoom-percent');
+  await expect(percent).toHaveText('100%');
+  const column = receipt.getByTestId('receipt-order').locator('..');
+  const unzoomed = (await column.boundingBox())!.width;
+  await receipt.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(percent).toHaveText('110%');
+  const { picture } = await downloadedPdf(page);
+  expect(Math.abs(picture.width / 2 - unzoomed)).toBeLessThanOrEqual(2);
+  await page.emulateMedia({ media: 'print' });
+  await expect(receipt.getByTestId('receipt-zoom-control')).toBeHidden();
+});
+
 test('a Standard reprint downloads its receipt as a PDF', async ({ page }) => {
   const { sheet, receipt } = await openReprint(page);
   const reference = (await receipt.getByTestId('receipt-order').innerText()).replace(/^Order /, '').trim();

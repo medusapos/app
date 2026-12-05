@@ -1,5 +1,6 @@
 // v2's paid-screen Download PDF (web only): the chosen receipt template rasterized to one page and saved as a file,
 // no printer involved. jspdf and html2canvas-pro load on press, never with the bundle.
+import { RECEIPT_ZOOM_PRINT_RULES } from './receipt-zoom';
 
 export function receiptPdfFileName(reference: string): string {
   const safe = reference.replace(/[^A-Za-z0-9_-]/g, '-');
@@ -34,6 +35,9 @@ async function rasterizeLight(element: HTMLElement): Promise<HTMLCanvasElement> 
   return rasterize(element, { ignoreElements: (el) => el.getAttribute('data-print') === 'hide', onclone: (clone) => {
     clone.documentElement.classList.remove(Uniwind.currentTheme);
     clone.documentElement.classList.add('light');
+    const style = clone.createElement('style');
+    style.textContent = RECEIPT_ZOOM_PRINT_RULES;
+    clone.head.appendChild(style);
   } });
 }
 
