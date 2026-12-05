@@ -9,10 +9,11 @@ import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tally
 import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
-import { groupOrderRowsByDay, orderBillingCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
+const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
 const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', Total: 'items-end' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
@@ -24,8 +25,8 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 
 // v2's Orders table: a row opens the sale. With `onRetry` (the attention table only) each row is followed by a
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
-// `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` holds the
-// store orders' addresses by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
+// `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` and `notes` hold
+// store orders' addresses and notes by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 // `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   onHandled,
@@ -33,10 +34,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
-  billing = NO_BILLING, days }: {
+  billing = NO_BILLING, notes = NO_NOTES, days }: {
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
-  billing?: ReadonlyMap<string, string | null>; days?: boolean;
+  billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
   paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
@@ -178,6 +179,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 {columns.customerBilling && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
               </TableCell>;
               case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(address)}>{address}</Text></TableCell>;
+              case 'note': {
+                const text = orderNoteCell(item, notes);
+                return <TableCell key={id} testID={`${row}-note`}><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
+              }
               case 'date': return <TableCell key={id} testID={`${row}-date`}>
                 <View className="flex-row items-center justify-between gap-2">
                   <Text className="text-foreground">{formatDate(cells.date)}</Text>

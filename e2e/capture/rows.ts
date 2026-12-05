@@ -720,6 +720,31 @@ export const rows: CaptureRow[] = [
     expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   } },
+  { id: '10.9', title: 'Order Settings, Customer Note', state: 'Order Settings open with the defaults: Customer Note on, after Billing Address (v2 or-3)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-note');
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  } },
+  { id: '10.10', title: 'Orders with a Customer Note', state: "Orders with every default column on: a till sale with a note and a web order without one ('—'), inside the card (v2 or-1)", only: ['tablet'], reach: async (page, size) => {
+    const note = 'Leave at the side door';
+    await add(page, 'E2E-3');
+    await page.getByTestId('cart-foot-more').click();
+    await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+    await page.getByPlaceholder('Order note', { exact: true }).fill(note);
+    await page.getByTestId('cart-note-close').click();
+    await cart(page, size);
+    await sellBySku(page, [], 'exact');
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    const card = page.getByTestId('orders-table-card');
+    await expect(card.getByTestId(`orders-row-${order.id}-note`)).toHaveText('—');
+    await expect(card.getByTestId(/-note$/).filter({ hasText: note }).first()).toHaveText(note);
+    const row = card.getByTestId(`orders-row-${order.id}`);
+    expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);

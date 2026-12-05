@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ORDER_COLUMNS, loadOrderColumns, saveOrderColumns } from './order-columns';
+import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, loadOrderColumns, saveOrderColumns } from './order-columns';
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -16,13 +16,14 @@ const key = 'medusapos.order-columns.' + baseUrl;
 describe('order-columns', () => {
   it('starts with every column on except the nested Billing Address', () => {
     expect(loadOrderColumns(fakeStorage(), baseUrl)).toEqual({
-      status: true, number: true, customer: true, customerBilling: false, billing: true, date: true, cashier: true, payment: true,
+      status: true, number: true, customer: true, customerBilling: false, billing: true, note: true, date: true, cashier: true, payment: true,
     });
+    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'note', 'date', 'cashier', 'payment']);
   });
 
   it('round-trips a choice even with every switch off', () => {
     const storage = fakeStorage();
-    const settings = { status: false, number: false, customer: false, customerBilling: false, billing: false, date: false, cashier: false, payment: false };
+    const settings = { status: false, number: false, customer: false, customerBilling: false, billing: false, note: false, date: false, cashier: false, payment: false };
     saveOrderColumns(storage, baseUrl, settings);
     expect(loadOrderColumns(storage, baseUrl)).toEqual(settings);
   });
@@ -32,7 +33,7 @@ describe('order-columns', () => {
   });
 
   it('fills missing keys with their defaults', () => {
-    expect(loadOrderColumns(fakeStorage({ [key]: '{"cashier":false}' }), baseUrl)).toEqual({ ...DEFAULT_ORDER_COLUMNS, cashier: false });
+    expect(loadOrderColumns(fakeStorage({ [key]: '{"cashier":false}' }), baseUrl)).toEqual({ ...DEFAULT_ORDER_COLUMNS, cashier: false, note: true });
   });
 
   it('keeps choices separate per store', () => {

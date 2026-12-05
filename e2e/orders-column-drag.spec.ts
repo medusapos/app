@@ -22,7 +22,7 @@ test('dragging Date Created above Status reorders Orders until Restore Default S
   await page.mouse.up();
   const grips = page.getByTestId(/^orders-settings-drag-/);
   await expect.poll(() => grips.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-testid')?.replace('orders-settings-drag-', ''))))
-    .toEqual(['date', 'status', 'number', 'customer', 'billing', 'cashier', 'payment']);
+    .toEqual(['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment']);
   const close = page.getByTestId('orders-settings-close');
   await close.click();
   await expect(first).toHaveText('Date Created');

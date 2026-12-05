@@ -8,17 +8,21 @@ import { OrdersTable } from '../components/orders-table';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, useOrderColumns, type OrderedColumn } from '../lib/order-columns';
 import { setWindowWidth } from './window-width';
 
-const dateFirst: OrderedColumn[] = ['date', 'status', 'number', 'customer', 'billing', 'cashier', 'payment'];
-const labels = ['Date Created', 'Status', 'Order Number', 'Customer', 'Billing Address', 'Cashier', 'Payment Method'];
+const dateFirst: OrderedColumn[] = ['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment'];
+const labels = ['Date Created', 'Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Cashier', 'Payment Method'];
 const sale: StoreOrder = { id: 'one', reference: 'one', status: 'completed', placedAt: '2026-11-24T09:00:00Z', currency: 'EUR',
   pricesIncludeTax: false, customer: null, lines: [], fees: [], shipping: [], coupons: [], taxLines: [], discountMinor: 0,
   discountTaxMinor: 0, taxMinor: 0, totalMinor: 0, payments: [], refunds: [] };
 afterEach(cleanup);
 
+function table(order?: OrderedColumn[], columns = DEFAULT_ORDER_COLUMNS) {
+  return <OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: sale }]} formatDate={String} onOpen={vi.fn()}
+    {...(order && { order })} columns={columns} />;
+}
+
 function renderTable(order?: OrderedColumn[], date = true) {
   setWindowWidth(1280, 800);
-  render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: sale.id, order: sale }]} formatDate={String} onOpen={vi.fn()}
-    {...(order && { order })} columns={{ ...DEFAULT_ORDER_COLUMNS, date }} />);
+  render(table(order, { ...DEFAULT_ORDER_COLUMNS, date }));
   return {
     heads: screen.getAllByRole('columnheader').map((head) => head.textContent),
     cells: within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')),
@@ -34,7 +38,7 @@ it('omits a hidden column from the reordered headers and cells', () => {
 });
 
 it('keeps the default column order without an order prop', () => {
-  expect(renderTable().heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', 'Date Created', 'Cashier', 'Payment Method', 'Total', '']);
+  expect(renderTable().heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Date Created', 'Cashier', 'Payment Method', 'Total', '']);
 });
 
 it('round-trips the order per store and resets both order and switches', () => {
@@ -51,8 +55,25 @@ it('round-trips the order per store and resets both order and switches', () => {
   expect(result.current.settings).toEqual(DEFAULT_ORDER_COLUMNS);
 });
 
+it('restores the Customer Note head after its switch is turned off', () => {
+  function Orders() {
+    const columns = useOrderColumns(window.sessionStorage, 'https://restore.test');
+    return <><OrderColumnsButton {...columns} />{table(columns.order, columns.settings)}<PortalHost /></>;
+  }
+  setWindowWidth(1280, 800);
+  render(<Orders />);
+  fireEvent.click(screen.getByTestId('orders-settings-button'));
+  fireEvent.click(screen.getByTestId('orders-settings-column-note'));
+  fireEvent.click(screen.getByTestId('orders-settings-close'));
+  expect(screen.queryByRole('columnheader', { name: 'Customer Note' })).toBeNull();
+  fireEvent.click(screen.getByTestId('orders-settings-button'));
+  fireEvent.click(screen.getByTestId('orders-settings-restore'));
+  fireEvent.click(screen.getByTestId('orders-settings-close'));
+  expect(screen.getByRole('columnheader', { name: 'Customer Note' })).toBeTruthy();
+});
+
 it('draws one grip per ordered column and keeps the Customer billing switch with its parent', async () => {
-  const order: OrderedColumn[] = ['status', 'number', 'billing', 'date', 'cashier', 'payment', 'customer'];
+  const order: OrderedColumn[] = ['status', 'number', 'billing', 'note', 'date', 'cashier', 'payment', 'customer'];
   render(<><OrderColumnsButton settings={DEFAULT_ORDER_COLUMNS} order={order} save={vi.fn()} saveOrder={vi.fn()} reset={vi.fn()} /><PortalHost /></>);
   fireEvent.click(screen.getByTestId('orders-settings-button'));
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
