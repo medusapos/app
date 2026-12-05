@@ -322,6 +322,26 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'pending' });
   });
 
+  it('pressing a status chip keeps the selected customer without opening the sheet', async () => {
+    connector.orderFilters = ['status', 'customerId'];
+    listOrders.mockResolvedValue(page([storeOrder(1, { status: 'pending' })]));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-customer-chip'));
+    await settle();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-status-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, customerId: 'ada', status: 'pending' });
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+
+  it('a connector without the status filter draws plain status badges', async () => {
+    connector.orderFilters = ['customerId'];
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    expect(screen.queryAllByTestId(/-status-chip$/)).toHaveLength(0);
+    expect(cell('order_1', 'status')).toBe('Completed');
+  });
+
   it('on a tablet, the customer chip filters the store by that customer and keeps the other filters', async () => {
     connector.orderFilters = ['status', 'customerId'];
     listOrders.mockResolvedValue(page([storeOrder(1, { status: 'pending' })]));

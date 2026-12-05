@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { StoreOrder } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
-import { filterOrders, medusaOrderStatus, orderFilterOptions, ordersScreenFilterFields } from './order-filters';
+import { filterOrders, medusaOrderStatus, orderFilterOptions, orderRowFilterStatus, ordersScreenFilterFields } from './order-filters';
 
 function order(overrides: Partial<PosOrder> = {}): PosOrder {
   return {
@@ -9,6 +10,18 @@ function order(overrides: Partial<PosOrder> = {}): PosOrder {
     ...overrides,
   } as PosOrder;
 }
+
+describe('orderRowFilterStatus', () => {
+  it.each([['applied', 'completed'], ['pending', 'pending'], ['rejected', 'canceled']] as const)(
+    'maps a local %s sale to %s', (syncStatus, expected) => {
+      expect(orderRowFilterStatus({ kind: 'local', key: 'local', order: order({ syncStatus }) })).toBe(expected);
+    });
+
+  it.each([['completed', 'completed'], ['pending', 'pending'], ['canceled', 'canceled'],
+    ['archived', undefined], ['requires_action', undefined]] as const)('maps store status %s to %s', (status, expected) => {
+    expect(orderRowFilterStatus({ kind: 'store', key: 'store', order: { status } as StoreOrder })).toBe(expected);
+  });
+});
 
 describe('order filters', () => {
   it('maps sync statuses to Medusa order statuses', () => {

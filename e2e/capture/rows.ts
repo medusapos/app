@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openRegister, productTiles } from '../helpers';
+import { captureCommands, openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -912,6 +912,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(billingId.replace(/-billing$/, '-handled')).click();
     await expect(page.getByTestId(billingId.replace(/-billing$/, ''))).toHaveCount(0);
     await expect(page.getByTestId('nav-item-orders-badge')).toHaveCount(0);
+  } },
+  { id: '10.12', title: 'Orders filtered by a status badge', state: "A till sale's Completed badge pressed: the Status pill reads Completed and the pending web order is gone (v2 or-1)",
+    only: ['tablet'], reach: async (page, size) => {
+    const commands = captureCommands<{ clientOrderId: string }>(page);
+    await sell(page, size, 'E2E-3');
+    await expect.poll(() => commands.length > 0 && commands.every(({ status }) => status === 'applied'), { timeout: 30_000 }).toBe(true);
+    const web = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `status-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    const card = page.getByTestId('orders-table-card');
+    const pending = card.getByTestId(`orders-row-${web.id}`);
+    await expect(pending).toBeVisible();
+    const chip = card.getByTestId(`orders-row-${commands[0]!.payload.clientOrderId}-status-chip`);
+    await chip.and(page.getByLabel('Filter orders by Completed', { exact: true })).click();
+    await expect(page.getByTestId('order-filter-status')).toContainText('Completed');
+    await expect(pending).toHaveCount(0);
+    await expect(chip).toBeVisible();
   } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
