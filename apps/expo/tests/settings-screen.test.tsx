@@ -396,6 +396,26 @@ describe('SettingsScreen', () => {
     expect(playScanTone).toHaveBeenCalledWith('checkout', 'failure', 0.3);
   });
 
+  it('the Volume slider saves the next 0.05 step', async () => {
+    params.section = 'scanner';
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundVolume: 0.3 });
+    await mount();
+    fireEvent.keyDown(within(screen.getByTestId('barcode-sound-volume')).getByRole('slider'), { key: 'ArrowRight' });
+    expect(loadScannerSettings(localStorage, baseUrl).soundVolume).toBe(0.35);
+  });
+
+  it('on iOS the Failure vibration switch saves soundHaptic', async () => {
+    params.section = 'scanner';
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, playSound: true });
+    const original = Platform.OS;
+    Platform.OS = 'ios';
+    try {
+      await mount();
+      fireEvent.click(screen.getByTestId('barcode-sound-haptic'));
+      expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundHaptic: false });
+    } finally { Platform.OS = original; }
+  });
+
   // jsdom has no camera API or BarcodeDetector: the camera tests stub a supported browser.
   function supportedBrowser({ detector = true } = {}) {
     if (detector) vi.stubGlobal('BarcodeDetector', class { async detect() { return []; } });

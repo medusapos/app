@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCANNER_SETTINGS, loadScannerSettings, saveScannerSettings, type ScannerSettings } from './scanner-settings';
+import { DEFAULT_SCANNER_SETTINGS, applySoundChange, loadScannerSettings, saveScannerSettings, type ScannerSettings } from './scanner-settings';
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -9,6 +9,21 @@ function fakeStorage(initial: Record<string, string> = {}) {
     removeItem: (key: string) => { store.delete(key); },
   };
 }
+
+describe('applySoundChange', () => {
+  it.each([[0.33, 0.35], [0.3, 0.3]])('maps volume %s to soundVolume %s', (volume, expected) => {
+    expect(applySoundChange(DEFAULT_SCANNER_SETTINGS, { volume }).soundVolume).toBe(expected);
+  });
+
+  it('turns off soundHaptic without changing other settings', () => {
+    expect(applySoundChange(DEFAULT_SCANNER_SETTINGS, { haptic: false })).toEqual({ ...DEFAULT_SCANNER_SETTINGS, soundHaptic: false });
+  });
+
+  it('keeps the current settings for an empty change', () => {
+    const settings = { ...DEFAULT_SCANNER_SETTINGS, playSound: true, soundVolume: 0.3, soundHaptic: false };
+    expect(applySoundChange(settings, {})).toEqual(settings);
+  });
+});
 
 describe('scanner-settings', () => {
   it.each([['#', '!'], ['📦', '🔎']])('round-trips prefix %s, suffix %s and sound', (prefix, suffix) => {

@@ -7,6 +7,20 @@ export type ScannerSettings = {
   soundTheme: BarcodeSoundTheme; soundVolume: number; soundSuccess: boolean; soundFailure: boolean; soundHaptic: boolean;
 };
 
+export type ScannerSoundChange = {
+  enabled?: boolean; theme?: BarcodeSoundTheme; volume?: number; success?: boolean; failure?: boolean; haptic?: boolean;
+};
+
+export function applySoundChange(settings: ScannerSettings, change: ScannerSoundChange): ScannerSettings {
+  return {
+    ...settings, playSound: change.enabled ?? settings.playSound, soundTheme: change.theme ?? settings.soundTheme,
+    // TU's volume slider uses a 0.05 step (1/20).
+    soundVolume: change.volume === undefined ? settings.soundVolume : Math.round(change.volume * 20) / 20,
+    soundSuccess: change.success ?? settings.soundSuccess, soundFailure: change.failure ?? settings.soundFailure,
+    soundHaptic: change.haptic ?? settings.soundHaptic,
+  };
+}
+
 // TU @tallyui/components SCANNER_MIN_HEIGHT, SCANNER_MAX_HEIGHT, SCANNER_DEFAULT_HEIGHT (camera-scanner-panel), copied
 // so this plain module does not load the component bundle.
 const CAMERA_HEIGHT_RANGE = [96, 480] as const;

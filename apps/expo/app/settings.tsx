@@ -28,7 +28,7 @@ import { defaultStorage, type Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { getDeviceName } from '../lib/register-context';
 import { SettingsFlatContext, SettingsGroup, SettingsRow, SettingsStackedContext } from '../lib/settings-layout';
-import { DEFAULT_SCANNER_SETTINGS, useScannerSettings } from '../lib/scanner-settings';
+import { DEFAULT_SCANNER_SETTINGS, applySoundChange, useScannerSettings } from '../lib/scanner-settings';
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
@@ -477,11 +477,9 @@ function ScannerSection({ session }: { session: Session }) {
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
       sound={{ values: { enabled: settings.playSound, theme: settings.soundTheme, volume: settings.soundVolume,
         success: settings.soundSuccess, failure: settings.soundFailure, ...(Platform.OS !== 'web' && { haptic: settings.soundHaptic }) },
-        onChange: ({ enabled, theme, volume, success, failure, haptic }) => {
+        onChange: (change) => {
           try {
-            save({ ...settings, playSound: enabled ?? settings.playSound, soundTheme: theme ?? settings.soundTheme,
-              soundVolume: volume === undefined ? settings.soundVolume : Math.round(volume * 20) / 20,
-              soundSuccess: success ?? settings.soundSuccess, soundFailure: failure ?? settings.soundFailure, soundHaptic: haptic ?? settings.soundHaptic });
+            save(applySoundChange(settings, change));
             setSwitchError(null);
           } catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
