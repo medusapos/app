@@ -65,6 +65,16 @@ export function orderBillingCell(row: OrdersRow, billing: ReadonlyMap<string, st
   return text === undefined ? '' : text ?? '—';
 }
 
+// The Customer Note cell shows the till note first, then the store note: “—” for none, empty while awaiting the store.
+export function orderNoteCell(row: OrdersRow, notes: ReadonlyMap<string, string | null>): string {
+  const own = row.kind === 'local' ? (row.order.note ?? '').trim() : '';
+  if (own) return own;
+  const storeId = row.kind === 'store' ? row.order.id : row.storeId;
+  if (storeId === undefined) return '—';
+  const text = notes.get(storeId);
+  return text === undefined ? '' : text ?? '—';
+}
+
 // The date a row shows: the till's sale when it was made, a store order when it was placed.
 export const orderRowDate = (row: OrdersRow): string => row.kind === 'local' ? row.order.createdAt : row.order.placedAt;
 const localDay = (date: Date) =>

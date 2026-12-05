@@ -80,9 +80,19 @@ describe('loadOrderRowDetails', () => {
     expect(billing.has('order_nobody_asked_for')).toBe(false);
   });
 
+  it('reads trimmed string notes and records null for answered orders without one', async () => {
+    const orders = [{ id: 'text', metadata: { tally_note: ' Ring the bell ' } }, { id: 'number', metadata: { tally_note: 3 } },
+      { id: 'object', metadata: { tally_note: {} } }, { id: 'array', metadata: { tally_note: ['note'] } },
+      { id: 'blank', metadata: { tally_note: '  ' } }, { id: 'noKey', metadata: {} }, { id: 'noMetadata' }];
+    const { context } = contextWith(json({ orders: [...orders, { id: 'unasked' }] }));
+    const { notes } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...notes]).toEqual([['text', 'Ring the bell'], ['number', null], ['object', null], ['array', null],
+      ['blank', null], ['noKey', null], ['noMetadata', null]]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
-    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map() });
+    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -553,6 +553,14 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(cell('order_1', 'billing')).toBe('—');
   });
 
+  it('shows the store note from row details and — for an order without metadata', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
+    billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_2', metadata: { tally_note: 'Ring the bell' } }, { id: 'order_1' }]));
+    await mount();
+    expect(cell('order_2', 'note')).toBe('Ring the bell');
+    expect(cell('order_1', 'note')).toBe('—');
+  });
+
   it('another till\'s sale names its tender kind from the row read; a read with no single kind reads as the sheet does', async () => {
     const reads = holdBilling();
     listOrders.mockResolvedValue(page([
@@ -820,7 +828,7 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'billing', 'date', 'cashier', 'payment'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'billing', 'note', 'date', 'cashier', 'payment'].map((id) => `orders-settings-column-${id}`));
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');

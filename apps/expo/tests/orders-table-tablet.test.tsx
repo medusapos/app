@@ -15,6 +15,7 @@ afterEach(cleanup);
 
 function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.fn()) {
   return render(<OrdersTable testID="orders" rows={[sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
+    notes={new Map([['one', 'Ring the bell'], ['two', null]])}
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} />);
 }
 
@@ -59,6 +60,13 @@ it('Customer, Cashier and Payment Method are cut to one line', () => {
   }
 });
 
+it('clamps a Customer Note to two lines and shows — for a missing note', () => {
+  renderTable();
+  const text = within(screen.getByTestId('orders-row-one-note')).getByText('Ring the bell');
+  expect(getComputedStyle(text).webkitLineClamp).toBe('2');
+  expect(screen.getByTestId('orders-row-two-note').textContent).toBe('—');
+});
+
 it('the wide table sits in the card and is not a sideways scroll', () => {
   renderTable();
   expect(screen.getByTestId('orders').parentElement).toBe(screen.getByTestId('orders-card'));
@@ -70,4 +78,5 @@ it('a phone row has no chip and no card', () => {
   expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
   expect(screen.queryByTestId('orders-row-one-customer-chip')).toBeNull();
   expect(screen.queryByTestId('orders-card')).toBeNull();
+  expect(screen.queryAllByTestId(/-note$/)).toHaveLength(0);
 });

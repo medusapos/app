@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
@@ -165,6 +165,21 @@ describe('orderBillingCell', () => {
   it('an unsent sale, or one in the offline list, with no address of its own reads —', () => {
     expect(orderBillingCell(local(sale(['cash'], { customer: null })), billing)).toBe('—');
     expect(orderBillingCell(local(sale(['cash'], { customer: { id: 'c1', name: 'Ada' } })), new Map())).toBe('—');
+  });
+});
+
+describe('orderNoteCell', () => {
+  const notes = new Map<string, string | null>([['one', 'Ring the bell'], ['two', null]]);
+  it('prefers the trimmed sale note, then the store note when linked', () => {
+    expect(orderNoteCell(local(sale(['cash'], { note: ' Side door ' }), 'one'), notes)).toBe('Side door');
+    expect(orderNoteCell(local(sale(['cash'], { note: ' ' }), 'one'), notes)).toBe('Ring the bell');
+    expect(orderNoteCell(local(sale(['cash'], { note: '' })), notes)).toBe('—');
+    expect(orderNoteCell(local(sale()), notes)).toBe('—');
+  });
+  it('shows the store note, — for none, and empty while unanswered', () => {
+    expect(orderNoteCell(store(storeOrder('one')), notes)).toBe('Ring the bell');
+    expect(orderNoteCell(store(storeOrder('two')), notes)).toBe('—');
+    expect(orderNoteCell(store(storeOrder('three')), notes)).toBe('');
   });
 });
 

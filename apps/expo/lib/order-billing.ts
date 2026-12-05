@@ -22,12 +22,13 @@ export function storeOrderTillKind(order: unknown): PaymentMethodKind | undefine
   return live?.length === 1 && kinds.size === 1 && (kind === 'cash' || kind === 'external') ? kind : undefined;
 }
 
-/** The store orders' billing addresses, formatted, by order id: null for an order without one; absent when not answered.
+/** The store orders' formatted billing addresses, tender kinds and notes by id: null for none; absent when not answered.
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
 export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const billing = new Map<string, string | null>();
   const kinds = new Map<string, PaymentMethodKind | null>();
-  if (ids.length === 0) return { billing, kinds };
+  const notes = new Map<string, string | null>();
+  if (ids.length === 0) return { billing, kinds, notes };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), 'metadata',
     'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
@@ -41,12 +42,14 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const body = await response.json();
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
-  for (const order of body.orders as { id?: unknown; billing_address?: unknown }[]) {
+  for (const order of body.orders as { id?: unknown; billing_address?: unknown; metadata?: { tally_note?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
     const kind = storeOrderTillKind(order);
     kinds.set(order.id, kind ?? null);
+    const note = order.metadata?.tally_note;
+    notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     billing.set(order.id, stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored as Record<string, unknown>)) : null);
   }
-  return { billing, kinds };
+  return { billing, kinds, notes };
 }

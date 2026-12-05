@@ -121,7 +121,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="gap-3 p-4">
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
-        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} onRetry={requeue} stuck={state.stuck}
+        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
@@ -141,7 +141,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
-          onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} days />
+          onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} notes={store.notes} days />
         : firstLoad || attention.length > 0 ? null : narrowed ? <View className="items-center gap-2 py-12">
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
