@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
@@ -164,6 +164,31 @@ describe('Closures stat cards', () => {
     expect(detail('discrepancy')).toBe('1 short · 0 over · 0 exact');
   });
 
+  it('on a tablet, Discrepancy leads the strip, larger than the rest', async () => {
+    await registerCollections(store.orders).closures.insert(shortClosure());
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    const figures = ['discrepancy', 'sessions', 'cash-open', 'activity', 'cash-close']
+      .map((id) => screen.getByTestId(`closures-stat-${id}`));
+    for (let index = 1; index < figures.length; index++) expect(follows(figures[index - 1], figures[index])).toBe(true);
+    expect(value('discrepancy').getAttribute('data-class')).toContain('text-2xl');
+    expect(value('discrepancy').getAttribute('data-class')).toContain('text-destructive');
+    expect(value('sessions').getAttribute('data-class')).not.toContain('text-2xl');
+  });
+
+  it('on a tablet, the tabs and the list sit in one card below the strip', async () => {
+    await registerCollections(store.orders).closures.insert(shortClosure());
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    const card = screen.getByTestId('closures-card');
+    for (const id of ['closures-tabs', 'closures-count', 'closures-table']) expect(within(card).getByTestId(id)).toBeTruthy();
+    expect(within(card).queryByTestId('closures-stats')).toBeNull();
+    expect(follows(screen.getByTestId('closures-stats'), card)).toBe(true);
+    const exportButton = screen.getByTestId('closures-export');
+    expect(exportButton.querySelector('svg')).not.toBeNull();
+    expect(exportButton.textContent).toBe('Export CSV');
+  });
+
   it('follow the Closed and Open tabs', async () => {
     await registerCollections(store.orders).closures.insert(shortClosure());
     await mountClosures();
@@ -218,5 +243,6 @@ describe('Closures stat cards', () => {
     await mountClosures();
     expect(screen.getByTestId('closures-tabs')).toBeTruthy();
     expect(screen.queryByTestId('closures-stats')).toBeNull();
+    expect(screen.queryByTestId('closures-card')).toBeNull();
   });
 });
