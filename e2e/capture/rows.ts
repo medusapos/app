@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openRegister, productTiles } from '../helpers';
+import { expectSalesSynced, openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -1062,7 +1062,7 @@ export const rows: CaptureRow[] = [
     const start = await inventoryLevel(token, 'E2E-2');
     try {
       await sell(page, size, 'E2E-2');
-      await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+      await expectSalesSynced(page);
       await openArea(page, 'Orders');
       await page.getByRole('button', { name: /^Open order / }).first().click();
       const sheet = page.getByTestId('order-detail-sheet');

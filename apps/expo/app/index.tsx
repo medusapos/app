@@ -6,7 +6,7 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, Receipt, SyncStatus, Tender, Text as UiText, XIcon,
+  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, XIcon,
   DEFAULT_PRODUCT_FILTERS, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePrice } from '@tallyui/core';
@@ -529,6 +529,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // The register state arrives after the catalogue; its banner and picker would shift controls under a pointer (#786).
   const settling = registerPending && sale.stage.kind === 'cart';
+  const quiet = syncStatusQuiet({ state: outboxState, registerState: registerOutbox.state, pullNotice });
   const catalogue = settling ? <View testID="catalogue-settling" className="flex-1" /> : <View className="flex-1">
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
     {/* onCodeMiss: text that names a product in TU's own search stays a search with no toast. */}
@@ -563,7 +564,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
     </View>
-    <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />
+    {/* v2 shows no sales line (pos-1 / j12-1): hide only “Sales are up to date.” alone; e2e waits on the marker. */}
+    {quiet ? <View testID="sync-status-quiet" />
+      : <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />}
   </View>;
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
   const tillSales = openSales(sale.order, parked);

@@ -2,6 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as base, type BrowserContext, type Locator, type Page, type Request, type Response } from '@playwright/test';
 import { E2E_RUN } from './ports';
 
+// Both the quiet marker and the released build's idle text mean no sale or till update is queued.
+export async function expectSalesSynced(page: Page, options?: { timeout?: number }): Promise<void> {
+  await expect(page.getByTestId('sync-status-quiet').or(page.getByText('Sales are up to date.', { exact: true })).first())
+    .toBeAttached(options);
+}
+
 // Drill mode adds decorative stack layers with the same test ID prefix as product tiles.
 export function productTiles(page: Page): Locator {
   return page.getByTestId(/^product-tile-(?!.*-stack(?:-far|-near)?$)/);

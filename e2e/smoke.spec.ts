@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { adminToken, captureSales, ordersByClientId, sellBySku, signIn, stockBySku, test } from './helpers';
+import { adminToken, captureSales, expectSalesSynced, ordersByClientId, sellBySku, signIn, stockBySku, test } from './helpers';
 
 test('cash sale is completed, captured and deducted from stock', async ({ page }) => {
   const token = await adminToken();
@@ -8,7 +8,7 @@ test('cash sale is completed, captured and deducted from stock', async ({ page }
   await signIn(page);
   const receiptTotal = await sellBySku(page, ['E2E-1', 'E2E-4'], 'exact');
   expect(receiptTotal).toBe(15);
-  await expect(page.getByText('Sales are up to date.', { exact: true })).toBeVisible();
+  await expectSalesSynced(page);
   expect(sales.size).toBe(1);
   const orders = (await ordersByClientId(token)).filter(order => sales.has(order.metadata.tally_client_id!));
   expect(orders).toHaveLength(1);
