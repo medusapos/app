@@ -52,6 +52,30 @@ describe('CustomersTable', () => {
     expect(cells.at(-1)?.textContent).toBe('›');
   });
 
+  it('cuts every nonempty column header to one line with an ellipsis', () => {
+    render(<CustomersTable customers={[ada]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }} />);
+    const heads = screen.getAllByRole('columnheader').filter((head) => head.textContent);
+    const labels = heads.map((head) => within(head).getByText(head.textContent!.replace(/ [▲▼]$/, '')));
+    expect(labels.map((label) => label.textContent)).toEqual(expect.arrayContaining([
+      'ID', 'First name', 'Last name', 'Email', 'Billing address', 'Shipping address', 'Date created',
+    ]));
+    for (const label of labels) {
+      expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+      expect(getComputedStyle(label).textOverflow).toBe('ellipsis');
+    }
+  });
+
+  it('keeps the sort arrow outside the clamped label', () => {
+    render(<CustomersTable customers={[ada]} />);
+    const head = sortHeader('createdAt');
+    fireEvent.click(head);
+    const label = within(head).getByText('Date created');
+    const arrow = within(head).getByText(/^[▲▼]$/);
+    expect(label.textContent).toBe('Date created');
+    expect(label.nextElementSibling).toBe(arrow);
+    expect(getComputedStyle(arrow).textOverflow).not.toBe('ellipsis');
+  });
+
   it('shows the customer ID and separate shipping lines, leaving missing shipping empty', () => {
     render(<CustomersTable customers={[{ ...ada, shipping: { address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' } }, grace]}
       columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }} />);
