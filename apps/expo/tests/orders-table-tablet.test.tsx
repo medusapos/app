@@ -50,6 +50,17 @@ it('a guest or a table without onFilterCustomer draws no chip', () => {
   expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
 });
 
+it('cuts every nonempty column header to one line with an ellipsis', () => {
+  renderTable();
+  const heads = screen.getAllByRole('columnheader').filter((head) => head.textContent);
+  expect(heads.map((head) => head.textContent)).toEqual(expect.arrayContaining(['Customer', 'Customer Note']));
+  for (const head of heads) {
+    const text = within(head).getByText(head.textContent!);
+    expect(getComputedStyle(text).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+  }
+});
+
 it('Customer, Cashier and Payment Method are cut to one line', () => {
   renderTable(vi.fn());
   for (const [cell, label] of [['one-customer-chip', 'Ada Lovelace'], ['two-customer', 'Guest'],
