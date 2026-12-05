@@ -10,6 +10,8 @@ export type CaptureRow = {
   skip?: string;
   only?: Size[];
   reach: (page: Page, size: Size) => Promise<void>;
+  // Runs once the row's shot is taken, to undo state that outlasts the next row's reload.
+  after?: (page: Page, size: Size) => Promise<void>;
 };
 
 const phone = (size: Size) => size === 'phone';
@@ -816,6 +818,13 @@ export const rows: CaptureRow[] = [
       await page.unroute(details);
       await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
     }
+  }, after: async (page) => {
+    // The shot needs the attention row; a reload keeps the unhandled sale and badges every later shot.
+    const billing = page.getByTestId('orders-attention').getByTestId(/-billing$/).first();
+    const billingId = (await billing.getAttribute('data-testid'))!;
+    await page.getByTestId(billingId.replace(/-billing$/, '-handled')).click();
+    await expect(page.getByTestId(billingId.replace(/-billing$/, ''))).toHaveCount(0);
+    await expect(page.getByTestId('nav-item-orders-badge')).toHaveCount(0);
   } },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;

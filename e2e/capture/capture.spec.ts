@@ -189,6 +189,7 @@ for (const size of SIZES) {
             fresh = false;
             await row.reach(page, size);
             await shoot(page, row, size);
+            await row.after?.(page, size);
           });
           outcomes[row.id] = 'shot';
         } catch (error) {
