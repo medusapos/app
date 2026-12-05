@@ -2525,6 +2525,63 @@ describe('ProductsScreen search minCodeLength', () => {
   });
 });
 
+describe('ProductsScreen search code miss', () => {
+  beforeEach(async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
+      status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100, minChars: 3 });
+    await mount();
+  });
+
+  it('Enter on an unknown code shows the Barcode not found toast and keeps the code in the box', () => {
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'NOPE1' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.textContent).toContain('Barcode not found');
+    expect(toast.textContent).toContain('NOPE1 — not in this store');
+    expect(search.value).toBe('NOPE1');
+    expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+  });
+
+  it('Enter on a product name shows no toast and keeps the search', () => {
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    for (const term of ['Shirt', 'shir']) {
+      fireEvent.change(search, { target: { value: term } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(search.value).toBe(term);
+    }
+  });
+
+  it('Enter straight after a search that matched shows the toast for an unknown code', () => {
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'Shi' } });
+    fireEvent.change(search, { target: { value: 'ZZ999' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.textContent).toContain('Barcode not found');
+    expect(toast.textContent).toContain('ZZ999 — not in this store');
+  });
+
+  it('Enter on a known code adds the product and shows no toast', () => {
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'AB123' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    expect(search.value).toBe('');
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
+  it('Enter on text shorter than minCodeLength shows no toast', () => {
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'NO' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(search.value).toBe('NO');
+  });
+});
+
 // v2's camera scan (web): the Use camera setting (off by default) draws TU's camera button beside the search.
 // It needs a camera API and a BarcodeDetector (jsdom has neither, so a supported browser is stubbed), and it is drawn
 // only while the Sale's cart is in front, so the camera stops under an area.
