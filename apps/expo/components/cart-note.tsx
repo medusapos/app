@@ -1,7 +1,7 @@
 // Custom fields ported from @tallyui/components/src/sale/order-note-sheet.tsx:87–111.
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
-import { Path } from 'react-native-svg';
+import { Line, Path } from 'react-native-svg';
 import {
   Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Receipt, Tabs, TabsContent, TabsList,
   TabsTrigger, Text, Textarea, XIcon,
@@ -15,6 +15,7 @@ import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { injectReceiptPrintStyle } from './order-detail-sheet';
 import { RecordJsonView } from './record-json-view';
 
+const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} y2={19} /><Line x1={5} y1={12} x2={19} y2={12} /></>);
 // A sticky note outline, as v2's cart note row shows.
 const NoteIcon = createSvgIcon('NoteIcon', () => <><Path d="M13 20l7-7" />
   <Path d="M13 20v-6a1 1 0 0 1 1-1h6V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" /></>);
@@ -63,6 +64,13 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   useEffect(() => { if (receipt) injectReceiptPrintStyle(); }, [receipt]);
   // The same rule as Receipt's own Print receipt button.
   const canPrint = Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function';
+  const formLayout = { layout: phone ? 'stacked' : 'columns' };
+  const formRowClass = phone ? 'flex-col gap-2' : 'flex-row items-start gap-2';
+  const printButton = canPrint && !receipt ? <Button variant="outline" testID="cart-note-print" className={phone ? 'w-full flex-row gap-2' : 'flex-row gap-2'} onPress={() => setReceipt(true)}>
+    <View className="text-foreground"><PrinterIcon size={16} /></View><Text>Print</Text>
+  </Button> : null;
+  const voidButton = onVoid ? <Button variant="outline" testID="cart-note-void" className={phone ? 'w-full border-destructive' : 'border-destructive'}
+    onPress={() => { onOpenChange(false); onVoid(); }}><Text className="text-destructive">Void</Text></Button> : null;
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent side="right" testID="cart-note-sheet" dataSet={{ side: edge }} className={"flex-col gap-4 " + sheetEdgeClass(edge)}>
       <View className="flex-row items-center justify-between">
@@ -83,11 +91,14 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
           </TabsList>
           <TabsContent value="form" className="flex-1">
             <ScrollView className="flex-1" contentContainerClassName="gap-2" keyboardShouldPersistTaps="handled">
-              <Label nativeID="cart-note-label">Note</Label>
-              <Textarea testID="cart-note-field" multiline autoFocus value={value} onChangeText={onChangeText}
-                placeholder="Order note" accessibilityLabel="Order note" />
-              {customFields ? <View className="gap-2" testID="order-custom-fields">
-                <Label nativeID="order-custom-fields-label">Custom fields</Label>
+              <View testID="order-form-note-row" dataSet={formLayout} className={formRowClass}>
+                <Label nativeID="cart-note-label" className={phone ? undefined : 'w-32'}>Note</Label>
+                <Textarea testID="cart-note-field" className={phone ? undefined : 'w-auto flex-1'} multiline autoFocus value={value} onChangeText={onChangeText}
+                  placeholder="Order note" accessibilityLabel="Order note" />
+              </View>
+              {customFields ? <View testID="order-form-custom-fields-row" dataSet={formLayout} className={formRowClass}>
+                <Label nativeID="order-custom-fields-label" className={phone ? undefined : 'w-32'}>Custom fields</Label>
+                <View testID="order-custom-fields" className={phone ? 'gap-2' : 'flex-1 gap-2'}>
                 {customFields.entries.map((entry, index) => entry.key.startsWith('_') ? null :
                   <View key={entry.key} className="flex-row items-center gap-2">
                     <Text className="flex-1" testID={`order-custom-field-key-${index}`}>{entry.key}</Text>
@@ -108,8 +119,12 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
                     <Button testID="order-custom-field-new-save" disabled={draft.key.trim() === ''} onPress={add}><Text>Add</Text></Button>
                   </View>
                 </View> : customFields.entries.length < ORDER_META_MAX ?
-                  <Button variant="outline" testID="order-custom-field-add" onPress={() => setDraft({ key: '', value: '' })}><Text>Add custom field</Text></Button> : null}
+                  <Button variant="outline" testID="order-custom-field-add" accessibilityLabel="Add custom field" size={phone ? 'default' : 'sm'}
+                    className={phone ? 'w-full' : 'self-start'} onPress={() => setDraft({ key: '', value: '' })}>
+                    {phone ? null : <View className="text-foreground"><PlusIcon size={16} /></View>}<Text>{phone ? 'Add custom field' : 'Custom field'}</Text>
+                  </Button> : null}
                 {customFields.error ? <Text accessibilityRole="alert" testID="order-custom-fields-error" className="text-sm text-destructive">{customFields.error}</Text> : null}
+                </View>
               </View> : null}
             </ScrollView>
           </TabsContent>
@@ -120,13 +135,10 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
           </TabsContent>
         </View>
       </Tabs>}
-      <View testID="cart-note-footer" dataSet={{ layout: 'stacked' }} className="flex-col gap-2">
-        {canPrint && !receipt ? <Button variant="outline" testID="cart-note-print" className="w-full flex-row gap-2" onPress={() => setReceipt(true)}>
-          <View className="text-foreground"><PrinterIcon size={16} /></View><Text>Print</Text>
-        </Button> : null}
-        <Button variant="outline" testID="cart-note-close" className="w-full" onPress={() => onOpenChange(false)}><Text>Close</Text></Button>
-        {onVoid ? <Button variant="outline" testID="cart-note-void" className="w-full border-destructive"
-          onPress={() => { onOpenChange(false); onVoid(); }}><Text className="text-destructive">Void</Text></Button> : null}
+      <View testID="cart-note-footer" dataSet={{ layout: phone ? 'stacked' : 'row' }} className={phone ? 'flex-col gap-2' : 'flex-row gap-2 border-t border-border pt-4'}>
+        {phone ? printButton : voidButton}
+        <Button variant="outline" testID="cart-note-close" className={phone ? 'w-full' : 'ml-auto'} onPress={() => onOpenChange(false)}><Text>Close</Text></Button>
+        {phone ? voidButton : printButton}
       </View>
     </DialogContent>
   </Dialog>;
