@@ -1,5 +1,5 @@
 import { expect, type Page, type Response } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartTaxRow, cartTotalRow, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartTab, cartTaxRow, cartTotalRow, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // Till coupons (ADR 0025, parity row 7): the till prices a Medusa promotion code through POST /tally/v1/promotions/preview
@@ -31,6 +31,32 @@ async function applyCode(page: Page, code: string) {
   await page.getByLabel('Coupon code', { exact: true }).fill(code);
   await page.getByTestId('coupon-apply').click();
 }
+
+test.describe('phone coupon layout', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('at 360 px a long code shortens in its chip and the amount and ✕ stay on the row', async ({ page }) => {
+    const promotion = await createPromotion(await adminToken(), { code: uniqueCode('E2E-MUCH-LONGER-CODE-X'), amount: 1 });
+    await signIn(page);
+    await addE2E1(page);
+    await cartTab(page).click();
+    await applyCode(page, promotion.code);
+    const row = page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`);
+    await expect(row).toBeVisible();
+    const rowBox = (await row.boundingBox())!;
+    const chip = (await row.getByTestId('discount-chip').boundingBox())!;
+    const amount = (await row.getByText('−€1.00', { exact: true }).boundingBox())!;
+    const remove = (await row.getByRole('button', { name: `Remove coupon ${promotion.code}`, exact: true }).boundingBox())!;
+    const rowRight = rowBox.x + rowBox.width;
+    for (const box of [amount, remove]) {
+      expect(box.x).toBeGreaterThanOrEqual(rowBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(rowRight + 1);
+    }
+    expect(chip.x + chip.width).toBeLessThanOrEqual(amount.x + 1);
+    expect(amount.height).toBeLessThan(chip.height);
+    expect(rowRight).toBeLessThanOrEqual(360);
+  });
+});
 
 test('a listed coupon applies from the Add Discount Coupon tab', async ({ page }) => {
   const promotion = await createPromotion(await adminToken(), { code: uniqueCode('E2E-LIST'), amount: 1 });

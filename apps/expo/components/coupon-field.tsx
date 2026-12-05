@@ -62,7 +62,7 @@ export function CouponField({ sale }: { sale: Sale }): JSX.Element {
     {sale.order.display.coupons?.map(({ code, amountMinor }) => <View key={code} testID={`coupon-row-${code}`} className="flex-row items-center justify-between gap-2">
       <DiscountChip label={code.toUpperCase()} removeLabel={`Remove coupon ${code.toUpperCase()}`}
         onRemove={() => setMessage(sale.removeCoupon(code))} />
-      <Text className="text-foreground">−{formatMoney({ amount: amountMinor, currency: sale.order.currency })}</Text>
+      <Text className="text-foreground shrink-0">−{formatMoney({ amount: amountMinor, currency: sale.order.currency })}</Text>
     </View>)}
     {sale.couponsRepricing ? <Text className="text-muted-foreground">Checking coupon prices…</Text> : null}
     {sale.order.couponPricesStale && !sale.couponsRepricing ? <Button variant="outline" testID="coupon-reprice"
