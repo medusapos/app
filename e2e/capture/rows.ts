@@ -795,6 +795,24 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-actions')).toBeVisible();
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
   } },
+  { id: '10.3.5', title: 'Order sheet payment, cash with change', state: "A €10.00 cash sale for E2E-1: the Orders sheet's Payment shows Cash, the green dot and Paid, Tendered · change, and Paid in full (v2 or-5)", only: ['tablet'], reach: async (page) => {
+    await sellBySku(page, ['E2E-1'], 10);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const paid = page.getByTestId('order-detail-paid-in-full');
+    await expect(paid).toBeVisible();
+    await paid.scrollIntoViewIfNeeded();
+  } },
+  { id: '10.3.6', title: 'Order sheet payment, split', state: "Two E2E-1: €2.00 card terminal then €5.00 cash; the sheet shows both legs with their status, the cash leg's Tendered · change, and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '06c')!.reach(page, size);
+    await page.getByTestId('tender-complete').click();
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const paid = page.getByTestId('order-detail-paid-in-full');
+    await expect(paid).toBeVisible();
+    await paid.scrollIntoViewIfNeeded();
+  } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
