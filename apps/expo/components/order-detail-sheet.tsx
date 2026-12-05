@@ -5,9 +5,9 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, refundDueOf, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
+import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import {
-  canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, receiptTaxLabel, syncOrder,
+  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder,
 } from '../lib/order-detail';
 import { formatReceiptDate } from '../lib/format-date';
 import { ordersTableCells } from '../lib/orders-table';
@@ -29,6 +29,7 @@ import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
 import { RecordJsonView } from './record-json-view';
+import { SummaryPaymentRow } from './summary-payments';
 
 // While a reprint shows, a print keeps only it: other branches collapse, its ancestors stop positioning, clipping and
 // painting, and it moves to the page's top left. Inert without a reprint on the page, so the paid screen prints as before.
@@ -90,6 +91,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const printers = usePrinterProfiles(useOutboxOrders());
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = Platform.OS === 'web';
+  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '' }) : null;
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
@@ -145,9 +147,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         </View></ReceiptZoom>
           <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
         </>}
-      </ScrollView> : <><TabsContent value="view" className="mt-0 flex-1">
+      </ScrollView> : detailReceipt && <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="order-detail" orderNumber={`Order ${orderReference(order)}`} status={orderStatusBadge(order)}
-        {...orderDetailFigures(order)}
+        {...receiptDetailFigures(detailReceipt, receiptTaxLabel)}
         meta={[formatDate(order.createdAt), settings?.storeName ?? '', cashier === '—' ? '' : cashier]}
         couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
@@ -162,18 +164,18 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={exactPaidMinor(order)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
-          {order.payments.map((payment) => <View key={payment.id} className="gap-1">
-            <View className="flex-row justify-between">
-              <Text className="text-sm text-foreground">{paymentLabel(payment.method)}</Text>
-              <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
-            </View>
+          {order.payments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
+            key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment" capturedLabel="Paid"
+            payment={{ id: payment.id, label: paymentLabel(payment.method), amountMinor: payment.amountMinor,
+              tenderedMinor: payment.tenderedMinor, changeMinor: payment.changeMinor, status: payment.status ?? 'captured' }}>
             {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-sm text-muted-foreground">
               {payment.reference}</Text> : null}
-            {(payment.changeMinor ?? 0) > 0 ? <View className="flex-row justify-between">
+            {payment.tenderedMinor === undefined && (payment.changeMinor ?? 0) > 0 ? <View testID={`order-detail-payment-change-${payment.id}`} className="flex-row justify-between">
               <Text className="text-sm text-muted-foreground">Change</Text>
               <Text className="text-sm text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
             </View> : null}
-          </View>)}
+          </SummaryPaymentRow>)}
+          {refundedMinor === null && capturedMinor(order.payments) >= detailReceipt.totals.totalMinor && <Text testID="order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text>}
           {refundDueOf(order) > 0 ? <View testID="order-detail-refund-due" className="flex-row justify-between">
             <Text className="text-sm text-foreground">Refund due</Text>
             <Text className="text-sm text-foreground">{money(refundDueOf(order))}</Text>

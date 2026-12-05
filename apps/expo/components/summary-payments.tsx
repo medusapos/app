@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { View } from 'react-native';
 import { OrderSummaryLine, Text, useT } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
@@ -31,36 +31,47 @@ export function SummaryPayments({ currency, payments, totalMinor, paidMinor, rem
   changeMinor?: number;
   testID?: string;
 }): JSX.Element {
-  const t = useT();
   const money = (amount: number) => formatMoney({ amount, currency })!;
   return <View testID={testID} className="gap-3">
     <Text className="font-semibold text-foreground">Payments</Text>
-    {payments.map(payment => <View key={payment.id} testID={`summary-payment-${payment.id}`} className="gap-1">
-      <View className="flex-row items-center gap-3">
-        {payment.status === 'voided' ? <View className="flex-1 flex-row items-center justify-between">
-          {/* v2's cancelled row: label and amount struck through (class for web, style for native, as TU's ledger). */}
-          <Text testID={`summary-payment-${payment.id}-label`} style={{ textDecorationLine: 'line-through' }}
-            className="text-sm text-muted-foreground line-through">{payment.label}</Text>
-          <Text testID={`summary-payment-${payment.id}-amount`} style={{ textDecorationLine: 'line-through' }}
-            className="text-sm line-through">{money(payment.amountMinor)}</Text>
-        </View> : <OrderSummaryLine className="flex-1" label={payment.label} amount={money(payment.amountMinor)} />}
-        {payment.status === 'voided' ? <Text testID={`summary-payment-${payment.id}-status`}
-          className="text-sm text-muted-foreground">{t('pos_checkout.cancelled')}</Text>
-          : payment.status !== undefined && <View className="flex-row items-center gap-1">
-          <View className={`h-2 w-2 rounded-full ${STATUS_TONE[payment.status]}`} />
-          <Text testID={`summary-payment-${payment.id}-status`}
-            className="text-sm text-foreground">{t(`pos_checkout.status_${payment.status}`)}</Text>
-        </View>}
-      </View>
-      {payment.tenderedMinor !== undefined && <Text testID={`summary-payment-${payment.id}-tendered`} className="text-muted-foreground">
-        {`Tendered ${money(payment.tenderedMinor)} · change ${money(payment.changeMinor ?? 0)}`}
-      </Text>}
-      {payment.recordedOffline && <Text testID={`summary-recorded-offline-${payment.id}`}
-        className="text-muted-foreground">Recorded offline</Text>}
-    </View>)}
+    {payments.map(payment => <SummaryPaymentRow key={payment.id} payment={payment} currency={currency} />)}
     <OrderSummaryLine testID="summary-total" label="Total" bold amount={money(totalMinor)} />
     <OrderSummaryLine testID="summary-paid" label="Paid" amount={money(paidMinor)} />
     {remainingMinor !== undefined && <OrderSummaryLine testID="summary-remaining" label="Remaining" bold amount={money(remainingMinor)} />}
     {changeMinor !== undefined && changeMinor > 0 && <OrderSummaryLine testID="summary-change" label="Change" amount={money(changeMinor)} />}
   </View>;
+}
+
+export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-payment', capturedLabel, children }: {
+  payment: SummaryPayment; currency: string; testIDPrefix?: string; capturedLabel?: string; children?: ReactNode;
+}): JSX.Element {
+  const t = useT();
+  const money = (amount: number) => formatMoney({ amount, currency })!;
+  const testID = `${testIDPrefix}-${payment.id}`;
+  return (
+    <View testID={testID} className="gap-1">
+      <View className="flex-row items-center gap-3">
+        {payment.status === 'voided' ? <View className="flex-1 flex-row items-center justify-between">
+          {/* v2's cancelled row: label and amount struck through (class for web, style for native, as TU's ledger). */}
+          <Text testID={`${testID}-label`} style={{ textDecorationLine: 'line-through' }}
+            className="text-sm text-muted-foreground line-through">{payment.label}</Text>
+          <Text testID={`${testID}-amount`} style={{ textDecorationLine: 'line-through' }}
+            className="text-sm line-through">{money(payment.amountMinor)}</Text>
+        </View> : <OrderSummaryLine className="flex-1" label={payment.label} amount={money(payment.amountMinor)} />}
+        {payment.status === 'voided' ? <Text testID={`${testID}-status`}
+          className="text-sm text-muted-foreground">{t('pos_checkout.cancelled')}</Text>
+          : payment.status !== undefined && <View className="flex-row items-center gap-1">
+          <View className={`h-2 w-2 rounded-full ${STATUS_TONE[payment.status]}`} />
+          <Text testID={`${testID}-status`} className="text-sm text-foreground">
+            {payment.status === 'captured' && capturedLabel !== undefined ? capturedLabel : t(`pos_checkout.status_${payment.status}`)}</Text>
+        </View>}
+      </View>
+      {payment.tenderedMinor !== undefined && <Text testID={`${testID}-tendered`} className="text-muted-foreground">
+        {`Tendered ${money(payment.tenderedMinor)} · change ${money(payment.changeMinor ?? 0)}`}
+      </Text>}
+      {children}
+      {payment.recordedOffline && <Text testID={`summary-recorded-offline-${payment.id}`}
+        className="text-muted-foreground">Recorded offline</Text>}
+    </View>
+  );
 }
