@@ -5,7 +5,9 @@ import type { useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { saveDefaultCustomerIsCashier } from '../lib/cashier-customer';
 import { loadCustomerAddresses } from '../lib/customer-billing';
+import { loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-customer';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -56,6 +58,9 @@ vi.mock('../lib/store-settings', async (original) => ({
 }));
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
+let baseUrl: string, pullState: 'synced' | 'offline';
+const saved = { id: 'grace', name: 'Grace Hopper', billing: { city: 'Dublin' } };
+const fresh = { billing: { city: 'Cork' }, shipping: { city: 'Galway' } };
 const customer = { id: 'cus_1', name: 'Ada Lovelace', email: 'ada@example.com', phone: '+44123456789' };
 const summary = { id: customer.id, name: customer.name, email: customer.email };
 const billing = { firstName: 'Ada', address1: 'Vestergade 5', city: 'København', postcode: '1456', country: 'DK' };
@@ -69,6 +74,8 @@ beforeEach(async () => {
     setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } });
   const session = { baseUrl: `https://customers-${crypto.randomUUID()}.test`, email: 'admin@store.test', token: 'jwt',
     capabilities: { orderCreate: 4, taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const } } };
+  baseUrl = session.baseUrl;
+  pullState = 'synced';
   vi.mocked(useSession).mockReturnValue(sessionFixture(session, { reportUnauthorized: unauthorized }));
   capabilities.mockResolvedValue(session.capabilities);
   storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
@@ -78,7 +85,7 @@ beforeEach(async () => {
   vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
   vi.mocked(useReplicatedProducts).mockReturnValue({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
     variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }],
-    state: 'synced', error: null, lastSyncedAt: null, stockOverlay: undefined, lastStockCheckAt: null,
+    get state() { return pullState; }, error: null, lastSyncedAt: null, stockOverlay: undefined, lastStockCheckAt: null,
     reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
   store = await openOrderStore(session.baseUrl);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders, record: vi.fn(), state: { pending: 0, sending: false },
@@ -109,6 +116,68 @@ async function pick() {
   fireEvent.change(screen.getByTestId('customer-dropdown-search'), { target: { value: customer.email } });
   fireEvent.click(await screen.findByLabelText(`${customer.name}, ${customer.email}`));
 }
+
+it('refreshes the saved default addresses once on the open sale and in the cache', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, { ...saved, email: 'grace@example.com' });
+  vi.mocked(loadCustomerAddresses).mockResolvedValue(fresh);
+  await start();
+  expect(observed.sale!.order.customer).toStrictEqual({ ...saved, ...fresh });
+  expect(loadDefaultCustomer(localStorage, baseUrl)).toStrictEqual({ ...saved, ...fresh, email: 'grace@example.com' });
+  expect(loadCustomerAddresses).toHaveBeenCalledTimes(1);
+  expect(loadCustomerAddresses).toHaveBeenCalledWith(expect.objectContaining({ baseUrl }), saved.id);
+});
+
+it('starts offline on the cached billing without an address read', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  pullState = 'offline';
+  await start();
+  expect(observed.sale!.order.customer).toStrictEqual(saved);
+  expect(loadCustomerAddresses).not.toHaveBeenCalled();
+});
+
+it('keeps the cached billing and accepts a line when the refresh rejects', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  vi.mocked(loadCustomerAddresses).mockRejectedValue(new Error('store unavailable'));
+  await start();
+  expect(loadCustomerAddresses).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  expect(observed.sale!.order.lineItems).toHaveLength(1);
+  expect(observed.sale!.order.customer).toStrictEqual(saved);
+  expect(loadDefaultCustomer(localStorage, baseUrl)).toStrictEqual(saved);
+  expect(unauthorized).not.toHaveBeenCalled();
+});
+
+it('starts on cached billing and accepts a line while the refresh is pending', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  vi.mocked(loadCustomerAddresses).mockReturnValue(new Promise(() => {}));
+  await start();
+  expect(loadCustomerAddresses).toHaveBeenCalledTimes(1);
+  expect(button(`Customer: ${saved.name}`)).toBeTruthy();
+  expect(observed.sale!.order.customer).toStrictEqual(saved);
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  expect(observed.sale!.order.lineItems).toHaveLength(1);
+});
+
+it('updates only the cache if the cashier picked someone else before the refresh landed', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  let resolve!: (addresses: typeof fresh) => void;
+  vi.mocked(loadCustomerAddresses).mockReturnValue(new Promise((done) => { resolve = done; }));
+  const picked = { ...summary, billing, shipping: { city: 'Aarhus' } };
+  searchCustomers.mockResolvedValue([{ ...customer, ...picked }]);
+  await start(); open(saved.name); await pick();
+  await act(async () => { resolve(fresh); });
+  expect(observed.sale!.order.customer).toStrictEqual(picked);
+  expect(loadDefaultCustomer(localStorage, baseUrl)).toStrictEqual({ ...saved, ...fresh });
+});
+
+it('does not refresh the default addresses when the cashier is the default', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  saveDefaultCustomerIsCashier(localStorage, baseUrl, true);
+  searchCustomers.mockResolvedValue([{ ...customer, email: 'admin@store.test' }]);
+  await start();
+  expect(button(`Customer: ${customer.name}`)).toBeTruthy();
+  expect(loadCustomerAddresses).not.toHaveBeenCalled();
+});
 
 it('lists customers on open without typing when the connector can page', async () => {
   paging.enabled = true;

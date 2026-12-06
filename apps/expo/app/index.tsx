@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react';
 import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, usePathname } from 'expo-router';
@@ -90,7 +90,7 @@ import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { playScanFeedback } from '../lib/scan-feedback';
-import { forgetDeletedDefaultCustomer, useDefaultCustomer } from '../lib/default-customer';
+import { forgetDeletedDefaultCustomer, refreshDefaultCustomerAddresses, useDefaultCustomer } from '../lib/default-customer';
 import { forgetDeletedCashierCustomer, useCashierCustomer } from '../lib/cashier-customer';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -239,11 +239,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's "Default customer is cashier": the Medusa customer with the signed-in admin's email, else the picked default.
   const cashierSearch = useMemo(() => connector.searchCustomers
     ? (q: string) => connector.searchCustomers!(syncContext, q) : undefined, [connector, syncContext]);
-  const { customer: cashierCustomer } = useCashierCustomer(defaultStorage(), session, cashierSearch,
+  const { customer: cashierCustomer, status: cashierStatus } = useCashierCustomer(defaultStorage(), session, cashierSearch,
     (error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); });
   const defaultCustomer = cashierCustomer ?? savedDefaultCustomer;
   // The default's stored email stays off the order payload; the paid screen's receipt prefill reads it from storage.
-  const saleDefaultCustomer = useMemo(() => defaultCustomer ? { id: defaultCustomer.id, name: defaultCustomer.name } : null, [defaultCustomer]);
+  const saleDefaultCustomer = useMemo(() => defaultCustomer ? { id: defaultCustomer.id, name: defaultCustomer.name,
+    ...(defaultCustomer.billing ? { billing: defaultCustomer.billing } : {}),
+    ...(defaultCustomer.shipping ? { shipping: defaultCustomer.shipping } : {}) } : null, [defaultCustomer]);
   useEffect(() => {
     // The store no longer has this customer: useSale falls back to Guest on an idle cart or the next sale; an open sale keeps its customer.
     for (const order of recent) {
@@ -256,6 +258,32 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
+  const savedId = !cashierCustomer && cashierStatus !== 'resolving' ? savedDefaultCustomer?.id : undefined;
+  const liveSale = useRef<typeof sale | null>(null);
+  useLayoutEffect(() => {
+    liveSale.current = savedId && sale.order.customer?.id === savedId ? sale : null;
+    return () => { liveSale.current = null; };
+  }, [sale, savedId]);
+  const refreshId = online && sale.stage.kind === 'cart' && !sale.order.storeOrder && !sale.order.lineItems.length
+    && sale.order.customer?.id === savedId ? savedId : undefined;
+  const orderId = sale.order.id;
+  const lastRefresh = useRef<{ orderId: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!refreshId) { lastRefresh.current = null; return; }
+    if (lastRefresh.current?.orderId === orderId && lastRefresh.current.id === refreshId) return;
+    lastRefresh.current = { orderId, id: refreshId };
+    const startingCustomer = sale.order.customer;
+    void loadCustomerAddresses(syncContext, refreshId).then((addresses) => {
+      if (!refreshDefaultCustomerAddresses(defaultStorage(), session.baseUrl, refreshId, addresses)) return;
+      const current = liveSale.current;
+      if (current?.order.id !== orderId || current.stage.kind !== 'cart' || current.order.customer?.id !== refreshId) return;
+      if (current.order.customer !== startingCustomer) return;
+      const { billing, shipping, ...customer } = current.order.customer;
+      current.setCustomer({ ...customer, ...addresses });
+    }).catch((error: unknown) => {
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+    });
+  }, [refreshId, orderId, sale.order.customer, syncContext, session.baseUrl, onUnauthorized]);
   const { sale: cartSale, refused } = useGatedSale(sale);
   const display = useCustomerDisplay();
   const displaySale = useMemo(() => customerSafeSale({ order: sale.order, stage: sale.stage }), [sale.order, sale.stage]);

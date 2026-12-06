@@ -59,6 +59,11 @@ test('a sale with the Settings default customer reaches Medusa with the customer
   const token = await adminToken();
   const email = `default-${crypto.randomUUID()}@example.com`;
   const id = await createAdminCustomer(token, email, 'Ada', 'Lovelace');
+  const created = await fetch(`${backend}/admin/customers/${id}/addresses`, { method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ first_name: 'Ada', last_name: 'Lovelace', address_1: '1 Market St', city: 'Copenhagen',
+      country_code: 'dk', is_default_billing: true }) });
+  expect(created.ok, await created.clone().text()).toBeTruthy();
   // The suite shares E2E-1 stock: give it back once every sale this test sent has applied, also on failure.
   const level = await inventoryLevel(token, 'E2E-1');
   const commands = captureCommands<Sale>(page);
@@ -68,21 +73,27 @@ test('a sale with the Settings default customer reaches Medusa with the customer
     await page.getByTestId('settings-nav-store').click();
     await page.getByTestId('settings-default-customer-field').click();
     await page.getByTestId('customer-picker-search').fill(email);
+    const refresh = page.waitForResponse(response => response.ok() && response.request().method() === 'GET'
+      && new URL(response.url()).pathname === `/admin/customers/${id}` && response.url().includes('addresses'));
     await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
     await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Ada Lovelace');
     await openArea(page, 'POS');
     await expect(page.getByRole('button', { name: 'Customer: Ada Lovelace', exact: true })).toBeVisible();
+    await refresh;
     await addE2E1(page);
     await payCash(page);
     await expect.poll(() => commands.find((command) => command.status === 'applied')?.payload.customer.customerId).toBe(id);
     const orders = (await ordersByClientId(token)).filter((order) => order.metadata.tally_client_id === commands[0].payload.clientOrderId);
     expect(orders).toHaveLength(1);
-    const response = await fetch(`${backend}/admin/orders/${orders[0].id}?fields=id,email,customer_id`, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await fetch(`${backend}/admin/orders/${orders[0].id}?fields=id,email,customer_id,*billing_address`, { headers: { Authorization: `Bearer ${token}` } });
     expect(response.ok, await response.clone().text()).toBeTruthy();
-    const { order } = await response.json() as { order: { id: string; email: string | null; customer_id: string | null } };
+    const { order } = await response.json() as { order: { id: string; email: string | null; customer_id: string | null;
+      billing_address: { address_1: string | null; city: string | null } | null } };
     const expectedEmail = email;
     expect(order.email).toBe(expectedEmail);
     expect(order.customer_id).toBe(id);
+    expect(order.billing_address?.address_1).toBe('1 Market St');
+    expect(order.billing_address?.city).toBe('Copenhagen');
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-store').click();
     await page.getByTestId('settings-default-customer-field').click();

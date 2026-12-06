@@ -870,6 +870,42 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('order-detail-customer')).toBeVisible();
   } },
+  { id: '10.3.7.1', title: 'Order sheet Customer block, default customer', state: "A sale started on the Settings default customer, Ada Lovelace, the till sheet scrolled past Payment to her Customer block; its billing address is her own 1 Market St, Copenhagen, which the till read from Medusa when the sale started (ad1, #1001; v2 or-3)", only: ['tablet'], reach: async (page) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    const id = await customer(email);
+    const created = await fetch(`${backend}/admin/customers/${id}/addresses`, { method: 'POST',
+      headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ first_name: 'Ada', last_name: 'Lovelace', address_1: '1 Market St', city: 'Copenhagen',
+        country_code: 'dk', is_default_billing: true }) });
+    expect(created.ok, await created.clone().text()).toBeTruthy();
+    await openArea(page, 'Settings');
+    await page.getByTestId('settings-nav-store').click();
+    await page.getByTestId('settings-default-customer-field').click();
+    await page.getByTestId('customer-picker-search').fill(email);
+    const refresh = page.waitForResponse(response => response.ok() && response.request().method() === 'GET'
+      && new URL(response.url()).pathname === `/admin/customers/${id}` && response.url().includes('addresses'));
+    await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+    await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Ada Lovelace');
+    await openArea(page, 'POS');
+    await expect(page.getByRole('button', { name: 'Customer: Ada Lovelace', exact: true })).toBeVisible();
+    await refresh;
+    await add(page, 'E2E-1');
+    await sellBySku(page, [], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    const block = sheet.getByTestId('order-detail-customer');
+    await expect(block).toBeVisible();
+    await expect(block).toContainText('1 Market St');
+  }, after: async (page) => {
+    await closeOrderDetail(page);
+    await openArea(page, 'Settings');
+    await page.getByTestId('settings-nav-store').click();
+    await page.getByTestId('settings-default-customer-field').click();
+    await page.getByTestId('settings-default-customer-guest').click();
+    await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Guest');
+  } },
   { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
       { first_name: 'Grace', last_name: 'Hopper', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk' });
