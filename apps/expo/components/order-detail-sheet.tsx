@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import {
-  Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
+  Avatar, avatarInitials, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
@@ -53,8 +53,22 @@ export function injectReceiptPrintStyle() {
 export function DetailLine({ testID, label, value }: { testID: string; label: string; value?: string }) {
   if (!value || value === '—') return null;
   return <View testID={testID}>
-    <Text className="text-xs font-semibold text-muted-foreground">{label}</Text>
-    <Text className="text-sm text-muted-foreground">{value}</Text>
+    <Text className="text-xs font-semibold uppercase text-muted-foreground">{label}</Text>
+    <Text className="text-sm text-foreground">{value}</Text>
+  </View>;
+}
+
+export function OrderCustomerBlock({ testID, name = 'Guest', billing, note }: {
+  testID: 'order-detail' | 'store-order-detail'; name?: string; billing?: string; note?: string;
+}) {
+  return <View testID={`${testID}-customer`} className="gap-1">
+    <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
+    <View className="flex-row items-center gap-2">
+      <Avatar size="sm" tone="primary" fallback={avatarInitials(name)} testID={`${testID}-customer-avatar`} />
+      <Text className="text-sm text-foreground">{name}</Text>
+    </View>
+    <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
+    {note ? <Text testID={`${testID}-note`} className="text-sm text-muted-foreground">{`Customer note: ${note}`}</Text> : null}
   </View>;
 }
 
@@ -154,12 +168,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         meta={[formatDate(order.createdAt), settings?.storeName ?? '', cashier === '—' ? '' : cashier]}
         couponCodes={order.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
-        customerSlot={<View className="gap-1">
-          <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>
-          <DetailLine testID="order-detail-billing" label="Billing address" value={billing} />
-          {order.note ? <Text testID="order-detail-note" className="text-sm text-muted-foreground">{`Customer note: ${order.note}`}</Text> : null}
+        customerSlot={<View testID="order-detail-notices" className="gap-1">
           {/* The notices OrdersList showed under each sale. */}
-          <View testID="order-detail-notices" className="gap-1"><OrderSyncNotices order={order} stuck={stuck} /></View>
+          <OrderSyncNotices order={order} stuck={stuck} />
         </View>}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
@@ -184,6 +195,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" />
         </View>}
+        footerSlot={order.customer || (billing && billing !== '—') || order.note ? <OrderCustomerBlock testID="order-detail"
+          name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={order.note} /> : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);

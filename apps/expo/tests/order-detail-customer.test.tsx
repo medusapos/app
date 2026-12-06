@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import * as components from '@tallyui/components';
+import type { StoreOrder } from '@tallyui/core';
+import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
+import { PortalHost } from '@tallyui/primitives';
+import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { SessionProvider } from '../lib/session-context';
+
+const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
+const address = 'Main St 5, Berlin, DE';
+const formatDate = (iso: string) => iso.slice(0, 10);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+async function till(customer: PosOrder['customer'], billing?: string, note?: string) {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+  builder.addPayment({ method: 'cash', amountMinor: 1200 });
+  const order = { ...finalizeOrder(builder.getSnapshot()), customer, note };
+  render(<SessionProvider><OrderDetailSheet order={order} billing={billing} onClose={vi.fn()} formatDate={formatDate}
+    onRetry={vi.fn()} onFlush={vi.fn()} /><PortalHost /></SessionProvider>);
+  return within(await screen.findByTestId('order-detail'));
+}
+
+async function store(customer: StoreOrder['customer'], billing?: string) {
+  const order: StoreOrder = { id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z',
+    currency: 'EUR', pricesIncludeTax: false, customer, fees: [], taxLines: [], taxMinor: 0, refunds: [],
+    lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
+    discountMinor: 0, discountTaxMinor: 0, coupons: [], shipping: [], totalMinor: 1200, payments: [{ method: 'cash', kind: 'cash', amountMinor: 1200 }] };
+  render(<SessionProvider><StoreOrderDetailSheet order={order} billing={billing} onClose={vi.fn()} formatDate={formatDate} />
+    <PortalHost /></SessionProvider>);
+  return within(await screen.findByTestId('store-order-detail'));
+}
+
+function expectBefore(first: HTMLElement, second: HTMLElement) {
+  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+it('C1: the till Customer block groups initials, billing address and note', async () => {
+  const text = vi.spyOn(components, 'Text');
+  const sheet = await till(ada, address, 'Gift wrap');
+  const block = sheet.getByTestId('order-detail-customer');
+  expect(block.textContent).toMatch(/^Customer/);
+  expect(within(block).getByTestId('order-detail-customer-avatar').textContent).toBe('AL');
+  expect(within(block).getByTestId('order-detail-billing').textContent).toBe(`Billing address${address}`);
+  expect(text.mock.calls.find(([props]) => props.children === 'Billing address')?.[0].className?.split(/\s+/)).toContain('uppercase');
+  expect(within(block).getByTestId('order-detail-note').textContent).toBe('Customer note: Gift wrap');
+});
+
+it('C2: notices precede Items and the till customer follows Payment', async () => {
+  const sheet = await till(ada);
+  const items = sheet.getByText('Items');
+  expectBefore(sheet.getByTestId('order-detail-notices'), items);
+  expectBefore(items, sheet.getByText(ada.name));
+  expectBefore(sheet.getByTestId('order-detail-paid-in-full'), sheet.getByTestId('order-detail-customer'));
+});
+
+it('C3: an unaddressed guest sale shows notices but no Customer block', async () => {
+  const sheet = await till(null, '—');
+  expect(sheet.queryByTestId('order-detail-customer')).toBeNull();
+  expect(sheet.queryByText('Customer')).toBeNull();
+  expect(sheet.queryByText('Guest')).toBeNull();
+  expect(sheet.getByTestId('order-detail-notices')).toBeTruthy();
+});
+
+it('C4: a customer without billing has a name but no address label', async () => {
+  const sheet = await till(ada, '—');
+  expect(within(sheet.getByTestId('order-detail-customer')).getByText(ada.name)).toBeTruthy();
+  expect(sheet.queryByTestId('order-detail-billing')).toBeNull();
+  expect(sheet.queryByText('Billing address')).toBeNull();
+});
+
+it('C5: a guest with billing has the Guest name and G avatar', async () => {
+  const block = within((await till(null, address)).getByTestId('order-detail-customer'));
+  expect(block.getByText('Guest')).toBeTruthy();
+  expect(block.getByTestId('order-detail-customer-avatar').textContent).toBe('G');
+});
+
+it('C6: the store Customer block follows Payment, with no customer details above Items', async () => {
+  const sheet = await store(ada, address);
+  const block = sheet.getByTestId('store-order-detail-customer');
+  expectBefore(sheet.getByText('Cash'), block);
+  expect(within(block).getByTestId('store-order-detail-customer-avatar').textContent).toBe('AL');
+  expect(within(block).getByTestId('store-order-detail-billing').textContent).toBe(`Billing address${address}`);
+  for (const label of ['Customer', 'AL', ada.name, 'Billing address', address]) {
+    expectBefore(sheet.getByText('Items'), sheet.getByText(label));
+  }
+});
+
+it('C7: the store sheet has no Customer block without a customer or billing', async () => {
+  const sheet = await store(null);
+  expect(sheet.queryByTestId('store-order-detail-customer')).toBeNull();
+  expect(sheet.queryByText('Guest')).toBeNull();
+});
+
+it.each([
+  { label: 'without a customer or billing', customer: null, billing: undefined },
+  { label: 'with a customer', customer: ada, billing: address },
+])('C8: the store divider precedes Items $label', async ({ customer, billing }) => {
+  const sheet = await store(customer, billing);
+  expectBefore(sheet.getByTestId('store-order-detail-top'), sheet.getByText('Items'));
+});

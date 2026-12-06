@@ -237,7 +237,7 @@ describe('order detail (row 10)', () => {
     expect(sheet.getAllByText(`Order ${orderReference(order)}`).length).toBeGreaterThan(0);
     expect(sheet.getByText('Completed')).toBeTruthy();
     expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
-    expect(sheet.getByText('Guest')).toBeTruthy();
+    expect(sheet.queryByTestId('order-detail-customer')).toBeNull();
     expect(sheet.getByText('Cash')).toBeTruthy();
     expect(sheet.getAllByText(formatMoney({ amount: order.totalMinor, currency: 'EUR' })!).length).toBeGreaterThan(0);
     fireEvent.click(sheet.getByTestId('order-detail-close'));
