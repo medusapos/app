@@ -96,6 +96,13 @@ it('card pay-back', async () => {
     view.rerender(<Headline order={order} posOrder={posOrder} methods={methods} />);
     expect(text('paid-pay-back-0')).toBe('Refund owed to Card terminal €10.00');
     expect(screen.queryByText(/Change/)).toBeNull();
+    if (Headline === PaidChange) {
+      expect(text('paid-change-figure')).toBe('Paid €15.00');
+      expect(text('paid-change-tendered')).toBe('Card terminal');
+    } else {
+      expect(text('paid-awaiting-figure')).toBe('Paid €15.00');
+      expect(text('paid-awaiting-status')).toBe('Awaiting store · Card terminal');
+    }
   }
   view.unmount();
   await detail(posOrder);
@@ -109,8 +116,12 @@ it('split pay-back', async () => {
   const order = draft('split');
   const posOrder = finish(order);
   const view = render(<PaidChange order={order} posOrder={posOrder} methods={methods} />);
+  expect(text('paid-change-figure')).toBe('Paid €15.00');
+  expect(text('paid-change-tendered')).toBe('Card terminal');
   expect(text('paid-pay-back-0')).toBe('Cash returned €4.00');
   expect(text('paid-pay-back-1')).toBe('Refund owed to Card terminal €6.00');
+  view.rerender(<PaidAwaiting order={order} posOrder={posOrder} methods={methods} />);
+  expect(text('paid-awaiting-status')).toBe('Awaiting store · Card terminal');
   view.unmount();
   await detail(posOrder);
   expect(screen.getAllByTestId(/^order-detail-payment-.*-status$/)).toHaveLength(1);
@@ -128,6 +139,7 @@ it('tendered change kept', async () => {
   expect(receipt(order, posOrder)).toMatchObject({ changeDueMinor: 495, paidBack: [{ amountMinor: 1002, kind: 'cash_returned' }] });
   const view = render(<PaidChange order={order} posOrder={posOrder} methods={methods} />);
   expect(text('paid-change-figure')).toBe('Change €4.95');
+  expect(text('paid-change-tendered')).toBe('Paid €15.03 · tendered €30.00 in cash');
   expect(text('paid-pay-back-0')).toBe('Cash returned €10.02');
   view.rerender(summary(order, posOrder));
   expect(text(`summary-payment-${leg.id}-tendered`)).toBe('Tendered €30.00 · change €4.95');
