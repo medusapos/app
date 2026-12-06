@@ -405,6 +405,7 @@ it('refused again after a pay-back', async () => {
   const successor = await cashOnly();
   const row = await pressReopen(await refuse(successor, ['B']));
   expect(text(`${row}-reopen-error`)).toBe("Money was already paid back on this sale, so it can't be reopened. Ask a manager to settle it.");
+  expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
   await refresh(false); await expectedCash(11500);
 });
 it('closed session', async () => {
@@ -412,6 +413,7 @@ it('closed session', async () => {
   await closeCounting(12500);
   const row = await pressReopen(order);
   expect(text(`${row}-reopen-error`)).toBe("This sale's register session is no longer open, so a manager settles it in Needs attention.");
+  expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
 });
 it('busy cart', async () => {
   await mount(); const order = await refuse(await sell([['cash', 2500]]));
