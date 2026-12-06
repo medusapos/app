@@ -12,7 +12,7 @@ import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
-import { reopensWithoutCoupons, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
+import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 
 type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
 
@@ -132,7 +132,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           ? { toCollectMinor: failure.toCollectMinor } : { failed: failure });
       } finally { reopening.current.delete(order.id); }
     };
-    const reopenable = onReopen && tillReopenable(order) && (!state?.failed || state.failed.reason === 'not_ready');
+    const reopenable = onReopen && tillReopenable(order) && (!state?.failed || retriesReopen(state.failed.reason));
     const without = reopensWithoutCoupons(order);
     return <OrderSyncNotices order={order} stuck={stuck}>
     {state?.failed && <TableText testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}

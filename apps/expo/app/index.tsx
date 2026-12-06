@@ -95,7 +95,7 @@ import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
-import { registerTillReopen, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
+import { refusedStillSold, registerTillReopen, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -143,6 +143,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const { setSaleHold } = useSession();
   const {
     products, state, error, lastSyncedAt, stockOverlay, lastStockCheckAt, reconcileStock, unlisted, pullNotice, resumePull, syncNow,
+    reconcileIds,
     clearAndRefresh,
   } = useReplicatedProducts(connector, syncContext, onUnauthorized);
   // v2's header "● Offline": losing the device's network shows offline at once (browser events on web, NetInfo on iOS/Android), not only after a pull fails.
@@ -320,8 +321,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const entries = useMemo(() => catalogueEntries(sorted, traits), [sorted]);
   entriesRef.current = entries;
   const taxContext = useTax();
-  const till = useRef({ orders, drafts, taxContext, session, pullState, switchSale });
-  till.current = { orders, drafts, taxContext, session, pullState, switchSale };
+  const checked = useRef(new Set<string>());
+  const till = useRef({ orders, drafts, taxContext, session, pullState, switchSale, reconcileIds });
+  till.current = { orders, drafts, taxContext, session, pullState, switchSale, reconcileIds };
   useEffect(() => {
     const resume = async (id: string) => {
       const message = await till.current.switchSale(id);
@@ -331,11 +333,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       const { orders, drafts, taxContext, session, pullState } = till.current;
       const entries = entriesRef.current;
       if (!entries.length || pullState === 'syncing' || pullState === 'connecting' || !orders || !drafts) throw { reason: 'not_ready' };
+      const sells = (id: string) => entries.some(({ variant }) => variant.id === id);
+      if (refusedStillSold(order, sells).length && !checked.current.has(order.id)) {
+        const pass = pullState === 'offline' ? undefined : till.current.reconcileIds?.();
+        if (!pass) throw { reason: 'catalogue_unchecked' };
+        void pass.then((result) => { if (result?.complete && result.queued === 0) checked.current.add(order.id); });
+        throw { reason: 'checking_catalogue' };
+      }
       const { sessions, closures } = registerCollections(orders);
       try {
         await reopenRefusedOrder(order.id, { orders, drafts, taxContext, sessions, closures, capabilities: session.capabilities,
           variantGone: tillVariantGone({ refusedIds: unknownVariantIds(order.error?.message), synced: pullState === 'synced',
-            sells: (id) => entries.some(({ variant }) => variant.id === id) }) }, options);
+            sells }) }, options);
       } catch (error) {
         if (error instanceof ReopenRefusedOrderError) throw { reason: error.reason, toCollectMinor: error.toCollectMinor };
         throw error;

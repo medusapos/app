@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOrderBuilder, finalizeOrder, type PosOrder, type ReopenRefusal } from '@tallyui/pos';
 import { registerTillReopen, reopensWithoutCoupons, requestTillReopen, resumeTillSale, tillReopenable, tillReopenText,
-  tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
+  refusedStillSold, retriesReopen, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 
 const builder = createOrderBuilder({ currency: 'EUR', taxContext: { getTaxRatePpm: () => 0, pricesIncludeTax: false } });
 builder.addLine({ productId: 'item', name: 'Item', unitPrice: { amount: 100, currency: 'EUR' } });
@@ -31,6 +31,19 @@ it('parses only the plugin refusal prefix', () => {
   expect(unknownVariantIds('Unknown variants: variant_a, variant_b')).toEqual(['variant_a', 'variant_b']);
   expect(unknownVariantIds('Variant was removed')).toBeNull();
   expect(unknownVariantIds(undefined)).toBeNull();
+});
+
+it('lists only parsed unknown_variant ids the catalogue still sells', () => {
+  const message = 'Unknown variants: gone, sold';
+  const refused = { ...order, error: { code: 'unknown_variant', message } };
+  expect(refusedStillSold(refused, (id) => id === 'sold')).toEqual(['sold']);
+  expect(refusedStillSold(refused, () => false)).toEqual([]);
+  expect(refusedStillSold(order, () => true)).toEqual([]);
+  expect(refusedStillSold({ ...order, error: { code: 'coupon_invalid', message } }, () => true)).toEqual([]);
+});
+it('keeps Reopen for retryable catalogue refusals', () => {
+  for (const reason of ['not_ready', 'checking_catalogue', 'catalogue_unchecked'] as const) expect(retriesReopen(reason)).toBe(true);
+  for (const reason of ['session_closed', 'switch_refused'] as const) expect(retriesReopen(reason)).toBe(false);
 });
 
 describe('tillVariantGone', () => {

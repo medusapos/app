@@ -1,6 +1,6 @@
 import { REOPENABLE_CODES, type PosOrder, type ReopenRefusal } from '@tallyui/pos';
 
-export type TillReopenFailure = { reason: ReopenRefusal | 'not_ready' | 'switch_refused'; message?: string; toCollectMinor?: number };
+export type TillReopenFailure = { reason: ReopenRefusal | 'not_ready' | 'switch_refused' | 'checking_catalogue' | 'catalogue_unchecked'; message?: string; toCollectMinor?: number };
 type Handler = {
   reopen(order: PosOrder, options?: { withoutCoupons: true }): Promise<void>;
   resume(orderId: string): Promise<void>;
@@ -30,6 +30,12 @@ export function tillVariantGone({ refusedIds, sells, synced }: { refusedIds: str
     return (refusedIds === null ? synced : refusedIds.includes(id)) && !sells(id);
   };
 }
+export function refusedStillSold(order: PosOrder, sells: (id: string) => boolean): string[] {
+  return order.error?.code === 'unknown_variant' ? unknownVariantIds(order.error.message)?.filter(sells) ?? [] : [];
+}
+export function retriesReopen(reason: TillReopenFailure['reason']): boolean {
+  return reason === 'not_ready' || reason === 'checking_catalogue' || reason === 'catalogue_unchecked';
+}
 
 // @tallyui/components/src/sale/orders-list.tsx:52-65 (not exported).
 const refusalText: Record<ReopenRefusal, string> = {
@@ -44,6 +50,8 @@ const refusalText: Record<ReopenRefusal, string> = {
   coupon_carry_inexact: "This sale's coupons can't be carried exactly, so it can't be reopened here.",
 };
 export function tillReopenText(failure: TillReopenFailure): string {
+  if (failure.reason === 'checking_catalogue') return "The till is checking the store's catalogue for the item it refused. Try again in a moment.";
+  if (failure.reason === 'catalogue_unchecked') return "The till still sells an item the store refused. Reconnect so the till can check the store's catalogue, then try again.";
   if (failure.reason === 'not_ready') return 'The till is still loading its catalogue. Try again in a moment.';
   if (failure.reason === 'switch_refused' && failure.message) return failure.message;
   return Object.hasOwn(refusalText, failure.reason) ? refusalText[failure.reason as ReopenRefusal] : "This sale can't be reopened here.";

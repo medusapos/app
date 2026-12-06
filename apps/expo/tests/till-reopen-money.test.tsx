@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { IdReconcileResult } from '@tallyui/database';
 import { PortalHost } from '@tallyui/primitives';
 import { buildClosureDocument, createOrderBuilder, finalizeOrder, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
   replacedOrderIds, SALE_PARTLY_PAID, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
@@ -41,6 +42,7 @@ const settings: StoreSettings = { currency: 'EUR', storeName: 'Test shop', locat
   regions: [{ id: 'reg_eu', name: 'Europe', cashRoundingIncrement: '0.05' }] };
 let baseUrl: string, sessionId: string, store: Awaited<ReturnType<typeof openOrderStore>>, view: ReturnType<typeof render>;
 let catalogue: ReturnType<typeof product>[], showOrders: boolean;
+const reconcileIds = vi.fn<() => Promise<IdReconcileResult> | undefined>();
 const stored = async () => (await store.orders.find().exec()).map((row) => row.toMutableJSON());
 const tree = () => <SessionProvider><RegisterProvider orders={store.orders} deviceId="test-device">
   <ProductsScreen />{showOrders && <OrdersScreen />}</RegisterProvider><PortalHost /></SessionProvider>;
@@ -50,6 +52,7 @@ const refresh = async (orders = showOrders) => {
   await act(async () => { view.rerender(tree()); });
 };
 beforeEach(async () => {
+  reconcileIds.mockReset();
   setWindowWidth(1280);
   showOrders = false;
   const data = new Map<string, string>();
@@ -80,6 +83,7 @@ async function mount({ first = 1000, second = 1500, rate = 0, inclusive = false,
 }
 function setCatalogue(products: typeof catalogue, state: SyncState) {
   vi.mocked(useReplicatedProducts).mockReturnValue({ products, state, error: null, lastSyncedAt: null,
+    reconcileIds,
     stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
 }
 const click = async (id: string) => { await act(async () => { fireEvent.click(await screen.findByTestId(id)); }); };
@@ -114,11 +118,11 @@ async function sell(legs: Leg[], names = ['A', 'B'], rounded = false) {
   await act(async () => { fireEvent.click(button('New sale')); });
   return order;
 }
-async function refuse(order: PosOrder, gone = ['A'], state: SyncState = 'synced', code = 'unknown_variant') {
+async function refuse(order: PosOrder, gone = ['A'], state: SyncState = 'synced', code = 'unknown_variant', removed = gone) {
   const doc = await store.orders.findOne(order.id).exec(true);
   const rejected = await doc.incrementalPatch({ syncStatus: 'rejected', error: { code,
     message: code === 'unknown_variant' ? `Unknown variants: ${gone.map((name) => `variant_${name}`).join(', ')}` : 'Invalid coupon' } });
-  setCatalogue(catalogue.filter(({ title }) => !gone.includes(title)), state);
+  setCatalogue(catalogue.filter(({ title }) => !removed.includes(title)), state);
   await refresh();
   return rejected.toMutableJSON();
 }
@@ -296,6 +300,69 @@ async function pressReopen(order: PosOrder) {
   await click(`${row}-reopen`); await refresh();
   return row;
 }
+const checking = "The till is checking the store's catalogue for the item it refused. Try again in a moment.";
+const unchecked = "The till still sells an item the store refused. Reconnect so the till can check the store's catalogue, then try again.";
+const completeCheck = { complete: true, queued: 0, pages: 1, truncated: false, braked: false };
+async function stillSold(state: SyncState = 'synced') {
+  await mount();
+  const order = await refuse(await sell([['cash', 2500]]), ['A'], state, 'unknown_variant', []);
+  const { promise, resolve } = Promise.withResolvers<IdReconcileResult>();
+  reconcileIds.mockReturnValue(promise);
+  return { order, resolve };
+}
+it('still sold: checks the catalogue first', async () => {
+  const { order, resolve } = await stillSold();
+  const row = await pressReopen(order);
+  expect(text(`${row}-reopen-error`)).toBe(checking);
+  expect(reconcileIds).toHaveBeenCalledTimes(1);
+  expect(await draftsCollection(store.orders)!.find().exec()).toHaveLength(0);
+  expect((await store.orders.findOne(order.id).exec(true)).reopenedAt).toBeUndefined();
+  expect(screen.getByTestId(`${row}-reopen`)).toBeTruthy();
+  resolve({ ...completeCheck, queued: 1 });
+  setCatalogue(catalogue.filter(({ title }) => title !== 'A'), 'synced');
+  await refresh(); await click(`${row}-reopen`);
+  expect(screen.queryByTestId(`${row}-reopen-error`)).toBeNull();
+  expect((await store.orders.findOne(order.id).exec(true)).reopenedAt).toBeDefined();
+  await refresh(false);
+  const marked = screen.getByTestId(/^cart-line-.*-unavailable$/);
+  expect(within(marked.parentElement!).getByRole('button', { name: 'Edit quantity of A' })).toBeTruthy();
+});
+it('still sold offline', async () => {
+  const { order } = await stillSold('offline');
+  const row = await pressReopen(order);
+  expect(text(`${row}-reopen-error`)).toBe(unchecked);
+  expect(reconcileIds).not.toHaveBeenCalled();
+  expect(screen.getByTestId(`${row}-reopen`)).toBeTruthy();
+});
+it('still sold, no id runner', async () => {
+  const { order } = await stillSold();
+  reconcileIds.mockReturnValue(undefined);
+  const row = await pressReopen(order);
+  expect(text(`${row}-reopen-error`)).toBe(unchecked);
+  expect(reconcileIds).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId(`${row}-reopen`)).toBeTruthy();
+});
+it('still sold after a complete check', async () => {
+  const { order, resolve } = await stillSold();
+  const row = await pressReopen(order);
+  expect(text(`${row}-reopen-error`)).toBe(checking);
+  resolve(completeCheck);
+  await pressReopen(order);
+  expect(reconcileIds).toHaveBeenCalledTimes(1);
+  expect((await store.orders.findOne(order.id).exec(true)).reopenedAt).toBeDefined();
+  await refresh(false);
+  expect(button('Edit quantity of A')).toBeTruthy();
+  expect(screen.queryByTestId(/^cart-line-.*-unavailable$/)).toBeNull();
+});
+it.each([['incomplete check', false, 0], ['check queued a refetch', true, 1]] as const)('%s', async (_name, complete, queued) => {
+  const { order, resolve } = await stillSold();
+  const row = await pressReopen(order);
+  expect(text(`${row}-reopen-error`)).toBe(checking);
+  resolve({ ...completeCheck, complete, queued });
+  await pressReopen(order);
+  expect(text(`${row}-reopen-error`)).toBe(checking);
+  expect(reconcileIds).toHaveBeenCalledTimes(2);
+});
 it('refused again after a pay-back', async () => {
   const successor = await cashOnly();
   const row = await pressReopen(await refuse(successor, ['B']));
