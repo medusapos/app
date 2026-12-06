@@ -5,7 +5,7 @@ import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/cor
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { catalogueEntries, TaxProvider, taxProviderProps, useSale } from '@tallyui/pos';
 import { Cart } from '@tallyui/components';
-import { CouponField, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
+import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
@@ -20,7 +20,7 @@ const money = (amount: number) => formatMoney({ amount, currency: 'EUR' });
 let sale: ReturnType<typeof useSale>;
 function SaleView({ discountCodes }: { discountCodes: ReturnType<typeof createMedusaDiscountCodes> }) {
   sale = useSale(pricing, { registerId: 'register-1', cashierRef: 'cashier', capabilities: { orderCreate: 6, coupons: true }, discountCodes });
-  return <Cart sale={sale} afterSubtotal={<CouponField sale={sale} />} couponDiscountMinor={couponDiscountMinor(sale.order)} />;
+  return <Cart sale={sale} afterSubtotal={<AppliedCoupons sale={sale} />} couponDiscountMinor={couponDiscountMinor(sale.order)} />;
 }
 function start() {
   const fetchImpl = vi.fn<typeof fetch>();
@@ -29,22 +29,22 @@ function start() {
   act(() => { sale.add(blue, traits); sale.add(blue, traits); });
   return fetchImpl;
 }
-const input = () => screen.getByRole('textbox', { name: 'Coupon code' }) as HTMLInputElement;
-const type = (value: string) => fireEvent.change(input(), { target: { value } });
-const apply = () => fireEvent.click(screen.getByTestId('coupon-apply'));
 const response = (coupons: unknown[]) => new Response(JSON.stringify({ coupons }), { status: 200 });
 const priced = (amountMinor = 500) => response([{ code: 'save5', couponId: 'PROMO_1',
   lines: [{ lineId: sale.order.lineItems[0].id, amountMinor }] }]);
 async function applySave5(fetchImpl: ReturnType<typeof start>) {
   fetchImpl.mockResolvedValueOnce(priced());
-  type('save5');
-  apply();
-  await screen.findByTestId('coupon-row-save5');
+  await act(async () => { expect(await sale.applyCoupon('save5')).toBeNull(); });
 }
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-describe('CouponField', () => {
+describe('AppliedCoupons', () => {
+  it('renders nothing with no applied coupon', () => {
+    start();
+    expect(screen.queryByTestId('applied-coupons')).toBeNull();
+  });
+
   it('applies a store-priced code once, displays its amount and keeps the total and Discount row correct', async () => {
     const fetchImpl = start();
     await applySave5(fetchImpl);
@@ -53,25 +53,11 @@ describe('CouponField', () => {
     const row = within(screen.getByTestId('coupon-row-save5'));
     expect(row.getByText('SAVE5')).toBeTruthy();
     expect(row.getByText(`−${money(500)}`)).toBeTruthy();
-    expect(input().value).toBe('');
     expect(sale.order.totalMinor).toBe(2500);
     const footer = within(screen.getByTestId('cart-footer'));
     expect(footer.getByText('Total').parentElement!.textContent).toBe(`Total${money(2500)}`);
     const discount = footer.queryByText('Discount');
     expect(discount?.parentElement?.textContent ?? '').not.toContain(money(500));
-  });
-
-  it('shows a store refusal, keeps the entered code and clears the message when typing', async () => {
-    const fetchImpl = start();
-    fetchImpl.mockResolvedValueOnce(response([{ code: 'save5', storeCode: 'not_found', message: "That code doesn't exist" }]));
-    type('save5');
-    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter' });
-    const field = within(screen.getByTestId('coupon-field'));
-    expect((await field.findByRole('alert')).textContent).toBe("That code doesn't exist");
-    expect(screen.queryByTestId('coupon-row-save5')).toBeNull();
-    expect(input().value).toBe('save5');
-    type('save10');
-    expect(field.queryByRole('alert')).toBeNull();
   });
 
   it('removes the applied code and restores the total', async () => {
@@ -80,29 +66,6 @@ describe('CouponField', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove coupon SAVE5' }));
     expect(screen.queryByTestId('coupon-row-save5')).toBeNull();
     expect(sale.order.totalMinor).toBe(3125);
-  });
-
-  it('disables empty or blank Apply and sends no second POST while applying', async () => {
-    const fetchImpl = start();
-    const button = screen.getByTestId('coupon-apply');
-    expect(screen.getByRole('button', { name: 'Apply coupon' })).toBe(button);
-    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    type('   ');
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    apply();
-    fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter' });
-    expect(fetchImpl).not.toHaveBeenCalled();
-    let resolve!: (reply: Response) => void;
-    fetchImpl.mockReturnValueOnce(new Promise<Response>((done) => { resolve = done; }));
-    type('save5');
-    act(() => { apply(); apply(); fireEvent.keyDown(input(), { key: 'Enter', code: 'Enter' }); });
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    await act(async () => { resolve(priced()); });
-    expect(screen.getByTestId('coupon-row-save5')).toBeTruthy();
-    type('next');
-    expect(button.getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('shows repricing progress and retries a failed re-price with fresh store amounts', async () => {
@@ -116,7 +79,7 @@ describe('CouponField', () => {
     await act(async () => { reject(new Error('Offline')); });
     expect(screen.queryByText('Checking coupon prices…')).toBeNull();
     expect(screen.getByTestId('coupon-reprice').textContent).toBe('Check coupons again');
-    expect(within(screen.getByTestId('coupon-field')).queryByRole('alert')).toBeNull();
+    expect(within(screen.getByTestId('applied-coupons')).queryByRole('alert')).toBeNull();
     fetchImpl.mockResolvedValueOnce(priced(750));
     fireEvent.click(screen.getByTestId('coupon-reprice'));
     await waitFor(() => expect(within(screen.getByTestId('coupon-row-save5')).getByText(`−${money(750)}`)).toBeTruthy());

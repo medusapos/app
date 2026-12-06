@@ -1371,14 +1371,31 @@ export const rows: CaptureRow[] = [
       body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
         application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' } }) });
     if (!response.ok) throw new Error(`promotion: ${response.status}`);
-    // The stored session keeps no coupons capability, so after a reload the till offers no coupon field until a sign-in.
+    // The stored session keeps no coupons capability, so after a reload the till offers no Coupon tab until a sign-in.
     await signOut(page);
     await signIn(page, 'Europe', false);
     await add(page, 'E2E-1', 'E2E-1');
     await cart(page, size);
-    await page.getByLabel('Coupon code', { exact: true }).fill(code);
-    await page.getByTestId('coupon-apply').click();
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount' }).click();
+    await page.getByTestId('add-discount-kind-coupon').click();
+    await page.getByTestId('add-coupon-combobox').click();
+    await page.getByTestId('add-coupon-search-input').fill(code);
+    await page.getByTestId('add-coupon-combobox').click();
+    await page.getByTestId('add-coupon-submit').click();
+    await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
     await expect(page.getByTestId(`coupon-row-${code.toLowerCase()}`)).toBeVisible();
+  } },
+  { id: '18b', title: 'Coupons, Coupon tab', state: "Add Discount's Coupon tab with a typed code", reach: async (page, size) => {
+    await signOut(page);
+    await signIn(page, 'Europe', false);
+    await add(page, 'E2E-1', 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount' }).click();
+    await page.getByTestId('add-discount-kind-coupon').click();
+    await page.getByTestId('add-coupon-combobox').click();
+    await page.getByTestId('add-coupon-search-input').fill('SAVE5');
   } },
   { id: '19', title: 'Sale, offline', state: 'The Sale offline with one unsent sale', reach: async (page, size) => {
     await page.context().setOffline(true);

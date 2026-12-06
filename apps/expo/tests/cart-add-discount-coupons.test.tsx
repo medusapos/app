@@ -6,7 +6,7 @@ import { medusaConnector } from '@tallyui/connector-medusa';
 import { catalogueEntries, TaxProvider, taxProviderProps, useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { CartAddMenu } from '../components/cart-add-menu';
-import { CouponField } from '../components/coupon-field';
+import { AppliedCoupons } from '../components/coupon-field';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import type { StoreCoupon } from '../lib/store-coupons';
 
@@ -30,7 +30,7 @@ function start(capabilities: ServerCapabilities = { orderCreate: 6, coupons: tru
   const discountCodes = createMedusaDiscountCodes({ baseUrl: 'https://store.test', token: () => 't', fetchImpl });
   function SaleView() {
     sale = useSale(pricing, { registerId: 'register-1', cashierRef: 'cashier', capabilities, discountCodes });
-    return <><CartAddMenu sale={sale} readCoupons={readCoupons} /><CouponField sale={sale} /></>;
+    return <><CartAddMenu sale={sale} readCoupons={readCoupons} /><AppliedCoupons sale={sale} /></>;
   }
   render(<><TaxProvider {...taxProviderProps(pricing)}><SaleView /></TaxProvider><PortalHost /></>);
   act(() => { sale.add(blue, traits); });
@@ -57,13 +57,46 @@ async function submitSave10() {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('Add Discount coupon tab', () => {
-  it('keeps the amount input without tabs when the store has no list', async () => {
-    const { readCoupons } = start();
+  it('shows the Coupon tab with no listed codes when the store has no list, and a typed code applies', async () => {
+    const { readCoupons, fetchImpl } = start();
     readCoupons.mockResolvedValue(null);
-    const sheet = await openDiscount();
+    fetchImpl.mockResolvedValueOnce(response([{ code: 'save5', couponId: 'PROMO_1',
+      lines: [{ lineId: sale.order.lineItems[0].id, amountMinor: 125 }] }]));
+    const sheet = await openPicker();
     expect(readCoupons).toHaveBeenCalledTimes(1);
-    expect(sheet.queryByTestId('add-discount-kind-coupon')).toBeNull();
-    expect(sheet.getByTestId('discount-amount-input')).toBeTruthy();
+    expect(screen.getByText('No coupons found')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'save5' } });
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('add-coupon-submit')); });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledWith('https://store.test/tally/v1/promotions/preview', expect.objectContaining({ method: 'POST' }));
+    expect(sale.order.display.coupons?.map(({ code }) => code)).toEqual(['save5']);
+    expect(screen.queryByTestId('cart-add-discount-sheet')).toBeNull();
+    expect(screen.getByTestId('coupon-row-save5')).toBeTruthy();
+  });
+
+  it('applies a typed code that is not in the list', async () => {
+    const { fetchImpl } = start();
+    fetchImpl.mockResolvedValueOnce(response([{ code: 'other1', couponId: 'PROMO_1',
+      lines: [{ lineId: sale.order.lineItems[0].id, amountMinor: 125 }] }]));
+    const sheet = await openPicker();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'other1' } });
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('add-coupon-submit')); });
+    expect(sale.order.display.coupons?.map(({ code }) => code)).toEqual(['other1']);
+    expect(screen.queryByTestId('cart-add-discount-sheet')).toBeNull();
+  });
+
+  it("shows a typed code's refusal in the open sheet", async () => {
+    const { fetchImpl } = start();
+    const message = "That code doesn't exist";
+    fetchImpl.mockResolvedValueOnce(response([{ code: 'unknown', storeCode: 'not_found', message }]));
+    const sheet = await openPicker();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'unknown' } });
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('add-coupon-submit')); });
+    expect(within(screen.getByTestId('cart-add-discount-sheet')).getByRole('alert').textContent).toBe(message);
+    expect(screen.queryAllByTestId(/^coupon-row-/)).toHaveLength(0);
   });
 
   it('does not read or show coupons when the till does not offer them', async () => {
@@ -107,12 +140,14 @@ describe('Add Discount coupon tab', () => {
     let resolve!: (result: typeof list) => void;
     readCoupons.mockReturnValueOnce(new Promise(done => { resolve = done; })).mockResolvedValueOnce(null);
     const first = await openDiscount();
-    expect(first.queryByTestId('add-discount-kind-coupon')).toBeNull();
+    expect(first.getByTestId('add-discount-kind-coupon')).toBeTruthy();
     fireEvent.click(first.getByRole('button', { name: 'Cancel' }));
     const next = await openDiscount();
     await act(async () => { resolve(list); });
     expect(readCoupons).toHaveBeenCalledTimes(2);
-    expect(next.queryByTestId('add-discount-kind-coupon')).toBeNull();
-    expect(next.getByTestId('discount-amount-input')).toBeTruthy();
+    fireEvent.click(next.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(next.getByTestId('add-coupon-combobox'));
+    expect(screen.getByText('No coupons found')).toBeTruthy();
+    expect(screen.queryByTestId('add-coupon-option-SAVE10')).toBeNull();
   });
 });

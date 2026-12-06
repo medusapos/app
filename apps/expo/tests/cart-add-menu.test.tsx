@@ -81,8 +81,8 @@ function openMenu(name?: string) {
   fireEvent.click(screen.getByTestId('cart-add-menu'));
   if (name) fireEvent.click(screen.getByRole('menuitem', { name }));
 }
-const SIX_ROWS = ['Add new customer', 'Add Miscellaneous Product', 'Add Fee', 'Add Discount', 'Add Coupon', 'Add Shipping'];
-it('lists the six actions in order and hides the inline controls', async () => {
+const FIVE_ROWS = ['Add new customer', 'Add Miscellaneous Product', 'Add Fee', 'Add Discount', 'Add Shipping'];
+it('lists the five actions in order and hides the inline controls', async () => {
   await start();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   expect(screen.queryByRole('button', { name: /^(Add charge|Order discount)$/ })).toBeNull();
@@ -90,19 +90,19 @@ it('lists the six actions in order and hides the inline controls', async () => {
   expect(trigger.textContent).toBe('');
   expect(trigger.querySelector('svg')).toBeTruthy();
   openMenu();
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(SIX_ROWS);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(FIVE_ROWS);
 });
-it('lists all six rows on an empty cart, Add Discount enabled', async () => {
+it('lists all five rows on an empty cart, Add Discount enabled', async () => {
   await start();
   openMenu();
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(SIX_ROWS);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(FIVE_ROWS);
   expect(screen.getByRole('menuitem', { name: 'Add Discount' }).getAttribute('aria-disabled')).not.toBe('true');
 });
 it('each + menu row leads with its own icon', async () => {
   await start();
   openMenu();
   const rows = screen.getAllByRole('menuitem');
-  expect(rows.map((item) => item.textContent)).toEqual(SIX_ROWS);
+  expect(rows.map((item) => item.textContent)).toEqual(FIVE_ROWS);
   const icons = rows.map((row) => {
     const svgs = row.querySelectorAll('svg');
     expect(svgs).toHaveLength(1);
@@ -112,7 +112,7 @@ it('each + menu row leads with its own icon', async () => {
     expect(first.textContent).toBe('');
     return svgs[0].innerHTML;
   });
-  expect(new Set(icons).size).toBe(SIX_ROWS.length);
+  expect(new Set(icons).size).toBe(FIVE_ROWS.length);
 });
 it('a greyed row keeps its icon', async () => {
   connectorOptions.createCustomer = false;
@@ -284,12 +284,16 @@ it('below order.create 5 offers only Add new customer and a discount, on an empt
   capabilities.mockResolvedValue(session.capabilities);
   await start();
   openMenu();
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Add new customer', 'Add Discount', 'Add Coupon']);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Add new customer', 'Add Discount']);
 });
-it('greys Add Coupon when the till does not offer coupons', async () => {
+it('has no Add Coupon menu item when the till offers coupons', async () => {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities, orderCreate: 6, coupons: true } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
   await start();
   openMenu();
-  expect(screen.getByRole('menuitem', { name: 'Add Coupon' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.queryByRole('menuitem', { name: 'Add Coupon' })).toBeNull();
 });
 it('a press outside the menu closes it; the overlay sits under the menu, out of the tab order', async () => {
   await start();
