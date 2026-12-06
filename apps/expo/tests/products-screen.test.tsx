@@ -3394,6 +3394,19 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     expect(screen.getByRole('tab', { name: 'Cart, New' })).toBeTruthy();
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
+
+  it('drops the matching count when returning to Products from the phone Cart', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: ['Apple', 'Zebra'].map((title) => ({
+      id: title, title, status: 'published', variants: [{ id: `${title}-one`, title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }],
+    })) }));
+    await mountPhone();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Apple' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 2 products · 1 matching');
+    fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    fireEvent.click(screen.getByTestId('phone-tab-products'));
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 2 products');
+  });
 });
 
 // Row 14a (#443): an area's avatar opens the Sale's user sheet through the frame's account. The probe stands in for an

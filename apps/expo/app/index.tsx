@@ -137,6 +137,12 @@ export default function ProductsScreen() {
     onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={SignedInProducts} />;
 }
 
+// TallyUI's Catalogue empties its search box on every remount without calling onQueryChange, and the footer unmounts with it.
+function CatalogueFooterCleanup({ onUnmount }: { onUnmount: () => void }) {
+  useEffect(() => onUnmount, [onUnmount]);
+  return null;
+}
+
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
@@ -216,7 +222,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [catalogueKey, setCatalogueKey] = useState(0);
   const [catalogueQuery, setCatalogueQuery] = useState('');
   const [matchingCount, setMatchingCount] = useState(0);
-  useEffect(() => { setCatalogueQuery(''); }, [catalogueKey]);
+  const clearCatalogueQuery = useCallback(() => setCatalogueQuery(''), []);
   // Stable, so the published snapshot (the Products area's sync arrow) does not change every render.
   const clearCatalogue = useCallback(() => {
     clearAndRefresh();
@@ -556,6 +562,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
   const footer = <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
+    <CatalogueFooterCleanup onUnmount={clearCatalogueQuery} />
     <Text className="shrink text-right text-xs text-muted-foreground" numberOfLines={1}>
       {statusText + (catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
     </Text>
