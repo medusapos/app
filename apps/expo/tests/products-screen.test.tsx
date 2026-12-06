@@ -426,7 +426,7 @@ describe('ProductsScreen catalogue', () => {
       variants: [{ id: `p${i}-v`, title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }],
     })) }));
     await mount();
-    const pane = screen.getByTestId('catalogue-status-row').parentElement!.parentElement as HTMLElement & {
+    const pane = screen.getByTestId('catalogue-search-row').parentElement!.parentElement as HTMLElement & {
       __reactLayoutHandler: (event: { nativeEvent: { layout: { width: number } } }) => void;
     };
     expect(screen.getByTestId('product-tile-Product 0').parentElement!.parentElement!.children).toHaveLength(2);
@@ -451,7 +451,7 @@ describe('ProductsScreen catalogue', () => {
     expect(screen.getByText('Offline · cached catalogue · 2 products · Failed to fetch')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('data-testid')?.startsWith('product-tile-')
       ? within(button).getByText(/^(Apple|Zebra)$/).textContent : ['user-menu', 'view-toggle-table', 'product-settings-button', 'catalogue-sync', 'cart-settings-button', 'cart-add-menu', 'customer-chip'].includes(button.dataset.testid ?? '') ? button.getAttribute('aria-label') : button.textContent))
-      .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Sync products', 'Apple', 'Zebra', 'Customer: Guest', 'Add to cart', 'Cart settings']);
+      .toEqual(['Offline', 'Register ›', 'Account: admin@store.test', 'Switch to table view', 'Product settings', 'In Stock', 'Apple', 'Zebra', 'Sync products', 'Customer: Guest', 'Add to cart', 'Cart settings']);
     expect(screen.queryByTestId('cart-checkout')).toBeNull(); // the empty cart draws no foot (TallyUI 3.19.0)
     expect(screen.queryByText('Sales are up to date.')).toBeNull();
     expect(screen.getByTestId('sync-status-quiet')).toBeTruthy();
@@ -732,6 +732,38 @@ describe('ProductsScreen catalogue', () => {
     }));
     expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
     expect(screen.getByText(`Cashier: ${name ?? 'admin@store.test'}`)).toBeTruthy();
+  });
+
+  it('shows the full status line and sync arrow in the catalogue footer', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ unlisted: { count: 1, stale: false } }));
+    await mount();
+    const statusRow = within(screen.getByTestId('catalogue-footer')).getByTestId('catalogue-status-row');
+    expect(statusRow.contains(screen.getByTestId('catalogue-sync'))).toBe(true);
+    expect(screen.getByTestId('catalogue-search-row').contains(statusRow)).toBe(false);
+    expect(statusRow.textContent).toBe('Up to date · 0 products · 1 not sold in this channel');
+  });
+
+  it('shows the matching count until the cashier clears the search', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: ['Apple', 'Zebra'].map((title) => ({
+      id: title, title, status: 'published', variants: [{ id: `${title}-one`, title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }],
+    })) }));
+    await mount();
+    const search = screen.getByRole('searchbox');
+    const statusRow = screen.getByTestId('catalogue-status-row');
+    fireEvent.change(search, { target: { value: 'Apple' } });
+    expect(statusRow.textContent).toBe('Up to date · 2 products · 1 matching');
+    fireEvent.change(search, { target: { value: '' } });
+    expect(statusRow.textContent).toBe('Up to date · 2 products');
+  });
+
+  it('drops the matching count when Clear and Refresh remounts the catalogue', async () => {
+    await mount();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Apple' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 0 products · 0 matching');
+    fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
+    fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 0 products');
   });
 
   it('puts the sync arrow on the status row and the product settings at the end of the search row; a tap syncs', async () => {
@@ -3361,6 +3393,19 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     wedgeScan('AB123');
     expect(screen.getByRole('tab', { name: 'Cart, New' })).toBeTruthy();
     expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+
+  it('drops the matching count when returning to Products from the phone Cart', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: ['Apple', 'Zebra'].map((title) => ({
+      id: title, title, status: 'published', variants: [{ id: `${title}-one`, title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }],
+    })) }));
+    await mountPhone();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Apple' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 2 products · 1 matching');
+    fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    fireEvent.click(screen.getByTestId('phone-tab-products'));
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 2 products');
   });
 });
 
