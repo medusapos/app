@@ -563,7 +563,7 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
     results: (JSON.parse(init!.body as string).commands as Array<{ id: string; payload: { totalMinor: number } }>).map((command) =>
       status === 'applied'
         ? { id: command.id, status, serverRefs: { orderId: `server-${command.id}`, totalMinor: command.payload.totalMinor } }
-        : { id: command.id, status, error: { code: 'unknown_variant', message: 'Variant was removed' } }),
+        : { id: command.id, status, error: { code: 'insufficient_stock', message: 'Not enough stock' } }),
   }));
   function CaptureOutbox() {
     outbox = useOutboxContext();
