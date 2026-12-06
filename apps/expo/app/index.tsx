@@ -214,6 +214,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   // Clear and Refresh (v2): the search is Catalogue's own state, so a new key empties it; the filters go back to the start.
   const [catalogueKey, setCatalogueKey] = useState(0);
+  const [catalogueQuery, setCatalogueQuery] = useState('');
+  const [matchingCount, setMatchingCount] = useState(0);
+  useEffect(() => { setCatalogueQuery(''); }, [catalogueKey]);
   // Stable, so the published snapshot (the Products area's sync arrow) does not change every render.
   const clearCatalogue = useCallback(() => {
     clearAndRefresh();
@@ -549,8 +552,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone} />;
-  // v2's sync arrow sits right after the count; its product settings end the search row, after the view icon.
+  // Product settings end the search row; the sync arrow follows the footer text.
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
+  // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
+  const footer = <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
+    <Text className="shrink text-right text-xs text-muted-foreground" numberOfLines={1}>
+      {statusText + (catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
+    </Text>
+    {statusAccessory}
+  </View>;
   // The register state arrives after the catalogue; its banner and picker would shift controls under a pointer (#786).
   const settling = registerPending && sale.stage.kind === 'cart';
   const quiet = syncStatusQuiet({ state: outboxState, registerState: registerOutbox.state, pullNotice });
@@ -572,7 +582,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onCodeMiss={(code) => {
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
       }}
-      onSelect={add} cartLines={sale.order.lineItems} statusText={statusText} statusAccessory={statusAccessory}
+      onSelect={add} cartLines={sale.order.lineItems} footer={footer}
+      onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }}
       showFilterBar filterChips={anyOnSale ? ['inStock', 'onSale'] : ['inStock']} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
