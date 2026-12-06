@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdReconcileResult } from '@tallyui/database';
 import { PortalHost } from '@tallyui/primitives';
-import { buildClosureDocument, createOrderBuilder, finalizeOrder, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
+import { buildClosureDocument, createOrderBuilder, finalizeOrder, markAttentionHandled, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
   replacedOrderIds, SALE_PARTLY_PAID, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import ProductsScreen from '../app/index';
 import OrdersScreen from '../app/orders';
@@ -361,6 +361,35 @@ it('still sold after a complete check', async () => {
   await refresh(false);
   expect(button('Edit quantity of A')).toBeTruthy();
   expect(screen.queryByTestId(/^cart-line-.*-unavailable$/)).toBeNull();
+});
+it('refused again after a complete check', async () => {
+  const { order, resolve } = await stillSold();
+  vi.mocked(useOutboxContext().markAttentionHandled).mockImplementation((id) => markAttentionHandled(store.orders, id));
+  const originalRow = await pressReopen(order);
+  expect(text(`${originalRow}-reopen-error`)).toBe(checking);
+  resolve(completeCheck);
+  await pressReopen(order);
+  await refresh(false);
+  expect(button('Edit quantity of A')).toBeTruthy();
+  expect(screen.queryByTestId(/^cart-line-.*-unavailable$/)).toBeNull();
+  const drawer = 12500;
+  const successor = await finish(order, [['cash', 2500]], 2500, drawer);
+  await refuse(successor, ['A'], 'synced', 'unknown_variant', []);
+  await expectedCash(drawer);
+  await refresh(true);
+  const row = `orders-attention-row-${successor.id}`;
+  expect(screen.getByTestId(`${row}-handled`).parentElement).toBe(screen.getByTestId(`${row}-reopen`).parentElement);
+  await pressReopen(successor);
+  expect(text(`${row}-reopen-error`)).toBe(checking);
+  expect(screen.getByTestId(`${row}-reopen`)).toBeTruthy();
+  expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
+  expect(reconcileIds).toHaveBeenCalledTimes(2);
+  await click(`${row}-handled`);
+  await refresh();
+  expect(screen.queryByTestId(row)).toBeNull();
+  expect(screen.getByTestId(`orders-row-${successor.id}`)).toBeTruthy();
+  await refresh(false);
+  await expectedCash(drawer);
 });
 it.each([['incomplete check', false, 0, false], ['check queued a refetch', true, 1, false], ['braked check', true, 0, true]] as const)('%s', async (_name, complete, queued, braked) => {
   const { order, resolve } = await stillSold();
