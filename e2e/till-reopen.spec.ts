@@ -88,9 +88,8 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
     expect((await admin(token, `/admin/products/${a.id}`, 'DELETE')).status).toBe(200);
     deletedA = true;
     await context.setOffline(false);
-    // The till drops a deleted product at its catalogue's id check, which runs as the catalogue opens (and nightly).
-    await page.reload();
-    await expect.poll(() => catalogueCount(page), { timeout: 60_000 }).toBe(products - 1);
+    // No reload: the till still lists A, since it drops a deleted product only at its catalogue's id check.
+    await expect.poll(() => catalogueCount(page), { timeout: 60_000 }).toBe(products);
 
     // Needs attention: the store's unknown_variant refusal, with Reopen and no Retry.
     await openArea(page, 'Orders');
@@ -102,9 +101,30 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
     await expect(page.getByTestId(`${row}-reopen`)).toBeVisible();
     await expect(page.getByTestId(`${row}-retry`)).toHaveCount(0);
 
-    // Reopen: the Sale screen with the sale's two lines, A's marked no longer sold and B's not.
-    await page.getByTestId(`${row}-reopen`).click();
+    // The first Reopen finds the till still sells A, so it starts the store-catalogue check and asks to try again.
+    const reopen = page.getByTestId(`${row}-reopen`);
+    const reopenError = page.getByTestId(`${row}-reopen-error`);
     const marker = page.getByTestId(/^cart-line-.+-unavailable$/);
+    const checking = "The till is checking the store's catalogue for the item it refused. Try again in a moment.";
+    const loading = 'The till is still loading its catalogue. Try again in a moment.';
+    await reopen.click();
+    await expect(reopenError).toHaveText(checking);
+    await expect(reopen).toBeVisible();
+
+    // Reopen again until the sale opens; checking and loading are the only interim answers, any other ends the poll and fails.
+    let outcome = '';
+    await expect.poll(async () => {
+      if (!await marker.count() && await reopen.isVisible() && await reopen.isEnabled({ timeout: 1_000 }).catch(() => false)) {
+        await reopen.click();
+        await expect(marker.or(reopenError)).toBeVisible();
+      }
+      // Between the Orders and Sale screens neither shows; that is still pending.
+      outcome = await marker.count() ? 'reopened' : await reopenError.isVisible() ? (await reopenError.textContent()) ?? '' : 'pending';
+      return [checking, loading, 'pending'].includes(outcome);
+    }, { timeout: 60_000 }).toBe(false);
+    expect(outcome).toBe('reopened');
+
+    // Reopen: the Sale screen with the sale's two lines, A's marked no longer sold and B's not.
     await expect(marker).toHaveCount(1);
     await expect(marker).toHaveText('No longer sold. Remove this item to finish the sale.');
     const lineA = page.getByTestId('cart-line-row').filter({ has: page.getByRole('button', { name: `Edit quantity of ${a.title}`, exact: true }) });
