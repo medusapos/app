@@ -17,6 +17,8 @@ import { formatReceiptDate } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { clearProductCache } from '../lib/product-cache';
+import * as receiptEmail from '../lib/receipt-email';
+import { enqueueReceiptEmail } from '../lib/receipt-email-queue';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { playScanTone } from '../lib/scan-beep';
 import { forgetDeletedDefaultCustomer, loadDefaultCustomer, saveDefaultCustomer } from '../lib/default-customer';
@@ -284,6 +286,43 @@ describe('ProductsScreen catalogue', () => {
       expect((screen.getByLabelText('Email Address') as HTMLInputElement).value).toBe('ada@example.com');
     } finally {
       saveDefaultCustomer(localStorage, 'https://store.test', null);
+    }
+  });
+
+  it("paid screen: a drain that sends another sale's queued receipt keeps this sale's Receipt sent", async () => {
+    const other = { ...savedSale(), id: 'other-sale', serverRefs: { orderId: 'order_other', totalMinor: 1200 } };
+    const outbox = { ...useOutboxContext(), orders: { findOne: (id: string) => ({
+      exec: async () => id === other.id ? other : null,
+    }) } as never };
+    vi.mocked(useOutboxContext).mockReturnValue(outbox);
+    vi.mocked(outbox.record).mockImplementationOnce(async order => {
+      vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [
+        { ...order, serverRefs: { orderId: 'order_current', totalMinor: 1200 } },
+      ] });
+    });
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{
+      id: 'shirt', title: 'Shirt', status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE',
+        prices: [{ amount: 12, currency_code: 'eur' }] }],
+    }] }));
+    const send = vi.spyOn(receiptEmail, 'emailReceipt').mockResolvedValue(undefined);
+    try {
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      await payByCard();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+      fireEvent.click(screen.getByTestId('receipt-email-open'));
+      fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+      fireEvent.click(screen.getByTestId('receipt-email-send'));
+      expect((await screen.findByTestId('receipt-email-sent')).textContent).toBe('Receipt sent to buyer@example.com.');
+
+      send.mockClear();
+      vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [...useOutboxContext().recent, other] });
+      await act(async () => { enqueueReceiptEmail(localStorage, 'https://store.test', other.id, 'other@example.com', Date.now()); });
+      expect(send).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com');
+      expect(screen.getByTestId('receipt-email-sent').textContent).toBe('Receipt sent to buyer@example.com.');
+      expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
+    } finally {
+      send.mockRestore();
     }
   });
 
