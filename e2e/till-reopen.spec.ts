@@ -119,7 +119,8 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
         await expect(marker.or(reopenError)).toBeVisible();
       }
       // Between the Orders and Sale screens neither shows; that is still pending.
-      outcome = await marker.count() ? 'reopened' : await reopenError.isVisible() ? (await reopenError.textContent()) ?? '' : 'pending';
+      // The error unmounts when the reopen lands, so read its text without waiting.
+      outcome = await marker.count() ? 'reopened' : await reopenError.isVisible() ? (await reopenError.allTextContents())[0] ?? 'pending' : 'pending';
       return [checking, loading, 'pending'].includes(outcome);
     }, { timeout: 60_000 }).toBe(false);
     expect(outcome).toBe('reopened');
@@ -180,7 +181,7 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
     await expect(page.getByTestId(`${row}-reopen`)).toHaveCount(0);
     await expect(page.getByTestId(`${row}-retry`)).toHaveCount(0);
     await expect.poll(async () => await page.getByTestId(row).count() === 0
-      || await page.getByTestId(`${row}-reopened`).textContent() === 'Reopened as a parked sale.').toBe(true);
+      || (await page.getByTestId(`${row}-reopened`).allTextContents())[0] === 'Reopened as a parked sale.').toBe(true);
   } finally {
     for (const product of created) {
       if (product === created[0] && deletedA) continue;
