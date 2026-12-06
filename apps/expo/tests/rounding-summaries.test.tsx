@@ -82,52 +82,56 @@ async function complete() {
   await screen.findByTestId('paid-summary');
 }
 
-function expectRounding(summaryId: 'paid-summary' | 'tender-order-summary', amount: string) {
+function expectRounding(summaryId: 'paid-summary' | 'tender-order-summary', amount: string, total: string) {
   const summary = within(screen.getByTestId(summaryId));
-  const row = summary.getByTestId(summaryId === 'paid-summary' ? 'paid-summary-rounding' : 'tender-summary-rounding');
+  const paid = summaryId === 'paid-summary';
+  const row = summary.getByTestId(paid ? 'paid-summary-rounding' : /^tender-rounding-/);
+  if (!paid) expect(within(summary.getByTestId(row.dataset.testid!.replace('tender-rounding-', 'tender-leg-'))).getByText('Cash')).toBeTruthy();
   expect(summary.getByText('Rounding')).toBe(within(row).getByText('Rounding'));
   expect(within(row).getByText(amount)).toBeTruthy();
-  expect(row.compareDocumentPosition(summary.getByTestId('summary-total')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const totals = summary.getByTestId(paid ? 'summary-total' : 'tender-ledger-totals');
+  expect(within(totals).getByText('Total').parentElement!.textContent).toBe(`Total${total}`);
+  expect(row.compareDocumentPosition(totals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
 it('the paid summary lists the cash rounding before Total', async () => {
   await startTender();
   takeCash();
   await complete();
-  expectRounding('paid-summary', '€0.02');
+  expectRounding('paid-summary', '€0.02', '€2.50');
 }, 15000);
 
 it("the tender summary lists a taken leg's cash rounding before Total", async () => {
   await startTender();
   takeCash();
-  expectRounding('tender-order-summary', '€0.02');
+  expectRounding('tender-order-summary', '€0.02', '€2.50');
 }, 15000);
 
 it('a card leg then a rounded cash leg shows one Rounding row', async () => {
   await startTender();
   takeLeg('external', '1.01');
-  expect(screen.queryByTestId('tender-summary-rounding')).toBeNull();
+  expect(screen.queryByTestId(/^tender-rounding-/)).toBeNull();
   takeCash();
-  expectRounding('tender-order-summary', '-€0.02');
+  expectRounding('tender-order-summary', '-€0.02', '€2.46');
   await complete();
-  expectRounding('paid-summary', '-€0.02');
+  expectRounding('paid-summary', '-€0.02', '€2.46');
 }, 15000);
 
 it('cancelling the rounded cash leg removes the Rounding row', async () => {
   await startTender();
   takeCash();
-  expectRounding('tender-order-summary', '€0.02');
+  expectRounding('tender-order-summary', '€0.02', '€2.50');
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
   expect(tenderBalance()).toBe('€2.48');
-  expect(screen.queryByTestId('tender-summary-rounding')).toBeNull();
+  expect(screen.queryByTestId(/^tender-rounding-/)).toBeNull();
 }, 15000);
 
 it('no Rounding row when the store does not round cash', async () => {
   await startTender(false);
   takeCash();
-  expect(within(screen.getByTestId('tender-order-summary')).getByTestId('summary-total').textContent).toContain('€2.48');
-  expect(screen.queryByTestId('tender-summary-rounding')).toBeNull();
+  expect(within(screen.getByTestId('tender-ledger-totals')).getByText('Total').parentElement!.textContent).toBe('Total€2.48');
+  expect(screen.queryByTestId(/^tender-rounding-/)).toBeNull();
   await complete();
   expect(within(screen.getByTestId('paid-summary')).getByTestId('summary-total').textContent).toContain('€2.48');
   expect(screen.queryByTestId('paid-summary-rounding')).toBeNull();

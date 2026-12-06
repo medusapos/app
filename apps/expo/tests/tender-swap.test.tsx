@@ -17,7 +17,7 @@ import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { takeLeg, tenderLegs, tenderPane } from './tender-pane';
+import { takeLeg, tenderLegRows, tenderLegs, tenderPane } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
@@ -37,7 +37,7 @@ let store: Awaited<ReturnType<typeof openOrderStore>>;
 const record = vi.fn(async (_order: PosOrder) => {});
 const add = () => fireEvent.click(screen.getByTestId('product-tile-Shirt'));
 beforeEach(async () => {
-  setWindowWidth(1280);
+  setWindowWidth(1280, 800);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -80,16 +80,16 @@ it("at 1280 the tender takes the catalogue's side and a read-only order summary 
   expect(within(screen.getByTestId('tender-pane')).getByRole('button', { name: 'Back' })).toBeTruthy();
   expect(screen.queryByRole('searchbox')).toBeNull();
   expect(screen.queryByTestId('product-tile-Shirt')).toBeNull();
-  const [line] = within(summary).getAllByTestId(/^tender-summary-line-/);
-  expect(Array.from(line.children[0].children).map((cell) => cell.textContent))
+  const line = within(summary).getByText('Shirt').parentElement!.parentElement!;
+  expect(Array.from(line.children).map((cell) => cell.textContent))
     .toEqual(['1', 'Shirt', '€19.20', '€19.20']);
-  const totals = within(summary).getByTestId('tender-summary-totals');
+  const totals = within(summary).getByTestId('tender-ledger-totals');
   expect(totals.textContent).toContain('Total');
   expect(totals.textContent).toContain('€24.00');
-  const title = within(summary).getByTestId('tender-summary-title');
+  const title = within(summary).getByTestId('cart-checkout-title');
   expect(within(summary).getAllByRole('heading')[0]).toBe(title);
   expect(title.textContent).toMatch(/^\S{8} · Guest · Today · \d{1,2}:\d{2}/);
-  expect(within(summary).queryByTestId('tender-summary-customer')).toBeNull();
+  expect(within(summary).queryByText('Guest')).toBeNull();
   expect(within(summary).queryByRole('button')).toBeNull();
   expect(within(summary).queryByTestId('cart-checkout')).toBeNull();
   expect(slot.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -101,7 +101,7 @@ it("the tender summary title names the sale's customer", async () => {
   await screen.findByTestId('product-tile-Shirt');
   add();
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-  const title = screen.getByTestId('tender-summary-title');
+  const title = screen.getByTestId('cart-checkout-title');
   expect(title.textContent).toContain(' · Ada Lovelace · Today · ');
   expect(title.textContent).not.toContain(' · Guest · ');
 });
@@ -142,6 +142,7 @@ it('on a phone the tender stays full height with no order summary', async () => 
   expect(screen.getByTestId('tender-pane')).toBeTruthy();
   expect(screen.queryByTestId('tender-order-summary')).toBeNull();
   expect(screen.queryByTestId('tender-slot')).toBeNull();
+  expect(tenderPane().getByTestId('tender-ledger')).toBeTruthy();
   expect(within(screen.getByTestId('tender-pane')).queryByRole('button', { name: 'Back' })).toBeNull();
   fireEvent.click(screen.getByTestId('tender-close'));
   expect(screen.queryByTestId('tender-pane')).toBeNull();
@@ -149,9 +150,6 @@ it('on a phone the tender stays full height with no order summary', async () => 
   expect(screen.getByTestId('cart-checkout')).toBeTruthy();
 });
 
-/** The tender summary's payment rows (each `summary-payment-<id>`, not its -status or -tendered parts). */
-const summaryRows = () => within(screen.getByTestId('tender-summary-payments')).queryAllByTestId(/^summary-payment-/)
-  .filter((row) => !/-(label|amount|status|tendered)$/.test(row.getAttribute('data-testid')!));
 const openTender = async (width = 1280) => {
   setWindowWidth(width);
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
@@ -220,68 +218,69 @@ it('after a cash part payment the tender summary lists it under Payments with To
   await openTender();
   takeLeg('cash', '5.00');
   const summary = within(screen.getByTestId('tender-order-summary'));
-  const payments = summary.getByTestId('tender-summary-payments');
+  const payments = summary.getByTestId('cart-payments');
   expect(payments.textContent).toContain('Payments');
-  const [cash] = summaryRows();
-  expect(summaryRows()).toHaveLength(1);
+  const [cash] = tenderLegRows();
+  expect(tenderLegRows()).toHaveLength(1);
   const cashId = cash.getAttribute('data-testid');
   expect(cash.textContent).toContain('Cash');
   expect(cash.textContent).toContain('€5.00');
   expect(summary.getByTestId(`${cashId}-status`).textContent).toBe('Captured');
   // 5.0.0 stamps tendered and change on a cash leg at Take (pos use-sale.ts:961-993), so an open sale's leg shows them.
   expect(summary.getByTestId(`${cashId}-tendered`).textContent).toBe('Tendered €5.00 · change €0.00');
-  expect(summary.getByTestId('summary-total').textContent).toBe('Total€24.00');
-  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€5.00');
-  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€19.00');
-  expect(summary.queryByTestId('summary-change')).toBeNull();
+  const totals = within(summary.getByTestId('tender-ledger-totals'));
+  expect(totals.getByText('Total').parentElement!.textContent).toBe('Total€24.00');
+  expect(totals.getByText('Paid').parentElement!.textContent).toBe('Paid€5.00');
+  expect(totals.getByTestId('tender-ledger-lead').textContent).toBe('Remaining€19.00');
+  expect(totals.queryByTestId('tender-ledger-change')).toBeNull();
   // CartTotal's own Total row is hidden, so the payments block carries the only Total.
-  expect(summary.getByTestId('tender-summary-totals').textContent!.match(/Total/g)).toHaveLength(1);
+  expect(within(summary.getByTestId('cart-footer')).getAllByText('Total')).toHaveLength(1);
   takeLeg('external', '10.00');
-  const rows = summaryRows();
+  const rows = tenderLegRows();
   expect(rows).toHaveLength(2);
   const cardId = rows[1].getAttribute('data-testid');
   expect(rows[1].textContent).toContain('Card terminal');
   expect(rows[1].textContent).toContain('€10.00');
   expect(summary.getByTestId(`${cardId}-status`).textContent).toBe('Captured');
   expect(summary.queryByTestId(`${cardId}-tendered`)).toBeNull();
-  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€15.00');
-  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€9.00');
+  expect(totals.getByText('Paid').parentElement!.textContent).toBe('Paid€15.00');
+  expect(totals.getByTestId('tender-ledger-lead').textContent).toBe('Remaining€9.00');
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
-it('an overpaid cash payment shows Paid at the total, Remaining €0.00 and the Change row', async () => {
+it('an overpaid cash payment shows Paid at the total, Paid in full and the Change row', async () => {
   await openTender();
   takeLeg('cash', '30.00');
   const summary = within(screen.getByTestId('tender-order-summary'));
-  const rows = summaryRows();
+  const rows = tenderLegRows();
   expect(rows).toHaveLength(1);
   expect(rows[0].textContent).toContain('Cash');
   expect(rows[0].textContent).toContain('€30.00');
   expect(summary.getByTestId(`${rows[0].getAttribute('data-testid')}-status`).textContent).toBe('Captured');
   // 5.0.0 nets a cash leg at Take (pos use-sale.ts:961-993): 24.00 applied, tendered 30.00, change 6.00 on the leg.
   expect(summary.getByTestId(`${rows[0].getAttribute('data-testid')}-tendered`).textContent).toBe('Tendered €30.00 · change €6.00');
-  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€24.00');
-  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€0.00');
-  expect(summary.getByTestId('summary-change').textContent).toBe('Change€6.00');
+  expect(summary.getByText('Paid').parentElement!.textContent).toBe('Paid€24.00');
+  expect(summary.getByTestId('tender-ledger-lead').textContent).toMatch(/^Paid in full\b/);
+  expect(summary.getByTestId('tender-ledger-change').textContent).toBe('Change€6.00');
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
-it('with no payment the tender summary has no Payments block; a cancelled one stays listed as v2\'s', async () => {
+it('with no payment the ledger shows No payments yet; a cancelled one stays listed', async () => {
   await openTender();
   const summary = within(screen.getByTestId('tender-order-summary'));
-  expect(summary.queryByTestId('tender-summary-payments')).toBeNull();
-  expect(summary.getByTestId('tender-summary-totals').textContent).toContain('Total');
-  expect(summary.getByTestId('tender-summary-totals').textContent).toContain('€24.00');
+  expect(within(summary.getByTestId('cart-payments')).getByText('No payments yet')).toBeTruthy();
+  expect(tenderLegRows()).toHaveLength(0);
+  const footer = within(summary.getByTestId('cart-footer'));
+  expect(footer.getByText('Total').parentElement!.textContent).toBe('Total€24.00');
   takeLeg('external', '10.00');
-  expect(summary.getByTestId('tender-summary-payments')).toBeTruthy();
+  expect(summary.getByTestId('cart-payments')).toBeTruthy();
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
-  expect(summary.getByTestId('tender-summary-payments')).toBeTruthy();
-  const rows = summaryRows();
+  expect(summary.getByTestId('cart-payments')).toBeTruthy();
+  const rows = tenderLegRows();
   expect(rows).toHaveLength(1);
   expect(summary.getByTestId(`${rows[0].getAttribute('data-testid')}-status`).textContent).toBe('Cancelled');
-  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€0.00');
-  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€24.00');
-  expect(summary.getAllByTestId('summary-total')).toHaveLength(1);
-  expect(summary.getByTestId('tender-summary-totals').textContent!.match(/Total/g)).toHaveLength(1);
+  expect(summary.getByText('Paid').parentElement!.textContent).toBe('Paid€0.00');
+  expect(summary.getByTestId('tender-ledger-lead').textContent).toBe('Remaining€24.00');
+  expect(footer.getByText('Total').parentElement!.textContent).toBe('Total€24.00');
 }, 15000);

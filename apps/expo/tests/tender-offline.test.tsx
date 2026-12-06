@@ -13,7 +13,7 @@ import { fetchStoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
-import { pickMethod, take, tenderBalance, tenderLegs } from './tender-pane';
+import { confirmOfflineTake, pickMethod, take, tenderBalance, tenderLegRows, tenderLegs } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
@@ -117,3 +117,12 @@ it('online: no Offline marks, and a take records the leg with no question', asyn
   await waitFor(() => expect(tenderLegs()).toEqual(['Cash €15.00']));
   expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
 }, 15000);
+
+it.each(['offline', 'synced'] as const)('marks the taken leg Recorded offline only for an offline take (%s)', async (state) => {
+  await checkout(state);
+  await act(async () => { take(); });
+  if (state === 'offline') await confirmOfflineTake();
+  await waitFor(() => expect(tenderLegRows()).toHaveLength(1));
+  if (state === 'offline') expect(screen.getByTestId(`${tenderLegRows()[0].dataset.testid}-note`).textContent).toBe('Recorded offline');
+  else expect(screen.queryByTestId(/^tender-leg-.*-note$/)).toBeNull();
+});

@@ -41,9 +41,12 @@ export async function confirmOfflineTake() {
   await waitFor(() => expect(screen.queryByTestId('tender-offline-confirm')).toBeNull());
 }
 
+export const tenderLegRows = () => screen.queryAllByTestId(/^tender-leg-/)
+  .filter((row) => row.parentElement?.dataset.testid === 'tender-ledger');
+
 /** The ledger's payment legs as "<method title> <amount>", e.g. "Card terminal €15.00" (each leg's status and time left out). */
 export function tenderLegs() {
-  return screen.queryAllByTestId(/^tender-leg-/).filter((row) => !/-(status|void|time)$/.test(row.getAttribute('data-testid')!))
+  return tenderLegRows()
     .map((row) => Array.from(row.children[0].children).slice(0, 2).map((cell) => cell.textContent).join(' '));
 }
 

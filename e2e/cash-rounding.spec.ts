@@ -84,9 +84,7 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     // The till's own leg id; the posted payment carries its own client id (clientPaymentId).
     const legId = (await roundingRow.getAttribute('data-testid'))!.slice('tender-rounding-'.length);
     await expect(roundingRow.getByText(eur(rounding), { exact: true })).toBeVisible();
-    const tenderRounding = page.getByTestId('tender-summary-rounding');
-    await expect(tenderRounding.getByText(eur(rounding), { exact: true })).toBeVisible();
-    await expect(tenderRounding.locator('xpath=following::*[@data-testid="summary-total"]')).toBeVisible();
+    await expect(roundingRow.locator('xpath=following::*[@data-testid="tender-ledger-totals"]')).toBeVisible();
     await expect(page.getByTestId(`tender-leg-${legId}`).getByText(eur(rounded), { exact: true })).toBeVisible();
     await expect(page.getByTestId('tender-complete')).toBeEnabled();
     await page.getByTestId('tender-complete').click();

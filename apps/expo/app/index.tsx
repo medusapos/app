@@ -57,7 +57,7 @@ import {
 } from '../components/register';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
-import { TenderOrderSummary } from '../components/tender-order-summary';
+import { TenderPayBack } from '../components/tender-order-summary';
 import { UserSheet } from '../components/user-sheet';
 import { loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { tillPaymentMethods } from '../lib/card-payments';
@@ -461,6 +461,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);
     return sorted === cartSale.order ? cartSale : { ...cartSale, order: sorted };
   }, [cartSale, cartSettings.settings.sortItems]);
+  // The Tender pane beside this read-only Cart already shows the sale's error.
+  const tenderCartSale = useMemo(() => ({ ...sortedCartSale, error: null }), [sortedCartSale]);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string) => {
@@ -477,6 +479,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useDeviceScans(wedgeActive, onScan);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
+  const [offlineLegs, setOfflineLegs] = useState<Record<string, ReadonlySet<string>>>({});
   const offlineTakeResolve = useRef<((take: boolean) => void) | null>(null);
   const settleOfflineTake = (take: boolean) => {
     const resolve = offlineTakeResolve.current;
@@ -523,7 +526,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
     // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
     : <>
-      <Tender sale={sale} methods={methods} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      <Tender sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+        onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
+          [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} beforeTake={online ? undefined : confirmOfflineTake} />
       <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
         tone="default" testID="tender-offline-confirm" onConfirm={() => settleOfflineTake(true)}
@@ -901,7 +906,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {/* v2: tender takes the products' side, the order summary stays beside it; phone unchanged. */}
             {sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue}
             <View className="flex-1 border-t border-border bg-card">
-              {sale.stage.kind === 'cart' ? cart : <TenderOrderSummary order={sale.order} taxLabel={taxLabel} hour12={hour12} methods={methods} />}
+              {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
+                <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
+                  orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
+                  tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
+                    legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
+                <TenderPayBack order={sale.order} methods={methods} />
+              </View>}
             </View>
           </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">{tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">
