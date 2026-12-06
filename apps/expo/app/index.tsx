@@ -66,6 +66,7 @@ import { changeDueMinor } from '../lib/change-due';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
+import { saleCustomer } from '../lib/sale-customer';
 import { isDemoAccount } from '../lib/demo';
 import { clampNote } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
@@ -633,7 +634,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(syncContext, q)}
         {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(syncContext, '',
           { limit: CUSTOMER_DROPDOWN_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
-        onSelect={(c) => { if (sale.stage.kind !== 'cart') return; sale.setCustomer(c ? { id: c.id, name: c.name, ...(c.email ? { email: c.email } : {}) } : null); }}
+        onSelect={(c) => { if (sale.stage.kind !== 'cart') return; sale.setCustomer(c ? saleCustomer(c) : null); }}
         onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); }}
         onEditAddress={sale.order.customer && online && connector.getCustomer && connector.updateCustomer
           ? () => setAddressCustomerId(sale.order.customer?.id ?? null) : undefined}
@@ -816,13 +817,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {connector.createCustomer && <NewCustomerDialog open={newCustomerOpen && sale.stage.kind === 'cart'} onOpenChange={setNewCustomerOpen}
         create={(input) => connector.createCustomer!(syncContext, input)}
         update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(syncContext, id, patch))}
-        onSaved={(c) => sale.setCustomer({ id: c.id, name: c.name, ...(c.email ? { email: c.email } : {}) })}
+        onSaved={(c) => sale.setCustomer(saleCustomer(c))}
         onAdded={(c) => customerSaved.show(c.name)} onUnauthorized={onUnauthorized} />}
       {connector.getCustomer && connector.updateCustomer && <CustomerAddressDialog customerId={sale.stage.kind === 'cart' ? addressCustomerId : null}
         onClose={() => setAddressCustomerId(null)} getCustomer={(id) => connector.getCustomer!(syncContext, id)}
         loadAddresses={(id) => loadCustomerAddresses(syncContext, id)}
         update={(id, patch) => connector.updateCustomer!(syncContext, id, patch)}
-        onSaved={(c) => sale.setCustomer({ id: c.id, name: c.name, ...(c.email ? { email: c.email } : {}) })}
+        onSaved={(c) => sale.setCustomer(saleCustomer(c))}
         onUnauthorized={onUnauthorized} cartSide={cartSettings.settings.cartSide} phone={phone} />}
       <CartNoteSheet open={noteOpen && sale.stage.kind === 'cart'} onOpenChange={(open) => { setMetaRefused(false); setNoteOpen(open); }} value={sale.order.note ?? ''}
         customFields={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {

@@ -58,6 +58,7 @@ vi.mock('../lib/store-settings', async (original) => ({
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 const customer = { id: 'cus_1', name: 'Ada Lovelace', email: 'ada@example.com', phone: '+44123456789' };
 const summary = { id: customer.id, name: customer.name, email: customer.email };
+const billing = { firstName: 'Ada', address1: 'Vestergade 5', city: 'København', postcode: '1456', country: 'DK' };
 const stored: Customer = { id: 'cus_1', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
 const unauthorized = vi.fn();
 const button = (name: string) => screen.getByRole('button', { name });
@@ -205,6 +206,54 @@ it('a hand-picked customer is sent with its email when the sale completes', asyn
   const record = vi.mocked(useOutboxContext().record);
   expect(record).toHaveBeenCalledTimes(1);
   expect(record.mock.calls[0][0].customer?.email).toBe('ada@example.com');
+});
+
+it('records both picked customer addresses without changing the sale totals or tax', async () => {
+  const shipping = { address1: 'Havnegade 2', city: 'Aarhus', postcode: '8000', country: 'DK' };
+  searchCustomers.mockResolvedValue([{ ...customer, billing, shipping }]);
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  const { subtotalMinor, taxMinor, totalMinor } = observed.sale!.order;
+  open(); await pick();
+  expect(observed.sale!.order.customer).toEqual({ ...summary, billing, shipping });
+  expect(observed.sale!.order).toMatchObject({ subtotalMinor, taxMinor, totalMinor });
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  pickMethod('external'); take();
+  await act(async () => { fireEvent.click(button('Complete sale')); });
+  const record = vi.mocked(useOutboxContext().record);
+  expect(record).toHaveBeenCalledTimes(1);
+  expect(record.mock.calls[0][0].customer?.billing).toEqual(billing);
+  expect(record.mock.calls[0][0].customer?.shipping).toEqual(shipping);
+});
+
+it('puts the billing address returned by the address dialog save on the sale', async () => {
+  const updatedBilling = { ...billing, city: 'Odense' };
+  vi.mocked(loadCustomerAddresses).mockResolvedValue({ billing });
+  updateCustomer.mockResolvedValue({ ...stored, billing: updatedBilling });
+  await mount(); await pick();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  fireEvent.click(button('Edit Customer Address'));
+  fireEvent.change(await screen.findByLabelText('City', { exact: true }), { target: { value: updatedBilling.city } });
+  await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+  expect(observed.sale!.order.customer?.billing).toEqual(updatedBilling);
+});
+
+it('puts the billing address returned after creating a customer on the sale', async () => {
+  updateCustomer.mockResolvedValue({ ...stored, billing });
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  fireEvent.click(screen.getByTestId('cart-add-menu'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Add new customer' }));
+  fireEvent.change(screen.getByPlaceholderText('email@example.com'), { target: { value: customer.email } });
+  fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: billing.firstName } });
+  fireEvent.click(screen.getByTestId('customer-add-billing'));
+  fireEvent.change(screen.getByLabelText('Address line 1', { exact: true }), { target: { value: billing.address1 } });
+  fireEvent.change(screen.getByLabelText('City', { exact: true }), { target: { value: billing.city } });
+  fireEvent.change(screen.getByLabelText('Postal code', { exact: true }), { target: { value: billing.postcode } });
+  fireEvent.change(screen.getByLabelText('Country', { exact: true }), { target: { value: billing.country } });
+  fireEvent.click(screen.getByTestId('customer-billing-country-DK'));
+  await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+  expect(observed.sale!.order.customer?.billing).toEqual(billing);
 });
 
 it('the address pin is offered in the cart, not while a tender is open', async () => {
