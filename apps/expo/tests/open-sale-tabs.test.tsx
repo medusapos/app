@@ -18,10 +18,14 @@ import { setWindowWidth } from './window-width';
 import { cartLineCells } from './tender-pane';
 import type { StoreOrder } from '@tallyui/core';
 import { requestReopen } from '../lib/reopen-order';
+import { loadCustomerAddresses } from '../lib/customer-billing';
 import { saveDefaultCustomer } from '../lib/default-customer';
 import { defaultStorage } from '../lib/session';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
+vi.mock('../lib/customer-billing', async (original) => ({
+  ...await original<typeof import('../lib/customer-billing')>(), loadCustomerAddresses: vi.fn(),
+}));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null,
   Stack: { Screen: ({ options }: { options: { headerRight: () => ReactNode } }) => options.headerRight() } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -65,6 +69,7 @@ async function parkTwo() {
 }
 
 beforeEach(async () => {
+  vi.mocked(loadCustomerAddresses).mockResolvedValue({});
   setWindowWidth(1280, 800);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -340,6 +345,21 @@ it("a reopen request parks the open sale and starts a new tab with the order's l
   const current = saleTabs().getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')!;
   expect(within(current).getByTestId(/-who$/).textContent).toBe('Ada Lovelace');
   expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
+});
+
+it('keeps refreshed default addresses off a reopened order for the same customer', async () => {
+  const order = storeOrder([['Shirt', 'blue', 2]]);
+  saveDefaultCustomer(localStorage, useSession().session!.baseUrl, { id: 'ada', name: 'Ada Lovelace' });
+  let resolve!: (addresses: Awaited<ReturnType<typeof loadCustomerAddresses>>) => void;
+  vi.mocked(loadCustomerAddresses).mockReturnValue(new Promise((done) => { resolve = done; }));
+  await mount();
+  expect(loadCustomerAddresses).toHaveBeenCalledWith(expect.anything(), 'ada');
+  await act(async () => { reopen(order); });
+  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+  await act(async () => { resolve({ billing: { city: 'London' }, shipping: { city: 'York' } }); });
+  await newSale();
+  const [reopened] = await drafts().find().exec();
+  expect(JSON.parse(reopened.data).customer).toStrictEqual(order.customer);
 });
 
 it('a refused reopen shows why and keeps the open sale', async () => {

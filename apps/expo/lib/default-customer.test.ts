@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { CommandWarning } from '@tallyui/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { forgetDeletedDefaultCustomer, loadDefaultCustomer, saveDefaultCustomer, useDefaultCustomer } from './default-customer';
+import { forgetDeletedDefaultCustomer, loadDefaultCustomer, refreshDefaultCustomerAddresses, saveDefaultCustomer, useDefaultCustomer } from './default-customer';
 
 const baseUrl = 'https://store.test', key = 'medusapos.default-customer.' + baseUrl;
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
@@ -60,13 +60,36 @@ describe('default-customer', () => {
       expect(loadDefaultCustomer(storage, 'https://b.test')).toEqual(ada);
   });
 
-  it('round-trips only id, name and email, dropping extra fields on save and load', () => {
-    const storage = fakeStorage(), customer = { ...ada, billing: { address1: '1 Private Lane', city: 'Dublin' } };
+  it('round-trips the summary and addresses, dropping extra fields on save and load', () => {
+    const saved = { ...ada, billing: { city: 'Dublin' }, shipping: { city: 'Cork' } };
+    const storage = fakeStorage(), customer = { ...saved, taxIds: [{ type: 'eu_vat', value: 'IE123' }], phone: '123' };
     saveDefaultCustomer(storage, baseUrl, customer);
-    expect(JSON.parse(storage.store.get(key)!)).toEqual(ada);
-    expect(loadDefaultCustomer(storage, baseUrl)).toEqual(ada);
+    expect(JSON.parse(storage.store.get(key)!)).toStrictEqual(saved);
+    expect(loadDefaultCustomer(storage, baseUrl)).toStrictEqual(saved);
     storage.setItem(key, JSON.stringify(customer));
-    expect(loadDefaultCustomer(storage, baseUrl)).toEqual(ada);
+    expect(loadDefaultCustomer(storage, baseUrl)).toStrictEqual(saved);
+  });
+
+  it.each([{ city: 3 }, ['Dublin'], 'Dublin', null])('drops an invalid address without losing the customer or other address', (billing) => {
+    const saved = { ...ada, shipping: { city: 'Cork' } };
+    const storage = fakeStorage({ [key]: JSON.stringify({ ...saved, billing }) });
+    expect(loadDefaultCustomer(storage, baseUrl)).toStrictEqual(saved);
+  });
+
+  it('replaces cached addresses for the matching default and updates its mounted reader', () => {
+    const storage = fakeStorage({ [key]: JSON.stringify({ ...ada, billing: { city: 'A' }, shipping: { city: 'B' } }) });
+    const reader = renderHook(() => useDefaultCustomer(storage, baseUrl));
+    const addresses = { billing: { city: 'Dublin' }, shipping: { city: 'Cork' } };
+    act(() => {
+      expect(refreshDefaultCustomerAddresses(storage, baseUrl, ada.id, addresses)).toStrictEqual({ ...ada, ...addresses });
+    });
+    expect(reader.result.current.customer).toStrictEqual({ ...ada, ...addresses });
+    act(() => { refreshDefaultCustomerAddresses(storage, baseUrl, ada.id, { shipping: addresses.shipping }); });
+    const current = reader.result.current.customer;
+    expect(current).toStrictEqual({ ...ada, shipping: addresses.shipping });
+    act(() => { expect(refreshDefaultCustomerAddresses(storage, baseUrl, 'grace', {})).toBeNull(); });
+    expect(reader.result.current.customer).toBe(current);
+    expect(loadDefaultCustomer(storage, baseUrl)).toStrictEqual(current);
   });
 
   it('returns null when nothing is stored or storage is unavailable', () => {
