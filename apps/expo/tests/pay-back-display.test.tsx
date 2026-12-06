@@ -11,7 +11,6 @@ import { PaidChange } from '../components/paid-change';
 import { PaidSummary } from '../components/paid-summary';
 import { paidReceiptData } from '../components/receipt-pickers';
 import { LastClosureSheet } from '../components/register-close';
-import { TenderPayBack } from '../components/tender-order-summary';
 import { TILL_PAYMENT_METHODS as methods } from '../lib/card-payments';
 import { openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -74,10 +73,8 @@ async function detail(order: PosOrder) {
 
 it('cash pay-back', () => {
   const order = draft('cash');
-  const view = render(<TenderPayBack order={order} methods={methods} />);
-  expect(text('tender-summary-pay-back-0')).toBe('Return €10.00 in cash');
   const posOrder = finish(order);
-  view.rerender(<PaidChange order={order} posOrder={posOrder} methods={methods} />);
+  const view = render(<PaidChange order={order} posOrder={posOrder} methods={methods} />);
   expect(text('paid-pay-back-0')).toBe('Cash returned €10.00');
   expect(screen.queryByText('Change €10.00')).toBeNull();
   expect(receipt(order, posOrder).paidBack?.[0].amountMinor).toBe(1000);
@@ -87,11 +84,9 @@ it('cash pay-back', () => {
 
 it('card pay-back', async () => {
   const order = draft('card');
-  const view = render(<TenderPayBack order={order} methods={methods} />);
-  expect(text('tender-summary-pay-back-0')).toBe('Refund €10.00 to Card terminal');
   const posOrder = finish(order);
   for (const Headline of [PaidChange, PaidAwaiting]) {
-    view.rerender(<Headline order={order} posOrder={posOrder} methods={methods} />);
+    const view = render(<Headline order={order} posOrder={posOrder} methods={methods} />);
     expect(text('paid-pay-back-0')).toBe('Refund owed to Card terminal €10.00');
     expect(screen.queryByText(/Change/)).toBeNull();
     if (Headline === PaidChange) {
@@ -101,8 +96,8 @@ it('card pay-back', async () => {
       expect(text('paid-awaiting-figure')).toBe('Paid €15.00');
       expect(text('paid-awaiting-status')).toBe('Awaiting store · Card terminal');
     }
+    view.unmount();
   }
-  view.unmount();
   await detail(posOrder);
   expect(text('order-detail-refund-owed')).toBe('Refund owed€10.00');
   expect(text('order-detail-paid-back-0')).toBe('Refund owed to Card terminal €10.00');

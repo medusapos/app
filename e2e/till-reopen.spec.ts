@@ -127,7 +127,7 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
 
     // Reopen: the Sale screen with the sale's two lines, A's marked no longer sold and B's not.
     await expect(marker).toHaveCount(1);
-    await expect(marker).toHaveText('No longer sold. Remove this item to finish the sale.');
+    await expect(marker).toHaveText("No longer sold. Remove this item to finish the sale. If it can't be removed, ask a manager.");
     const lineA = page.getByTestId('cart-line-row').filter({ has: page.getByRole('button', { name: `Edit quantity of ${a.title}`, exact: true }) });
     const lineB = page.getByTestId('cart-line-row').filter({ has: page.getByRole('button', { name: `Edit quantity of ${b.title}`, exact: true }) });
     await expect(lineA).toHaveCount(1);

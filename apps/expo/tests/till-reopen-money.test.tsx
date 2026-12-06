@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdReconcileResult } from '@tallyui/database';
 import { PortalHost } from '@tallyui/primitives';
 import { buildClosureDocument, createOrderBuilder, finalizeOrder, markAttentionHandled, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
-  replacedOrderIds, SALE_PARTLY_PAID, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
+  REOPEN_LINE_UNAVAILABLE_DISCARD, replacedOrderIds, SALE_PARTLY_PAID, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import ProductsScreen from '../app/index';
 import OrdersScreen from '../app/orders';
 import { closureContext } from '../components/register-close';
@@ -188,7 +188,7 @@ async function cashOnly(state: SyncState = 'synced') {
   await reopen(order);
   await expectedCash(12500);
   const marked = screen.getByTestId(/^cart-line-.*-unavailable$/);
-  expect(marked.textContent).toBe('No longer sold. Remove this item to finish the sale.');
+  expect(marked.textContent).toBe("No longer sold. Remove this item to finish the sale. If it can't be removed, ask a manager.");
   expect(within(marked.parentElement!).getByRole('button', { name: 'Edit quantity of A' })).toBeTruthy();
   await click('cart-checkout');
   expect(text('tender-line-unavailable')).toBe(REOPEN_LINE_UNAVAILABLE);
@@ -226,9 +226,14 @@ for (const two of [false, true]) it(two ? 'all lines gone second case' : 'all li
   expect(screen.getByText(REOPEN_LAST_LINE)).toBeTruthy();
   expect(screen.getByTestId(/^cart-line-.*-unavailable$/)).toBeTruthy();
   await click('cart-checkout');
-  expect(text('tender-line-unavailable')).toBe(REOPEN_LINE_UNAVAILABLE);
+  expect(text('tender-line-unavailable')).toBe(REOPEN_LINE_UNAVAILABLE_DISCARD);
   expect(screen.getByTestId('tender-complete').getAttribute('aria-disabled')).toBe('true');
-  if (two) expect(text('tender-pay-back-0')).toBe('Return €10.00 in cash');
+  if (two) {
+    expect(text('tender-pay-back-0')).toBe('Return €10.00 in cash');
+    expect(text('tender-ledger-pay-back-0')).toBe('Return €10.00 in cash');
+    expect(screen.queryByTestId('tender-summary-pay-back-0')).toBeNull();
+    expect(screen.getAllByTestId(/^tender-ledger-pay-back-/)).toHaveLength(1);
+  }
   await escape(); await click('new-sale-tab');
   expect(await draftsCollection(store.orders)!.findOne(order.id).exec()).toBeTruthy();
   expect(screen.queryByTestId('cart-checkout')).toBeNull();

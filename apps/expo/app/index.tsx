@@ -57,7 +57,6 @@ import {
 } from '../components/register';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
-import { TenderPayBack } from '../components/tender-order-summary';
 import { UserSheet } from '../components/user-sheet';
 import { loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { tillPaymentMethods } from '../lib/card-payments';
@@ -911,7 +910,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
                   orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
                   tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
                     legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
-                <TenderPayBack order={sale.order} methods={methods} />
               </View>}
             </View>
           </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">{tenderPane}</View>
