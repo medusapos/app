@@ -162,6 +162,25 @@ describe('order detail Receipt (row 10.3)', () => {
     hook.unmount();
   });
 
+  it("R7: once this sale's receipt is sent, a pass that sends another sale's row keeps Receipt sent", async () => {
+    const baseUrl = 'https://store.test';
+    render(sheet({ ...sale(), serverRefs: { orderId: 'order_123', totalMinor: 1200 } }, undefined, emailProps(), 'receipt'));
+    fireEvent.click(await screen.findByTestId('receipt-email-open'));
+    fireEvent.change(await screen.findByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+    fireEvent.click(screen.getByTestId('receipt-email-send'));
+    expect((await screen.findByTestId('receipt-email-sent')).textContent).toBe('Receipt sent to buyer@example.com.');
+
+    act(() => { enqueueReceiptEmail(localStorage, baseUrl, 'other-sale', 'other@example.com', Date.now()); });
+    const send = vi.fn(async () => {});
+    const hook = renderHook(() => useReceiptEmailQueueDrain(true, 1, true, { storage: localStorage, baseUrl, now: Date.now,
+      resolveOrderId: async saleId => saleId === 'other-sale' ? 'order_other' : undefined, send }));
+    await act(async () => {});
+    expect(send).toHaveBeenCalledExactlyOnceWith('order_other', 'other@example.com');
+    expect(screen.getByTestId('receipt-email-sent').textContent).toBe('Receipt sent to buyer@example.com.');
+    expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
+    hook.unmount();
+  });
+
   it('the Standard reprint names the cashier who rang the sale', async () => {
     render(sheet(sale('alex@store.test'), { 'alex@store.test': 'Alex Smith' }));
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));

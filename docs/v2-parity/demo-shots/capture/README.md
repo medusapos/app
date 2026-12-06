@@ -48,7 +48,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 10.13 | Order Settings, Receipt | Order Settings scrolled to its end: Receipt listed after Payment Method, off (v2 or-3, Receipt off at first) | — | [tablet](10.13-tablet.jpg) | — |
 | 10.13.1 | Orders, Receipt column on | Orders with Receipt turned on: a printer button on the till sale's row, after Total as in v2 | — | [tablet](10.13.1-tablet.jpg) | — |
 | 10.13.2 | Orders reprint from the Receipt column | The till sale's printer button pressed: the sheet opens on the reprint, with Email Receipt, Download PDF, Print receipt and Back | — | [tablet](10.13.2-tablet.jpg) | — |
-| 10.3.7 | Order sheet Customer block | The till sheet scrolled past Payment to Ada Lovelace's initials, name and billing address (v2 or-3) | — | [tablet](10.3.7-tablet.jpg) | [phone](10.3.7-phone.jpg) |
+| 10.3.7 | Order sheet Customer block | The till sheet scrolled past Payment to Ada Lovelace's initials and name; its billing address is the store location's Nørregade 1, which the order is given while the till does not yet send Ada's own billing (v2 or-3) | — | [tablet](10.3.7-tablet.jpg) | [phone](10.3.7-phone.jpg) |
 | 10.3.8 | Store order sheet Customer block | The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3) | — | [tablet](10.3.8-tablet.jpg) | — |
 | 11 | Customers | Customers searched to Ada Lovelace | [desktop](11-desktop.jpg) | [tablet](11-tablet.jpg) | [phone](11-phone.jpg) |
 | 11.1 | Customers, load failed | Customers when the customer list request fails; Retry shown | [desktop](11.1-desktop.jpg) | [tablet](11.1-tablet.jpg) | [phone](11.1-phone.jpg) |
