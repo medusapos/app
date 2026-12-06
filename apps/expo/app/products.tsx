@@ -13,6 +13,7 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { ScanToast, useScanToast } from '../components/scan-toast';
+import { filterChipIcon } from '../components/filter-chip-icons';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
@@ -346,6 +347,7 @@ export default function ProductsAreaScreen() {
       style={{ flexGrow: 0 }} contentContainerClassName="flex-row items-center gap-2 px-4 py-2">
       <View style={{ flexShrink: 0 }}>
         <ProductFilterBar chips={['inStock', 'onSale', 'category']} value={{ inStock: inStockOnly, featured: false, onSale: onSaleOnly }}
+          chipIcon={filterChipIcon}
           onChange={(next) => {
             setInStockOnly(next.inStock);
             setOnSaleOnly(next.onSale);

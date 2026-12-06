@@ -1,15 +1,11 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Path } from 'react-native-svg';
-import { CheckIcon, createSvgIcon, Popover, PopoverContent, PopoverTrigger, SearchInput, Text, XIcon } from '@tallyui/components';
+import { CheckIcon, Popover, PopoverContent, PopoverTrigger, SearchInput, Text, XIcon } from '@tallyui/components';
+import { FolderIcon } from './filter-chip-icons';
 import {
   PRODUCTS_COLLECTIONS_LABEL, PRODUCTS_COLLECTIONS_NONE, PRODUCTS_COLLECTIONS_SEARCH, PRODUCTS_TAGS_LABEL, PRODUCTS_TAGS_NONE,
   PRODUCTS_TAGS_SEARCH, type ProductTag,
 } from '../lib/products-area';
-
-const FolderIcon = createSvgIcon('FolderIcon', () => (
-  <Path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2" />
-), 'category');
 
 // The chip's words and testID stems (`<id>`, `<id>-menu`, `<id>-search`, `<id>-remove`, `<item>-<entry id>`).
 export type ChipCopy = { id: string; item: string; label: string; chosen: string; remove: string; search: string;

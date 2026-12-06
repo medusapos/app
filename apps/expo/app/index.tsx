@@ -25,6 +25,7 @@ import { CartAddMenu } from '../components/cart-add-menu';
 import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { filterChipIcon } from '../components/filter-chip-icons';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
 import { CouponField, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
@@ -593,6 +594,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }}
+      filterChipIcon={filterChipIcon}
       showFilterBar filterChips={anyOnSale ? ['inStock', 'onSale'] : ['inStock']} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });

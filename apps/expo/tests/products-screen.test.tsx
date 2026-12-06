@@ -3522,6 +3522,15 @@ describe('ProductsScreen sale filter pills', () => {
     expect(tiles()).toEqual(all);
   });
 
+  it('draws an icon inside each stock and sale pill without changing the In Stock label', async () => {
+    await mount();
+    for (const chip of ['inStock', 'onSale']) {
+      const pill = await screen.findByTestId(`filter-chip-${chip}`);
+      expect(within(pill).getByTestId(`chip-icon-${chip}`).querySelector('svg')).not.toBeNull();
+    }
+    expect(screen.getByTestId('filter-chip-inStock').textContent).toBe('In Stock');
+  });
+
   it('draws the In Stock pill before the All products category button', async () => {
     await mount();
     const area = within(screen.getByTestId('catalogue-area'));
