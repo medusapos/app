@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
@@ -11,7 +11,7 @@ import { formatMoney } from '@tallyui/core';
 import { addPrinterProfileCollection, createOrderBuilder, finalizeOrder, SYSTEM_PRINTER_ID, type PosOrder } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
-import { receiptEmailQueueKey } from '../lib/receipt-email-queue';
+import { enqueueReceiptEmail, receiptEmailQueueKey, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { RECEIPT_ZOOM_PRINT_RULES, setReceiptZoom } from '../lib/receipt-zoom';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
@@ -126,6 +126,40 @@ describe('order detail Receipt (row 10.3)', () => {
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     expect(screen.getByTestId('receipt-thermal-frame')).toBeTruthy();
     expect(within(screen.getByTestId('paid-footer')).getByTestId('receipt-email-open')).toBeTruthy();
+  });
+
+  it("R5: a drain pass that sends this sale's queued row turns the notice into Receipt sent", async () => {
+    const order = sale();
+    const baseUrl = 'https://store.test';
+    render(sheet(order, undefined, emailProps(), 'receipt'));
+    act(() => { enqueueReceiptEmail(localStorage, baseUrl, order.id, 'buyer@example.com', Date.now()); });
+    expect(await screen.findByTestId('receipt-email-queued')).toBeTruthy();
+    const send = vi.fn(async () => {});
+    const hook = renderHook(() => useReceiptEmailQueueDrain(true, 1, true, { storage: localStorage, baseUrl, now: Date.now,
+      resolveOrderId: async saleId => saleId === order.id ? 'order_123' : undefined, send }));
+    expect((await screen.findByTestId('receipt-email-sent')).textContent).toBe('Receipt sent to buyer@example.com.');
+    expect(send).toHaveBeenCalledExactlyOnceWith('order_123', 'buyer@example.com');
+    expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
+    hook.unmount();
+  });
+
+  it("R6: a pass that sends another sale's row leaves this sheet's notice alone", async () => {
+    const order = sale();
+    const baseUrl = 'https://store.test';
+    render(sheet(order, undefined, emailProps(), 'receipt'));
+    act(() => {
+      enqueueReceiptEmail(localStorage, baseUrl, order.id, 'buyer@example.com', Date.now());
+      enqueueReceiptEmail(localStorage, baseUrl, 'other-sale', 'other@example.com', Date.now());
+    });
+    expect(await screen.findByTestId('receipt-email-queued')).toBeTruthy();
+    const send = vi.fn(async () => {});
+    const hook = renderHook(() => useReceiptEmailQueueDrain(true, 1, true, { storage: localStorage, baseUrl, now: Date.now,
+      resolveOrderId: async saleId => saleId === 'other-sale' ? 'order_other' : undefined, send }));
+    await act(async () => {});
+    expect(send).toHaveBeenCalledExactlyOnceWith('order_other', 'other@example.com');
+    expect(screen.getByTestId('receipt-email-queued').textContent).toContain('buyer@example.com');
+    expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
+    hook.unmount();
   });
 
   it('the Standard reprint names the cashier who rang the sale', async () => {

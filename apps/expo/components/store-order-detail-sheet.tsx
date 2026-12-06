@@ -9,7 +9,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
-import { DetailLine } from './order-detail-sheet';
+import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { RecordJsonView } from './record-json-view';
@@ -61,10 +61,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
         couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         onReopen={onReopen ? () => onReopen(order) : undefined}
-        customerSlot={<View className="gap-1">
-          <Text className="text-sm text-foreground">{order.customer?.name || order.customer?.email || 'Guest'}</Text>
-          <DetailLine testID="store-order-detail-billing" label="Billing address" value={billing} />
-        </View>}
+        // The empty slot only makes TallyUI draw the rule between the meta line and Items, as on the till sheet and in v2.
+        customerSlot={<View testID="store-order-detail-top" />}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
@@ -77,6 +75,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={tillSale} pending={pendingRefunds} money={money} testID="store-order-refunds" />
         </View>}
+        footerSlot={order.customer || (billing && billing !== '—') ? <OrderCustomerBlock testID="store-order-detail"
+          name={order.customer?.name || order.customer?.email || undefined} billing={billing} /> : undefined}
         onRefund={onRefund}
         onClose={onClose} />
       </TabsContent>

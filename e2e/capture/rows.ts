@@ -850,6 +850,35 @@ export const rows: CaptureRow[] = [
     await expect(paid).toBeVisible();
     await paid.scrollIntoViewIfNeeded();
   } },
+  { id: '10.3.7', title: 'Order sheet Customer block', state: "The till sheet scrolled past Payment to Ada Lovelace's initials, name and billing address (v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    const id = await customer(email);
+    const created = await fetch(`${backend}/admin/customers/${id}/addresses`, { method: 'POST',
+      headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ first_name: 'Ada', last_name: 'Lovelace', address_1: '1 Market St', city: 'Copenhagen',
+        country_code: 'dk', is_default_billing: true }) });
+    expect(created.ok, await created.clone().text()).toBeTruthy();
+    await add(page, 'E2E-1');
+    await cart(page, size);
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+    await sellBySku(page, [], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    await expect(sheet.getByTestId('order-detail-customer')).toBeVisible();
+  } },
+  { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
+      { first_name: 'Grace', last_name: 'Hopper', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk' });
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await sheet.getByTestId('store-order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    await expect(sheet.getByTestId('store-order-detail-customer')).toBeVisible();
+  } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
