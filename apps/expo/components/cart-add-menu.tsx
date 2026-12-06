@@ -5,10 +5,10 @@ import { formatMoney } from '@tallyui/core';
 import type { useSale } from '@tallyui/pos';
 import { Portal } from '@tallyui/primitives';
 import {
-  Button, ChargeForm, createSvgIcon, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DiscountForm, DropdownMenu,
+  ChargeForm, createSvgIcon, Dialog, DialogContent, DialogHeader, DialogTitle, DiscountForm, DropdownMenu,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Text,
 } from '@tallyui/components';
-import { CouponCodeInput, couponsEnabled, useCouponEntry } from './coupon-field';
+import { couponsEnabled } from './coupon-field';
 import type { StoreCoupon } from '../lib/store-coupons';
 import { useShortcut } from '../lib/shortcuts';
 
@@ -25,23 +25,14 @@ const ReceiptIcon = createSvgIcon('ReceiptIcon', () => <><Path d="M4 2v20l2-1 2 
 // lucide tag
 const TagIcon = createSvgIcon('TagIcon', () => <><Path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
   <Circle cx={7.5} cy={7.5} r={0.5} fill="currentColor" /></>);
-// lucide ticket-percent
-const TicketPercentIcon = createSvgIcon('TicketPercentIcon', () => <><Path d="M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-  <Path d="M9 9h.01" /><Path d="m15 9-6 6" /><Path d="M15 15h.01" /></>);
 // lucide truck
 const TruckIcon = createSvgIcon('TruckIcon', () => <><Path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" /><Path d="M15 18H9" />
   <Path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><Circle cx={17} cy={18} r={2} /><Circle cx={7} cy={18} r={2} /></>);
 
-/** The dialog's coupon entry: the inline field's own apply path, closing the dialog once a code applies. */
-function CouponDialogBody({ sale, onClose }: { sale: ReturnType<typeof useSale>; onClose: () => void }) {
-  const entry = useCouponEntry(sale, onClose);
-  return <View className="gap-2"><CouponCodeInput entry={entry} /></View>;
-}
-
 /** v2's cart "+" menu: Add new customer, then the charges and the order discount (offered on an empty cart too). */
 export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut }: { sale: ReturnType<typeof useSale>; onAddCustomer?: () => void; discountShortcut?: boolean;
   readCoupons?: () => Promise<{ coupons: StoreCoupon[]; truncated: boolean } | null> }) {
-  const [kind, setKind] = useState<'custom' | 'fee' | 'discount' | 'coupon' | 'shipping' | null>(null);
+  const [kind, setKind] = useState<'custom' | 'fee' | 'discount' | 'shipping' | null>(null);
   const [open, setOpen] = useState(false);
   const chargesOffered = (sale.capabilities?.orderCreate ?? 0) >= 5;
   const coupons = couponsEnabled(sale.capabilities);
@@ -113,22 +104,15 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           <View className="text-foreground"><ReceiptIcon size={16} /></View><Text>Add Fee</Text></DropdownMenuItem>}
         <DropdownMenuItem className="gap-2" onPress={() => openDiscount()}>
           <View className="text-foreground"><TagIcon size={16} /></View><Text>Add Discount</Text></DropdownMenuItem>
-        {/* Greyed when the till does not offer coupons: the rule that hides the inline coupon field. */}
-        <DropdownMenuItem testID="cart-add-coupon" disabled={!coupons} className={coupons ? 'gap-2' : 'gap-2 opacity-50'}
-          onPress={() => setKind('coupon')}><View className="text-foreground"><TicketPercentIcon size={16} /></View><Text>Add Coupon</Text></DropdownMenuItem>
         {chargesOffered && <DropdownMenuItem className="gap-2" onPress={() => setKind('shipping')}>
           <View className="text-foreground"><TruckIcon size={16} /></View><Text>Add Shipping</Text></DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={kind !== null && kind !== 'discount'} onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent testID="cart-add-dialog">
-        {kind === 'coupon' ? <>
-          <DialogHeader><DialogTitle>Add coupon</DialogTitle></DialogHeader>
-          <CouponDialogBody sale={sale} onClose={close} />
-          <DialogFooter><Button variant="outline" onPress={close}><Text>Cancel</Text></Button></DialogFooter>
-        </> : <DialogTitle className="sr-only">{title}</DialogTitle>}
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         {/* Only stores declaring chargeTaxMode (contract 15) show the switch; otherwise TallyUI's finalize converts the charge to the order's mode and amountIncludesTax is not sent. */}
-        {kind !== null && kind !== 'coupon' && kind !== 'discount' && <ChargeForm kind={kind} currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
+        {kind !== null && kind !== 'discount' && <ChargeForm kind={kind} currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
             pricesIncludeTax={sale.capabilities?.chargeTaxMode === true ? sale.order.pricesIncludeTax : undefined}
             allowPercent shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
             onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass, amountIncludesTax }) => {
@@ -140,14 +124,13 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
             }} />}
       </DialogContent>
     </Dialog>
-    {/* Add Discount offers the Coupon tab when the store returns its list. TU's tab only picks listed codes,
-        so typed codes stay on Add Coupon and the inline field. */}
+    {/* The Coupon tab is the till's only coupon entry: it lists store codes (GET /tally/v1/promotions) and applies a typed code with or without the list. */}
     <Dialog open={kind === 'discount'} onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent side="left" showClose testID="cart-add-discount-sheet">
         <DialogHeader><DialogTitle>Add Discount</DialogTitle></DialogHeader>
         <DiscountForm layout="dialog" title="Add Discount" currency={sale.order.currency}
-          {...(listed !== null && { onApplyCoupon: (code: string) => sale.applyCoupon(code),
-            coupons: listed.map(({ code, type, value, label, endsAt }) => ({ code,
+          {...(coupons && { onApplyCoupon: (code: string) => sale.applyCoupon(code),
+            coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),
               detail: [label, endsAt === null ? null : `Ends ${new Date(endsAt).toLocaleDateString()}`].filter(part => part !== null).join(' · ') || undefined,
             })) })}

@@ -5,7 +5,7 @@ import { Cart } from '@tallyui/components';
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { type StoreSettings } from '@tallyui/core';
 import { catalogueEntries, TaxProvider, taxProviderProps, useSale } from '@tallyui/pos';
-import { CouponField, couponDiscountMinor } from '../components/coupon-field';
+import { AppliedCoupons, couponDiscountMinor } from '../components/coupon-field';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 
@@ -23,7 +23,7 @@ function SaleView({ discountCodes, refusal }: { discountCodes: ReturnType<typeof
   sale = useSale(pricing, { registerId: 'register-1', cashierRef: 'cashier', capabilities: { orderCreate: 6, coupons: true }, discountCodes });
   const fieldSale = refusal ? { ...sale, removeCoupon: () => refusal } : sale;
   return <Cart sale={sale} orderActions={false} orderDiscountChips={false}
-    afterSubtotal={<><OrderDiscountRow sale={sale} /><CouponField sale={fieldSale} /></>}
+    afterSubtotal={<><OrderDiscountRow sale={sale} /><AppliedCoupons sale={fieldSale} /></>}
     couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)} />;
 }
 
@@ -82,7 +82,7 @@ it('a refused removal still shows its message', async () => {
   const fetchImpl = start(refusal);
   await applyCode(fetchImpl, 'save5', { save5: 500 });
   fireEvent.click(screen.getByRole('button', { name: 'Remove coupon SAVE5' }));
-  const field = within(screen.getByTestId('coupon-field'));
+  const field = within(screen.getByTestId('applied-coupons'));
   expect(field.getByRole('alert').textContent).toBe(refusal);
   expect(field.getByTestId('coupon-row-save5')).toBeTruthy();
 });

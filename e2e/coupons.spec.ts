@@ -25,11 +25,16 @@ async function createPromotion(token: string, { code, amount }: { code: string; 
 }
 const uniqueCode = (prefix: string) => `${prefix}-${Date.now()}`;
 
-const field = (page: Page) => page.getByTestId('coupon-field');
+const sheet = (page: Page) => page.getByTestId('cart-add-discount-sheet');
 const couponRows = (page: Page) => page.locator('[data-testid^="coupon-row-"]');
 async function applyCode(page: Page, code: string) {
-  await page.getByLabel('Coupon code', { exact: true }).fill(code);
-  await page.getByTestId('coupon-apply').click();
+  await page.getByTestId('cart-add-menu').click();
+  await page.getByRole('menuitem', { name: 'Add Discount' }).click();
+  await page.getByTestId('add-discount-kind-coupon').click();
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-search-input').fill(code);
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-submit').click();
 }
 
 test.describe('phone coupon layout', () => {
@@ -41,6 +46,7 @@ test.describe('phone coupon layout', () => {
     await addE2E1(page);
     await cartTab(page).click();
     await applyCode(page, promotion.code);
+    await expect(sheet(page)).toHaveCount(0);
     const row = page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`);
     await expect(row).toBeVisible();
     const rowBox = (await row.boundingBox())!;
@@ -74,7 +80,8 @@ test('a listed coupon applies from the Add Discount Coupon tab', async ({ page }
   await expect(couponRows(page)).toContainText(promotion.code);
 });
 
-test('an older plugin leaves Add Discount without a Coupon tab', async ({ page }) => {
+test('with no store list (older plugin) the Coupon tab still applies a typed code that is not listed', async ({ page }) => {
+  const promotion = await createPromotion(await adminToken(), { code: uniqueCode('E2E-NOLIST'), amount: 1 });
   const listPath = (url: URL) => url.pathname === '/tally/v1/promotions';
   await page.route(listPath, async route => {
     if (route.request().method() !== 'GET') return route.continue();
@@ -85,8 +92,16 @@ test('an older plugin leaves Add Discount without a Coupon tab', async ({ page }
   await page.getByTestId('cart-add-menu').click();
   await Promise.all([page.waitForResponse(response => listPath(new URL(response.url())) && response.request().method() === 'GET' && response.status() === 404),
     page.getByRole('menuitem', { name: 'Add Discount' }).click()]);
-  await expect(page.getByTestId('discount-amount-input')).toBeVisible();
-  await expect(page.getByTestId('add-discount-kind-coupon')).toHaveCount(0);
+  await page.getByTestId('add-discount-kind-coupon').click();
+  await page.getByTestId('add-coupon-combobox').click();
+  await expect(page.getByText('No coupons found')).toBeVisible();
+  await expect(page.getByTestId(`add-coupon-option-${promotion.code}`)).toHaveCount(0);
+  await page.getByTestId('add-coupon-search-input').fill(promotion.code);
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-submit').click();
+  await expect(page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`)).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout\D*1\.25$/);
 });
 
 test('a €1.00 coupon typed in lower case prices the cart at €3.75, and Medusa writes the same order with the promotion\'s adjustment', async ({ page }) => {
@@ -105,7 +120,7 @@ test('a €1.00 coupon typed in lower case prices the cart at €3.75, and Medus
     const row = page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`);
     await expect(row).toContainText(promotion.code);
     await expect(row).toContainText(/−\D*1\.00/);
-    await expect(field(page).getByRole('alert')).toHaveCount(0);
+    await expect(sheet(page)).toHaveCount(0);
     // 2 × €2.00 less the €1.00 coupon is €3.00 net, plus 25% VAT (€0.75) = €3.75.
     await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout\D*3\.75$/);
     await expect(cartTotalRow(page, 'Subtotal')).toHaveText(/^Subtotal\D*4\.00$/);
@@ -152,6 +167,7 @@ test('removing an applied coupon takes its row away and puts the Total back to �
   await addE2E1(page);
   await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout\D*2\.50$/);
   await applyCode(page, promotion.code);
+  await expect(sheet(page)).toHaveCount(0);
   const row = page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`);
   await expect(row).toBeVisible();
   // €2.00 − €1.00 = €1.00 net, plus 25% VAT.
@@ -161,15 +177,15 @@ test('removing an applied coupon takes its row away and puts the Total back to �
   await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout\D*2\.50$/);
 });
 
-test('an unknown code shows the store\'s refusal under the field, adds no row and keeps the text', async ({ page }) => {
+test('an unknown code shows the store\'s refusal in the open sheet and adds no row', async ({ page }) => {
   const code = uniqueCode('NO-SUCH-CODE');
   await signIn(page);
   await addE2E1(page);
   await applyCode(page, code);
   // The plugin's not_found sentence (packages/medusa-plugin/src/workflows/tally-coupons/price-coupons.ts).
-  await expect(field(page).getByRole('alert')).toHaveText("This coupon code isn't known to the store.");
+  await expect(sheet(page).getByRole('alert')).toHaveText("This coupon code isn't known to the store.");
   await expect(couponRows(page)).toHaveCount(0);
-  await expect(page.getByLabel('Coupon code', { exact: true })).toHaveValue(code);
+  await expect(sheet(page)).toBeVisible();
   await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout\D*2\.50$/);
 });
 
@@ -180,11 +196,11 @@ test('with the preview unreachable Apply says coupons need a connection; once it
   const preview = '**/tally/v1/promotions/preview';
   await page.route(preview, (route) => route.abort());
   await applyCode(page, promotion.code);
-  await expect(field(page).getByRole('alert')).toHaveText('Coupons need a connection to the store');
+  await expect(sheet(page).getByRole('alert')).toHaveText('Coupons need a connection to the store');
   await expect(couponRows(page)).toHaveCount(0);
   await page.unroute(preview);
-  await page.getByTestId('coupon-apply').click();
+  await sheet(page).getByTestId('add-coupon-submit').click();
   await expect(page.getByTestId(`coupon-row-${promotion.code.toLowerCase()}`)).toBeVisible();
-  await expect(field(page).getByRole('alert')).toHaveCount(0);
+  await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout\D*1\.25$/);
 });

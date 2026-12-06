@@ -41,7 +41,7 @@ test.describe('at 1280 × 800', () => {
     await expect(sheet(page)).toHaveCount(0);
   });
 
-  test('Alt+F focuses the catalogue search, even from another field', async ({ page }) => {
+  test('Alt+F focuses the catalogue search', async ({ page }) => {
     await signIn(page);
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     const inSearch = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="catalogue-search"]'));
@@ -49,14 +49,7 @@ test.describe('at 1280 × 800', () => {
     await page.keyboard.press('Alt+KeyF');
     await expect.poll(inSearch).toBe(true);
     await expect(search(page)).toBeFocused();
-    // From inside the cart's coupon field, which keeps its own keys (react-native-web's TextInput).
-    await addE2E1(page);
-    const coupon = page.getByLabel('Coupon code', { exact: true });
-    await coupon.click();
-    await expect(coupon).toBeFocused();
-    await page.keyboard.press('Alt+KeyF');
-    await expect(search(page)).toBeFocused();
-    await expect(coupon).toHaveValue('');
+    // Since coupons moved to the Add Discount sheet, the Sale has no other always-on text field; apps/expo/lib/shortcuts.test.ts covers Alt+F from inside a field.
   });
 
   test('Alt+← and Alt+→ step through the open sales', async ({ page }) => {

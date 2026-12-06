@@ -27,7 +27,7 @@ import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { filterChipIcon } from '../components/filter-chip-icons';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
-import { CouponField, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
+import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { NativeViewfinder, useNativeCameraPermission } from '../components/native-camera';
@@ -410,7 +410,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const clearCustomerSaved = customerSaved.clear;
   useEffect(() => { if (sale.stage.kind !== 'cart') clearCustomerSaved(); }, [sale.stage.kind, clearCustomerSaved]);
   const pathname = usePathname();
-  // v2 scans anywhere in the POS; an editable target (search box, coupon field) keeps its own input, so no double add; off while an area is over the Sale and in tender.
+  // v2 scans anywhere in the POS; an editable target (search box) keeps its own input, so no double add; off while an area is over the Sale and in tender.
   // Every layout listens in the cart stage, the phone's Products and Cart views alike.
   const wedgeActive = sale.stage.kind === 'cart' && pathname === '/';
   const { settings: scannerSettings, save: saveScannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
@@ -636,7 +636,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useShortcut('cart.next', tillKeys && !sale.saving && next !== null ? () => { setOrdersListOpen(false); switchTo(next); } : null);
   useShortcut('sale.void', tillKeys && voidOffered && !sale.saving && !ordersListOpen && (!phone || cartOpen) ? () => setVoidOpen(true) : null);
   const noteRow = <CartNoteRow note={sale.order.note ?? ''} onPress={() => setNoteOpen(true)} />;
-  const couponField = couponsEnabled(session.capabilities) ? <CouponField key={sale.order.id} sale={cartSale} /> : null;
+  const appliedCoupons = couponsEnabled(session.capabilities) ? <AppliedCoupons key={sale.order.id} sale={cartSale} /> : null;
   // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
   const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}>
     {cartSettings.settings.openOrders === 'top' && openOrdersRow}
@@ -674,7 +674,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <Cart sale={sortedCartSale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" lineCommit="close" checkout={checkout}
       chargeTaxSwitch={sale.capabilities?.chargeTaxMode === true}
       quickDiscounts={cartSettings.settings.quickDiscounts} columns={cartSettings.settings.columns}
-      afterSubtotal={<><OrderDiscountRow sale={cartSale} />{couponField}</>}
+      afterSubtotal={<><OrderDiscountRow sale={cartSale} />{appliedCoupons}</>}
       couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}
       onPriceChange={(change) => saleLogger.info('Price changed', change)} />
     </>}
