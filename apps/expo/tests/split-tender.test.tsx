@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { toOrderCreateEnvelope, type PosOrder } from '@tallyui/pos';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { openOrderStore } from '../lib/order-store';
@@ -16,11 +17,17 @@ import { savePrintingSettings } from '../lib/printing-settings';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
-import { keyIn, pickMethod, take, takeLeg, tenderBalance, tenderEntry } from './tender-pane';
+import { keyIn, pickMethod, take, takeLeg, tenderBalance, tenderEntry, tenderLegRows } from './tender-pane';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, Stack: { Screen: () => null } }));
-vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
+let uses24hourClock: boolean | null;
+vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock }] }));
+vi.mock('react-native', async (original) => {
+  const actual = await original<typeof import('react-native')>();
+  return { ...actual, Text: (props: ComponentProps<typeof actual.Text>) =>
+    <actual.Text {...props} {...{ dataSet: { class: props.className } }} /> };
+});
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
@@ -39,15 +46,10 @@ let store: Awaited<ReturnType<typeof openOrderStore>>;
 const record = vi.fn(async (_order: PosOrder) => {});
 const add = () => fireEvent.click(screen.getByTestId('product-tile-Shirt'));
 const headline = () => screen.getByTestId('tender-headline').textContent;
-/** The ledger's payment legs (each row's testID; its status and Cancel payment ids end -status and -void). */
-const legs = () => screen.queryAllByTestId(/^tender-leg-/).filter((row) => !/-(status|void)$/.test(row.getAttribute('data-testid')!));
-/** The tender summary's payment rows (their label, amount, status and tendered ids end -label, -amount, -status, -tendered). */
-const summaryRows = () => within(screen.getByTestId('tender-summary-payments')).queryAllByTestId(/^summary-payment-/)
-  .filter((row) => !/-(label|amount|status|tendered)$/.test(row.getAttribute('data-testid')!));
-/** Struck through as TU's ledger draws a voided leg: react-native-web writes textDecorationLine as text-decoration. */
 const expectStruck = (element: HTMLElement, struck: boolean) =>
-  expect(/line-through/.test(element.style.textDecoration)).toBe(struck);
+  expect(element.dataset.class!.split(' ').includes('line-through')).toBe(struck);
 beforeEach(async () => {
+  uses24hourClock = null;
   setWindowWidth(1280);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -112,6 +114,14 @@ async function complete() {
   return toOrderCreateEnvelope(order, 'register-1');
 }
 
+it.each([false, true])('uses the device clock in the checkout title (uses24hourClock: %s)', async (clock) => {
+  uses24hourClock = clock;
+  await startSplit();
+  const title = screen.getByTestId('cart-checkout-title').textContent!;
+  expect(title).toMatch(/\d{2}:\d{2}/);
+  expect(/\b(?:AM|PM)\b/i.test(title)).toBe(!clock);
+});
+
 it('takes half the sale in cash with the 50% chip', async () => {
   await startSplit();
   percentCash('50');
@@ -171,29 +181,24 @@ it('restores the balance when the void is confirmed', async () => {
 it('voids only the card leg and keeps the cash leg', async () => {
   await startSplit();
   tender('card', '10.00');
-  const card = within(legs()[0]);
+  const card = within(tenderLegRows()[0]);
   tender('cash', '5.00');
   fireEvent.click(card.getByTestId(/-void$/));
   confirmVoid();
   expect(card.getByTestId(/-status$/).textContent).toBe('Cancelled');
   const ledger = within(screen.getByTestId('tender-ledger'));
-  const cash = legs().find((row) => row.contains(ledger.getByText('Cash')))!;
+  const cash = tenderLegRows().find((row) => row.contains(ledger.getByText('Cash')))!;
   expect(within(cash).getByTestId(/-status$/).textContent).toBe('Captured');
   expect(tenderBalance()).toBe('€19.00');
   // The summary lists both: the card row Cancelled and struck, the cash row as before; Paid is the cash leg only.
   const summary = within(screen.getByTestId('tender-order-summary'));
-  const rows = summaryRows();
-  expect(rows).toHaveLength(2);
-  const cardRow = rows.find((row) => row.textContent!.includes('Card terminal'))!.getAttribute('data-testid');
-  const cashRow = rows.find((row) => row.textContent!.includes('Cash'))!.getAttribute('data-testid');
-  expect(summary.getByTestId(`${cardRow}-status`).textContent).toBe('Cancelled');
-  expectStruck(summary.getByTestId(`${cardRow}-label`), true);
-  expectStruck(summary.getByTestId(`${cardRow}-amount`), true);
-  expect(summary.getByTestId(`${cashRow}-status`).textContent).not.toBe('Cancelled');
-  expect(summary.queryByTestId(`${cashRow}-label`)).toBeNull();
-  expectStruck(within(summary.getByTestId(cashRow!)).getByText('Cash'), false);
-  expect(summary.getByTestId('summary-paid').textContent).toBe('Paid€5.00');
-  expect(summary.getByTestId('summary-remaining').textContent).toBe('Remaining€19.00');
+  expect(tenderLegRows()).toHaveLength(2);
+  expectStruck(card.getByText('Card terminal'), true);
+  expectStruck(card.getByText('€10.00'), true);
+  expectStruck(within(cash).getByText('Cash'), false);
+  expectStruck(within(cash).getByText('€5.00'), false);
+  expect(summary.getByText('Paid').parentElement!.textContent).toBe('Paid€5.00');
+  expect(summary.getByTestId('tender-ledger-lead').textContent).toBe('Remaining€19.00');
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
@@ -204,6 +209,11 @@ it('takes a card part and a cash remainder, shows change from cash only, and rec
   expect(screen.queryByTestId('tender-change')).toBeNull();
   expect(tenderEntry()).toBe('€14.00');
   tender('cash', '20.00');
+  const rows = tenderLegRows();
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(screen.getAllByTestId(row.dataset.testid!)).toHaveLength(1);
+  expect(screen.getByTestId('tender-ledger-totals').textContent).toContain('Paid€24.00');
+  expect(screen.getByTestId('tender-ledger-lead').textContent).toMatch(/^Paid in full\b/);
   expect(tenderBalance()).toBe('€0.00');
   expect(screen.getByTestId('tender-change').textContent).toBe('Change €6.00');
   const command = await complete();
@@ -239,7 +249,7 @@ it('caps a card part at the balance due, with no change from card', async () => 
   tender('card', '30.00');
   expect(screen.getByTestId('tender-entry-hint').textContent).toBe("Only €24.00 is due — Card terminal can't give change");
   expect(screen.getByTestId('tender-take').getAttribute('aria-disabled')).toBe('true');
-  expect(legs()).toHaveLength(0);
+  expect(tenderLegRows()).toHaveLength(0);
   tender('card', '24.00');
   expect(screen.getByTestId('tender-paid').textContent).toBe('€24.00 of €24.00 paid');
   expect(tenderBalance()).toBe('€0.00');
@@ -254,7 +264,7 @@ it('removing a tender restores the balance due', async () => {
   await startSplit();
   tender('card', '10.00');
   expect(tenderBalance()).toBe('€14.00');
-  // The pane's Cancel payment voids the leg: it stays on the ledger, struck through, and counts nothing.
+  // Cancel payment voids the leg: it stays on the ledger, struck through, and counts nothing.
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   confirmVoid();
   expect(screen.queryByTestId('tender-paid')).toBeNull();
@@ -266,16 +276,15 @@ it('removing a tender restores the balance due', async () => {
   expect(record).not.toHaveBeenCalled();
   // v2's summary keeps the cancelled payment, struck through, and counts nothing for it under Paid.
   const summary = within(screen.getByTestId('tender-order-summary'));
-  const [row] = summaryRows();
-  expect(summaryRows()).toHaveLength(1);
+  const [row] = tenderLegRows();
+  expect(tenderLegRows()).toHaveLength(1);
   const rowId = row.getAttribute('data-testid');
   expect(summary.getByTestId(`${rowId}-status`).textContent).toBe('Cancelled');
-  expectStruck(summary.getByTestId(`${rowId}-label`), true);
-  expectStruck(summary.getByTestId(`${rowId}-amount`), true);
-  expect(summary.getByTestId(`${rowId}-amount`).textContent).toBe('€10.00');
-  expect(summary.getByTestId('summary-paid').textContent).toContain('€0.00');
-  expect(summary.getByTestId('summary-remaining').textContent).toContain('€24.00');
-  expect(summary.getAllByTestId('summary-total')).toHaveLength(1);
+  expectStruck(within(row).getByText('Card terminal'), true);
+  expectStruck(within(row).getByText('€10.00'), true);
+  expect(summary.getByText('Paid').parentElement!.textContent).toBe('Paid€0.00');
+  expect(summary.getByTestId('tender-ledger-remaining').textContent).toBe('€24.00');
+  expect(within(summary.getByTestId('cart-footer')).getAllByText('Total')).toHaveLength(1);
 });
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
