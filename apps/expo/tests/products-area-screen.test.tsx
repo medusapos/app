@@ -812,6 +812,20 @@ describe('ProductsAreaScreen', () => {
       row.slice(1).forEach((el, i) => expect(row[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
     });
 
+    it('draws icons inside the stock, sale and category pills and keeps the Tags folder', async () => {
+      stub();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      for (const chip of ['inStock', 'onSale', 'category']) {
+        const pill = await screen.findByTestId(`filter-chip-${chip}`);
+        expect(within(pill).getByTestId(`chip-icon-${chip}`).querySelector('svg')).not.toBeNull();
+      }
+      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+      const tags = within(screen.getByTestId('products-tags'));
+      expect(tags.getByTestId('products-tags-icon-folder').querySelector('svg')).not.toBeNull();
+    });
+
     it('keeps all five filter pills inside the same scroll row', async () => {
       stub();
       sessionState.session = session;
