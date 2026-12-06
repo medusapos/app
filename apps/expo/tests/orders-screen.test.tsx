@@ -14,7 +14,7 @@ import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-se
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
-import { registerTillReopen } from '../lib/till-reopen';
+import { registerTillReopen, tillReopenText } from '../lib/till-reopen';
 import { formatPaidDate } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
@@ -350,6 +350,34 @@ describe('order detail (row 10)', () => {
       reopen.mockRejectedValueOnce({ reason: 'not_found' });
       await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
       expect(screen.getByTestId(`${row}-reopen-error`).textContent).toBe('This sale is no longer on this device.');
+    });
+    it.each([
+      { reason: 'not_found' },
+      { reason: 'store_order' },
+      { reason: 'not_rejected' },
+      { reason: 'code_not_reopenable' },
+      { reason: 'paid_back' },
+      { reason: 'already_replaced' },
+      { reason: 'session_closed' },
+      { reason: 'carried_draft_exists' },
+      { reason: 'coupon_carry_inexact', toCollectMinor: 250 },
+      { reason: 'not_ready' },
+      { reason: 'checking_catalogue' },
+      { reason: 'catalogue_unchecked' },
+      { reason: 'switch_refused', message: 'Finish the current sale first.' },
+    ] as const)('keeps Handled on the row when reopen fails with $reason', async (failure) => {
+      reopen.mockRejectedValueOnce(failure);
+      const { order, row } = await attention('unknown_variant');
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
+      if (failure.reason === 'coupon_carry_inexact') {
+        expect(screen.getByTestId(`${row}-reopen-without-coupon`).textContent).toBe('Reopen without the coupon: €2.50 to collect');
+      } else {
+        expect(screen.getByTestId(`${row}-reopen-error`).textContent).toBe(tillReopenText(failure));
+      }
+      const handled = screen.getByTestId(`${row}-handled`);
+      expect(handled).toBeTruthy();
+      await act(async () => { fireEvent.click(handled); });
+      expect(useOutboxContext().markAttentionHandled).toHaveBeenCalledExactlyOnceWith(order.id);
     });
   });
 
