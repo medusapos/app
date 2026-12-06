@@ -57,6 +57,14 @@ export function useReplicatedProducts(
   // Products the sales channel does not list (the calculated-price runner's `unreported`); undefined until its first pass.
   const [unlisted, setUnlisted] = useState<{ count: number; stale: boolean }>();
   const stockRunner = useRef<ReturnType<typeof startStockReconcile>>(undefined);
+  const idRunnerRef = useRef<ReturnType<typeof startIdReconcile>>(undefined);
+  const reconcileIds = useCallback(() => {
+    const runner = idRunnerRef.current;
+    return runner?.reconcileIds().catch((err) => {
+      if (idRunnerRef.current === runner) console.warn('Id reconcile failed:', err);
+      return undefined;
+    });
+  }, []);
   const reconcileStock = useCallback(async () => {
     const runner = stockRunner.current;
     if (!runner) return;
@@ -220,7 +228,8 @@ export function useReplicatedProducts(
             collection: db.products, adapter: idAdapter, context, reSync: () => replication.reSync(),
             startDelayMs: null,
           });
-          cleanup.unshift(() => idRunner!.stop());
+          idRunnerRef.current = idRunner;
+          cleanup.unshift(() => { idRunnerRef.current = undefined; idRunner!.stop(); });
         }
 
         // D2b: calculated prices change with no timestamp bump (a price list starting or ending), so a runner
@@ -301,7 +310,9 @@ export function useReplicatedProducts(
     };
   }, [connector, baseUrl, context, onUnauthorized, reconcileStock, refreshes]);
 
+  const idCheck: { reconcileIds?: typeof reconcileIds } = { reconcileIds };
   return {
+    ...idCheck,
     products, state, error, lastSyncedAt, stockOverlay, lastStockCheckAt, reconcileStock, unlisted, pullNotice, resumePull, syncNow,
     clearAndRefresh,
   };

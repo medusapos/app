@@ -14,6 +14,7 @@ import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-se
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
+import { registerTillReopen } from '../lib/till-reopen';
 import { formatPaidDate } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
@@ -298,6 +299,58 @@ describe('order detail (row 10)', () => {
     expect(screen.getByText('Needs attention')).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(useOutboxContext().requeue).toHaveBeenCalledExactlyOnceWith([rejected.id]);
+  });
+
+  describe('till reopen', () => {
+    const reopen = vi.fn(), resume = vi.fn();
+    let unregister: () => void;
+    beforeEach(() => { unregister = registerTillReopen({ reopen, resume }); });
+    afterEach(() => unregister());
+    async function attention(code: string, extra?: Partial<PosOrder>) {
+      const order = sale('Shirt', 'rejected', { error: { code, message: 'Refused' }, ...extra });
+      withSales(order);
+      await mount();
+      return { order, row: `orders-attention-row-${order.id}` };
+    }
+    it('reopens an unknown_variant sale without Retry and navigates to Sale', async () => {
+      const { order, row } = await attention('unknown_variant');
+      expect(screen.queryByTestId(`${row}-retry`)).toBeNull();
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(order, undefined);
+      expect(router.dismissTo).toHaveBeenCalledExactlyOnceWith('/');
+    });
+    it('offers reopen without the coupon with the amount to collect', async () => {
+      reopen.mockRejectedValueOnce({ reason: 'coupon_carry_inexact', toCollectMinor: 250 });
+      const { row } = await attention('total_mismatch');
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
+      expect(screen.getByTestId(`${row}-reopen-without-coupon`).textContent).toBe('Reopen without the coupon: €2.50 to collect');
+      expect(router.dismissTo).not.toHaveBeenCalled();
+    });
+    it.each(['unknown_variant', 'coupon_invalid'])('%s with a coupon offers only the explicit drop', async (code) => {
+      const { order, row } = await attention(code, { coupons: [{ code: 'ten', couponId: '1', discountMinor: 120, discountTaxMinor: 0 }] });
+      expect(screen.queryByTestId(`${row}-reopen`)).toBeNull();
+      const drop = screen.getByTestId(`${row}-reopen-without-coupon`);
+      expect(drop.textContent).toBe('Reopen without the coupon');
+      await act(async () => { fireEvent.click(drop); });
+      expect(reopen).toHaveBeenCalledExactlyOnceWith(order, { withoutCoupons: true });
+    });
+    it('resumes a reopened sale, showing any switch refusal on its row', async () => {
+      const { row, order } = await attention('unknown_variant', { reopenedAt: new Date().toISOString() });
+      expect(screen.getByTestId(`${row}-reopened`).textContent).toBe('Reopened as a parked sale.');
+      expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
+      resume.mockRejectedValueOnce({ reason: 'switch_refused', message: 'Finish the current sale first.' });
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-resume`)); });
+      expect(screen.getByTestId(`${row}-reopen-error`).textContent).toBe('Finish the current sale first.');
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-resume`)); });
+      expect(resume).toHaveBeenLastCalledWith(order.id);
+      expect(router.dismissTo).toHaveBeenCalledExactlyOnceWith('/');
+    });
+    it('shows the refusal sentence when reopen fails', async () => {
+      const { row } = await attention('unknown_variant');
+      reopen.mockRejectedValueOnce({ reason: 'not_found' });
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
+      expect(screen.getByTestId(`${row}-reopen-error`).textContent).toBe('This sale is no longer on this device.');
+    });
   });
 
   it('a search hides the other sale\'s row and an open sheet for a hidden sale stays open', async () => {

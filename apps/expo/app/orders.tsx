@@ -25,6 +25,7 @@ import { orderBillingCell } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { requestReopen } from '../lib/reopen-order';
+import { requestTillReopen, resumeTillSale } from '../lib/till-reopen';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
@@ -72,6 +73,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [openId, setOpenId] = useState<string | null>(null);
   const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpen = (id: string) => { setInitialView('detail'); setOpenId(id); };
+  const showSale = () => { const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href); };
   const onReceipt = (id: string) => { setInitialView('receipt'); setOpenId(id); };
   const [openStoreId, setOpenStoreId] = useState<string | null>(null);
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
@@ -143,6 +145,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           paymentKinds={store.paymentKinds}
           cashierNames={cashierNames}
           onHandled={markAttentionHandled}
+          onReopen={async (order, options) => { await requestTillReopen(order, options); showSale(); }}
+          onResume={async (order) => { await resumeTillSale(order.id); showSale(); }}
           formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt} days />
       </> : null}
       {fallback ? <View className="flex-row items-center gap-3">

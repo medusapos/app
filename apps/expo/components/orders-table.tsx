@@ -4,7 +4,7 @@ import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   PrinterIcon, Text as TableText,
 } from '@tallyui/components';
-import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
+import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
@@ -12,6 +12,9 @@ import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
+import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
+
+type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
 
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
@@ -30,7 +33,7 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 // store orders' addresses and notes by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 // `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
-  onHandled, onReceipt,
+  onHandled, onReceipt, onReopen, onResume,
   onFilterCustomer,
   onFilterStatus,
   cashierNames,
@@ -46,6 +49,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
   onHandled?: (orderId: string) => Promise<boolean>;
+  onReopen?: (order: PosOrder, options?: { withoutCoupons: true }) => Promise<void>;
+  onResume?: (order: PosOrder) => void;
   onReceipt?: (orderId: string) => void;
   onFilterCustomer?: (customerId: string) => void;
   onFilterStatus?: (status: string) => void;
@@ -57,6 +62,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const [retryingIds, setRetryingIds] = useState(new Set<string>());
   const handling = useRef(new Set<string>());
   const [handlingIds, setHandlingIds] = useState(new Set<string>());
+  const reopening = useRef(new Set<string>());
+  const [reopens, setReopens] = useState(new Map<string, ReopenState>());
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   useEffect(() => {
     for (const id of retrying.current) {
@@ -105,15 +112,38 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       onPress={(event) => { event.stopPropagation?.(); onFilterStatus(status); }}>
       {badge}
     </Pressable> : badge;
-    return { row, cells, statusBadge, notices: onRetry && item.kind === 'local' ? item.order : null,
+    return { row, cells, statusBadge, notices: (onRetry || onReopen || onResume) && item.kind === 'local' ? item.order : null,
       open: () => item.kind === 'local' ? onOpen(item.order.id) : onOpenStore?.(item.order) };
   };
   // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
   // the stamp, so neither gets the button.
   const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && storeOrderLeft(order) === undefined;
-  const syncNotices = (order: PosOrder, row: string, retryable: boolean) => <OrderSyncNotices order={order} stuck={stuck}>
-    {retryable || handleable(order) ? <View className="flex-row gap-2">
-      {retryable ? <Button size="sm" testID={`${row}-retry`} accessibilityLabel="Retry" className="self-start"
+  const syncNotices = (order: PosOrder, row: string, retryable: boolean) => {
+    const state = reopens.get(order.id);
+    const setState = (next: ReopenState) => setReopens((current) => new Map(current).set(order.id, next));
+    const run = async (action: () => void) => {
+      if (reopening.current.has(order.id)) return;
+      reopening.current.add(order.id);
+      setState({ ...state, busy: true });
+      try { await action(); setState({}); }
+      catch (error) {
+        const failure = (error ?? {}) as TillReopenFailure;
+        setState(failure.reason === 'coupon_carry_inexact' && failure.toCollectMinor !== undefined
+          ? { toCollectMinor: failure.toCollectMinor } : { failed: failure });
+      } finally { reopening.current.delete(order.id); }
+    };
+    const reopenable = onReopen && tillReopenable(order) && (!state?.failed || retriesReopen(state.failed.reason));
+    const without = reopensWithoutCoupons(order);
+    return <OrderSyncNotices order={order} stuck={stuck}>
+    {state?.failed && <TableText testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}
+    {onResume && order.reopenedAt !== undefined && <>
+      <TableText testID={`${row}-reopened`}>Reopened as a parked sale.</TableText>
+      <Button size="sm" className="self-start" testID={`${row}-resume`} disabled={state?.busy} onPress={() => run(() => onResume(order))}>
+        <TableText>Resume</TableText>
+      </Button>
+    </>}
+    {(onRetry && retryable) || handleable(order) || reopenable ? <View className="flex-row gap-2">
+      {onRetry && retryable ? <Button size="sm" testID={`${row}-retry`} accessibilityLabel="Retry" className="self-start"
         disabled={retryingIds.has(order.id)} onPress={() => { void retry(order.id); }}>
         <TableText>Retry</TableText>
       </Button> : null}
@@ -121,8 +151,17 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         disabled={handlingIds.has(order.id)} onPress={() => { void handled(order.id); }}>
         <TableText>Handled</TableText>
       </Button> : null}
+      {reopenable && !without && <Button size="sm" testID={`${row}-reopen`} disabled={state?.busy} onPress={() => run(() => onReopen(order))}>
+        <TableText>Reopen</TableText>
+      </Button>}
+      {reopenable && (without || state?.toCollectMinor !== undefined) && <Button size="sm" variant="ghost" testID={`${row}-reopen-without-coupon`}
+        disabled={state?.busy} onPress={() => run(() => onReopen(order, { withoutCoupons: true }))}>
+        <TableText>{state?.toCollectMinor === undefined ? 'Reopen without the coupon'
+          : `Reopen without the coupon: ${formatMoney({ amount: state.toCollectMinor, currency: order.currency })} to collect`}</TableText>
+      </Button>}
     </View> : null}
   </OrderSyncNotices>;
+  };
   // The phone's rows run edge to edge under the screen's padding, with a divider under each, as Products' phone list.
   if (phone) return <View testID={testID} className="-mx-4">{groups.map((group) => <Fragment key={group.day ?? ''}>
     {group.day ? <View testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50 px-4 py-2">
