@@ -126,6 +126,100 @@ async function closeWith(count: ReturnType<typeof within>, cash: string) {
   await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
 }
 
+describe('pay in / pay out amounts (keypad and typed)', () => {
+  beforeEach(async () => { await openTestRegister(store.orders, baseUrl); });
+
+  it.each([
+    ['paid_in', 'keypad', '5', 'Put €5.00 in', 500, '€105.00'],
+    ['paid_in', 'keypad', '2.50', 'Put €2.50 in', 250, '€102.50'],
+    ['paid_in', 'typed', '5', 'Put €5.00 in', 500, '€105.00'],
+    ['paid_in', 'typed', '2.50', 'Put €2.50 in', 250, '€102.50'],
+    ['paid_in', 'keypad', '0', 'Put cash in', null, '€100.00'],
+    ['paid_in', 'typed', '0', 'Put cash in', null, '€100.00'],
+    ['paid_in', 'empty', '', 'Put cash in', null, '€100.00'],
+    ['paid_out', 'keypad', '5', 'Take €5.00 out', 500, '€95.00'],
+    ['paid_out', 'keypad', '2.50', 'Take €2.50 out', 250, '€97.50'],
+    ['paid_out', 'typed', '5', 'Take €5.00 out', 500, '€95.00'],
+    ['paid_out', 'typed', '2.50', 'Take €2.50 out', 250, '€97.50'],
+    ['paid_out', 'keypad', '0', 'Take cash out', null, '€100.00'],
+    ['paid_out', 'typed', '0', 'Take cash out', null, '€100.00'],
+    ['paid_out', 'empty', '', 'Take cash out', null, '€100.00'],
+    ['paid_out', 'keypad', '150', 'Take €150.00 out', 15000, '-€50.00'],
+    ['paid_out', 'typed', '150', 'Take €150.00 out', 15000, '-€50.00'],
+  ] as const)('%s via %s "%s"', async (type, entry, amount, label, amountMinor, expected) => {
+    await mount();
+    const panel = await openPanel();
+    fireEvent.click(panel.getByTestId(type === 'paid_in' ? 'register-panel-paid-in' : 'register-panel-paid-out'));
+    const sheet = within(await screen.findByTestId('movement-sheet'));
+    if (entry === 'keypad') {
+      for (const key of amount) fireEvent.click(sheet.getByTestId(`movement-keypad-key-${key === '.' ? 'decimal' : key}`));
+    } else if (entry === 'typed') {
+      fireEvent.change(sheet.getByTestId('movement-amount'), { target: { value: amount } });
+    }
+    fireEvent.click(sheet.getByTestId(type === 'paid_in' ? 'movement-reason-float' : 'movement-reason-supplier'));
+    const confirm = sheet.getByTestId('movement-confirm');
+    expect(confirm.textContent).toBe(label);
+    expect(confirm.getAttribute('aria-disabled') === 'true').toBe(amountMinor === null);
+    await act(async () => { fireEvent.click(confirm); });
+    const rows = await registerCollections(store.orders).movements.find().exec();
+    expect(rows.map((row) => ({ type: row.type, amountMinor: row.amountMinor })))
+      .toEqual(amountMinor === null ? [] : [{ type, amountMinor }]);
+    await waitFor(() => expect(panel.getByTestId('register-panel-expected').textContent).toBe(`Expected in the drawer${expected}`));
+  });
+
+  it('lets the keypad and typing edit the same amount', async () => {
+    await mount();
+    const panel = await openPanel();
+    fireEvent.click(panel.getByTestId('register-panel-paid-in'));
+    const sheet = within(await screen.findByTestId('movement-sheet'));
+    const field = sheet.getByTestId('movement-amount') as HTMLInputElement;
+    const confirm = sheet.getByTestId('movement-confirm');
+    fireEvent.click(sheet.getByTestId('movement-reason-float'));
+    fireEvent.change(field, { target: { value: '2' } });
+    fireEvent.click(sheet.getByTestId('movement-keypad-key-5'));
+    expect(field.value).toBe('25');
+    expect(confirm.textContent).toBe('Put €25.00 in');
+    fireEvent.click(sheet.getByTestId('movement-keypad-key-backspace'));
+    expect(field.value).toBe('2');
+    expect(confirm.textContent).toBe('Put €2.00 in');
+    await act(async () => { fireEvent.click(confirm); });
+    expect(await registerCollections(store.orders).movements.find().exec()).toMatchObject([{ type: 'paid_in', amountMinor: 200 }]);
+  });
+
+  it('records a keypad Pay in at phone width', async () => {
+    setWindowWidth(390, 844);
+    await mount();
+    const panel = await openPanel(true);
+    fireEvent.click(panel.getByTestId('register-panel-paid-in'));
+    const sheet = within(await screen.findByTestId('movement-sheet'));
+    const keypad = within(sheet.getByTestId('movement-keypad'));
+    fireEvent.click(keypad.getByTestId('movement-keypad-key-5'));
+    fireEvent.click(sheet.getByTestId('movement-reason-float'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('movement-confirm')); });
+    expect(await registerCollections(store.orders).movements.find().exec()).toMatchObject([{ type: 'paid_in', amountMinor: 500 }]);
+  });
+
+  it('shows neither a keypad nor an amount on No sale', async () => {
+    await mount();
+    const panel = await openPanel();
+    fireEvent.click(panel.getByTestId('register-panel-no-sale'));
+    const sheet = within(await screen.findByTestId('movement-sheet'));
+    expect(sheet.queryByTestId('movement-keypad')).toBeNull();
+    expect(sheet.queryByTestId('movement-amount')).toBeNull();
+  });
+
+  it.each(['paid-in', 'paid-out'])('shows every keypad key on %s', async (type) => {
+    await mount();
+    const panel = await openPanel();
+    fireEvent.click(panel.getByTestId(`register-panel-${type}`));
+    const sheet = within(await screen.findByTestId('movement-sheet'));
+    const keypad = within(sheet.getByTestId('movement-keypad'));
+    for (const key of [...'0123456789', 'decimal', 'backspace']) {
+      expect(keypad.getByTestId(`movement-keypad-key-${key}`)).toBeTruthy();
+    }
+  });
+});
+
 describe('the register on the sale screen', () => {
   it('shows the picker while unbound; a pick binds it and shows the open card; opening with a float shows the cart and the bar', async () => {
     await mount();

@@ -127,7 +127,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await panel.getByTestId('register-panel-paid-in').click();
       const sheet = page.getByTestId('movement-sheet');
       await sheet.getByTestId('movement-reason-float').click();
-      await sheet.getByTestId('movement-amount').fill('5.00');
+      await sheet.getByTestId('movement-keypad-key-5').click();
+      await expect(sheet.getByTestId('movement-amount')).toHaveValue('5');
       await expect(sheet.getByTestId('movement-reason')).toHaveValue('Float');
       await expect(sheet.getByTestId('movement-confirm')).toHaveText(/^Put €5[.,]00 in$/);
       await shot(page, 'movement-sheet');

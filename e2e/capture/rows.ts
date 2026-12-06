@@ -718,8 +718,15 @@ export const rows: CaptureRow[] = [
   { id: '09d', title: 'Pay in / out', state: 'Pay in open', reach: async (page) => {
     await openRegisterPanel(page);
     await page.getByTestId('register-panel').getByTestId('register-panel-paid-in').click();
-    await page.getByTestId('movement-sheet').getByTestId('movement-amount').fill('5.00');
+    await page.getByTestId('movement-sheet').getByTestId('movement-keypad-key-5').click();
     await page.getByTestId('movement-sheet').getByTestId('movement-reason').fill('Change for the float');
+  } },
+  // Left unconfirmed so later rows see no cash movement.
+  { id: '09d.2', title: 'Pay out', state: 'Pay out open', reach: async (page) => {
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel').getByTestId('register-panel-paid-out').click();
+    await page.getByTestId('movement-sheet').getByTestId('movement-keypad-key-5').click();
+    await page.getByTestId('movement-sheet').getByTestId('movement-reason-supplier').click();
   } },
   // Left unconfirmed, so no No sale is recorded for the rows after it.
   { id: '09d.5', title: 'No sale', state: 'No sale sheet with Drawer check', reach: async (page) => {
