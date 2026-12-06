@@ -1,5 +1,5 @@
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
-import { formatMoney } from '@tallyui/core';
+import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import {
   buildReceiptDataFromPosOrder, isRequeueableOrder, type PosOrder, type PosOrderPayment, type ReceiptData, type UseOrderOutboxResult,
 } from '@tallyui/pos';
@@ -35,8 +35,8 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
   };
 }
 
-export function orderDetailFigures(order: PosOrder) {
-  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '' }), receiptTaxLabel);
+export function orderDetailFigures(order: PosOrder, methods?: readonly PaymentMethodDescriptor[]) {
+  return receiptDetailFigures(buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: methods }), receiptTaxLabel);
 }
 
 // The receipts' tax row; the rate arrives in parts per million (10 000 ppm = 1%).

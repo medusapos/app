@@ -1,13 +1,14 @@
 import { ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { CartColumnHeads, CartLine, CartTotal, CheckoutTitle, OrderSummaryLine } from '@tallyui/components';
-import { formatMoney } from '@tallyui/core';
+import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, legStatus, type useSale } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
-import { changeDueMinor } from '../lib/change-due';
+import { changeDueMinor, payBackCuts } from '../lib/change-due';
 import { SummaryPayments } from './summary-payments';
 
-export function TenderOrderSummary({ order, taxLabel, hour12 }: {
+export function TenderOrderSummary({ order, taxLabel, hour12, methods }: {
+  methods: readonly PaymentMethodDescriptor[];
   order: ReturnType<typeof useSale>['order']; taxLabel: (ratePpm: number) => string;
   hour12?: boolean;
 }) {
@@ -45,10 +46,13 @@ export function TenderOrderSummary({ order, taxLabel, hour12 }: {
       {legs.length > 0 && <View className="px-3 pb-3">
         <SummaryPayments testID="tender-summary-payments" currency={order.currency} totalMinor={totals.totalMinor}
           paidMinor={order.paidMinor} remainingMinor={order.balanceDueMinor}
-          changeMinor={changeDueMinor(order)}
+          changeMinor={changeDueMinor(order, methods)}
           payments={legs.map((payment) => ({ id: payment.id, amountMinor: payment.amountMinor, tenderedMinor: payment.tenderedMinor,
             changeMinor: payment.changeMinor, status: legStatus(payment),
             label: TILL_PAYMENT_METHODS.find((method) => method.id === payment.method)?.title ?? payment.method }))} />
+        {payBackCuts(order, methods).map(({ kind, amountMinor, title }, index) => <Text key={index} testID={`tender-summary-pay-back-${index}`} className="text-foreground">
+          {kind === 'cash_returned' ? `Return ${formatMoney(money(amountMinor))} in cash` : `Refund ${formatMoney(money(amountMinor))} to ${title || 'this payment method'}`}
+        </Text>)}
       </View>}
     </View>
   </View>;

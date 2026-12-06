@@ -4,9 +4,9 @@ import { useRef, type JSX } from 'react';
 import { View } from 'react-native';
 import { Path } from 'react-native-svg';
 import { Text, createSvgIcon } from '@tallyui/components';
-import { formatMoney } from '@tallyui/core';
-import { capturedMinor, type OutboxState, type PosOrder, type SentOrder } from '@tallyui/pos';
-import { cashTenderedMinor } from './paid-change';
+import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
+import { buildReceiptData, capturedMinor, type OutboxState, type PosOrder, type SentOrder } from '@tallyui/pos';
+import { cashTenderedMinor, sentPaymentDisplay } from './paid-change';
 import { changeDueMinor } from '../lib/change-due';
 
 const ClockIcon = createSvgIcon('ClockIcon', () => <>
@@ -16,8 +16,7 @@ const ClockIcon = createSvgIcon('ClockIcon', () => <>
 
 /** The sale's distinct payment methods in payment order, as the paid summary names them. */
 export function paymentMethodsLabel(posOrder: PosOrder): string {
-  const labels = posOrder.payments.map(payment => payment.method === 'cash' ? 'Cash' : 'Card terminal');
-  return [...new Set(labels)].join(' + ');
+  return sentPaymentDisplay(posOrder).label;
 }
 
 /**
@@ -34,15 +33,16 @@ export function useAwaitingStore(entry: Pick<PosOrder, 'id' | 'syncStatus'> | un
   return pending && latched.current === entry.id;
 }
 
-export function PaidAwaiting({ order, posOrder }: { order: SentOrder; posOrder: PosOrder }): JSX.Element {
+export function PaidAwaiting({ order, posOrder, methods }: { order: SentOrder; posOrder: PosOrder; methods: readonly PaymentMethodDescriptor[] }): JSX.Element {
   const money = (amount: number) => formatMoney({ amount, currency: order.currency });
   const paid = money(capturedMinor(posOrder.payments));
-  const change = changeDueMinor(order);
+  const receipt = buildReceiptData(order, { storeName: '', paymentMethods: methods }, posOrder);
+  const change = receipt.paidBack ? receipt.changeDueMinor : changeDueMinor(order);
   const changeDue = change > 0;
+  const { label, count } = sentPaymentDisplay(posOrder);
   // As v2: the change stays the headline, and a sale with more than one payment ends the line with the count.
   const line = changeDue ? `Paid ${paid} · tendered ${money(cashTenderedMinor(posOrder.payments))} in cash`
-    : paymentMethodsLabel(posOrder);
-  const count = posOrder.payments.length > 1 ? ` · ${posOrder.payments.length} payments` : '';
+    : label;
   return <View testID="paid-awaiting" className="items-center gap-3">
     {/* The icon strokes in currentColor, so the circle's text-warning colours the clock. */}
     <View testID="paid-awaiting-clock" className="h-24 w-24 items-center justify-center rounded-full bg-warning/15 text-warning">
@@ -51,6 +51,9 @@ export function PaidAwaiting({ order, posOrder }: { order: SentOrder; posOrder: 
     <Text testID="paid-awaiting-figure" accessibilityRole="header" className="text-5xl font-bold text-foreground">
       {changeDue ? `Change ${money(change)}` : `Paid ${paid}`}
     </Text>
+    {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-pay-back-${index}`}>
+      {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
+    </Text>)}
     <Text testID="paid-awaiting-status" className="text-muted-foreground">
       <Text className="text-warning">Awaiting store</Text>
       {` · ${line}${count}`}

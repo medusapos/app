@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { orderReference, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text } from '@tallyui/components';
+import type { PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, networkSinkFor, type PosOrder, type PrinterProfile, type ReceiptData, type ReceiptPaper, type SentOrder } from '@tallyui/pos';
 import { RECEIPT_TEMPLATES, receiptTemplatePage, type ReceiptTemplateId } from '../lib/receipt-templates';
 import { BUILT_IN_PRINTER } from '../lib/printers';
@@ -57,16 +58,17 @@ export function chosenNetworkPrinter(templateId: ReceiptTemplateId, printers: Pr
 
 // The sale as a thermal template prints it, in place of the Standard receipt: the same buildReceiptData call and config
 // TallyUI's Receipt makes, rendered for the template's paper.
-export function paidReceiptData({ order, posOrder, store, cashier, registerId }: {
+export function paidReceiptData({ order, posOrder, store, cashier, registerId, paymentMethods }: {
   order: SentOrder;
   posOrder?: PosOrder;
+  paymentMethods?: readonly PaymentMethodDescriptor[];
   store: { name: string; address?: string };
   cashier: string;
   registerId: string;
 }): ReceiptData {
   const receipt = buildReceiptData(order, {
-    storeName: store.name, storeAddress: store.address, cashier, register: registerId,
-  });
+    storeName: store.name, storeAddress: store.address, cashier, register: registerId, paymentMethods,
+  }, posOrder);
   return posOrder ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(posOrder) } } : receipt;
 }
 

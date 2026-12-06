@@ -1,15 +1,28 @@
 // Display only: the till change a sale shows. Nothing written or sent reads it.
-import { countsTowardPaid, lockedRefundDueMinor, type SentOrder } from '@tallyui/pos';
+import type { PaymentMethodDescriptor } from '@tallyui/core';
+import { countsTowardPaid, lockedRefundDueMinor, payBackDescriptor, planPayBack, type PayBackKind, type PosOrderPayment, type SentOrder } from '@tallyui/pos';
 
-/**
- * The change the till hands back, in minor units. Since @tallyui/pos 5.0.0 a cash leg taken at Take is netted
- * (use-sale.ts addTender: amountMinor min(entry, due), changeMinor the rest), so order.changeDueMinor is 0 for it;
- * the change sits on the leg. This copies TallyUI's own tender-pane formula (components sale/tender-pane.tsx:177-179):
- * an un-netted overpayment still counts through changeDueMinor, less what locked legs owe as the store's refund, and
- * a locked or uncaptured leg's changeMinor never counts. Drop it when TallyUI exports a change-due helper (TallyUI/tallyui#1360).
- */
-export function changeDueMinor(order: Pick<SentOrder, 'changeDueMinor' | 'totalMinor' | 'payments'>): number {
-  const refundDue = Math.min(order.changeDueMinor, lockedRefundDueMinor(order));
-  return order.changeDueMinor - refundDue + order.payments.reduce(
+type ChangeOrder = Pick<SentOrder, 'changeDueMinor' | 'totalMinor' | 'payments'> &
+  Partial<Pick<SentOrder, 'paidMinor' | 'reopenedFor' | 'storeOrder' | 'afterClose'>>;
+
+// Mirrors TallyUI's unexported tillChangeMinor and tender-pane rows. Drop these when TallyUI exports them.
+export function payBackCuts(order: ChangeOrder, methods: readonly PaymentMethodDescriptor[]): { kind: PayBackKind; amountMinor: number; title?: string }[] {
+  if (order.reopenedFor !== 'unknown_variant' || order.storeOrder || order.afterClose || order.paidMinor === undefined || order.paidMinor <= order.totalMinor) return [];
+  const plan = planPayBack(order.payments, order.paidMinor - order.totalMinor, methods);
+  return 'cuts' in plan ? plan.cuts.map(({ kind, minor, paymentId }) => ({ kind, amountMinor: minor,
+    ...(kind === 'terminal_refund_owed' ? { title: payBackDescriptor(methods, order.payments.find(leg => leg.id === paymentId)!)?.title?.trim() } : {}),
+  })) : [];
+}
+
+export function changeDueMinor(order: ChangeOrder, methods?: readonly PaymentMethodDescriptor[]): number {
+  const tenderedChange = order.payments.reduce(
     (sum, leg) => sum + (!leg.locked && countsTowardPaid(leg) ? leg.changeMinor ?? 0 : 0), 0);
+  if (methods && payBackCuts(order, methods).length) return tenderedChange;
+  return order.changeDueMinor - Math.min(order.changeDueMinor, lockedRefundDueMinor(order)) + tenderedChange;
+}
+
+// finalize.ts:388 includes the cut in change; build-receipt-data.ts:19,27 excludes it. Drop when TallyUI exports cutInChange.
+export function legChangeShownMinor(leg: PosOrderPayment) {
+  return leg.method === 'cash' && leg.paidBackKind === 'cash_returned' && leg.tenderedMinor !== undefined && leg.tenderedMinor > leg.amountMinor
+    ? (leg.changeMinor ?? 0) - (leg.paidBackMinor ?? 0) : leg.changeMinor;
 }
