@@ -850,7 +850,7 @@ export const rows: CaptureRow[] = [
     await expect(paid).toBeVisible();
     await paid.scrollIntoViewIfNeeded();
   } },
-  { id: '10.3.7', title: 'Order sheet Customer block', state: "The till sheet scrolled past Payment to Ada Lovelace's initials and name; its billing address is the store location's Nørregade 1, which the order is given while the till does not yet send Ada's own billing (v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
+  { id: '10.3.7', title: 'Order sheet Customer block', state: "The till sheet scrolled past Payment to Ada Lovelace's initials and name; its billing address is Ada's own 1 Market St, Copenhagen, which the till sends with the sale since ab8 (v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);
     const created = await fetch(`${backend}/admin/customers/${id}/addresses`, { method: 'POST',
