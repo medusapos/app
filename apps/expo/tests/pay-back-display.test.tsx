@@ -77,7 +77,12 @@ it('cash pay-back', () => {
   const view = render(<PaidChange order={order} posOrder={posOrder} methods={methods} />);
   expect(text('paid-pay-back-0')).toBe('Cash returned €10.00');
   expect(screen.queryByText('Change €10.00')).toBeNull();
-  expect(receipt(order, posOrder).paidBack?.[0].amountMinor).toBe(1000);
+  const data = receipt(order, posOrder);
+  expect(data.payments.map(({ method, amountMinor }) => ({ method, amountMinor }))).toStrictEqual([
+    { method: 'cash', amountMinor: 2500 },
+  ]);
+  expect(data.changeDueMinor).toBe(0);
+  expect(data.paidBack?.[0]).toMatchObject({ kind: 'cash_returned', amountMinor: 1000 });
   view.rerender(<Receipt order={order} posOrder={posOrder} paymentMethods={methods} store={shop} cashier="" registerId="" actions={false} />);
   expect(text('receipt-paid-back-0')).toBe('Cash returned€10.00');
 });
@@ -85,6 +90,9 @@ it('cash pay-back', () => {
 it('card pay-back', async () => {
   const order = draft('card');
   const posOrder = finish(order);
+  expect(receipt(order, posOrder).payments.map(({ method, amountMinor }) => ({ method, amountMinor }))).toStrictEqual([
+    { method: 'external', amountMinor: 1500 },
+  ]);
   for (const Headline of [PaidChange, PaidAwaiting]) {
     const view = render(<Headline order={order} posOrder={posOrder} methods={methods} />);
     expect(text('paid-pay-back-0')).toBe('Refund owed to Card terminal €10.00');
@@ -108,6 +116,10 @@ it('card pay-back', async () => {
 it('split pay-back', async () => {
   const order = draft('split');
   const posOrder = finish(order);
+  expect(receipt(order, posOrder).payments.map(({ method, amountMinor }) => ({ method, amountMinor }))).toStrictEqual([
+    { method: 'cash', amountMinor: 400 },
+    { method: 'external', amountMinor: 1500 },
+  ]);
   const view = render(<PaidChange order={order} posOrder={posOrder} methods={methods} />);
   expect(text('paid-change-figure')).toBe('Paid €15.00');
   expect(text('paid-change-tendered')).toBe('Card terminal');

@@ -160,6 +160,12 @@ async function finish(original: PosOrder, legs: ResultLeg[], total: number, afte
   expect(screen.queryAllByTestId(/^tender-pay-back-\d+$/)).toHaveLength(cuts.length);
   cuts.forEach(([method, , amount], index) => expect(text(`tender-pay-back-${index}`)).toBe(method === 'cash'
     ? `Return ${euro(amount!)} in cash` : `Refund ${euro(amount!)} to Card terminal`));
+  expect(screen.queryAllByTestId(/^tender-ledger-pay-back-\d+$/)).toHaveLength(cuts.length);
+  cuts.forEach(([method, , amount], index) => {
+    const row = text(`tender-ledger-pay-back-${index}`);
+    expect(row).toContain(euro(amount!));
+    if (method === 'external') expect(row).toContain('Card terminal');
+  });
   await click('tender-complete');
   await screen.findByTestId('paid-summary');
   expect(screen.queryAllByTestId(/^paid-pay-back-\d+$/)).toHaveLength(cuts.length);
