@@ -159,7 +159,9 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   // (the signed-in cashier by the sale screen's display name). None without one: the header then reads "Cashier".
   const opener = signedIn ? openerName(register.session?.opened_by, signedIn.email, signedIn.name || signedIn.email) : null;
   return <>
+    {/* v2's Pay in / Pay out take the amount on a keypad at every size (DEMO 09d.2). */}
     <RegisterPanel register={drawerRegister} currency={currency} registerName={registerName ?? undefined} open={open}
+      movementKeypad
       presentation="side" storeName={store.name} openedBy={opener ? { name: opener } : undefined}
       onPrintXReport={Platform.OS === 'web' && register.session?.status === 'open'
         ? () => printXReport({ session: register.session!, expected: register.expected,
