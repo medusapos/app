@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createOrderBuilder } from '@tallyui/pos';
-import { changeDueMinor } from './change-due';
+import { TILL_PAYMENT_METHODS } from './card-payments';
+import { changeDueMinor, payBackCuts } from './change-due';
 
 // A 24.00 sale, its legs added as @tallyui/pos 5.0.0's addTender records them (use-sale.ts:961-993): a cash leg taken
 // at Take holds the amount applied, with tenderedMinor the entry and changeMinor the rest.
@@ -13,6 +14,22 @@ const cash = (amountMinor: number, tenderedMinor: number) =>
   ({ method: 'cash', amountMinor, tenderedMinor, changeMinor: tenderedMinor - amountMinor });
 
 describe('changeDueMinor', () => {
+  it('only excludes the planned card pay-back when methods are supplied', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', reopenedFor: 'unknown_variant', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    const removed = builder.addLine({ productId: 'A', name: 'A', unitPrice: { amount: 1000, currency: 'EUR' } });
+    builder.addLine({ productId: 'B', name: 'B', unitPrice: { amount: 1500, currency: 'EUR' } });
+    builder.addPayment({ method: 'external', amountMinor: 2500, status: 'captured', sessionId: 's1' });
+    builder.removeItem(removed);
+    expect(changeDueMinor(builder.getSnapshot(), TILL_PAYMENT_METHODS)).toBe(0);
+    expect(changeDueMinor(builder.getSnapshot())).toBe(1000);
+  });
+
+  it('does not plan cuts on an ordinary overpaid order', () => {
+    const builder = sale();
+    builder.addPayment({ method: 'cash', amountMinor: 3400 });
+    expect(payBackCuts(builder.getSnapshot(), TILL_PAYMENT_METHODS)).toEqual([]);
+  });
+
   it('C1 cash over the total: the leg carries the change', () => {
     const builder = sale();
     builder.addPayment(cash(2400, 3000));

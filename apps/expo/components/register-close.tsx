@@ -191,6 +191,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
   const cash = z.breakdowns.payment_methods.find((row) => row.name === 'cash') as
     { sales_display: string; refunds?: string; refunds_minor?: number } | undefined;
   const others = z.tenders.filter((tender) => tender.name !== 'cash');
+  const owed = z.terminal_refunds_owed as { count: number; amount_display: string };
   const counts = (tender: (typeof z.tenders)[number]) => <>
     <Row label="Counted" value={tender.counted_display} testID={`last-closure-counted-${tender.name}`} />
     <Row label="Variance" testID={`last-closure-variance-${tender.name}`}
@@ -233,6 +234,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
             {tender.counted !== '' ? counts(tender) : null}
           </View>)}
         </View> : null}
+        {z.has_terminal_refunds_owed ? <Row label={`Refunds owed · ${owed.count}`} value={owed.amount_display} testID="last-closure-refunds-owed" /> : null}
         {movements.length ? <View testID="last-closure-movements" className="border-t border-border pt-2">
           <Text className="font-semibold">Paid in / out</Text>
           {movements.map((movement) => <Row key={movement.id} label={movement.type_label}

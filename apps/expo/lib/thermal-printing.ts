@@ -63,8 +63,10 @@ export function printTestReceipt(profile: PrinterProfile, store: { name: string;
 type SaleStage = ReturnType<typeof useSale>['stage'];
 
 // Cash this till took into its drawer; a leg already on the store (storePaymentId) never reached it.
+// Even a cash leg cut to zero needs the drawer open to hand back its cash.
 const tookCash = (order: PosOrder) => order.payments.some((payment) =>
-  payment.method === 'cash' && payment.storePaymentId === undefined && payment.amountMinor > 0);
+  payment.method === 'cash' && payment.storePaymentId === undefined && (payment.amountMinor > 0 ||
+    (payment.paidBackKind === 'cash_returned' && (payment.paidBackMinor ?? 0) > 0)));
 
 // Every finished sale this tab has looked at (one till, one tab). Module-level, as printing-settings' seenSaleId,
 // so StrictMode's second effect run, a re-render, a remount or a late isStored never kicks the drawer for that sale again.

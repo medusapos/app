@@ -646,7 +646,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const awaiting = useAwaitingStore(paidLive, online, outboxState);
   usePaidPrintStyle(sale.stage.kind === 'receipt' && pathname === '/');
   const wide = width >= ROW_BREAKPOINT;
-  const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0);
+  const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0 ||
+    (paidPosOrder ?? sale.stage.posOrder).payments.some(leg => (leg.paidBackMinor ?? 0) > 0));
   // Settings shows printers only in a browser, so the paid screen's pickers are there alone (and a thermal choice with them).
   const pickers = Platform.OS === 'web';
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
@@ -683,7 +684,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       ?? (paid?.customer && paid.customer.id === defaultCustomer?.id ? defaultCustomer?.email : undefined)}
     send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
   const thermalArgs = sale.stage.kind === 'receipt' && paper ? { paper, order: sale.stage.order,
-    posOrder: paidPosOrder, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
+    posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
   const thermalPage = thermalArgs && thermalPaidPage(thermalArgs);
   const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
@@ -696,7 +697,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidReceiptRef = useRef<View>(null);
   const downloadPdf = Platform.OS === 'web' && sale.stage.kind === 'receipt' ? (() => {
     const fileName = receiptPdfFileName(paidReceiptData({ order: sale.stage.order, posOrder: paidPosOrder, store: receiptStore,
-      cashier: session.name || session.email, registerId }).header.orderNumber);
+      cashier: session.name || session.email, registerId, paymentMethods: methods }).header.orderNumber);
     return () => downloadReceiptPdf(thermalPage !== undefined ? { html: thermalPage }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
@@ -710,14 +711,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <ScrollView testID="paid-scroll" dataSet={{ print: 'scroll' }} className="flex-1">
       {/* v2 leads the paid screen with the change, or an unsent sale with "Awaiting store"; screen only, not printed. */}
       {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
-        {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} />
-          : <PaidChange order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} />}
+        {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />
+          : <PaidChange order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />}
       </View>}
       {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
         printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
       <ReceiptZoom>{thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
-          <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} actions={false}
+          <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} paymentMethods={methods} actions={false}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
         </View>}</ReceiptZoom>
@@ -736,7 +737,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
       <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
-        taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} />}
+        taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} methods={methods} />}
     {openOrdersRow}
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
@@ -815,7 +816,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {/* v2: tender takes the products' side, the order summary stays beside it; phone unchanged. */}
             {sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue}
             <View className="flex-1 border-t border-border bg-card">
-              {sale.stage.kind === 'cart' ? cart : <TenderOrderSummary order={sale.order} taxLabel={taxLabel} hour12={hour12} />}
+              {sale.stage.kind === 'cart' ? cart : <TenderOrderSummary order={sale.order} taxLabel={taxLabel} hour12={hour12} methods={methods} />}
             </View>
           </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">{tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">

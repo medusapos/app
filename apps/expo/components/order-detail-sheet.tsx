@@ -5,7 +5,9 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
-import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
+import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
+import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
+import { legChangeShownMinor } from '../lib/change-due';
 import {
   canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder,
 } from '../lib/order-detail';
@@ -106,11 +108,12 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const printers = usePrinterProfiles(useOutboxOrders());
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = Platform.OS === 'web';
-  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '' }) : null;
+  const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
+  const refund = order && detailReceipt ? (detailReceipt.paidBack ? terminalRefundOwedMinor(order) : refundDueOf(order)) : 0;
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
-    storeName: settings?.storeName ?? '', storeAddress: settings?.location.addressLine,
+    storeName: settings?.storeName ?? '', storeAddress: settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
     ...(order.cashierRef ? { cashier } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
@@ -176,10 +179,11 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={exactPaidMinor(order)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
-          {order.payments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
+          {/* TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero. */}
+          {order.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0)).map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
             key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id, label: paymentLabel(payment.method), amountMinor: payment.amountMinor,
-              tenderedMinor: payment.tenderedMinor, changeMinor: payment.changeMinor, status: payment.status ?? 'captured' }}>
+              tenderedMinor: payment.tenderedMinor, changeMinor: legChangeShownMinor(payment), status: payment.status ?? 'captured' }}>
             {payment.reference ? <Text testID={`order-detail-payment-reference-${payment.id}`} className="text-sm text-muted-foreground">
               {payment.reference}</Text> : null}
             {payment.tenderedMinor === undefined && (payment.changeMinor ?? 0) > 0 ? <View testID={`order-detail-payment-change-${payment.id}`} className="flex-row justify-between">
@@ -187,10 +191,13 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
               <Text className="text-sm text-muted-foreground">{money(payment.changeMinor ?? 0)}</Text>
             </View> : null}
           </SummaryPaymentRow>)}
+          {detailReceipt.paidBack?.map((cut, index) => <Text key={index} testID={`order-detail-paid-back-${index}`} className="text-sm text-foreground">
+            {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
+          </Text>)}
           {refundedMinor === null && capturedMinor(order.payments) >= detailReceipt.totals.totalMinor && <Text testID="order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text>}
-          {refundDueOf(order) > 0 ? <View testID="order-detail-refund-due" className="flex-row justify-between">
-            <Text className="text-sm text-foreground">Refund due</Text>
-            <Text className="text-sm text-foreground">{money(refundDueOf(order))}</Text>
+          {refund > 0 ? <View testID={detailReceipt.paidBack ? 'order-detail-refund-owed' : 'order-detail-refund-due'} className="flex-row justify-between">
+            <Text className="text-sm text-foreground">{detailReceipt.paidBack ? 'Refund owed' : 'Refund due'}</Text>
+            <Text className="text-sm text-foreground">{money(refund)}</Text>
           </View> : null}
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" />

@@ -1,11 +1,13 @@
 import type { JSX } from 'react';
 import { View } from 'react-native';
 import { CartColumnHeads, CartLine, CheckoutTitle, OrderSummaryLine, Text } from '@tallyui/components';
-import { formatMoney } from '@tallyui/core';
+import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { SummaryPayments } from './summary-payments';
+import { legChangeShownMinor } from '../lib/change-due';
 
-export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, hour12 }: {
+export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, hour12, methods }: {
+  methods?: readonly PaymentMethodDescriptor[];
   order: SentOrder;
   posOrder: PosOrder;
   storeName: string;
@@ -14,9 +16,11 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
   /** The paid screen's awaiting-store state (useAwaitingStore): each payment then reads "Recorded offline", as v2. */
   awaiting: boolean;
 }): JSX.Element {
-  const receipt = buildReceiptData(order, { storeName });
+  const receipt = buildReceiptData(order, { storeName, paymentMethods: methods }, posOrder);
   const { totals } = receipt;
   const paidMinor = capturedMinor(posOrder.payments);
+  // TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero.
+  const payments = posOrder.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0));
   return <View testID="paid-summary" dataSet={{ print: 'hide' }} className="flex-1 bg-card border-l border-border gap-3 p-4">
     <View className="border-b border-border py-1">
       <CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
@@ -43,10 +47,13 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
     {receipt.rounding && <OrderSummaryLine testID="paid-summary-rounding" label={receipt.rounding.name}
       amount={formatMoney({ amount: receipt.rounding.amountMinor, currency: order.currency })!} />}
     <SummaryPayments currency={order.currency} totalMinor={totals.totalMinor} paidMinor={paidMinor}
-      payments={posOrder.payments.map((payment) => ({ id: payment.id, label: payment.method === 'cash' ? 'Cash' : 'Card terminal',
-        amountMinor: payment.amountMinor, tenderedMinor: payment.tenderedMinor, changeMinor: payment.changeMinor,
+      payments={payments.map((payment) => ({ id: payment.id, label: payment.method === 'cash' ? 'Cash' : 'Card terminal',
+        amountMinor: payment.amountMinor, tenderedMinor: payment.tenderedMinor, changeMinor: legChangeShownMinor(payment),
         // A stored payment is always captured (finalizeOrder refuses any other status); v2's paid summary shows it as Captured.
         status: 'captured' as const, recordedOffline: awaiting }))} />
+    {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-summary-pay-back-${index}`} className="text-foreground">
+      {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${formatMoney({ amount: cut.amountMinor, currency: order.currency })}`}
+    </Text>)}
     {paidMinor >= totals.totalMinor && <Text testID="paid-in-full" className="text-success">Paid in full</Text>}
   </View>;
 }
