@@ -356,6 +356,17 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
   });
 
+  it("Needs attention: a refused till sale's printer button opens its sheet on the reprint", async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    await mount();
+    const attention = within(screen.getByTestId('orders-attention'));
+    fireEvent.click(attention.getByTestId(`orders-attention-row-${refused.id}-receipt-button`));
+    await settle();
+    expect(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-receipt-view')).toBeTruthy();
+  });
+
   it('pressing a status chip keeps the selected customer without opening the sheet', async () => {
     connector.orderFilters = ['status', 'customerId'];
     listOrders.mockResolvedValue(page([storeOrder(1, { status: 'pending' })]));
