@@ -137,7 +137,7 @@ async function expectedCash(minor: number) {
   await waitFor(() => expect(panel.getByTestId('register-panel-expected').textContent!.replace(/^Expected in the drawer(Cash)?/, '')).toBe(euro(minor)));
   await click('register-panel-dismiss');
 }
-async function closeCounting(minor: number, owed = 0) {
+async function closeCounting(minor: number, owed = 0, check?: (closure: ReturnType<typeof buildClosureDocument>['closure']) => void) {
   await openPanel(); await click('register-panel-close');
   fireEvent.change(await screen.findByTestId('count-amount'), { target: { value: decimal(minor) } });
   await click('count-close');
@@ -149,6 +149,7 @@ async function closeCounting(minor: number, owed = 0) {
     expect(closure).toMatchObject({ has_terminal_refunds_owed: true, terminal_refunds_owed: { count: 1, amount: decimal(owed) } });
     expect(text('closure-terminal-refunds-owed')).toBe(`Refunds owed · 1${euro(owed)}`);
   } else expect(closure.has_terminal_refunds_owed).toBeUndefined();
+  check?.(closure);
   await click('closure-done');
 }
 
@@ -248,6 +249,9 @@ it.each([['tax exclusive', false], ['tax inclusive', true]] as const)('%s', asyn
   await reopen(order); await expectedCash(13125); await remove('A');
   const successor = await finish(order, [['cash', 1875, 1250]], 1875, 11875);
   expect(successor.taxMinor).toBe(375); expect(successor.pricesIncludeTax).toBe(inclusive);
+  await closeCounting(11875, 0, (closure) => {
+    expect(closure.breakdowns.tax_rates).toMatchObject([{ rate_ppm: 250000, net: decimal(1500), tax: decimal(375), gross: decimal(1875) }]);
+  });
 });
 
 async function couponSale(code: string) {
@@ -292,6 +296,10 @@ it.each([['cash rounding', true], ['cash rounding off', false]] as const)('%s', 
   await reopen(order); await expectedCash(rounded ? 12505 : 12503); await remove('A');
   const successor = rounded ? await finish(order, [['cash', 1500, 1005]], 1500, 11500) : await finish(order, [['cash', 1501, 1002]], 1501, 11501);
   expect(successor.cashRoundings ?? []).toEqual(rounded ? [{ paymentId: successor.payments[0].id, minor: -1 }] : []);
+  await closeCounting(rounded ? 11500 : 11501, 0, (closure) => {
+    if (rounded) expect(closure).toMatchObject({ has_cash_rounding: true, cash_rounding: { amount: decimal(-1) } });
+    else expect([false, undefined]).toContain(closure.has_cash_rounding);
+  });
 });
 
 async function pressReopen(order: PosOrder) {
@@ -354,14 +362,15 @@ it('still sold after a complete check', async () => {
   expect(button('Edit quantity of A')).toBeTruthy();
   expect(screen.queryByTestId(/^cart-line-.*-unavailable$/)).toBeNull();
 });
-it.each([['incomplete check', false, 0], ['check queued a refetch', true, 1]] as const)('%s', async (_name, complete, queued) => {
+it.each([['incomplete check', false, 0, false], ['check queued a refetch', true, 1, false], ['braked check', true, 0, true]] as const)('%s', async (_name, complete, queued, braked) => {
   const { order, resolve } = await stillSold();
   const row = await pressReopen(order);
   expect(text(`${row}-reopen-error`)).toBe(checking);
-  resolve({ ...completeCheck, complete, queued });
+  resolve({ ...completeCheck, complete, queued, braked });
   await pressReopen(order);
   expect(text(`${row}-reopen-error`)).toBe(checking);
   expect(reconcileIds).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
 });
 it('refused again after a pay-back', async () => {
   const successor = await cashOnly();

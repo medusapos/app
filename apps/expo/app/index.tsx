@@ -337,7 +337,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       if (refusedStillSold(order, sells).length && !checked.current.has(order.id)) {
         const pass = pullState === 'offline' ? undefined : till.current.reconcileIds?.();
         if (!pass) throw { reason: 'catalogue_unchecked' };
-        void pass.then((result) => { if (result?.complete && result.queued === 0) checked.current.add(order.id); });
+        void pass.then((result) => { if (result?.complete && result.queued === 0 && !result.braked) checked.current.add(order.id); });
         throw { reason: 'checking_catalogue' };
       }
       const { sessions, closures } = registerCollections(orders);
