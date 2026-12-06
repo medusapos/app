@@ -58,7 +58,8 @@ export function DetailLine({ testID, label, value }: { testID: string; label: st
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing, cashierNames, receiptEmail }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing, cashierNames, receiptEmail, initialView = 'detail' }: {
+  initialView?: 'detail' | 'receipt';
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
   cashierNames?: Readonly<Record<string, string>>;
   order: PosOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -70,7 +71,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   billing?: string;
 }) {
   const { session } = useSession();
-  const [reprint, setReprint] = useState(false);
+  const [reprint, setReprint] = useState(initialView === 'receipt');
   const [tab, setTab] = useState<'view' | 'json'>('view');
   const [syncing, setSyncing] = useState(false);
   const [sent, setSent] = useState<{ saleId: string; email: string; at: number } | null>(null);
@@ -79,8 +80,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   useReceiptEmailSent(baseUrl, row => {
     if (receiptEmail && row.saleId === order?.id) setSent({ saleId: row.saleId, email: row.email, at: Date.now() });
   });
-  // Each sale opens on its detail; keyed on the id, so a live sync-status update keeps the receipt up.
-  useEffect(() => { setReprint(false); setTab('view'); setSent(null); }, [order?.id]);
+  // Key on the id rather than the order so a live sync-status update keeps the receipt up.
+  useEffect(() => { setReprint(initialView === 'receipt'); setTab('view'); setSent(null); }, [order?.id, initialView]);
   const { onRefund, refundedMinor, pendingRefunds, overlays } = useOrderRefundFlow({ storeOrder, refunds, tenders: order?.payments,
     cashRoundings: order?.cashRoundings, resetKey: order?.id });
   useEffect(() => { if (reprint) injectReceiptPrintStyle(); }, [reprint]);

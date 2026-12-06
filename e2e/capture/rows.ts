@@ -42,6 +42,12 @@ async function sell(page: Page, size: Size, ...skus: string[]) {
   if (phone(size)) await productsTab(page).click();
 }
 
+// Rows 10.13.x turn Order Settings' Receipt on; the switches outlast the reload, so later Orders shots get the defaults back.
+async function clearOrderColumns(page: Page) {
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('medusapos.order-columns.'))
+    .forEach(key => localStorage.removeItem(key)));
+}
+
 // Signs out from the user sheet, past "Sign out anyway" while the register is open; ends on the Sign in screen.
 async function signOut(page: Page) {
   await page.getByTestId('user-menu').click();
@@ -947,6 +953,31 @@ export const rows: CaptureRow[] = [
     await expect(pending).toHaveCount(0);
     await expect(chip).toBeVisible();
   } },
+  { id: '10.13', title: 'Order Settings, Receipt', state: 'Order Settings scrolled to its end: Receipt listed after Payment Method, off (v2 or-3, Receipt off at first)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-receipt');
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  } },
+  { id: '10.13.1', title: 'Orders, Receipt column on', state: "Orders with Receipt turned on: a printer button on the till sale's row, after Total as in v2", only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    await page.getByTestId('orders-settings-column-receipt').click();
+    await expect(page.getByTestId('orders-settings-column-receipt')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
+    await expect(page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first()).toBeVisible();
+  }, after: clearOrderColumns },
+  { id: '10.13.2', title: 'Orders reprint from the Receipt column', state: "The till sale's printer button pressed: the sheet opens on the reprint, with Email Receipt, Download PDF, Print receipt and Back", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.13.1')!.reach(page, size);
+    await page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await expect(sheet.getByTestId('order-detail-receipt-view')).toBeVisible();
+    await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
+  }, after: clearOrderColumns },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);

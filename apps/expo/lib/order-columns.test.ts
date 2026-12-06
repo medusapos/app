@@ -14,16 +14,16 @@ const baseUrl = 'https://a.test';
 const key = 'medusapos.order-columns.' + baseUrl;
 
 describe('order-columns', () => {
-  it('starts with every column on except the nested Billing Address', () => {
+  it('starts with every column on except the nested Billing Address and Receipt', () => {
     expect(loadOrderColumns(fakeStorage(), baseUrl)).toEqual({
-      status: true, number: true, customer: true, customerBilling: false, billing: true, note: true, date: true, cashier: true, payment: true,
+      status: true, number: true, customer: true, customerBilling: false, billing: true, note: true, date: true, cashier: true, payment: true, receipt: false,
     });
-    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'note', 'date', 'cashier', 'payment']);
+    expect(DEFAULT_ORDER_COLUMN_ORDER).toEqual(['status', 'number', 'customer', 'billing', 'note', 'date', 'cashier', 'payment', 'receipt']);
   });
 
   it('round-trips a choice even with every switch off', () => {
     const storage = fakeStorage();
-    const settings = { status: false, number: false, customer: false, customerBilling: false, billing: false, note: false, date: false, cashier: false, payment: false };
+    const settings = { status: false, number: false, customer: false, customerBilling: false, billing: false, note: false, date: false, cashier: false, payment: false, receipt: false };
     saveOrderColumns(storage, baseUrl, settings);
     expect(loadOrderColumns(storage, baseUrl)).toEqual(settings);
   });

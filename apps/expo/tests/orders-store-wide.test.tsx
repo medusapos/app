@@ -13,6 +13,8 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { formatDate, formatPaidDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
+import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
+import { orderRowFilterStatus } from '../lib/order-filters';
 import { router } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -320,6 +322,38 @@ describe('Orders lists the whole store (row 10)', () => {
     fireEvent.click(screen.getByTestId('order-filter-status-pending'));
     await settle();
     expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, status: 'pending' });
+  });
+
+  it("the Receipt column's printer button opens the till sale's sheet on its reprint", async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    const mine = sale('Red hat', 'pending');
+    withSales(mine);
+    await mount();
+    fireEvent.click(within(screen.getByTestId('orders-table')).getByTestId(`orders-row-${mine.id}-receipt-button`));
+    await settle();
+    expect(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-receipt-view')).toBeTruthy();
+  });
+
+  it("with Receipt on, a store order's row has no printer button", async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    const row = within(screen.getByTestId('orders-row-order_1'));
+    expect(row.getByTestId('orders-row-order_1-receipt')).toBeTruthy();
+    expect(row.queryByTestId(/-receipt-button$/)).toBeNull();
+  });
+
+  it("pressing a till sale's status chip in Needs attention sets the status filter", async () => {
+    connector.orderFilters = ['status'];
+    const refused = { ...sale('Red hat', 'rejected'), error: { code: 'platform_error', message: 'Refused' } };
+    withSales(refused);
+    await mount();
+    const status = orderRowFilterStatus({ kind: 'local', key: refused.id, order: refused });
+    listOrders.mockClear();
+    fireEvent.click(screen.getByTestId(`orders-attention-row-${refused.id}-status-chip`));
+    await settle();
+    expect(listOrders).toHaveBeenNthCalledWith(1, context, { page: 1, perPage: 25, status });
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
   });
 
   it('pressing a status chip keeps the selected customer without opening the sheet', async () => {
@@ -858,7 +892,7 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'billing', 'note', 'date', 'cashier', 'payment'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'billing', 'note', 'date', 'cashier', 'payment', 'receipt'].map((id) => `orders-settings-column-${id}`));
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');

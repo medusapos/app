@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  Text as TableText,
+  PrinterIcon, Text as TableText,
 } from '@tallyui/components';
 import type { PaymentMethodKind, StoreOrder } from '@tallyui/core';
 import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -16,7 +16,7 @@ import type { OrdersRow } from '../lib/store-orders';
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
-const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', Total: 'items-end' };
+const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', Receipt: 'w-20 flex-none items-center', Total: 'items-end' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address, Cashier and Payment Method; the detail sheet it opens shows all three (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
@@ -30,7 +30,7 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 // store orders' addresses and notes by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 // `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
-  onHandled,
+  onHandled, onReceipt,
   onFilterCustomer,
   onFilterStatus,
   cashierNames,
@@ -46,6 +46,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];
   onHandled?: (orderId: string) => Promise<boolean>;
+  onReceipt?: (orderId: string) => void;
   onFilterCustomer?: (customerId: string) => void;
   onFilterStatus?: (status: string) => void;
 }) {
@@ -153,8 +154,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
-  const visible = order.filter((id) => columns[id]);
-  const heads = visible.map((id) => ORDER_COLUMNS.find((column) => column.id === id)!.label).concat('Total');
+  const visible: (OrderedColumn | 'total')[] = order.filter((id) => columns[id]);
+  // v2 puts Receipt after Total when Receipt is the last visible column.
+  visible.splice(visible[visible.length - 1] === 'receipt' ? visible.length - 1 : visible.length, 0, 'total');
+  const heads = visible.map((id) => id === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === id)!.label);
   return <Card testID={`${testID}-card`} className={items.length === 0 ? 'overflow-hidden flex-1' : 'overflow-hidden'}>
     <Table testID={testID} className="w-full">
       <TableHeader><TableRow>
@@ -207,10 +210,18 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               </TableCell>;
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
               case 'payment': return <TableCell key={id} testID={`${row}-payment`}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
-              } })}
-              <TableCell testID={`${row}-total`} className="items-end tabular-nums">
+              case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={HEAD_CLASS.Receipt}>
+                {item.kind === 'local' && onReceipt && <Pressable testID={`${row}-receipt-button`}
+                  accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                  accessibilityLabel={`Print receipt for order ${cells.number}`}
+                  onPress={(event) => { event.stopPropagation?.(); onReceipt(item.order.id); }}>
+                  <PrinterIcon size={18} className="text-muted-foreground" />
+                </Pressable>}
+              </TableCell>;
+              case 'total': return <TableCell key={id} testID={`${row}-total`} className="items-end tabular-nums">
                 <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
-              </TableCell>
+              </TableCell>;
+              } })}
               <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell>
             </Pressable>
           </TableRow>
