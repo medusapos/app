@@ -13,6 +13,7 @@ import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePric
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
+  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
 
@@ -70,7 +71,7 @@ import { clampNote } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
 import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
-import { draftsCollection } from '../lib/order-store';
+import { draftsCollection, registerCollections } from '../lib/order-store';
 import { receiptTaxLabel } from '../lib/order-detail';
 import { useOutboxContext } from '../lib/outbox-context';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
@@ -94,6 +95,7 @@ import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
+import { registerTillReopen, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -197,7 +199,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
   // app's own guard, or a sale parked mid-close is in neither the close's drafts read nor its live-sale read.
-  const switchTo = (id: string | null) => register.closing ? setSwitchRefusal(REGISTER_CLOSING) : void sale.switchSale(id).then(setSwitchRefusal);
+  const switchSale = async (id: string | null) => register.closing ? REGISTER_CLOSING : sale.switchSale(id);
+  const switchTo = (id: string | null) => void switchSale(id).then(setSwitchRefusal);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [addressCustomerId, setAddressCustomerId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -237,7 +240,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     }
   }, [recent, session.baseUrl, session.email]);
   const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: isDemoAccount(session.email) ? withDemoSaleEvent(record) : record,
-    discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, currentPrice: (variantId) => {
+    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
@@ -316,6 +319,30 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const categoryCount = useMemo(() => listCategories(sorted, traits).length, [sorted, traits]);
   const entries = useMemo(() => catalogueEntries(sorted, traits), [sorted]);
   entriesRef.current = entries;
+  const taxContext = useTax();
+  const till = useRef({ orders, drafts, taxContext, session, pullState, switchSale });
+  till.current = { orders, drafts, taxContext, session, pullState, switchSale };
+  useEffect(() => {
+    const resume = async (id: string) => {
+      const message = await till.current.switchSale(id);
+      if (message !== null) throw { reason: 'switch_refused', message };
+    };
+    return registerTillReopen({ resume, async reopen(order: PosOrder, options) {
+      const { orders, drafts, taxContext, session, pullState } = till.current;
+      const entries = entriesRef.current;
+      if (!entries.length || pullState === 'syncing' || pullState === 'connecting' || !orders || !drafts) throw { reason: 'not_ready' };
+      const { sessions, closures } = registerCollections(orders);
+      try {
+        await reopenRefusedOrder(order.id, { orders, drafts, taxContext, sessions, closures, capabilities: session.capabilities,
+          variantGone: tillVariantGone({ refusedIds: unknownVariantIds(order.error?.message), synced: pullState === 'synced',
+            sells: (id) => entries.some(({ variant }) => variant.id === id) }) }, options);
+      } catch (error) {
+        if (error instanceof ReopenRefusedOrderError) throw { reason: error.reason, toCollectMinor: error.toCollectMinor };
+        throw error;
+      }
+      await resume(order.id);
+    } });
+  }, []);
   // Orders' Reopen (lib/reopen-order.ts): taken once, when the catalogue has loaded, as a new tab with the order's lines
   // at today's catalogue prices and its customer; a refusal shows where a tab switch's does and identifies a partial tab.
   const reopenRequest = useReopenRequest();
