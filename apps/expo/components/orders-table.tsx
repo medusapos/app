@@ -132,7 +132,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           ? { toCollectMinor: failure.toCollectMinor } : { failed: failure });
       } finally { reopening.current.delete(order.id); }
     };
-    const reopenable = onReopen && tillReopenable(order) && !state?.failed;
+    const reopenable = onReopen && tillReopenable(order) && (!state?.failed || state.failed.reason === 'not_ready');
     const without = reopensWithoutCoupons(order);
     return <OrderSyncNotices order={order} stuck={stuck}>
     {state?.failed && <TableText testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}

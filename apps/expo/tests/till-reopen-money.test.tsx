@@ -323,4 +323,12 @@ it('not ready', async () => {
   expect(text(`${row}-reopen-error`)).toBe('The till is still loading its catalogue. Try again in a moment.');
   expect(await draftsCollection(store.orders)!.find().exec()).toHaveLength(0);
   expect((await store.orders.findOne(order.id).exec(true)).reopenedAt).toBeUndefined();
+  expect(screen.getByTestId(`${row}-reopen`)).toBeTruthy();
+  setCatalogue(catalogue.filter(({ title }) => title !== 'A'), 'synced');
+  await refresh();
+  await click(`${row}-reopen`);
+  await waitFor(() => expect(screen.queryByTestId(`${row}-reopen-error`)).toBeNull());
+  expect((await store.orders.findOne(order.id).exec(true)).reopenedAt).toBeDefined();
+  await refresh(false);
+  expect(screen.getByTestId(/^cart-line-.*-unavailable$/)).toBeTruthy();
 });
