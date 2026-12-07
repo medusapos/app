@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdReconcileResult } from '@tallyui/database';
 import { PortalHost } from '@tallyui/primitives';
-import { buildClosureDocument, createOrderBuilder, finalizeOrder, markAttentionHandled, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
+import { buildClosureDocument, createOrderBuilder, DISCARD_PAY_BACK_FAILED, finalizeOrder, markAttentionHandled, REOPEN_LAST_LINE, REOPEN_LINE_STILL_SOLD, REOPEN_LINE_UNAVAILABLE,
   REOPEN_LINE_UNAVAILABLE_DISCARD, replacedOrderIds, SALE_PARTLY_PAID, terminalRefundOwedMinor, toOrderCreateEnvelope, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import ProductsScreen from '../app/index';
 import OrdersScreen from '../app/orders';
@@ -118,9 +118,9 @@ async function sell(legs: Leg[], names = ['A', 'B'], rounded = false) {
   await act(async () => { fireEvent.click(button('New sale')); });
   return order;
 }
-async function refuse(order: PosOrder, gone = ['A'], state: SyncState = 'synced', code = 'unknown_variant', removed = gone) {
+async function refuse(order: PosOrder, gone = ['A'], state: SyncState = 'synced', code = 'unknown_variant', removed = gone, payments?: PosOrder['payments']) {
   const doc = await store.orders.findOne(order.id).exec(true);
-  const rejected = await doc.incrementalPatch({ syncStatus: 'rejected', error: { code,
+  const rejected = await doc.incrementalPatch({ syncStatus: 'rejected', ...(payments && { payments }), error: { code,
     message: code === 'unknown_variant' ? `Unknown variants: ${gone.map((name) => `variant_${name}`).join(', ')}` : 'Invalid coupon' } });
   setCatalogue(catalogue.filter(({ title }) => !removed.includes(title)), state);
   await refresh();
@@ -168,6 +168,7 @@ async function finish(original: PosOrder, legs: ResultLeg[], total: number, afte
   });
   await click('tender-complete');
   await screen.findByTestId('paid-summary');
+  expect(screen.queryByTestId('paid-back-toast')).toBeNull();
   expect(screen.queryAllByTestId(/^paid-pay-back-\d+$/)).toHaveLength(cuts.length);
   cuts.forEach(([method, , amount], index) => expect(text(`paid-pay-back-${index}`)).toBe(method === 'cash'
     ? `Cash returned ${euro(amount!)}` : `Refund owed to Card terminal ${euro(amount!)}`));
@@ -196,6 +197,7 @@ async function cashOnly(state: SyncState = 'synced') {
   const marked = screen.getByTestId(/^cart-line-.*-unavailable$/);
   expect(marked.textContent).toBe("No longer sold. Remove this item to finish the sale. If it can't be removed, ask a manager.");
   expect(within(marked.parentElement!).getByRole('button', { name: 'Edit quantity of A' })).toBeTruthy();
+  expect(screen.queryByTestId('cart-discard-pay-back')).toBeNull();
   await click('cart-checkout');
   expect(text('tender-line-unavailable')).toBe(REOPEN_LINE_UNAVAILABLE);
   expect(screen.getByTestId('tender-complete').getAttribute('aria-disabled')).toBe('true');
@@ -217,7 +219,9 @@ for (const { name, initial, final, parked, after, owed } of [
   { name: 'two card legs', initial: [['external', 1000], ['external', 1500]], final: [['external', 1000], ['external', 500, 1000]], parked: 10000, after: 10000, owed: 1000 },
 ] satisfies { name: string; initial: Leg[]; final: ResultLeg[]; parked: number; after: number; owed: number }[]) it(name, async () => {
   await mount(); const order = await refuse(await sell(initial));
-  await reopen(order); await expectedCash(parked); await remove('A');
+  await reopen(order); await expectedCash(parked);
+  expect(screen.queryByTestId('cart-discard-pay-back')).toBeNull();
+  await remove('A');
   await finish(order, final, 1500, after);
   if (owed) await closeCounting(after, owed);
 });
@@ -240,11 +244,96 @@ for (const two of [false, true]) it(two ? 'all lines gone second case' : 'all li
     expect(screen.queryByTestId('tender-summary-pay-back-0')).toBeNull();
     expect(screen.getAllByTestId(/^tender-ledger-pay-back-/)).toHaveLength(1);
   }
+  // TU#1895: the paid all-gone draft now has a way out besides parking.
+  expect(text('tender-discard-pay-back')).toBe(`Discard and pay back ${two ? '€15.00' : '€10.00'}`);
   await escape(); await click('new-sale-tab');
   expect(await draftsCollection(store.orders)!.findOne(order.id).exec()).toBeTruthy();
   expect(screen.queryByTestId('cart-checkout')).toBeNull();
   await expectedCash(10000 + order.totalMinor);
   expect(replacedOrderIds(await stored()).has(order.id)).toBe(false);
+});
+
+// TU#1895 (ae3): a paid draft whose every line is gone is discarded and its payment paid back on the refused original.
+const legsOf = (order: PosOrder) => order.payments.map(({ method, amountMinor, paidBackMinor, paidBackKind }) => [method, amountMinor, paidBackMinor, paidBackKind]);
+const cutLine = ([method, minor]: Leg) => method === 'cash' ? `Cash from the drawer: ${euro(minor)}` : `Refund on Card terminal: ${euro(minor)}. Do this on the terminal.`;
+async function allGone(legs: Leg[], state: SyncState = 'synced', payments?: PosOrder['payments']) {
+  await mount();
+  const order = await refuse(await sell(legs, ['A']), ['A'], state, 'unknown_variant', ['A'], payments);
+  await reopen(order);
+  return order;
+}
+async function payBack(order: PosOrder, legs: Leg[], from: 'cart' | 'tender' = 'cart') {
+  const id = `${from}-discard-pay-back`;
+  expect(text(id)).toBe('Discard and pay back €10.00');
+  await click(id);
+  expect(text(`${id}-dialog`)).toBe(`Discard this sale and pay the customer back?${legs.map(cutLine).join('\n')}CancelPay back €10.00 and discard`);
+  const { record, requeue } = useOutboxContext(), recorded = vi.mocked(record).mock.calls.length, fetched = vi.mocked(fetch).mock.calls.length;
+  await click(`${id}-dialog-confirm`);
+  await screen.findByTestId('paid-back-toast');
+  expect(vi.mocked(fetch).mock.calls.length).toBe(fetched);
+  expect(vi.mocked(record).mock.calls.length).toBe(recorded);
+  expect(requeue).not.toHaveBeenCalled();
+  const [original, ...others] = await stored();
+  expect(others).toHaveLength(0);
+  expect(original).toMatchObject({ id: order.id, syncStatus: 'rejected' });
+  expect(legsOf(original)).toEqual(legs.map(([method, minor]) => [method, 0, minor, method === 'cash' ? 'cash_returned' : 'terminal_refund_owed']));
+  expect(screen.queryAllByTestId(/^cart-line-/)).toHaveLength(0);
+  expect(screen.queryByTestId('cart-discard-pay-back')).toBeNull();
+  expect(await draftsCollection(store.orders)!.findOne(order.id).exec()).toBeNull();
+  const refunds = legs.filter(([method]) => method === 'external').map(([, minor]) => `Refund ${euro(minor)} on the Card terminal terminal now.`);
+  const toast = screen.getByTestId('paid-back-toast'), close = within(toast).getByLabelText('Close').textContent!;
+  expect(toast.textContent!.replace(close, '')).toBe(['Paid back €10.00.', ...refunds].join(''));
+}
+const discardRows: [string, Leg[], number][] = [['cash', [['cash', 1000]], 0], ['card', [['external', 1000]], 1000], ['split', [['cash', 400], ['external', 600]], 600]];
+for (const state of ['synced', 'offline'] as const) for (const [name, legs, owed] of discardRows) it(`discard and pay back: ${name}, ${state}`, async () => {
+  const order = await allGone(legs, state);
+  await payBack(order, legs);
+  await expectedCash(10000);
+  await closeCounting(10000, owed, (closure) => {
+    expect(closure.breakdowns).toMatchObject({ transaction_count: 0 });
+    expect(closure.breakdowns.tax_rates).toEqual([]);
+  });
+});
+it('discard and pay back: phone', async () => {
+  const order = await allGone([['cash', 1000]]);
+  setWindowWidth(390); await act(async () => {});
+  if (!screen.queryByTestId('cart-discard-pay-back')) await click('phone-tab-cart');
+  await payBack(order, [['cash', 1000]]);
+});
+it('discard and pay back: from the tender', async () => {
+  const order = await allGone([['cash', 1000]]);
+  await click('cart-checkout');
+  await payBack(order, [['cash', 1000]], 'tender');
+  await expectedCash(10000);
+  await closeCounting(10000);
+});
+it('unpaid, every line gone: Void as before, nothing paid back', async () => {
+  await allGone([['cash', 1000]], 'synced', []);
+  expect(screen.getByTestId(/^cart-line-.*-unavailable$/)).toBeTruthy();
+  expect(screen.queryByTestId('cart-discard-pay-back')).toBeNull();
+  const footer = within(screen.getByTestId('cart-footer'));
+  fireEvent.click(footer.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(within(footer.getByTestId('cart-foot-menu')).getByRole('menuitem', { name: 'Void' }));
+  await click('cart-void-confirm');
+  await waitFor(() => expect(screen.queryAllByTestId(/^cart-line-/)).toHaveLength(0));
+  const [original, ...others] = await stored();
+  expect(others).toHaveLength(0);
+  expect(original.payments).toEqual([]);
+  expect(screen.queryByTestId('paid-back-toast')).toBeNull();
+});
+it('orders omitted: refused, nothing written', async () => {
+  await allGone([['cash', 1000]]);
+  vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: null });
+  await act(async () => { view.rerender(tree()); });
+  await click('cart-discard-pay-back');
+  await click('cart-discard-pay-back-dialog-confirm');
+  await waitFor(() => expect(screen.getByText(DISCARD_PAY_BACK_FAILED)).toBeTruthy());
+  const [original, ...others] = await stored();
+  expect(others).toHaveLength(0);
+  expect(legsOf(original)).toEqual([['cash', 1000, undefined, undefined]]);
+  expect(screen.getByTestId(/^cart-line-.*-unavailable$/)).toBeTruthy();
+  expect(screen.getByTestId('cart-discard-pay-back')).toBeTruthy();
+  expect(screen.queryByTestId('paid-back-toast')).toBeNull();
 });
 it('custom line stays', async () => {
   await mount(); const order = await refuse(await sell([['cash', 1500]], ['Custom', 'A']));

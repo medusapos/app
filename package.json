@@ -36,14 +36,14 @@
       "rxdb-premium"
     ],
     "overrides": {
-      "@tallyui/core": "6.16.1",
-      "@tallyui/components": "6.16.1",
-      "@tallyui/database": "6.16.1",
-      "@tallyui/pos": "6.16.1",
-      "@tallyui/primitives": "6.16.1",
-      "@tallyui/theme": "6.16.1",
-      "@tallyui/connector-medusa": "6.16.1",
-      "@tallyui/storage-sqlite": "6.16.1"
+      "@tallyui/core": "6.17.0",
+      "@tallyui/components": "6.17.0",
+      "@tallyui/database": "6.17.0",
+      "@tallyui/pos": "6.17.0",
+      "@tallyui/primitives": "6.17.0",
+      "@tallyui/theme": "6.17.0",
+      "@tallyui/connector-medusa": "6.17.0",
+      "@tallyui/storage-sqlite": "6.17.0"
     }
   }
 }

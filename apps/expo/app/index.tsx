@@ -6,7 +6,7 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, XIcon,
+  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, XIcon,
   DEFAULT_PRODUCT_FILTERS, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePrice } from '@tallyui/core';
@@ -253,7 +253,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     }
   }, [recent, session.baseUrl, session.email]);
   const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: isDemoAccount(session.email) ? withDemoSaleEvent(record) : record,
-    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, currentPrice: (variantId) => {
+    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
@@ -929,6 +929,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {scanToastShown && <ScanToast toast={scanToast.toast!} />}
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
           </View>}
+          {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
+          <PaidBackToast paidBack={sale.paidBack} />
         </View>}
     </ConnectorProvider>
   );
