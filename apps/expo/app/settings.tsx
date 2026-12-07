@@ -1,9 +1,10 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
+import { Platform, Pressable, ScrollView, View, useWindowDimensions, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
+import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
@@ -57,11 +58,11 @@ const RETIRED_SECTIONS: Record<string, string> = { danger: 'store' };
 const ADMIN_SOURCE_MIN_WIDTH: Record<ScaleStep, number> = { compact: 1024, regular: 1024, spacious: 1280 };
 const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
 
-function Field({ label, help, ...input }: { label: string; help?: string } & ComponentProps<typeof TextInput>) {
+function Field({ label, help, ...input }: { label: string; help?: string } & ComponentProps<typeof InputField>) {
   return <View className="gap-1">
     <Text className="text-foreground">{label}</Text>
     {help ? <Text className="text-sm text-muted-foreground">{help}</Text> : null}
-    <TextInput className="min-h-11 rounded-md border border-border px-3 py-2 text-foreground" {...input} />
+    <InputField className={`min-h-11 rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} {...input} />
   </View>;
 }
 export default function SettingsScreen() {

@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Platform, Pressable, TextInput, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
+import { InputField } from '@tallyui/components';
+import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack } from 'expo-router';
 import { version as appVersion } from '../package.json';
@@ -39,17 +41,17 @@ export default function LoginScreen() {
       <Stack.Screen options={{ title: 'Sign in' }} />
       <View className="w-full max-w-md self-center gap-3 rounded-md border border-border bg-card p-6">
         <Text className="text-foreground">Backend URL</Text>
-        <TextInput accessibilityLabel="Backend URL" value={baseUrl} onChangeText={setBaseUrl}
+        <InputField accessibilityLabel="Backend URL" value={baseUrl} onChangeText={setBaseUrl}
           autoCapitalize="none" autoCorrect={false} keyboardType="url"
-          className="rounded-md border border-border px-3 py-2 text-foreground" />
+          className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         <Text className="text-foreground">Email</Text>
-        <TextInput accessibilityLabel="Email" value={email} onChangeText={setEmail}
+        <InputField accessibilityLabel="Email" value={email} onChangeText={setEmail}
           autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
-          className="rounded-md border border-border px-3 py-2 text-foreground" />
+          className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         <Text className="text-foreground">Password</Text>
-        <TextInput accessibilityLabel="Password" value={password} onChangeText={setPassword}
+        <InputField accessibilityLabel="Password" value={password} onChangeText={setPassword}
           secureTextEntry autoCapitalize="none" autoCorrect={false}
-          className="rounded-md border border-border px-3 py-2 text-foreground" />
+          className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         {error ?? signOutNotice ? <Text className="text-sm text-destructive">{error ?? signOutNotice}</Text> : null}
         <Pressable accessibilityRole="button" disabled={disabled} onPress={submit}
           className={`rounded-md bg-primary px-4 py-3 ${disabled ? 'opacity-50' : ''}`}>

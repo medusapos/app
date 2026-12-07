@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { minorUnitDigits, useFormatMoney, useMoneyFormat, type ProductEditSnapshot } from '@tallyui/core';
-import { parsePrice, Text } from '@tallyui/components';
+import { InputField, parsePrice, Text } from '@tallyui/components';
+import { STANDALONE_FIELD } from './standalone-field';
 import type { ProductEditController, ProductEditNotice } from '@tallyui/pos';
 import type { ProductAreaItem } from '../lib/products-area';
 
@@ -65,8 +66,8 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
     {cell.phase === 'open' && !price ? <>
       {readOnly}
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
-    </> : <TextInput testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
-      className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'}`}
+    </> : <InputField testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
+      className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'} ${STANDALONE_FIELD}`}
       value={cell.phase === 'open' || cell.phase === 'saving' ? text : regularPrice}
       onFocus={() => edit.open(target, 'basePrice')} onBlur={commit} onSubmitEditing={commit}
       onChangeText={(next) => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />}
