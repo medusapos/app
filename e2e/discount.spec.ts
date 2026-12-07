@@ -22,7 +22,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // The session keeps the parsed advertisement (item 8a); the plugin advertises it at /info with its default STUN servers (PR #538).
   expect((await (await info).json()).customerDisplay).toEqual({ v: 1,
     iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 });
-  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 4, pluginContract: 18, orderRefund: 2,
+  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 4, pluginContract: 19, orderRefund: 2,
     customerDisplay: { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: true },
     coupons: true, cashRounding: true, chargeTaxMode: true,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, lineTax: { none: false, classes: false },
