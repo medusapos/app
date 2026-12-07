@@ -1,6 +1,6 @@
 import type { ProductEdit } from '@tallyui/core';
 import { describe, expect, it, vi } from 'vitest';
-import { withStockEdit } from '../lib/stock-levels';
+import { STOCK_READ_TIMEOUT_MS, withStockEdit } from '../lib/stock-levels';
 
 const session = { baseUrl: 'https://store.test', token: 't' };
 const context = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' } };
@@ -72,5 +72,39 @@ describe('withStockEdit', () => {
     }
     fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
     await expect(edit.update(context, target, change)).rejects.toThrow();
+  });
+
+  it('K6: a hung stock GET is aborted without losing the price snapshot', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchMock, edit } = setUp();
+      fetchMock.mockReturnValue(new Promise<Response>(() => {}));
+      const pending = edit.read(context, target);
+      const signal = fetchMock.mock.calls[0][1]?.signal;
+      await vi.advanceTimersByTimeAsync(STOCK_READ_TIMEOUT_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toEqual(price);
+      expect(signal?.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('K7: a matching count at a different location is a conflict', async () => {
+    const { fetchMock, edit } = setUp();
+    const other = { id: 'sloc_2', name: 'Other' };
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 'stock_changed', message: 'Stock changed', level: { ...level(change.to), location: other } }, { status: 409 }));
+    expect(await edit.update(context, target, change)).toEqual({ status: 'conflict', snapshot: { ...price, stockOnHand: { quantity: change.to, location: other } } });
+  });
+
+  it('K8: only a store configuration refusal reports its message on read', async () => {
+    const { base, fetchMock } = setUp();
+    const report = vi.fn();
+    const edit = withStockEdit(base, session, fetchMock, report);
+    fetchMock.mockResolvedValueOnce(Response.json({ code: 'store_configuration', message: 'M' }, { status: 422 }))
+      .mockResolvedValueOnce(Response.json({ code: 'untracked', message: 'U' }, { status: 422 }));
+    expect(await edit.read(context, target)).toEqual(price);
+    expect(report.mock.calls).toEqual([['M']]);
+    expect(await edit.read(context, target)).toEqual(price);
+    expect(report).toHaveBeenCalledTimes(1);
   });
 });

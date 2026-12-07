@@ -162,5 +162,32 @@ medusaIntegrationTestRunner({
       }
       expect(Number((await stored()).stocked_quantity)).toBe(10)
     })
+
+    it('S13: a count waits while its inventory item lock is held and then sees the moved count', async () => {
+      let release!: () => void
+      let acquired!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const ready = new Promise<void>(resolve => { acquired = resolve })
+      const holding = container.resolve(Modules.LOCKING).execute(data.inventoryA, () => {
+        acquired()
+        return gate
+      })
+      await ready
+      let settled = false
+      const pending = post(body()).finally(() => { settled = true })
+      try {
+        await new Promise(resolve => setTimeout(resolve, 300))
+        expect(settled).toBe(false)
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, -1)
+      } finally {
+        release()
+        await holding
+        await pending
+      }
+      const response = await pending
+      expect(response.status).toBe(409)
+      expect(response.data).toEqual({ code: 'stock_changed', message: expect.any(String), level: level(9) })
+      expect(Number((await stored()).stocked_quantity)).toBe(9)
+    })
   },
 })
