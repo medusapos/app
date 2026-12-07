@@ -1367,6 +1367,11 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();
   } },
   { id: '15g', title: 'Settings, theme', state: 'Settings › Theme', reach: (page, size) => settings(page, size, 'theme') },
+  { id: '15g.2', title: 'Settings, theme: Scale', state: 'Settings › Theme scrolled to the joined Scale control', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await page.getByTestId('settings-scale').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('scale-choice-auto')).toBeVisible();
+  } },
   { id: '15h', title: 'Store health', state: 'Store health, database', reach: async (page, size) => {
     await healthArea(page, size, 'database');
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');

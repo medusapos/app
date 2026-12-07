@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { BehaviorSubject } from 'rxjs';
-import { formatStockSyncTime, SyncStatus } from '@tallyui/components';
+import { formatStockSyncTime, SyncStatus, type ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
@@ -40,6 +40,15 @@ import { useRegister } from '../lib/register-context';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
 import { cartLine, cartLineCells, pickMethod, take, tenderBalance, tenderEntry } from './tender-pane';
+
+const toggleGroups = vi.hoisted(() => [] as ToggleGroupProps[]);
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...actual, ToggleGroup: (props: ToggleGroupProps) => {
+    toggleGroups.push(props);
+    return <actual.ToggleGroup {...props} />;
+  } };
+});
 
 // v2's cart foot (TallyUI 3.18.0): Checkout opens the tender on Cash through the register gate; the Card terminal
 // tile then takes the whole balance, as the cart's old Card terminal button did.
@@ -128,6 +137,7 @@ const pricing: PricingSettings = {
 };
 const originalDemoMode = storeConfig.demo;
 beforeEach(() => {
+  toggleGroups.length = 0;
   setWindowWidth(1280, 800);
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -811,7 +821,7 @@ describe('Product settings sheet', () => {
   const nameAsc = { field: 'name', dir: 'asc' };
   const sortText = () => screen.getByTestId('product-settings-sort-field').textContent;
   const selectedSorts = () => [sortText(), ...screen.getAllByTestId(/^product-settings-sort-(asc|desc)$/)
-    .filter((button) => button.getAttribute('aria-selected') === 'true').map((button) => button.dataset.testid)];
+    .filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.dataset.testid)];
   const tileSize = () => screen.getByTestId('product-settings-tile-size-value').textContent;
   const products: Replicated['products'] = [
     { id: 'apple', title: 'Apple', status: 'published', categories: [{ id: 'fruit', name: 'Fruit' }],
@@ -838,16 +848,24 @@ describe('Product settings sheet', () => {
     expect(lines[0].textContent).toBe('1');
   });
 
+  it('renders View Mode, Sort Direction and Variations as attached toggle groups', async () => {
+    await mount();
+    click('button');
+    for (const label of ['View Mode', 'Sort Direction', 'Variations']) {
+      expect(toggleGroups).toContainEqual(expect.objectContaining({ 'aria-label': label, attached: true }));
+    }
+  });
+
   it('opens and closes the sheet, switches to Table and shares the catalogue controls and persistence', async () => {
     await mount();
     expect(screen.getByRole('button', { name: 'Product settings' })).toBe(screen.getByTestId('product-settings-button'));
     click('button');
     expect(within(screen.getByTestId('product-settings-sheet')).getByText('Product settings')).toBeTruthy();
     for (const option of screen.getAllByTestId(/^product-settings-(view|variations|sort-asc|sort-desc)/)) {
-      expect(option.hasAttribute('aria-selected')).toBe(true);
+      expect(option.hasAttribute('aria-pressed')).toBe(true);
     }
     expect(sortText()).toBe('Name');
-    expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-pressed')).toBe('true');
     click('view-table');
     expect(screen.getByTestId('product-row-apple')).toBeTruthy();
     expect(tiles()).toEqual([]);
@@ -858,7 +876,7 @@ describe('Product settings sheet', () => {
     fireEvent.click(screen.getByTestId('category-nav-fruit'));
     fireEvent.click(screen.getByTestId('view-toggle-grid'));
     click('button');
-    expect(screen.getByTestId('product-settings-view-grid').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('product-settings-view-grid').getAttribute('aria-pressed')).toBe('true');
     expect(sortText()).toBe('Price');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE,
       categoryId: 'fruit', sort: { field: 'price', dir: 'asc' } });
@@ -924,7 +942,7 @@ describe('Product settings sheet', () => {
     click('button');
     click('variations-popover');
     expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
-    expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     const thumb = screen.getByRole('slider');
     for (let press = 0; press < 3; press++) fireEvent.keyDown(thumb, { key: 'ArrowRight' });
     expect(JSON.parse(localStorage.getItem(viewKey)!).gridColumns).toBe(4);
@@ -941,11 +959,11 @@ describe('Product settings sheet', () => {
     expect(thumb.getAttribute('aria-valuenow')).toBe('1');
     expect(tileSize()).toBe('Auto');
     for (const id of ['view-grid', 'variations-list']) {
-      expect(screen.getByTestId(`product-settings-${id}`).getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByTestId(`product-settings-${id}`).getAttribute('aria-pressed')).toBe('true');
     }
     expect(sortText()).toBe('Name');
-    expect(screen.getByTestId('product-settings-sort-desc').getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('product-settings-sort-desc').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-pressed')).toBe('true');
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
   });
 
@@ -995,7 +1013,7 @@ describe('Product settings sheet', () => {
     expect(screen.queryByTestId('product-settings-view-table')).toBeNull();
     expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('3');
     expect(tileSize()).toBe('3');
-    expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', view: 'grid', sort: nameAsc });
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
