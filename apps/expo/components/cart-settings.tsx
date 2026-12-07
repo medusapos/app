@@ -88,17 +88,19 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
           </SelectContent>
         </Select>
         <Text>Quick Discounts</Text>
-        {/* The price keypad's own quick-discount keys (TallyUI QuickDiscountKeys); a tapped key becomes its field. */}
-        <View className="flex-row gap-2">
-          {settings.quickDiscounts.map((value, i) => editing === i
-            ? <View key={i} className="flex-1"><Input><Input.Field accessibilityLabel={`Quick discount ${i + 1}`}
+        {/* v2's joined row (cart-8): a tapped key becomes its field in the same cell. */}
+        <View testID="cart-settings-discounts" className="flex-row items-stretch rounded-md border border-input overflow-hidden">
+          {settings.quickDiscounts.map((value, i) => <View key={i} className={`flex-1 min-h-11${i > 0 ? ' border-l border-input' : ''}`}>
+            {editing === i
+            ? <Input className="flex-1 rounded-none border-0"><Input.Field accessibilityLabel={`Quick discount ${i + 1}`}
                 keyboardType="number-pad" autoFocus selectTextOnFocus value={draft} onChangeText={setDraft}
-                onSubmitEditing={commit} onBlur={commit} /></Input></View>
-            : <Pressable key={i} testID={`cart-settings-discount-${i + 1}`} accessibilityRole="button"
+                onSubmitEditing={commit} onBlur={commit} /></Input>
+            : <Pressable testID={`cart-settings-discount-${i + 1}`} accessibilityRole="button"
                 accessibilityLabel={`Edit quick discount ${i + 1} (${value}%)`} onPress={() => edit(i)}
-                className="rounded-md border border-border px-3 py-2 min-h-11 items-center justify-center flex-1 bg-card">
-                <Text className="text-foreground">{`−${value}%`}</Text>
-              </Pressable>)}
+                className="px-3 py-2 items-center justify-center flex-1 bg-card">
+                <Text className="text-primary">{`−${value}%`}</Text>
+              </Pressable>}
+          </View>)}
         </View>
         <Text className="text-muted-foreground">As the cashier sees them on the price keypad. Tap a key to change it.</Text>
         {error ? <Text className="text-destructive" accessibilityRole="alert">{error}</Text> : null}
