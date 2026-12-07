@@ -53,7 +53,7 @@ export interface RefundOrder {
   salesChannelId?: string
   cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
-  lines: RefundableLine[]; linesMoneyMinor: number | null; shippingMinor: number; payment: { id: string; providerId: string; amountMinor: number; refundedMinor: number } | null
+  lines: RefundableLine[]; linesMoneyMinor: number | null; shippingMinor: number; payment: { id: string; providerId: string; amountMinor: number; capturedMinor: number; refundedMinor: number } | null
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -64,7 +64,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     'id', 'sales_channel_id', 'status', 'is_draft_order', 'currency_code', 'metadata', 'total', 'items.id', 'items.quantity', 'items.raw_total',
     'items.raw_tax_total', 'items.metadata', 'shipping_methods.raw_total', 'fulfillments.location_id', 'fulfillments.canceled_at',
     'payment_collections.payments.id', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount', 'payment_collections.payments.canceled_at',
-    'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
+    'payment_collections.payments.captures.raw_amount', 'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
     'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'items.raw_unit_price',
     'items.is_tax_inclusive', 'items.tax_lines.rate', 'items.adjustments.raw_amount', 'items.adjustments.is_tax_inclusive',
   ], filters: { id: orderId } })
@@ -90,6 +90,8 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       (order.shipping_methods ?? []).map(method => (method?.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
     payment: payment ? { id: payment.id, providerId: payment.provider_id, amountMinor: medusaSumMinor(decimals, [(payment.raw_amount as unknown as Raw).value]),
+      // Medusa's system provider only authorises; capture rows record what was actually paid.
+      capturedMinor: medusaSumMinor(decimals, (payment.captures ?? []).map(capture => (capture?.raw_amount as unknown as Raw).value)),
       refundedMinor: medusaSumMinor(decimals, (payment.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)) } : null,
   }
 }
@@ -187,6 +189,10 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         emptiesLines: takesEveryLine(current.lines, earlier, payload.lines),
         earlierRoundingMinor: earlier.reduce((sum, entry) => sum + Number(entry.cash_rounding_minor), 0) })
       if (refusal) return { outcome: rejected(id, refusal.code, refusal.message, refusal.data), keepClaim: false }
+      // An authorisation alone cannot fund a refund; refuse before writing the baseline or starting a return.
+      if (!current.tillId && current.payment && current.payment.capturedMinor <= 0) {
+        return { outcome: rejected(id, 'nothing_to_refund', "This order's payment has no captured money to refund."), keepClaim: false }
+      }
       if (!current.tillId && !earlier.length && current.payment) {
         const { metadata } = await knex('order').where({ id: order.id }).first('metadata')
         const known = new Set((metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId))
@@ -207,7 +213,8 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         outsideRefundsMinor: current.payment ? Math.max(0, current.payment.refundedMinor - recorded) : 0,
         unrecorded: earlier.filter(entry => entry.medusa_refund_id === null && entry.money_started_at !== null && Number(entry.total_minor) > 0)
           .map(entry => ({ commandId: entry.command_id, totalMinor: Number(entry.total_minor) })),
-        refundableMoneyMinor: current.payment ? current.payment.amountMinor - current.payment.refundedMinor
+        // Medusa refuses refunds above the captured amount on the order's own payment.
+        refundableMoneyMinor: current.payment ? (current.tillId ? current.payment.amountMinor : current.payment.capturedMinor) - current.payment.refundedMinor
           - earlier.filter(entry => entry.medusa_refund_id === null).reduce((sum, entry) => sum + Number(entry.total_minor), 0) : null,
         request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
       if (price.ok === false) {
