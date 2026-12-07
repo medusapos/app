@@ -12,13 +12,17 @@ import { CatalogueRead } from '../components/catalogue-read';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
+import { EditableStockCount } from '../components/products-edit-stock-cell';
 import { ScanToast, useScanToast } from '../components/scan-toast';
 import { filterChipIcon } from '../components/filter-chip-icons';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
+import { withStockEdit } from '../lib/stock-levels';
 import {
+  PRODUCTS_ADMIN_NOTE_EDIT_STOCK,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
@@ -61,6 +65,14 @@ const OpensInPlace = createContext(false);
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<ProductEditController | null>(null);
+const StockEditing = createContext(false);
+
+function StockCell({ row }: { row: ProductAreaItem }) {
+  const edit = useContext(ProductEditing), stockEdit = useContext(StockEditing);
+  const text = <Text className="tabular-nums" testID={`product-stock-${row.id}`}>{row.stock}</Text>;
+  return edit && stockEdit && row.kind === 'variant' && row.stock !== STOCK_STATUS_LABELS[row.stockStatus]
+    ? <EditableStockCount row={row} edit={edit} readOnly={text} /> : text;
+}
 
 // v2's Regular price: greyed beside a sale price, as v2's demo; an input on a variant row while the user may edit it.
 function RegularPriceCell({ row }: { row: ProductAreaItem }) {
@@ -114,7 +126,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
   { id: 'barcode', header: 'Barcode', flex: 1.5, sortValue: (row) => row.barcode, render: (row) => <Text>{row.barcode}</Text> },
-  { id: 'stock', header: 'Stock', align: 'right', flex: 1, render: (row) => <Text className="tabular-nums">{row.stock}</Text> },
+  { id: 'stock', header: 'Stock', align: 'right', flex: 1, render: (row) => <StockCell row={row} /> },
   { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
       <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
@@ -228,7 +240,9 @@ export default function ProductsAreaScreen() {
     return productId ? { productId, variantId: item.id } : null;
   }, [owners]);
   // A saved price syncs the catalogue so the rows show it; the result goes back unchanged and errors are not caught.
-  const baseEdit = ready?.productEdit;
+  const stockEdit = (session?.capabilities?.pluginContract ?? 0) >= STOCK_EDIT_PLUGIN_CONTRACT;
+  const baseEdit = useMemo(() => stockEdit && session && ready?.productEdit ? withStockEdit(ready.productEdit, session) : ready?.productEdit,
+    [stockEdit, session, ready?.productEdit]);
   const syncCatalogue = ready?.sync;
   const productEdit = useMemo<ProductEdit | undefined>(() => baseEdit && {
     read: (context, target) => baseEdit.read(context, target),
@@ -330,6 +344,7 @@ export default function ProductsAreaScreen() {
   </View> } : {};
   return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductEditing.Provider value={edit}>
+  <StockEditing.Provider value={stockEdit}>
   <View className="flex-1 bg-background" role="main" aria-label="Products">
     <Stack.Screen options={{ title: 'Products', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -370,7 +385,7 @@ export default function ProductsAreaScreen() {
       </View> : null}
     </ScrollView> : null}
     <View className="px-4 pb-2">
-      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
+      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
     {ready && place ? <View className="flex-row items-center gap-1 px-4 pb-2" testID="products-place">
@@ -410,5 +425,5 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></ProductEditing.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
+  </View></StockEditing.Provider></ProductEditing.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
 }

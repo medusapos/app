@@ -1198,6 +1198,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-button').click();
     await expect(page.getByTestId('products-settings-variations-list')).toBeVisible();
   } },
+  { id: '12.26', title: 'Products, stock count edit', state: "Products area searched for E2E-1: on the tablet its Stock cell is open for edit with the store's count read; on a phone the rows stay read-only",
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    if (size !== 'phone') {
+      const stock = page.locator('[data-testid^="product-edit-stockOnHand-"]').first();
+      await stock.click();
+      await expect(page.getByTestId(/^product-edit-stock-busy-/)).toHaveCount(0);
+      await expect(stock).toHaveValue(/^\d+$/);
+    } else {
+      await expect(page.getByTestId('products-list')).toBeVisible();
+    }
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
