@@ -1276,6 +1276,26 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet-hand-to-ana@example.com')).toBeVisible();
   } },
+  { id: '14b.signout', title: 'User menu, sign-out confirm', state: 'Sign out pressed with the register open: the confirm over the user sheet', reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+    await page.getByTestId('cashier-sheet-sign-out').click();
+    await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
+  } },
+  { id: '14b.awaiting', title: 'User menu, awaiting store', state: 'User sheet offline with one sale waiting in the outbox', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await page.getByTestId('tender-complete').click();
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('cashier-sheet-awaiting-store')).toBeVisible();
+  } },
   skip('14c', 'Notifications', 'N/A: WCPOS notification service; Medusa has no cashier inbox'),
   { id: '14d', title: 'Online / sync status', state: 'Offline header state', reach: async (page) => {
     await page.context().setOffline(true);
