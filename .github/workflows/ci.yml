@@ -312,8 +312,9 @@ jobs:
   medusa-plugin:
     name: Medusa plugin
     runs-on: ubuntu-latest
-    # Takes ~12–12.5 minutes on main; a slow runner exceeded 15 in run 45277333807 (2026-11-23), cancelled in integration shard 2/2.
-    timeout-minutes: 25
+    # Took 15.7–24.1 minutes across 27 runs on 2026-12-07 (main 20.1–23.2), so 25 cancelled a green run on a slow
+    # runner (run 47921419472, #1034); 40 leaves room, as #886 did for End-to-end (web).
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:17
