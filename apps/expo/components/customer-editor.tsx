@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, CustomerForm, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
+import { Button, createSvgIcon, CustomerForm, InputField, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
+import { STANDALONE_FIELD } from './standalone-field';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerAddress } from '@tallyui/core';
 import { billingAddress, billingChanged, billingCountryValid, billingFields, hasBilling, BillingNotSavedError,
   BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
@@ -167,9 +168,9 @@ function AddressGrid({ fields, onChange, disabled, labelPrefix, countryTestID }:
       {field === 'country'
         ? <CountryPicker value={fields.country} disabled={disabled} testID={countryTestID} accessibilityLabel={named(label)}
           onChange={(country) => onChange('country', country)} />
-        : <TextInput accessibilityLabel={named(label)} value={fields[field]} editable={!disabled}
+        : <InputField accessibilityLabel={named(label)} value={fields[field]} editable={!disabled}
           onChangeText={(value) => onChange(field, value)}
-          className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground"
+          className={`rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground ${STANDALONE_FIELD}`}
           placeholderTextColorClassName="accent-muted-foreground" />}
     </View>)}
   </View>)}</>;
@@ -199,11 +200,11 @@ function CountryPicker({ value, disabled, onChange, testID, accessibilityLabel }
   const matches = countryMatches(text);
   const pick = (code: string) => { onChange(code); setText(shown(code)); setEditing(false); };
   return <>
-    <TextInput testID={testID} accessibilityLabel={accessibilityLabel} value={text} editable={!disabled}
+    <InputField testID={testID} accessibilityLabel={accessibilityLabel} value={text} editable={!disabled}
       placeholder="Type a country" onBlur={() => { setText(shown(value)); setEditing(false); }}
       onChangeText={(next) => { setText(next); setEditing(next !== ''); if (next === '') onChange(''); }}
       onSubmitEditing={() => { if (matches[0]) pick(matches[0].code); }}
-      className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground"
+      className={`rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground ${STANDALONE_FIELD}`}
       placeholderTextColorClassName="accent-muted-foreground" />
     {!disabled && editing && <View testID={`${testID}-matches`} {...keepFieldFocus}
       className="rounded-lg border border-border bg-card py-1">
