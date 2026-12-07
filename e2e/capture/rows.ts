@@ -1454,6 +1454,14 @@ export const rows: CaptureRow[] = [
     await page.reload();
     await expect(page.getByTestId('nav-item-health-badge')).toHaveText('33');
   } },
+  { id: '15h.8', title: 'Health area: performance', state: 'Health › Performance after one sale', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'performance');
+    await expect(page.getByTestId('performance-status')).toHaveText('✓ Normal');
+    await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests/);
+    await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
+    await expect(page.getByTestId('pos-requests-not-enough').or(page.getByTestId('pos-requests-peak'))).toBeVisible();
+  } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
     await addE2E1(page);
