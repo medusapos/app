@@ -12,6 +12,7 @@ import { loadCachedSettings } from '../lib/store-settings';
 import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { PosSourceBadge } from './orders-table';
 import { RecordJsonView } from './record-json-view';
 
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
@@ -57,7 +58,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
       <TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
         {...storeOrderDetailFigures(order)}
-        meta={[formatDate(order.placedAt), settings?.storeName ?? '']}
+        meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }]}
+        metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
         couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         onReopen={onReopen ? () => onReopen(order) : undefined}

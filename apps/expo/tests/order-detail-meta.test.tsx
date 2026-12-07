@@ -84,8 +84,8 @@ it('names the shipping method on the till shipping row', async () => {
   expect((await screen.findByTestId('order-detail-shipping')).textContent).toContain('· Standard Shipping');
 });
 
-it('shows the store order date and store, coupon code and shipping method', async () => {
-  const order: StoreOrder = {
+function storeOrder(): StoreOrder {
+  return {
     id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z', currency: 'EUR',
     pricesIncludeTax: false, customer: null, fees: [], taxLines: [], taxMinor: 0, refunds: [],
     lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1000, taxMinor: 0 }],
@@ -93,7 +93,15 @@ it('shows the store order date and store, coupon code and shipping method', asyn
     shipping: [{ name: 'Courier', totalMinor: 500, taxMinor: 0 }], totalMinor: 1500,
     payments: [{ method: 'cash', amountMinor: 1500 }],
   };
+}
+
+function renderStore(order: StoreOrder) {
   render(<SessionProvider><StoreOrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} /><PortalHost /></SessionProvider>);
+}
+
+it('shows the store order date and store, coupon code and shipping method', async () => {
+  const order = storeOrder();
+  renderStore(order);
   expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(
     [formatDate(order.placedAt), settings.storeName].join(' · '));
   expect(screen.getByTestId('order-detail-discount').textContent).toContain('SAVE2');
@@ -113,4 +121,44 @@ it('omits empty shipping method names from the store shipping row', async () => 
   expect(shipping).toContain('· Courier');
   expect(shipping).not.toContain(', ');
   expect(shipping).not.toContain('· ,');
+});
+
+it('till sale: the store name is the emphasised part and the POS badge ends the line', async () => {
+  renderTill(paidSale());
+  const row = await screen.findByTestId('order-detail-meta-row');
+  expect(screen.getByTestId('order-detail-meta-emphasis').textContent).toBe('Default Store');
+  const badge = screen.getByTestId('order-detail-pos');
+  expect(row.lastElementChild).toBe(badge);
+  expect(badge.getAttribute('aria-label')).toBe('Made at the POS');
+});
+
+it('store order made at a till carries the POS badge', async () => {
+  renderStore({ ...storeOrder(), clientOrderId: 'till-sale-1' });
+  expect(await screen.findByTestId('order-detail-pos')).toBeTruthy();
+  expect(screen.getByTestId('order-detail-meta-emphasis').textContent).toBe('Default Store');
+});
+
+it('web store order has no POS badge', async () => {
+  renderStore(storeOrder());
+  expect((await screen.findByTestId('order-detail-meta-emphasis')).textContent).toBe('Default Store');
+  expect(screen.queryByTestId('order-detail-pos')).toBeNull();
+  expect(screen.queryByTestId('order-detail-meta-row')).toBeNull();
+});
+
+it('a missing store name drops the emphasised part', async () => {
+  saveCachedSettings(localStorage, 'https://store.test', { ...settings, storeName: '' });
+  const order = { ...paidSale(), cashierRef: 'ann@store.test' };
+  renderTill(order, { 'ann@store.test': 'Ann Archer' });
+  expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(`${formatDate(order.createdAt)} · Ann Archer`);
+  expect(screen.queryByTestId('order-detail-meta-emphasis')).toBeNull();
+  expect(screen.getByTestId('order-detail-pos')).toBeTruthy();
+});
+
+it('a missing store name drops the emphasised part on a store order', async () => {
+  saveCachedSettings(localStorage, 'https://store.test', { ...settings, storeName: '' });
+  const order = { ...storeOrder(), clientOrderId: 'till-sale-1' };
+  renderStore(order);
+  expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(formatDate(order.placedAt));
+  expect(screen.queryByTestId('order-detail-meta-emphasis')).toBeNull();
+  expect(screen.getByTestId('order-detail-pos')).toBeTruthy();
 });
