@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { ToggleGroupProps } from '@tallyui/components';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCALE_VARIABLE_NAMES } from '@tallyui/theme';
 import { AppScale } from '../components/app-scale';
@@ -9,6 +10,15 @@ import { SessionProvider } from '../lib/session-context';
 import { subscribeScaleChoice } from '../lib/scale-choice';
 import SettingsScreen from '../app/settings';
 import { setWindowWidth } from './window-width';
+
+const toggleGroups = vi.hoisted(() => [] as ToggleGroupProps[]);
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...actual, ToggleGroup: (props: ToggleGroupProps) => {
+    toggleGroups.push(props);
+    return <actual.ToggleGroup {...props} />;
+  } };
+});
 
 // The phone opens one section per page, named by the route's `section` param.
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
@@ -26,6 +36,7 @@ vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 beforeEach(() => {
+  toggleGroups.length = 0;
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -51,6 +62,11 @@ async function mount() {
 }
 
 describe('SettingsScreen Scale choice', () => {
+  it('renders Scale as an attached toggle group', async () => {
+    await mount();
+    expect(toggleGroups).toContainEqual(expect.objectContaining({ 'aria-label': 'Scale', attached: true }));
+  });
+
   it('shows four choices inside Theme, with Auto pressed by default at phone width', async () => {
     await mount();
     const block = screen.getByTestId('settings-scale');

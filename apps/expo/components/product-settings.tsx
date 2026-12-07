@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, XIcon } from '@tallyui/components';
+import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import { DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TILE_FIELDS, type CatalogueViewState, type TileField } from '@tallyui/pos';
 import type { useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
@@ -43,16 +43,13 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
           {!phone && <>
             <Text>View Mode</Text>
-            <View className="flex-row gap-2">
-              {(['grid', 'table'] as const).map((view) => {
-                const selected = viewState.view === view;
-                return <Pressable key={view} testID={`product-settings-view-${view}`} accessibilityRole="button"
-                  accessibilityState={{ selected }} aria-selected={selected} onPress={() => onViewStateChange({ ...viewState, view })}
-                  className={`min-h-11 flex-1 items-center justify-center rounded-lg border-2 px-2 py-2 ${selected ? 'border-primary bg-muted' : 'border-border bg-card'}`}>
-                  <Text>{view === 'grid' ? 'Grid' : 'Table'}</Text>
-                </Pressable>;
-              })}
-            </View>
+            <ToggleGroup type="single" variant="outline" attached aria-label="View Mode" value={viewState.view}
+              onValueChange={(view) => { if (view === 'grid' || view === 'table') onViewStateChange({ ...viewState, view }); }}>
+              {(['grid', 'table'] as const).map((view) => <ToggleGroupItem key={view} value={view}
+                testID={`product-settings-view-${view}`} className="min-h-11 flex-1">
+                <Text>{view === 'grid' ? 'Grid' : 'Table'}</Text>
+              </ToggleGroupItem>)}
+            </ToggleGroup>
           </>}
           <View className="flex-row items-center justify-between">
             <Text>Tile Size</Text>
@@ -94,28 +91,21 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
             </SelectContent>
           </Select>
           <Text>Sort Direction</Text>
-          <View className="flex-row gap-2">
-            {(['asc', 'desc'] as const).map((dir) => {
-              const selected = viewState.sort?.dir === dir;
-              return <Pressable key={dir} testID={`product-settings-sort-${dir}`} accessibilityRole="button"
-                accessibilityState={{ selected }} aria-selected={selected}
-                onPress={() => onViewStateChange({ ...viewState, sort: { field: viewState.sort?.field ?? 'name', dir } })}
-                className={`min-h-11 flex-1 items-center justify-center rounded-lg border-2 px-2 py-2 ${selected ? 'border-primary bg-muted' : 'border-border bg-card'}`}>
-                <Text>{dir === 'asc' ? 'Ascending' : 'Descending'}</Text>
-              </Pressable>;
-            })}
-          </View>
+          <ToggleGroup type="single" variant="outline" attached aria-label="Sort Direction" value={viewState.sort?.dir}
+            onValueChange={(dir) => { if (dir === 'asc' || dir === 'desc') onViewStateChange({ ...viewState, sort: { field: sortField, dir } }); }}>
+            {(['asc', 'desc'] as const).map((dir) => <ToggleGroupItem key={dir} value={dir}
+              testID={`product-settings-sort-${dir}`} className="min-h-11 flex-1">
+              <Text>{dir === 'asc' ? 'Ascending' : 'Descending'}</Text>
+            </ToggleGroupItem>)}
+          </ToggleGroup>
           <Text>Variations</Text>
-          <View className="flex-row gap-2">
-            {(['list', 'popover'] as const).map((variations) => {
-              const selected = settings.variations === variations;
-              return <Pressable key={variations} testID={`product-settings-variations-${variations}`} accessibilityRole="button"
-                accessibilityState={{ selected }} aria-selected={selected} onPress={() => save({ ...settings, variations })}
-                className={`min-h-11 flex-1 items-center justify-center rounded-lg border-2 px-2 py-2 ${selected ? 'border-primary bg-muted' : 'border-border bg-card'}`}>
-                <Text>{variations === 'list' ? 'Open in place' : 'Popover'}</Text>
-              </Pressable>;
-            })}
-          </View>
+          <ToggleGroup type="single" variant="outline" attached aria-label="Variations" value={settings.variations}
+            onValueChange={(variations) => { if (variations === 'list' || variations === 'popover') save({ ...settings, variations }); }}>
+            {(['list', 'popover'] as const).map((variations) => <ToggleGroupItem key={variations} value={variations}
+              testID={`product-settings-variations-${variations}`} className="min-h-11 flex-1">
+              <Text>{variations === 'list' ? 'Open in place' : 'Popover'}</Text>
+            </ToggleGroupItem>)}
+          </ToggleGroup>
           <Text>Tile Fields</Text>
           {TILE_FIELDS.map((field) => <View key={field} className="flex-row items-center gap-3">
             <Switch testID={`product-settings-tile-field-${field}`} className="flex-row" aria-labelledby={`product-settings-tile-field-${field}-label`}

@@ -524,10 +524,9 @@ function ThemeSection() {
       <Text className="text-foreground font-medium">Scale</Text>
       <Text className="text-sm text-muted-foreground">Auto follows the window size. Saved on this till only.</Text>
       <Text className="text-sm text-muted-foreground" testID="settings-scale-current">Current scale: {SCALE_LABELS[scale]}</Text>
-      <ToggleGroup type="single" variant="outline" aria-label="Scale" value={scale} className="flex-wrap justify-start"
+      <ToggleGroup type="single" variant="outline" attached aria-label="Scale" value={scale} className="self-start"
         onValueChange={(value) => { if (value && value !== scale) saveScale(value as ScaleChoice); }}>
-        {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`}
-          className={scale === id ? 'bg-accent' : ''}>
+        {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`}>
           <TallyText>{SCALE_LABELS[id]}</TallyText>
         </ToggleGroupItem>)}
       </ToggleGroup>
