@@ -27,6 +27,13 @@ export const PHONE_BREAKPOINT = 600;
 // Store orders carry metadata.tally_client_id as clientOrderId only when a till created them.
 export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' || !!item.order.clientOrderId;
 
+// v2's POS source badge marks orders made at a till.
+export function PosSourceBadge({ testID }: { testID: string }) {
+  return <View testID={testID} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-muted-foreground">
+    <CashRegisterIcon size={16} />
+  </View>;
+}
+
 // v2's Orders table: a row opens the sale. With `onRetry` (the attention table only) each row is followed by a
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
 // `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` and `notes` hold
@@ -242,9 +249,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'date': return <TableCell key={id} testID={`${row}-date`}>
                 <View className="flex-row items-center justify-between gap-2">
                   <Text className="text-foreground">{formatDate(cells.date)}</Text>
-                  {madeAtTill(item) && <View testID={`${row}-pos`} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-muted-foreground">
-                    <CashRegisterIcon size={16} />
-                  </View>}
+                  {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
                 </View>
               </TableCell>;
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;

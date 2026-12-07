@@ -922,6 +922,20 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('store-order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('store-order-detail-customer')).toBeVisible();
   } },
+  { id: '10.3.9', title: 'Order sheet meta line, till sale', state: `A till sale's Orders sheet: "Today · time · Store name · cashier" with the store name in the foreground colour and v2's POS badge at the line's end (v2 or-4)`, only: ['tablet'], reach: async (page) => {
+    await sellBySku(page, ['E2E-1'], 10);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await expect(page.getByTestId('order-detail-pos')).toBeVisible();
+  } },
+  { id: '10.3.9.1', title: 'Order sheet meta line, web order', state: "A web order's store sheet: the store name in the foreground colour and no POS badge (v2 or-4)", only: ['tablet'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
+    await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
+  } },
   { id: '10.4', title: 'Order Settings', state: 'Order Settings open after Date Created was dragged above Status', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
