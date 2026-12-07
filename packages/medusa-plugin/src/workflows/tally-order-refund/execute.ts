@@ -96,9 +96,9 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
 
 export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_minor' | 'cash_rounding_minor' | 'by_method' | 'refunds'>): CommandResult {
   const totalMinor = Number(row.total_minor) + Number(row.cash_rounding_minor ?? 0)
-  // A non-till order's refund goes to its own payment, outside every till tender (TallyUI #1914).
-  const ownPaymentMinor = totalMinor - Object.values(row.by_method).reduce((sum, amount) => sum + amount, 0)
-  return { id, status: 'applied', refund: { totalMinor, byMethod: row.by_method, ...(ownPaymentMinor > 0 ? { ownPaymentMinor } : {}),
+  // Only a row with no till tender reports a refund to its own payment (TallyUI #1914).
+  return { id, status: 'applied', refund: { totalMinor, byMethod: row.by_method,
+    ...(Object.keys(row.by_method).length === 0 && totalMinor > 0 ? { ownPaymentMinor: totalMinor } : {}),
     refunds: row.refunds.map((entry, n) => ({ id: `${row.id}:${n}`, paymentId: entry.paymentId, totalMinor: entry.totalMinor, state: 'succeeded' })) },
   } as CommandResult
 }
