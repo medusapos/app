@@ -46,7 +46,9 @@ async function stockLevel(req: AuthenticatedMedusaRequest<StockCount>, res: Medu
     })
     return res.json({ ...level, stockedQuantity })
   }
-  // Medusa admin and fulfilment writes do not take the order-create lock and can still race with this count.
+  // Fulfilment and return-receive take the same inventory-item key through Medusa's adjustInventoryLevelsStep.
+  // Medusa Admin or other absolute writes via updateInventoryLevelsWorkflow take no lock and can still race,
+  // as can a second server instance because the default locking provider is in-memory.
   return write ? req.scope.resolve(Modules.LOCKING).execute(inventoryItemId, readLevel) : readLevel()
 }
 
