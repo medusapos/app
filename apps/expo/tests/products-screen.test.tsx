@@ -1419,6 +1419,7 @@ describe('ProductsScreen cart settings', () => {
       expect(cells[index].contains(key)).toBe(true);
       expect(classes(cells[index])).toEqual(expect.arrayContaining(['flex-1', 'min-h-11']));
       expect(classes(cells[index]).includes('border-l')).toBe(index > 0);
+      expect(classes(cells[index]).includes('border-input')).toBe(index > 0);
       expect(classes(within(key).getByText(['−5%', '−10%', '−15%'][index]))).toContain('text-primary');
     });
     fireEvent.click(keys[1]);
@@ -1426,6 +1427,7 @@ describe('ProductsScreen cart settings', () => {
     expect(row.children[1]).toBe(cells[1]);
     expect(cells[1].contains(field)).toBe(true);
     expect(classes(cells[1])).toContain('border-l');
+    expect(classes(cells[1])).toContain('border-input');
     expect(within(row).getAllByTestId(/^cart-settings-discount-/)).toEqual([keys[0], keys[2]]);
     fireEvent.change(field, { target: { value: '30' } });
     fireEvent.keyDown(field, { key: 'Enter' });
