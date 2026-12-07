@@ -692,6 +692,10 @@ test('the Products area sets E2E-4B\'s stock count in place, and a count changed
     expect(await stored()).toBe(level.stockedQuantity - 1);
     await expect(input).toHaveValue(String(level.stockedQuantity - 1));
     // The fresh count is now the one the cashier saw, so the same entry saves.
+    // Enter blurred the input, so the cashier clicks back in to reread the count.
+    await input.click();
+    await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
+    await expect(input).toHaveValue(String(level.stockedQuantity - 1));
     await input.fill(String(level.stockedQuantity + 3));
     await input.press('Enter');
     await expect.poll(stored).toBe(level.stockedQuantity + 3);
