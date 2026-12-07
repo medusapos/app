@@ -1905,14 +1905,14 @@ describe('the Regular price edit', () => {
 
 describe('the Stock count edit', () => {
   const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
-  const setUp = ({ editProducts = true, contract = 19, level = 200 } = {}) => {
+  const setUp = ({ editProducts = true, contract = 19, level = 200, getBody }: { editProducts?: boolean; contract?: number; level?: number; getBody?: unknown } = {}) => {
     const store = { quantity: 6 };
     const stockLevel = (variantId: string) => ({ variantId, inventoryItemId: 'i1', location: { id: 'sloc_1', name: 'Main' }, stockedQuantity: store.quantity });
     const fetchMock = vi.fn(async (input: string | URL | Request, options?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === '/tally/v1/permissions') return Response.json({ permissions: { editProducts } });
       if (url.pathname === '/tally/v1/stock-levels') {
-        if (options?.method === 'GET') return Response.json(stockLevel(url.searchParams.get('variantId')!), { status: level });
+        if (options?.method === 'GET') return Response.json(getBody ?? stockLevel(url.searchParams.get('variantId')!), { status: level });
         if (options?.method === 'POST') {
           const body = JSON.parse(String(options.body));
           if (body.expectedStockedQuantity !== store.quantity) {
@@ -2014,5 +2014,19 @@ describe('the Stock count edit', () => {
       expect(writes()).toEqual([]);
     }
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('S7: a store configuration message appears once, not as a row error or notice', async () => {
+    const message = "This till's sales channel has more than one stock location; set the plugin option locationId to the one the till counts.";
+    setUp({ level: 422, getBody: { code: 'store_configuration', message } });
+    await mountRead();
+    const input = await screen.findByTestId('product-edit-stockOnHand-v1');
+    await act(async () => { fireEvent.focus(input); });
+    expect(screen.getAllByTestId('products-stock-setup')).toHaveLength(1);
+    expect(screen.getByTestId('products-stock-setup').textContent).toBe(message);
+    expect(screen.getByTestId('product-stock-v1').textContent).toBe('5');
+    expect(screen.queryByTestId('product-edit-stockOnHand-v1')).toBeNull();
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(screen.queryByTestId('product-edit-stock-notice-v1')).toBeNull();
   });
 });

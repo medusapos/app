@@ -241,7 +241,8 @@ export default function ProductsAreaScreen() {
   }, [owners]);
   // A saved price syncs the catalogue so the rows show it; the result goes back unchanged and errors are not caught.
   const stockEdit = (session?.capabilities?.pluginContract ?? 0) >= STOCK_EDIT_PLUGIN_CONTRACT;
-  const baseEdit = useMemo(() => stockEdit && session && ready?.productEdit ? withStockEdit(ready.productEdit, session) : ready?.productEdit,
+  const [stockSetup, setStockSetup] = useState<string>();
+  const baseEdit = useMemo(() => stockEdit && session && ready?.productEdit ? withStockEdit(ready.productEdit, session, undefined, setStockSetup) : ready?.productEdit,
     [stockEdit, session, ready?.productEdit]);
   const syncCatalogue = ready?.sync;
   const productEdit = useMemo<ProductEdit | undefined>(() => baseEdit && {
@@ -386,6 +387,7 @@ export default function ProductsAreaScreen() {
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
+      {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
     {ready && place ? <View className="flex-row items-center gap-1 px-4 pb-2" testID="products-place">
