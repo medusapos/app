@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Input, Label, Select, SelectContent, SelectItem,
-  SelectTrigger, SelectValue, Switch, Text, XIcon } from '@tallyui/components';
+  SelectTrigger, SelectValue, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
 import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
@@ -62,27 +62,21 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
         <Text>Panel position</Text>
-        <View className="flex-row gap-2">
-          {(['left', 'right'] as const).map((side) => {
-            const selected = settings.cartSide === side;
-            return <Pressable key={side} testID={`cart-settings-side-${side}`} accessibilityRole="button"
-              accessibilityState={{ selected }} aria-selected={selected} onPress={() => save({ ...settings, cartSide: side })}
-              className={`min-h-11 flex-1 items-center justify-center rounded-lg border-2 px-2 py-2 ${selected ? 'border-primary bg-muted' : 'border-border bg-card'}`}>
-              <Text>{side === 'left' ? 'Cart left' : 'Cart right'}</Text>
-            </Pressable>;
-          })}
-        </View>
+        <ToggleGroup type="single" variant="outline" attached aria-label="Panel position" value={settings.cartSide}
+          onValueChange={(cartSide) => { if (cartSide === 'left' || cartSide === 'right') save({ ...settings, cartSide }); }}>
+          {(['left', 'right'] as const).map((side) => <ToggleGroupItem key={side} value={side}
+            testID={`cart-settings-side-${side}`} className="min-h-11 flex-1">
+            <Text>{side === 'left' ? 'Cart left' : 'Cart right'}</Text>
+          </ToggleGroupItem>)}
+        </ToggleGroup>
         <Text>Open orders position</Text>
-        <View className="flex-row gap-2">
-          {(['top', 'bottom'] as const).map((position) => {
-            const selected = settings.openOrders === position;
-            return <Pressable key={position} testID={`cart-settings-open-orders-${position}`} accessibilityRole="button"
-              accessibilityState={{ selected }} aria-selected={selected} onPress={() => save({ ...settings, openOrders: position })}
-              className={`min-h-11 flex-1 items-center justify-center rounded-lg border-2 px-2 py-2 ${selected ? 'border-primary bg-muted' : 'border-border bg-card'}`}>
-              <Text>{position === 'top' ? 'Top' : 'Bottom'}</Text>
-            </Pressable>;
-          })}
-        </View>
+        <ToggleGroup type="single" variant="outline" attached aria-label="Open orders position" value={settings.openOrders}
+          onValueChange={(openOrders) => { if (openOrders === 'top' || openOrders === 'bottom') save({ ...settings, openOrders }); }}>
+          {(['top', 'bottom'] as const).map((position) => <ToggleGroupItem key={position} value={position}
+            testID={`cart-settings-open-orders-${position}`} className="min-h-11 flex-1">
+            <Text>{position === 'top' ? 'Top' : 'Bottom'}</Text>
+          </ToggleGroupItem>)}
+        </ToggleGroup>
         <Text>Sort items</Text>
         <Select value={{ value: settings.sortItems, label: SORT_ITEMS.find(([value]) => value === settings.sortItems)?.[1] ?? '' }}
           onValueChange={(option) => { if (option) save({ ...settings, sortItems: option.value as CartSortItems }); }}>

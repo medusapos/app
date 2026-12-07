@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { DEFAULT_TILE_FIELDS } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsAreaScreen from '../app/products';
 import type { ProductAreaRow } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMN_ORDER, DEFAULT_PRODUCTS_AREA_COLUMNS } from '../lib/products-area-columns';
+
+const toggleGroups = vi.hoisted(() => [] as ToggleGroupProps[]);
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...actual, ToggleGroup: (props: ToggleGroupProps) => {
+    toggleGroups.push(props);
+    return <actual.ToggleGroup {...props} />;
+  } };
+});
 
 // jsdom gives react-native-web no window width; a tablet's, so the table (not the phone list) renders.
 vi.mock('react-native', async (importOriginal) => ({
@@ -50,6 +60,7 @@ const heads = () => screen.getAllByRole('columnheader').map((head) => head.textC
 
 // A fresh store per test; jsdom here has no localStorage of its own.
 beforeEach(() => {
+  toggleGroups.length = 0;
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -197,6 +208,17 @@ it('hides the image column and its empty head when Image goes off, and saves the
 const SALE_KEY = 'medusapos.product-settings.https://store.test';
 const choice = (variations: string) => screen.getByTestId(`products-settings-variations-${variations}`);
 
+it('renders Variations as an attached toggle group and keeps the selected choice on a second press', () => {
+  openSheet();
+  expect(toggleGroups).toContainEqual(expect.objectContaining({ 'aria-label': 'Variations', attached: true }));
+  expect(choice('list').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(choice('popover'));
+  expect(choice('popover').getAttribute('aria-pressed')).toBe('true');
+  expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toMatchObject({ variations: 'popover' });
+  fireEvent.click(choice('popover'));
+  expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toMatchObject({ variations: 'popover' });
+});
+
 it('starts with Variations before Columns, Open in place selected on a new device, and stores Expanded rows when pressed', () => {
   openSheet();
   const sheet = screen.getByTestId('products-settings-sheet');
@@ -207,11 +229,11 @@ it('starts with Variations before Columns, Open in place selected on a new devic
   expect(choice('popover').compareDocumentPosition(column('image')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(choice('list').textContent).toBe('Open in place');
   expect(choice('popover').textContent).toBe('Expanded rows');
-  expect(choice('list').getAttribute('aria-selected')).toBe('true');
-  expect(choice('popover').getAttribute('aria-selected')).toBe('false');
+  expect(choice('list').getAttribute('aria-pressed')).toBe('true');
+  expect(choice('popover').getAttribute('aria-pressed')).toBe('false');
   fireEvent.click(choice('popover'));
-  expect(choice('popover').getAttribute('aria-selected')).toBe('true');
-  expect(choice('list').getAttribute('aria-selected')).toBe('false');
+  expect(choice('popover').getAttribute('aria-pressed')).toBe('true');
+  expect(choice('list').getAttribute('aria-pressed')).toBe('false');
   expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
 });
 
@@ -222,7 +244,7 @@ it('Restore Default Settings puts a switched-off column back on and leaves Expan
   expect(column('sku').getAttribute('aria-checked')).toBe('false');
   fireEvent.click(screen.getByTestId('products-settings-restore'));
   expect(column('sku').getAttribute('aria-checked')).toBe('true');
-  expect(choice('popover').getAttribute('aria-selected')).toBe('true');
+  expect(choice('popover').getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
 });
 

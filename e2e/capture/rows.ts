@@ -1192,6 +1192,12 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
     await expect(page.getByTestId('products-place-options')).toBeVisible();
   } },
+  { id: '12.25', title: 'Products settings, Variations', state: 'Products area Product Settings open: the joined Variations control above Columns',
+    only: ['desktop', 'tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await expect(page.getByTestId('products-settings-variations-list')).toBeVisible();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
