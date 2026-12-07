@@ -1,0 +1,36 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, View } from 'react-native';
+import { InputField, Text } from '@tallyui/components';
+import type { ProductEditController } from '@tallyui/pos';
+import type { ProductAreaItem } from '../lib/products-area';
+import { noticeText } from './products-edit-price-cell';
+import { STANDALONE_FIELD } from './standalone-field';
+
+/** Edit the absolute count at the till location, starting from the store's snapshot rather than the catalogue row. */
+export function EditableStockCount({ row, edit, readOnly }: {
+  row: Extract<ProductAreaItem, { kind: 'variant' }>; edit: ProductEditController; readOnly: ReactNode;
+}) {
+  const { id } = row, target = edit.targetOf(row), cell = target ? edit.stateOf(target) : null;
+  const snapshot = cell?.snapshot, stock = snapshot?.stockOnHand;
+  const [text, setText] = useState(''), [error, setError] = useState<string>();
+  useEffect(() => { setText(String(snapshot?.stockOnHand?.quantity ?? '')); setError(undefined); }, [snapshot]);
+  if (!target || !cell || (cell.phase === 'open' && !stock)) return <>{readOnly}</>;
+  const commit = () => {
+    if (cell.phase !== 'open' || !stock) return;
+    const count = Number(text);
+    if (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(count)) setError('Enter a whole number of 0 or more.');
+    else edit.commit(target, 'stockOnHand', count);
+  };
+  const notice = cell.notice?.field === 'stockOnHand' ? cell.notice : null;
+  return <View className="items-end gap-1">
+    <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel="Stock" inputMode="numeric"
+      className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums text-foreground ${STANDALONE_FIELD}`}
+      value={cell.phase === 'open' || cell.phase === 'saving' ? text : row.stock} onFocus={() => edit.open(target, 'stockOnHand')}
+      onBlur={commit} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />
+    {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-stock-busy-${id}`} /> : null}
+    {error ? <Text className="text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
+    {notice ? <View className="flex-row items-center gap-2" testID={`product-edit-stock-notice-${id}`}>
+      <Text className="text-xs">{noticeText(notice, fresh => fresh.stockOnHand?.quantity?.toLocaleString() ?? 'this value')}</Text>
+      <Pressable role="button" accessibilityLabel="Dismiss" onPress={() => edit.dismiss(target)}><Text className="text-xs text-primary">Dismiss</Text></Pressable>
+    </View> : null}</View>;
+}

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, cartTab, openArea, signIn, test, variantIdBySku, wedgeScan } from './helpers';
+import { adminToken, backend, cartTab, inventoryLevel, openArea, setInventoryLevel, signIn, test, variantIdBySku, wedgeScan } from './helpers';
 
 // The Sale stays mounted beneath the area with its own pill bar, so the area's pills are read inside the area.
 const area = (page: Page) => page.getByRole('main', { name: 'Products' });
@@ -662,5 +662,48 @@ test('the Products area edits E2E-4B\'s Regular price in place, Medusa stores it
         ({ id, currency_code, min_quantity, max_quantity, ...(id === base.id ? { amount: base.amount } : {}) })) }) });
     expect(restored.ok, await restored.clone().text()).toBeTruthy();
     expect((await prices()).find(({ id }) => id === base.id)?.amount).toBe(base.amount);
+  }
+});
+
+// AUDIT 30: with RBAC off the e2e admin may edit stock; E2E-4B's count is set in place with the count read on focus, and
+// a count changed in Medusa meanwhile is refused with TallyUI's conflict notice and nothing written.
+test('the Products area sets E2E-4B\'s stock count in place, and a count changed meanwhile is refused', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const token = await adminToken();
+  const bId = await variantIdBySku(token, 'E2E-4B');
+  const level = await inventoryLevel(token, 'E2E-4B');
+  const stored = async () => (await inventoryLevel(token, 'E2E-4B')).stockedQuantity;
+  try {
+    await signIn(page);
+    await openArea(page, 'Products');
+    await expect(page.getByTestId('products-admin-note')).toHaveText(
+      'Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.');
+    await page.getByTestId('products-search').fill('E2E-4B');
+    const input = page.getByTestId(`product-edit-stockOnHand-${bId}`);
+    await input.click();
+    await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
+    await expect(input).toHaveValue(String(level.stockedQuantity));
+    // A sale elsewhere: Medusa's count moves after the till read it.
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity - 1);
+    await input.fill(String(level.stockedQuantity + 3));
+    await input.press('Enter');
+    await expect(page.getByTestId(`product-edit-stock-notice-${bId}`))
+      .toContainText(`The store has changed this to ${level.stockedQuantity - 1}. Nothing was saved.`);
+    expect(await stored()).toBe(level.stockedQuantity - 1);
+    await expect(input).toHaveValue(String(level.stockedQuantity - 1));
+    // The fresh count is now the one the cashier saw, so the same entry saves.
+    // Enter blurred the input, so the cashier clicks back in to reread the count.
+    await input.click();
+    await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
+    await expect(input).toHaveValue(String(level.stockedQuantity - 1));
+    await input.fill(String(level.stockedQuantity + 3));
+    await input.press('Enter');
+    await expect.poll(stored).toBe(level.stockedQuantity + 3);
+    await expect(page.getByTestId(`product-edit-stock-busy-${bId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`product-edit-stock-notice-${bId}`)).toHaveCount(0);
+  } finally {
+    // Other specs sell E2E-4B: put the seed count back.
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+    expect(await stored()).toBe(level.stockedQuantity);
   }
 });

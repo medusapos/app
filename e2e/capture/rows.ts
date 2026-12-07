@@ -1198,6 +1198,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-button').click();
     await expect(page.getByTestId('products-settings-variations-list')).toBeVisible();
   } },
+  { id: '12.26', title: 'Products, stock count edit', state: "Products area searched for E2E-1: on the tablet its Stock cell is open for edit with the store's count read; on a phone the rows stay read-only",
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    if (size !== 'phone') {
+      const stock = page.locator('[data-testid^="product-edit-stockOnHand-"]').first();
+      await stock.click();
+      await expect(page.getByTestId(/^product-edit-stock-busy-/)).toHaveCount(0);
+      await expect(stock).toHaveValue(/^\d+$/);
+    } else {
+      await expect(page.getByTestId('products-list')).toBeVisible();
+    }
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
@@ -1453,6 +1466,14 @@ export const rows: CaptureRow[] = [
     });
     await page.reload();
     await expect(page.getByTestId('nav-item-health-badge')).toHaveText('33');
+  } },
+  { id: '15h.8', title: 'Health area: performance', state: 'Health › Performance after one sale', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await healthArea(page, size, 'performance');
+    await expect(page.getByTestId('performance-status')).toHaveText('✓ Normal');
+    await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests/);
+    await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
+    await expect(page.getByTestId('pos-requests-not-enough').or(page.getByTestId('pos-requests-peak'))).toBeVisible();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {

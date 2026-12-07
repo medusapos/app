@@ -30,6 +30,8 @@ export const CLOSURE_RECOUNT_PLUGIN_CONTRACT = 16;
 export const COUPON_STATUS_PLUGIN_CONTRACT = 17;
 // Earlier closures show the store's stored expected and variance.
 export const CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT = 18;
+// GET and POST /tally/v1/stock-levels read and set a variant's on-hand count at the till's location (AUDIT 30).
+export const STOCK_EDIT_PLUGIN_CONTRACT = 19;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -37,6 +39,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   REFUND_LINES_PLUGIN_CONTRACT, PARTIAL_REFUND_PLUGIN_CONTRACT, COUPON_LIST_PLUGIN_CONTRACT,
   CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT,
   CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT,
+  STOCK_EDIT_PLUGIN_CONTRACT,
 );
 
 /** `unknown`: the read was inconclusive (offline, a timeout, a non-2xx, not an info body) and never latches. */

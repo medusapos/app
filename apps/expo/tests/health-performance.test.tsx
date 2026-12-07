@@ -16,6 +16,16 @@ const bucket = (hoursAgo: number, requests: number, errors = 0): RequestMetricsB
 const hour = (hoursAgo: number) => new Date(start - hoursAgo * HOUR).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const cellLabel = (index: number) => screen.getByTestId(`uptime-cell-${index}`).getAttribute('aria-label');
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers({ now: start + HOUR / 2 }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -41,6 +51,18 @@ it('shows Needs attention when this hour had failed requests', async () => {
 it('shows Needs attention when readiness warns', async () => {
   await mount([bucket(0, 3)], true);
   expect(screen.getByTestId('performance-status').textContent).toBe('⚠ Needs attention');
+});
+
+it('the status mark and word share one non-shrinking group that the summary wraps below', async () => {
+  for (const sample of [bucket(0, 3), bucket(0, 3, 1)]) {
+    const view = await mount([sample]);
+    const group = screen.getByTestId('performance-status-line');
+    expect(group.contains(screen.getByTestId('performance-status'))).toBe(true);
+    expect(screen.getByTestId('performance-summary').parentElement).toBe(group.parentElement);
+    expect(classes(group)).toEqual(expect.arrayContaining(['shrink-0', 'flex-row']));
+    expect(classes(group.parentElement!)).toContain('flex-wrap');
+    view.unmount();
+  }
 });
 
 it('the uptime strip labels each hour running, failed or closed', async () => {

@@ -1902,3 +1902,117 @@ describe('the Regular price edit', () => {
     expect(productEdit.update).not.toHaveBeenCalled();
   });
 });
+
+describe('the Stock count edit', () => {
+  const syncContext: SyncContext = { connectorId: 'medusa', baseUrl: session.baseUrl, headers: { Authorization: 'Bearer t' }, pricingContext: pricing.pricingContext };
+  const setUp = ({ editProducts = true, contract = 19, level = 200 } = {}) => {
+    const store = { quantity: 6 };
+    const stockLevel = (variantId: string) => ({ variantId, inventoryItemId: 'i1', location: { id: 'sloc_1', name: 'Main' }, stockedQuantity: store.quantity });
+    const fetchMock = vi.fn(async (input: string | URL | Request, options?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/tally/v1/permissions') return Response.json({ permissions: { editProducts } });
+      if (url.pathname === '/tally/v1/stock-levels') {
+        if (options?.method === 'GET') return Response.json(stockLevel(url.searchParams.get('variantId')!), { status: level });
+        if (options?.method === 'POST') {
+          const body = JSON.parse(String(options.body));
+          if (body.expectedStockedQuantity !== store.quantity) {
+            return Response.json({ code: 'stock_changed', message: 'Stock changed', level: stockLevel(body.variantId) }, { status: 409 });
+          }
+          store.quantity = body.stockedQuantity;
+          return Response.json(stockLevel(body.variantId));
+        }
+      }
+      return Response.json({}, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const productEdit = { read: vi.fn<ProductEdit['read']>().mockResolvedValue({ basePrice: { amount: 1000, currency: 'EUR', taxInclusive: false } }),
+      update: vi.fn<ProductEdit['update']>() };
+    const sync = vi.fn();
+    sessionState.session = { ...session, capabilities: { pluginContract: contract } as Session['capabilities'] };
+    publishCatalogue(sale({ syncContext, productEdit, sync, clearAndRefresh: () => {} }));
+    const writes = () => fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith('/tally/v1/stock-levels') && options?.method === 'POST')
+      .map(([, options]) => JSON.parse(String(options?.body)));
+    return { store, fetchMock, writes, sync };
+  };
+  const openInput = async () => {
+    const input = await screen.findByTestId('product-edit-stockOnHand-v1') as HTMLInputElement;
+    expect(input.value).toBe('5');
+    await act(async () => { fireEvent.focus(input); });
+    await vi.waitFor(() => expect(input.value).toBe('6'));
+    return input;
+  };
+  const typeAndBlur = async (input: HTMLInputElement, text: string) => {
+    fireEvent.change(input, { target: { value: text } });
+    await act(async () => { fireEvent.blur(input); });
+  };
+
+  it('S1: a tracked variant row has a stock input, an untracked one and a product row none', async () => {
+    setUp();
+    await mountRead();
+    expect(await screen.findByTestId('product-edit-stockOnHand-v1')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-variations-p4'));
+    expect(screen.getByTestId('product-edit-stockOnHand-v4a')).toBeTruthy();
+    expect(screen.queryByTestId('product-edit-stockOnHand-v4b')).toBeNull();
+    expect(screen.getByTestId('product-stock-v4b').textContent).toBe('On backorder');
+    expect(screen.queryByTestId('product-edit-stockOnHand-p4')).toBeNull();
+    expect(screen.getByTestId('product-stock-p4')).toBeTruthy();
+    expect(screen.getByTestId('products-admin-note').textContent).toBe('Regular prices and stock counts can be edited here. Edit names and sale prices in Medusa Admin.');
+  });
+
+  it('S2: focus reads the count, 7 and a blur writes it and syncs once', async () => {
+    const { fetchMock, writes, sync } = setUp();
+    await mountRead();
+    const input = await openInput();
+    expect(fetchMock).toHaveBeenCalledWith(`${session.baseUrl}/tally/v1/stock-levels?variantId=v1`, expect.objectContaining({ method: 'GET' }));
+    await typeAndBlur(input, '7');
+    expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 6, stockedQuantity: 7 }]);
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe('7');
+  });
+
+  it('S3: a changed store count shows the conflict notice', async () => {
+    const { store, sync } = setUp();
+    await mountRead();
+    const input = await openInput();
+    store.quantity = 7;
+    await typeAndBlur(input, '9');
+    const notice = await screen.findByTestId('product-edit-stock-notice-v1');
+    expect(notice.textContent).toContain('The store has changed this to 7. Nothing was saved.');
+    expect(input.value).toBe('7');
+    expect(sync).not.toHaveBeenCalled();
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('product-edit-stock-notice-v1')).toBeNull();
+  });
+
+  it.each([{ editProducts: false, contract: 19 }, { editProducts: true, contract: 18 }])(
+    'S4: without editProducts or below contract 19 no stock input ($editProducts, $contract)', async options => {
+      const { fetchMock } = setUp(options);
+      await mountRead();
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/tally/v1/permissions'))).toBe(true);
+      expect(document.querySelector('[data-testid^="product-edit-stockOnHand-"]')).toBeNull();
+      expect(screen.getByTestId('product-stock-v1').textContent).toBe('5');
+    });
+
+  it.each([422, 404, 403])('S5: a variant the store does not track shows its text and no error (%i)', async level => {
+    setUp({ level });
+    await mountRead();
+    const input = await screen.findByTestId('product-edit-stockOnHand-v1');
+    await act(async () => { fireEvent.focus(input); });
+    expect(screen.getByTestId('product-stock-v1').textContent).toBe('5');
+    expect(screen.queryByTestId('product-edit-stockOnHand-v1')).toBeNull();
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(screen.queryByTestId('product-edit-stock-notice-v1')).toBeNull();
+  });
+
+  it('S6: -1 and 1.5 show the error line and write nothing', async () => {
+    const { writes, sync } = setUp();
+    await mountRead();
+    const input = await openInput();
+    for (const invalid of ['-1', '1.5', '9007199254740992']) {
+      await typeAndBlur(input, invalid);
+      expect(screen.getByTestId('product-edit-stock-error-v1').textContent).toBe('Enter a whole number of 0 or more.');
+      expect(writes()).toEqual([]);
+    }
+    expect(sync).not.toHaveBeenCalled();
+  });
+});

@@ -20,11 +20,13 @@ export function HealthPerformance({ baseUrl, attention }: { baseUrl: string; att
   const normal = performanceStatus(cells, attention) === 'normal';
   const peak = Math.max(...cells.map(({ requests }) => requests));
   return <View className="gap-4 px-4 py-3">
-    <View className="flex-row items-center gap-1">
-      {!normal && <WarningIcon size={16} />}
-      <Text testID="performance-status" className={`text-sm font-semibold ${normal ? 'text-success' : 'text-foreground'}`}>
-        {normal ? '✓ Normal' : '⚠ Needs attention'}
-      </Text>
+    <View className="flex-row flex-wrap items-center gap-1">
+      <View testID="performance-status-line" className="flex-row items-center gap-1 shrink-0">
+        {!normal && <WarningIcon size={16} />}
+        <Text testID="performance-status" className={`text-sm font-semibold ${normal ? 'text-success' : 'text-foreground'}`}>
+          {normal ? '✓ Normal' : '⚠ Needs attention'}
+        </Text>
+      </View>
       <Text testID="performance-summary" className="shrink text-sm text-muted-foreground">{summaryText(summarizeLast24h(buckets, now))}</Text>
     </View>
     <View testID="uptime-section" className="gap-2">

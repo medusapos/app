@@ -21,12 +21,14 @@ export const DEFAULT_CART_SETTINGS: CartSettings = {
 };
 
 const PREFIX = 'medusapos.cart.';
+const isValidCartSide = (value: unknown) => value === 'left' || value === 'right';
+const isValidOpenOrders = (value: unknown) => value === 'top' || value === 'bottom';
+const isValidQuickDiscounts = (values: unknown) => Array.isArray(values) && values.length === 3
+  && values.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
 const isValidBase = (v: unknown): v is Omit<CartSettings, 'columns' | 'autoShowReceipt' | 'sortItems'> => {
   if (typeof v !== 'object' || v === null) return false;
   const { cartSide, openOrders, quickDiscounts } = v as CartSettings;
-  return (cartSide === 'left' || cartSide === 'right') && (openOrders === 'top' || openOrders === 'bottom')
-    && Array.isArray(quickDiscounts) && quickDiscounts.length === 3
-    && quickDiscounts.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
+  return isValidCartSide(cartSide) && isValidOpenOrders(openOrders) && isValidQuickDiscounts(quickDiscounts);
 };
 
 // Mirrors the default order in TallyUI's cart-columns.tsx.
@@ -65,7 +67,9 @@ export function loadCartSettings(storage: SessionStorage | null, baseUrl: string
 }
 
 export function saveCartSettings(storage: SessionStorage | null, baseUrl: string, settings: CartSettings): void {
-  if (!isValidBase(settings)) throw new Error('Quick discounts must be three whole numbers from 1 to 100.');
+  if (!isValidCartSide(settings?.cartSide)) throw new Error('Panel position is not valid.');
+  if (!isValidOpenOrders(settings.openOrders)) throw new Error('Open orders position is not valid.');
+  if (!isValidQuickDiscounts(settings.quickDiscounts)) throw new Error('Quick discounts must be three whole numbers from 1 to 100.');
   if (!isValidColumns(settings.columns)) throw new Error('Cart columns are not valid.');
   if (typeof settings.autoShowReceipt !== 'boolean') throw new Error('Auto show receipt must be on or off.');
   if (!isValidSortItems(settings.sortItems)) throw new Error('Sort items is not valid.');
