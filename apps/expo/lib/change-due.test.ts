@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createOrderBuilder } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from './card-payments';
-import { changeDueMinor, payBackCuts } from './change-due';
+import { changeDueMinor } from './change-due';
 
 // A 24.00 sale, its legs added as @tallyui/pos 5.0.0's addTender records them (use-sale.ts:961-993): a cash leg taken
 // at Take holds the amount applied, with tenderedMinor the entry and changeMinor the rest.
@@ -27,7 +27,9 @@ describe('changeDueMinor', () => {
   it('does not plan cuts on an ordinary overpaid order', () => {
     const builder = sale();
     builder.addPayment({ method: 'cash', amountMinor: 3400 });
-    expect(payBackCuts(builder.getSnapshot(), TILL_PAYMENT_METHODS)).toEqual([]);
+    const snapshot = builder.getSnapshot();
+    expect(changeDueMinor(snapshot, TILL_PAYMENT_METHODS)).toBe(changeDueMinor(snapshot));
+    expect(changeDueMinor(snapshot)).toBe(1000);
   });
 
   it('C1 cash over the total: the leg carries the change', () => {
