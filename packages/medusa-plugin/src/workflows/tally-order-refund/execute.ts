@@ -95,7 +95,10 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
 }
 
 export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_minor' | 'cash_rounding_minor' | 'by_method' | 'refunds'>): CommandResult {
-  return { id, status: 'applied', refund: { totalMinor: Number(row.total_minor) + Number(row.cash_rounding_minor ?? 0), byMethod: row.by_method,
+  const totalMinor = Number(row.total_minor) + Number(row.cash_rounding_minor ?? 0)
+  // A non-till order's refund goes to its own payment, outside every till tender (TallyUI #1914).
+  const ownPaymentMinor = totalMinor - Object.values(row.by_method).reduce((sum, amount) => sum + amount, 0)
+  return { id, status: 'applied', refund: { totalMinor, byMethod: row.by_method, ...(ownPaymentMinor > 0 ? { ownPaymentMinor } : {}),
     refunds: row.refunds.map((entry, n) => ({ id: `${row.id}:${n}`, paymentId: entry.paymentId, totalMinor: entry.totalMinor, state: 'succeeded' })) },
   } as CommandResult
 }
@@ -189,7 +192,6 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         const known = new Set((metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId))
         const refunds = await knex('refund').where({ payment_id: current.payment.id }).whereNull('deleted_at')
           .select('id', 'raw_amount', knex.raw('exists (select 1 from tally_refund where medusa_refund_id = refund.id) as till_money'))
-        current.payment.refundedMinor = medusaSumMinor(current.decimals, refunds.map(refund => refund.raw_amount.value))
         const baselines = refunds.filter(refund => !refund.till_money && !known.has(refund.id)).map(refund => ({
           refundId: refund.id, amountMinor: medusaSumMinor(current.decimals, [refund.raw_amount.value]),
           at: new Date().toISOString(), reason: PRE_TILL_REFUND_REASON,

@@ -126,7 +126,7 @@ export function parseCommandResult(value: unknown): CommandResult {
   return result
 }
 
-/** An order.refund applied result (ADR-080): byMethod and refunds each sum to totalMinor. */
+/** An order.refund applied result (ADR-080): byMethod plus ownPaymentMinor, and refunds, each sum to totalMinor (TallyUI #1914). */
 function parseRefund(value: unknown, object: (value: unknown) => boolean): NonNullable<CommandResult['refund']> {
   const invalid = (field: string) => new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid refund${field}`)
   if (!object(value)) throw invalid('')
@@ -141,7 +141,9 @@ function parseRefund(value: unknown, object: (value: unknown) => boolean): NonNu
     byMethod[method] = amount as number
     sum += amount as number
   }
-  if (sum !== totalMinor) throw invalid('.byMethod: expected to sum to totalMinor')
+  const ownPaymentMinor = input.ownPaymentMinor
+  if (ownPaymentMinor !== undefined && (typeof ownPaymentMinor !== 'number' || !Number.isSafeInteger(ownPaymentMinor) || ownPaymentMinor < 0)) throw invalid('.ownPaymentMinor')
+  if (sum + (ownPaymentMinor ?? 0) !== totalMinor) throw invalid('.byMethod: expected to sum to totalMinor')
   // TallyUI#1331 / #546: an empty refunds is a stock-only return, so only with a 0 total and no byMethod keys.
   const stockOnly = totalMinor === 0 && Object.keys(byMethod).length === 0
   if (!Array.isArray(input.refunds) || (input.refunds.length === 0 && !stockOnly)) throw invalid('.refunds')
@@ -157,5 +159,5 @@ function parseRefund(value: unknown, object: (value: unknown) => boolean): NonNu
     return { id: item.id as string, paymentId: item.paymentId as string, totalMinor: item.totalMinor as number, state: item.state as string }
   })
   if (sum !== totalMinor) throw invalid('.refunds: expected to sum to totalMinor')
-  return { totalMinor, byMethod: { ...byMethod }, refunds } as NonNullable<CommandResult['refund']>
+  return { totalMinor, byMethod: { ...byMethod }, ...(ownPaymentMinor !== undefined ? { ownPaymentMinor } : {}), refunds } as NonNullable<CommandResult['refund']>
 }

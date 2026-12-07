@@ -1997,7 +1997,7 @@ medusaIntegrationTestRunner({
         const [result] = await applied([order])
         const row = await knexOf()('tally_refund').where({ command_id: order.id }).first()
         expect(row).toMatchObject({ session_id: sale.sessionId, by_method: {} })
-        expect(result).toEqual({ id: order.id, status: 'applied', refund: { totalMinor: 1000, byMethod: {},
+        expect(result).toEqual({ id: order.id, status: 'applied', refund: { totalMinor: 1000, byMethod: {}, ownPaymentMinor: 1000,
           refunds: [{ id: `${row.id}:0`, paymentId: sale.paymentId, totalMinor: 1000, state: 'succeeded' }] } })
         expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
         expect(await knexOf()('refund').where({ id: row.medusa_refund_id }).first('created_by')).toEqual({ created_by: user.id })
@@ -2006,15 +2006,21 @@ medusaIntegrationTestRunner({
         expect(await knexOf()('return').where({ id: row.return_id }).first('created_by')).toEqual({ created_by: user.id })
         expect(await stockA()).toBe(stock + 1)
         expect(await loadSessionFigures(container, sale.sessionId)).toEqual({ ...figures, refundsTotalMinor: 0 })
+        expect((await post([order])).data.results).toEqual([{ ...result, status: 'duplicate' }])
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
       })
 
       it('SC2: a web adjustment leaves only the remaining money for the line, then nothing more', async () => {
         const sale = await webSale()
-        expect((await applied([refund(sale, { lines: [], adjustmentMinor: 400, totalMinor: 400 })]))[0].refund.totalMinor).toBe(400)
+        const adjustment = (await applied([refund(sale, { lines: [], adjustmentMinor: 400, totalMinor: 400 })]))[0].refund
+        expect(adjustment).toMatchObject({ totalMinor: 400, ownPaymentMinor: 400 })
+        expect(adjustment.byMethod).toEqual({})
         const full = refund(sale)
         expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
           message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 600 } } }])
-        expect((await applied([refund(sale, { totalMinor: 600 })]))[0].refund.totalMinor).toBe(600)
+        const remaining = (await applied([refund(sale, { totalMinor: 600 })]))[0].refund
+        expect(remaining).toMatchObject({ totalMinor: 600, ownPaymentMinor: 600 })
+        expect(remaining.byMethod).toEqual({})
         const excess = refund(sale, { lines: [], adjustmentMinor: 1, totalMinor: 1 })
         expect((await post([excess])).data.results).toEqual([{ id: excess.id, status: 'rejected', error: { code: 'amount_mismatch',
           message: expect.any(String), data: { expectedMinor: 1, serverMinor: 0 } } }])
@@ -2028,7 +2034,9 @@ medusaIntegrationTestRunner({
         const full = refund(sale)
         expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
           message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 700 } } }])
-        expect((await applied([refund(sale, { totalMinor: 700 })]))[0].refund.totalMinor).toBe(700)
+        const remaining = (await applied([refund(sale, { totalMinor: 700 })]))[0].refund
+        expect(remaining).toMatchObject({ totalMinor: 700, ownPaymentMinor: 700 })
+        expect(remaining.byMethod).toEqual({})
         expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([3, 7])
         const { metadata } = await knexOf()('order').where({ id: sale.orderId }).first('metadata')
         expect(metadata.tally_refund_baselines).toEqual([{ refundId: admin.id, amountMinor: 300, at: expect.any(String), reason: expect.any(String) }])
