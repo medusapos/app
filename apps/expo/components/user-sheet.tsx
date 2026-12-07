@@ -71,7 +71,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
       drawer={drawerOpen ? {
         state: drawerStatus,
         figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
-        openedAt: since ?? '—', opener: { name: opener ?? '—' }, registerName: registerName ?? undefined,
+        openedAt: since ?? '—', opener: opener ? { name: opener } : undefined, registerName: registerName ?? undefined,
         countingSince: register.session?.counting_started_at_gmt
           ? formatClosureDate(register.session.counting_started_at_gmt, closureContext(currency, { name: storeName })).time : undefined,
         onOpen: () => { onOpenChange(false); onRegister(); },
@@ -95,7 +95,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
       </>}
-      showClose signOutDisabled={signOutLocked} onOpenChange={onOpenChange}
+      showClose showHeaderClose signOutDisabled={signOutLocked} onOpenChange={onOpenChange}
       onSignOut={() => {
         if (signOutLocked) return;
         if (switchWarnings({ kind: 'signOut', ...warningInput }).warnings.length === 0) signOut();

@@ -155,6 +155,13 @@ it.each([1024, 360])('closes the sheet with Close at %i px', async (width) => {
   expect(screen.queryByTestId('cashier-sheet')).toBeNull();
 });
 
+it.each([1280, 1024, 360])('closes the sheet with the header ✕ at %i px', async (width) => {
+  setWindowWidth(width, 800);
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-x'));
+  expect(screen.queryByTestId('cashier-sheet')).toBeNull();
+});
+
 it('signs out from the phone sheet without a session', async () => {
   setWindowWidth(360, 800);
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, session: null } });
@@ -210,9 +217,12 @@ it('names another cashier who opened the drawer by the stored id', async () => {
   expect(within(screen.getByTestId('cashier-sheet-drawer')).getByText('A')).toBeTruthy();
 });
 
-it('shows a placeholder opener when the session records none', async () => {
+it('shows the opened time alone when the session records no opener', async () => {
   await mount(); open();
-  expect(within(screen.getByTestId('cashier-sheet-drawer')).getByText('—')).toBeTruthy();
+  const drawer = within(screen.getByTestId('cashier-sheet-drawer'));
+  expect(drawer.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt}`);
+  expect(drawer.queryByText(/^[A-Z]{1,2}$/)).toBeNull();
+  expect(drawer.queryByText('—')).toBeNull();
 });
 
 it('shows opening and counting times while counting', async () => {
@@ -220,7 +230,7 @@ it('shows opening and counting times while counting', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, status: 'counting', counting_started_at_gmt: new Date(SHIFT_NOW).toISOString() } } });
   await mount(); open();
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${openedAt} · 1 h 43 m`);
-  expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt} by`);
+  expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt}`);
   const countingAt = formatClosureDate(new Date(SHIFT_NOW).toISOString(), closureContext('EUR', { name: 'Test shop' })).time;
   expect(screen.getByTestId('cashier-sheet-drawer-verbs').textContent).toBe(`Counting since ${countingAt} · back to the count`);
 });
@@ -228,7 +238,7 @@ it('shows opening and counting times while counting', async () => {
 it('starts the opened line with the time when the register has no name', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: null });
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`opened ${openedAt} by`);
+  expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`opened ${openedAt}`);
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · since ${openedAt} · 1 h 43 m`);
 });
 

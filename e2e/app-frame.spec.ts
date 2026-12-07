@@ -56,7 +56,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           await avatar.click();
           await expect(page.getByTestId('cashier-sheet')).toBeVisible();
           await expect(page.getByTestId('cashier-sheet').getByRole('heading')).toBeVisible();
-          await page.getByTestId('cashier-sheet-close').click();
+          await page.getByTestId('cashier-sheet-x').click();
           await expect(page.getByTestId('cashier-sheet')).toHaveCount(0);
         }
       }
@@ -75,7 +75,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await sectionAvatar.click();
       await expect(page.getByTestId('cashier-sheet')).toBeVisible();
       await expect(page.getByTestId('cashier-sheet').getByRole('heading')).toBeVisible();
-      await page.getByTestId('cashier-sheet-close').click();
+      await page.getByTestId('cashier-sheet-x').click();
       await expect(page.getByTestId('cashier-sheet')).toHaveCount(0);
     });
   });
