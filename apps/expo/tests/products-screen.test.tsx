@@ -55,6 +55,16 @@ vi.mock('@tallyui/components', async (importOriginal) => {
 const checkout = () => act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
 async function payByCard() { await checkout(); pickMethod('external'); take(); }
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 type CameraProps = { testID: string; onBarcodeScanned: (result: { data: string; type: string }) => void };
 const { nativeCamera, recordCamera, permissions } = vi.hoisted(() => ({
   nativeCamera: { on: false },
@@ -1392,6 +1402,35 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-close'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
     expect(screen.getAllByTestId(/^price-discount-/).map((key) => key.textContent)).toEqual(['−5%', '−10%', '−15%']);
+  });
+
+  it('draws the quick discounts as one joined row', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    const row = screen.getByTestId('cart-settings-discounts');
+    const frame = classes(row);
+    expect(frame).toEqual(expect.arrayContaining(['rounded-md', 'border', 'border-input', 'overflow-hidden']));
+    expect(frame.some((name) => name.startsWith('gap-'))).toBe(false);
+    const keys = within(row).getAllByTestId(/^cart-settings-discount-/);
+    expect(keys.map((key) => key.dataset.testid)).toEqual(['cart-settings-discount-1', 'cart-settings-discount-2', 'cart-settings-discount-3']);
+    const cells = Array.from(row.children);
+    expect(cells).toHaveLength(3);
+    keys.forEach((key, index) => {
+      expect(cells[index].contains(key)).toBe(true);
+      expect(classes(cells[index])).toEqual(expect.arrayContaining(['flex-1', 'min-h-11']));
+      expect(classes(cells[index]).includes('border-l')).toBe(index > 0);
+      expect(classes(within(key).getByText(['−5%', '−10%', '−15%'][index]))).toContain('text-primary');
+    });
+    fireEvent.click(keys[1]);
+    const field = within(row).getByLabelText('Quick discount 2');
+    expect(row.children[1]).toBe(cells[1]);
+    expect(cells[1].contains(field)).toBe(true);
+    expect(classes(cells[1])).toContain('border-l');
+    expect(within(row).getAllByTestId(/^cart-settings-discount-/)).toEqual([keys[0], keys[2]]);
+    fireEvent.change(field, { target: { value: '30' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(within(row).getByTestId('cart-settings-discount-2').textContent).toBe('−30%');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 30, 15]);
   });
 
   it('shows the quick discounts as keys and saves an edited key on Enter', async () => {
