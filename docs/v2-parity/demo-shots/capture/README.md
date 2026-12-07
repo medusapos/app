@@ -55,6 +55,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 11 | Customers | Customers searched to Ada Lovelace | [desktop](11-desktop.jpg) | [tablet](11-tablet.jpg) | [phone](11-phone.jpg) |
 | 11.1 | Customers, load failed | Customers when the customer list request fails; Retry shown | [desktop](11.1-desktop.jpg) | [tablet](11.1-tablet.jpg) | [phone](11.1-phone.jpg) |
 | 11.4 | Customers no match | Customers searched to a name no customer has; heads and the foot stay | [desktop](11.4-desktop.jpg) | [tablet](11.4-tablet.jpg) | [phone](11.4-phone.jpg) |
+| 11.11 | Cart Edit customer sheet, Tax ID | The chip's Edit customer sheet with a per-sale Tax ID row: EU VAT, DE123456789, DE | — | [tablet](11.11-tablet.jpg) | — |
 | 12 | Products | Products area | [desktop](12-desktop.jpg) | [tablet](12-tablet.jpg) | [phone](12-phone.jpg) |
 | 13 | Reports | Reports after a sale | [desktop](13-desktop.jpg) | [tablet](13-tablet.jpg) | [phone](13-phone.jpg) |
 | 13b | Closure history | Closures view after a close | [desktop](13b-desktop.jpg) | [tablet](13b-tablet.jpg) | [phone](13b-phone.jpg) |

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon, type CustomerFormProps } from '@tallyui/components';
 import { ConnectorUnauthorizedError, type Customer, type CustomerAddress, type CustomerPatch } from '@tallyui/core';
 import { CustomerEditor } from './customer-editor';
 import { saveCustomerEdits } from '../lib/save-customer-edits';
@@ -16,7 +16,8 @@ export const CUSTOMER_LOAD_FAILED = "Couldn't load this customer. Check the conn
  * sheet over the products, away from the cart, with a ✕ and a Close / Save footer.
  */
 export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAddresses, update, onSaved, onUnauthorized,
-  cartSide, phone }: {
+  cartSide, phone, taxIds }: {
+  taxIds?: CustomerFormProps['taxIds'];
   customerId: string | null;
   onClose: () => void;
   getCustomer: (id: string) => Promise<Customer | null>;
@@ -64,7 +65,7 @@ export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAd
       {customer === undefined ? parts({ form: <Text className="p-4 text-sm text-muted-foreground">{CUSTOMER_LOADING}</Text> })
         : customer === null ? parts({ form: <Text className="p-4 text-sm text-muted-foreground">{CUSTOMER_GONE}</Text> })
           : customer === 'failed' ? parts({ form: <Text accessibilityRole="alert" className="p-4 text-sm text-destructive">{CUSTOMER_LOAD_FAILED}</Text> })
-            : <CustomerEditor key={customer.id} customer={customer} onUnauthorized={onUnauthorized} layout={parts}
+            : <CustomerEditor key={customer.id} customer={customer} onUnauthorized={onUnauthorized} layout={parts} taxIds={taxIds}
               loadAddresses={() => loadAddresses(customer.id)} save={async (values, billing, shipping) => {
                 const updated = await saveCustomerEdits(update, customer, values, billing, shipping);
                 if (currentId.current !== customer.id) return; // settled after the dialog closed or moved on: changes nothing

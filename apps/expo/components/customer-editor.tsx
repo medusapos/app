@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, CustomerForm, Text, type CustomerFormValues } from '@tallyui/components';
+import { Button, createSvgIcon, CustomerForm, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerAddress } from '@tallyui/core';
 import { billingAddress, billingChanged, billingCountryValid, billingFields, hasBilling, BillingNotSavedError,
   BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
@@ -22,7 +22,8 @@ const openBlocks = ({ billing, shipping }: Addresses) => {
 const PlusIcon = createSvgIcon('PlusIcon', () => <><Path d="M12 5l0 14" /><Path d="M5 12l14 0" /></>);
 
 export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, layout, saveLabel = 'Save customer',
-  optionalDetails }: {
+  optionalDetails, taxIds }: {
+  taxIds?: CustomerFormProps['taxIds'];
   customer: Customer | null;
   save: (values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined) => Promise<void>;
   onUnauthorized: () => void;
@@ -99,7 +100,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   }
   const form = <>
     <CustomerForm values={values} onChangeField={(field, value) => setValues((current) => ({ ...current, [field]: value }))}
-      showAddress={false} />
+      showAddress={false} taxIds={taxIds} />
     {optionalDetails && <View className="gap-3 px-4 pt-4">
       <Text className="text-sm font-medium text-muted-foreground">Addresses and other optional details</Text>
       {billingStatus === 'failed' && <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>}

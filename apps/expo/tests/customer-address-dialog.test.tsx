@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
+import type { CustomerFormProps } from '@tallyui/components';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPatch } from '@tallyui/core';
 import { CustomerAddressDialog, CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { NETWORK_ERROR_TEXT } from '../components/customer-editor';
+import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 
 const ada: Customer = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
 const stored = { firstName: 'Ada', address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' };
@@ -12,8 +14,9 @@ const stored = { firstName: 'Ada', address1: '1 Old St', city: 'London', postcod
 afterEach(() => { cleanup(); });
 
 function setup(getCustomer: (id: string) => Promise<Customer | null> = async () => ada,
-  { cartSide = 'right', phone = false }: { cartSide?: 'left' | 'right'; phone?: boolean } = {}) {
+  { cartSide = 'right', phone = false, taxIds }: { cartSide?: 'left' | 'right'; phone?: boolean; taxIds?: CustomerFormProps['taxIds'] } = {}) {
   const fakes = {
+    taxIds,
     getCustomer: vi.fn(getCustomer),
     loadAddresses: vi.fn(async () => ({ billing: stored })),
     update: vi.fn(async (_id: string, patch: CustomerPatch): Promise<Customer> => ({ ...ada, ...patch })),
@@ -29,6 +32,38 @@ const input = (label: string) => screen.getByLabelText(label, { exact: true }) a
 const saveCustomer = () => act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
 
 describe('CustomerAddressDialog', () => {
+  it('shows no Tax ID section without taxIds', async () => {
+    setup();
+    await settle();
+    expect(screen.getByTestId('customer-save')).toBeTruthy();
+    expect(screen.queryByText('Tax ID')).toBeNull();
+    expect(screen.queryByTestId('customer-form-tax-ids-add')).toBeNull();
+  });
+
+  it('shows the sale’s existing ID without a save-to-customer control', async () => {
+    setup(undefined, { taxIds: { value: [{ type: 'eu_vat', value: 'DE123456789', country: 'DE' }],
+      types: MEDUSA_TAX_ID_TYPES, onChange: vi.fn() } });
+    await settle();
+    expect((screen.getByTestId('customer-form-tax-ids-0-value') as HTMLInputElement).value).toBe('DE123456789');
+    expect(screen.queryByTestId('customer-form-tax-ids-save')).toBeNull();
+  });
+
+  it.each([true, false])('commits a picked EU VAT ID on blur (accepted: %s)', async (accepted) => {
+    const onChange = vi.fn(() => accepted);
+    setup(undefined, { taxIds: { value: [], types: MEDUSA_TAX_ID_TYPES, onChange } });
+    await settle();
+    fireEvent.click(screen.getByTestId('customer-form-tax-ids-add'));
+    fireEvent.click(screen.getByTestId('customer-form-tax-ids-0-type'));
+    fireEvent.click(await screen.findByTestId('customer-form-tax-ids-0-type-eu_vat'));
+    const field = screen.getByTestId('customer-form-tax-ids-0-value');
+    fireEvent.change(field, { target: { value: 'FR40303265045' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.blur(field);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ type: 'eu_vat', value: 'FR40303265045' }]);
+    if (accepted) expect(screen.queryByTestId('customer-form-tax-ids-error')).toBeNull();
+    else expect(screen.getByTestId('customer-form-tax-ids-error')).toBeTruthy();
+  });
+
   it('shows the loading text, then the editor with the fetched customer and their stored billing address', async () => {
     let resolveCustomer!: (customer: Customer | null) => void;
     const { getCustomer, loadAddresses } = setup(() => new Promise((resolve) => { resolveCustomer = resolve; }));

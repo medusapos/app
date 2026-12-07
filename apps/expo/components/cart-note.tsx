@@ -13,6 +13,7 @@ import { formatReceiptDate } from '../lib/format-date';
 import { receiptTaxLabel } from '../lib/order-detail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { injectReceiptPrintStyle } from './order-detail-sheet';
+import { receiptTaxIdsFooter } from './receipt-tax-ids';
 import { RecordJsonView } from './record-json-view';
 
 const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} y2={19} /><Line x1={5} y1={12} x2={19} y2={12} /></>);
@@ -81,6 +82,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
       </View>
       {receipt ? <ScrollView testID="cart-note-receipt-view" dataSet={{ print: 'receipt' }} className="flex-1">
         <Receipt order={order} store={store} cashier={cashier} registerId={registerId} taxLabel={receiptTaxLabel}
+          footerSlot={receiptTaxIdsFooter(order.customer?.taxIds)}
           formatDate={formatReceiptDate} doneLabel="Back" newSale={() => setReceipt(false)} />
       </ScrollView> : <Tabs value={tab} onValueChange={setTab}>
         <View className="flex-1 gap-2">
