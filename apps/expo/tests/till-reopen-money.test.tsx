@@ -289,7 +289,10 @@ for (const state of ['synced', 'offline'] as const) for (const [name, legs, owed
   const order = await allGone(legs, state);
   await payBack(order, legs);
   await expectedCash(10000);
-  await closeCounting(10000, owed);
+  await closeCounting(10000, owed, (closure) => {
+    expect(closure.breakdowns).toMatchObject({ transaction_count: 0 });
+    expect(closure.breakdowns.tax_rates).toEqual([]);
+  });
 });
 it('discard and pay back: phone', async () => {
   const order = await allGone([['cash', 1000]]);
