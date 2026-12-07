@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CART_SETTINGS, cartColumnOrder, loadCartSettings, saveCartSettings, sortCartLines, sortCartOrder, type CartSettings } from './cart-settings';
 
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -39,6 +39,20 @@ describe('cart-settings', () => {
     expect(() => saveCartSettings(fakeStorage(), 'https://a.test', { ...DEFAULT_CART_SETTINGS, quickDiscounts: [5, 10, value] }))
       .toThrow('Quick discounts must be three whole numbers from 1 to 100.');
   });
+
+  for (const { position, invalid, message } of [
+    { position: 'Panel', invalid: { cartSide: 'up' as never }, message: 'Panel position is not valid.' },
+    { position: 'Open orders', invalid: { openOrders: 'middle' as never }, message: 'Open orders position is not valid.' },
+  ]) {
+    it(`refuses to save an invalid ${position} position`, () => {
+      const storage = fakeStorage();
+      const write = vi.spyOn(storage, 'setItem');
+      const save = () => saveCartSettings(storage, 'https://a.test', { ...DEFAULT_CART_SETTINGS, ...invalid });
+      expect(save).toThrow(new Error(message));
+      expect(save).not.toThrow('Quick discounts must be three whole numbers from 1 to 100.');
+      expect(write).not.toHaveBeenCalled();
+    });
+  }
 
   it('gives settings saved before the Columns section the default columns and keeps the rest', () => {
     const legacy = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40] };
