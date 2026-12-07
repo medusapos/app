@@ -1693,9 +1693,9 @@ describe('the Variations choice', () => {
     fireEvent.click(toggle());
     expect(rowIds()).toEqual(['v4a', 'v4b']);
     press('products-settings-button');
-    expect(screen.getByTestId('products-settings-variations-list').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('products-settings-variations-list').getAttribute('aria-pressed')).toBe('true');
     press('products-settings-variations-popover');
-    expect(screen.getByTestId('products-settings-variations-popover').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('products-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     expect(JSON.parse(data.get('medusapos.product-settings.https://store.test')!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
     press('products-settings-close');
     expect(screen.queryByTestId('products-place')).toBeNull();

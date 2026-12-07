@@ -1322,6 +1322,14 @@ describe('ProductsScreen cart settings', () => {
     expect(screen.getAllByTestId(/^price-discount-/).map((key) => key.textContent)).toEqual(['−20%', '−30%', '−40%']);
   });
 
+  it('renders Panel position and Open orders position as attached toggle groups', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    for (const label of ['Panel position', 'Open orders position']) {
+      expect(toggleGroups).toContainEqual(expect.objectContaining({ 'aria-label': label, attached: true }));
+    }
+  });
+
   it('moves the wide cart left and restores the default right position', async () => {
     setWindowWidth(1024);
     await mount();
@@ -1329,7 +1337,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-side-left'));
     expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row-reverse');
-    expect(screen.getByTestId('cart-settings-side-left').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('cart-settings-side-left').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByTestId('cart-settings-restore'));
     expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row');
     act(() => setWindowWidth(1280));
@@ -1341,6 +1349,10 @@ describe('ProductsScreen cart settings', () => {
     expect(screen.getByTestId('cart-checkout').compareDocumentPosition(screen.getByTestId('open-sale-tabs'))
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-open-orders-top'));
+    expect(screen.getByTestId('cart-settings-open-orders-top').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('open-sale-tabs').compareDocumentPosition(screen.getByTestId('cart-settings-button'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByTestId('cart-settings-open-orders-top'));
     expect(screen.getByTestId('open-sale-tabs').compareDocumentPosition(screen.getByTestId('cart-settings-button'))
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

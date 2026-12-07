@@ -47,7 +47,7 @@ test('the Products area shows E2E product 4 as one row whose variations toggle o
   // v2's Expanded rows, chosen in the settings sheet.
   await page.getByTestId('products-settings-button').click();
   await page.getByTestId('products-settings-variations-popover').click();
-  await expect(page.getByTestId('products-settings-variations-popover')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('products-settings-variations-popover')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('products-settings-close').click();
   await expect(page.getByTestId('products-settings-sheet')).not.toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
