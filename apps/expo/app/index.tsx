@@ -51,6 +51,7 @@ import { HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../c
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
+import { receiptTaxIdsFooter } from '../components/receipt-tax-ids';
 import { ProductSettingsButton } from '../components/product-settings';
 import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
@@ -66,7 +67,8 @@ import { changeDueMinor } from '../lib/change-due';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
-import { saleCustomer } from '../lib/sale-customer';
+import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
+import { saleCustomer, withSaleTaxIds } from '../lib/sale-customer';
 import { isDemoAccount } from '../lib/demo';
 import { clampNote } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
@@ -259,6 +261,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     } });
   const savedId = !cashierCustomer && cashierStatus !== 'resolving' ? savedDefaultCustomer?.id : undefined;
   const liveSale = useRef<typeof sale | null>(null);
+  const currentCustomer = useRef(sale.order.customer);
+  useLayoutEffect(() => { currentCustomer.current = sale.order.customer; }, [sale.order.customer]);
   useLayoutEffect(() => {
     liveSale.current = savedId && sale.order.customer?.id === savedId ? sale : null;
     return () => { liveSale.current = null; };
@@ -808,6 +812,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <ReceiptZoom>{thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} paymentMethods={methods} actions={false}
+            footerSlot={receiptTaxIdsFooter((paidPosOrder ?? sale.stage.posOrder)?.customer?.taxIds ?? sale.stage.order.customer?.taxIds)}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
         </View>}</ReceiptZoom>
@@ -875,7 +880,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         onClose={() => setAddressCustomerId(null)} getCustomer={(id) => connector.getCustomer!(syncContext, id)}
         loadAddresses={(id) => loadCustomerAddresses(syncContext, id)}
         update={(id, patch) => connector.updateCustomer!(syncContext, id, patch)}
-        onSaved={(c) => sale.setCustomer(saleCustomer(c))}
+        taxIds={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {
+          value: sale.order.customer?.taxIds ?? [], onChange: (next) => sale.setTaxIds(next), types: MEDUSA_TAX_ID_TYPES,
+        } : undefined}
+        onSaved={(c) => sale.setCustomer(withSaleTaxIds(saleCustomer(c), currentCustomer.current))}
         onUnauthorized={onUnauthorized} cartSide={cartSettings.settings.cartSide} phone={phone} />}
       <CartNoteSheet open={noteOpen && sale.stage.kind === 'cart'} onOpenChange={(open) => { setMetaRefused(false); setNoteOpen(open); }} value={sale.order.note ?? ''}
         customFields={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {

@@ -1121,6 +1121,23 @@ export const rows: CaptureRow[] = [
       expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
     } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
   } },
+  { id: '11.11', title: 'Cart Edit customer sheet, Tax ID', state: "The cart chip's Edit customer sheet with a per-sale Tax ID row: EU VAT, DE123456789, DE (m5; v2 cti-1)", only: ['tablet'], reach: async (page, size) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await customer(email);
+    await cart(page, size);
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+    await page.getByRole('button', { name: 'Edit Customer Address', exact: true }).click();
+    await page.getByTestId('customer-form-tax-ids-add').click();
+    await page.getByTestId('customer-form-tax-ids-0-type').click();
+    await page.getByTestId('customer-form-tax-ids-0-type-eu_vat').click();
+    await page.getByTestId('customer-form-tax-ids-0-value').fill('DE123456789');
+    const country = page.getByTestId('customer-form-tax-ids-0-country');
+    await country.fill('DE');
+    await country.press('Tab');
+    await page.getByTestId('customer-form-tax-ids-0').scrollIntoViewIfNeeded();
+  } },
   { id: '12', title: 'Products', state: 'Products area', reach: async (page) => {
     await openArea(page, 'Products');
     await expect(page.getByTestId('products-footer')).toBeVisible();

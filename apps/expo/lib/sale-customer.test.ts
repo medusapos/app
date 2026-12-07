@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { saleCustomer } from './sale-customer';
+import { saleCustomer, withSaleTaxIds } from './sale-customer';
 
 it('keeps the order addresses without copying other customer fields', () => {
   const billing = { city: 'København', country: 'DK' };
@@ -14,4 +14,14 @@ it('omits absent email and address keys', () => {
   const summary = saleCustomer(customer);
   expect(summary).toEqual(customer);
   expect(Object.keys(summary).sort()).toEqual(['id', 'name']);
+});
+
+it('preserves only the same sale customer’s non-empty tax IDs on save', () => {
+  const summary = { id: 'cus_1', name: 'Updated name' };
+  const taxIds = [{ type: 'eu_vat', value: 'DE123456789' }];
+  expect(withSaleTaxIds(summary, { ...summary, name: 'Old name', taxIds })).toEqual({ ...summary, taxIds });
+  expect(withSaleTaxIds(summary, { ...summary, id: 'cus_2', taxIds })).toBe(summary);
+  expect(withSaleTaxIds(summary, null)).toBe(summary);
+  expect(withSaleTaxIds(summary, summary)).toBe(summary);
+  expect(withSaleTaxIds(summary, { ...summary, taxIds: [] })).toBe(summary);
 });
