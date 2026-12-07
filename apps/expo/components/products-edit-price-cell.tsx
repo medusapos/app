@@ -14,7 +14,7 @@ function inputText(amount: number, currency: string, separator = '.'): string {
 }
 
 /** The notice line's text; `value` is the snapshot's base price as money. */
-function noticeText(notice: ProductEditNotice, value: (snapshot: ProductEditSnapshot) => string): string {
+export function noticeText(notice: ProductEditNotice, value: (snapshot: ProductEditSnapshot) => string): string {
   switch (notice.kind) {
     case 'conflict': return `The store has changed this to ${value(notice.snapshot)}. Nothing was saved.`;
     case 'already': return `The store already has ${value(notice.snapshot)}.`;
