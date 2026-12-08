@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type SyncContext } from '@tallyui/core';
-import { formatOrderAddress, loadOrderRowDetails, storeOrderTillKind } from './order-billing';
+import { formatOrderAddress, loadOrderRowDetails, storeOrderTenderedChange, storeOrderTillKind } from './order-billing';
 
 describe('formatOrderAddress', () => {
   it('joins street, city, state, postcode and the upper-case country, without name, company or phone', () => {
@@ -45,6 +45,29 @@ describe('storeOrderTillKind', () => {
     const metadata = { tally_payments: [{ method: 'cash' }] };
     expect(storeOrderTillKind({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2' }] }] })).toBeUndefined();
     expect(storeOrderTillKind({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2', canceled_at: '2026-11-24' }] }] })).toBe('cash');
+  });
+});
+
+describe('storeOrderTenderedChange', () => {
+  const cash = { method: 'cash', amountMinor: 1550, tenderedMinor: 2000, changeMinor: 450 };
+  const tenderedFor = (entries?: unknown, collections: unknown[] = [liveCollection]) =>
+    storeOrderTenderedChange({ metadata: { tally_payments: entries }, payment_collections: collections });
+  it('TC-1: returns one tender\'s stored tendered and change, whatever its method', () => {
+    expect(tenderedFor([cash])).toEqual({ tenderedMinor: 2000, changeMinor: 450 });
+    expect(tenderedFor([{ method: 'external', amountMinor: 1550, tenderedMinor: 1550, changeMinor: 0 }]))
+      .toEqual({ tenderedMinor: 1550, changeMinor: 0 });
+  });
+  it('TC-2: returns null for anything but one tender with two whole non-negative figures on one live payment', () => {
+    expect(tenderedFor([cash, cash])).toBeNull();
+    expect(tenderedFor([{ ...cash, tenderedMinor: undefined }])).toBeNull();
+    expect(tenderedFor([{ ...cash, changeMinor: undefined }])).toBeNull();
+    expect(tenderedFor([{ ...cash, changeMinor: -1 }])).toBeNull();
+    expect(tenderedFor([{ ...cash, tenderedMinor: 2000.5 }])).toBeNull();
+    expect(tenderedFor([{ ...cash, tenderedMinor: '2000' }])).toBeNull();
+    expect(storeOrderTenderedChange({ payment_collections: [liveCollection] })).toBeNull();
+    expect(tenderedFor(cash)).toBeNull();
+    expect(tenderedFor([cash], [liveCollection, { payments: [{ id: 'pay_2' }] }])).toBeNull();
+    expect(tenderedFor([cash], [{ payments: [{ id: 'pay_1', canceled_at: '2026-12-08' }] }])).toBeNull();
   });
 });
 
@@ -98,9 +121,20 @@ describe('loadOrderRowDetails', () => {
     expect([...cashiers]).toEqual([['text', 'ada@example.com'], ['number', null], ['object', null], ['blank', null], ['noMetadata', null]]);
   });
 
+  it('reads one tender\'s tendered and change, null for an answered order without, and nothing for unanswered ids', async () => {
+    const orders = [
+      { id: 'good', metadata: { tally_payments: [{ method: 'cash', amountMinor: 1550, tenderedMinor: 2000, changeMinor: 450 }] },
+        payment_collections: [liveCollection] },
+      { id: 'kindOnly', metadata: { tally_payments: [{ method: 'cash' }] }, payment_collections: [liveCollection] }, { id: 'noMetadata' }];
+    const { context } = contextWith(json({ orders }));
+    const { tendered } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...tendered]).toEqual([['good', { tenderedMinor: 2000, changeMinor: 450 }], ['kindOnly', null], ['noMetadata', null]]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
-    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map() });
+    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
+      tendered: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

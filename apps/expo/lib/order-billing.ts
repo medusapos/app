@@ -11,15 +11,29 @@ export function formatOrderAddress(address: OrderAddress | null | undefined): st
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
+const livePayments = (order: unknown) => (order as { payment_collections?: { payments?: { canceled_at?: unknown }[] }[] } | null)
+  ?.payment_collections?.flatMap(collection => collection?.payments ?? []).filter(payment => payment != null && payment.canceled_at == null);
+
 // Mirrors the plugin's live-payment check and tillKind in tally/v1/orders/list.ts.
 export function storeOrderTillKind(order: unknown): PaymentMethodKind | undefined {
   const row = order as { metadata?: { tally_payments?: unknown }; payment_collections?: { payments?: { canceled_at?: unknown }[] }[] } | null;
   const entries = row?.metadata?.tally_payments;
   if (!Array.isArray(entries) || !entries.length) return undefined;
-  const live = row?.payment_collections?.flatMap(collection => collection?.payments ?? []).filter(payment => payment != null && payment.canceled_at == null);
+  const live = livePayments(row);
   const kinds = new Set(entries.map(payment => payment?.method as unknown));
   const [kind] = kinds;
   return live?.length === 1 && kinds.size === 1 && (kind === 'cash' || kind === 'external') ? kind : undefined;
+}
+
+export type StoreOrderTenderedChange = { tenderedMinor: number; changeMinor: number };
+const isFigure = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+// One tender only: the plugin records one Medusa payment per sale, so a split sale's legs can't be placed on its single payment row.
+export function storeOrderTenderedChange(order: unknown): StoreOrderTenderedChange | null {
+  const entries = (order as { metadata?: { tally_payments?: unknown } } | null)?.metadata?.tally_payments;
+  if (!Array.isArray(entries) || entries.length !== 1 || livePayments(order)?.length !== 1) return null;
+  const { tenderedMinor, changeMinor } = (entries[0] ?? {}) as { tenderedMinor?: unknown; changeMinor?: unknown };
+  return isFigure(tenderedMinor) && isFigure(changeMinor) ? { tenderedMinor, changeMinor } : null;
 }
 
 /** The store orders' formatted billing addresses, tender kinds, notes and cashier refs by id: null for none; absent when not answered.
@@ -29,7 +43,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const kinds = new Map<string, PaymentMethodKind | null>();
   const notes = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
-  if (ids.length === 0) return { billing, kinds, notes, cashiers };
+  const tendered = new Map<string, StoreOrderTenderedChange | null>();
+  if (ids.length === 0) return { billing, kinds, notes, cashiers, tendered };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), 'metadata',
     'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
@@ -48,11 +63,12 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     const stored = order.billing_address;
     const kind = storeOrderTillKind(order);
     kinds.set(order.id, kind ?? null);
+    tendered.set(order.id, storeOrderTenderedChange(order));
     const note = order.metadata?.tally_note;
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     const cashier = order.metadata?.tally_cashier_ref;
     cashiers.set(order.id, typeof cashier === 'string' ? cashier.trim() || null : null);
     billing.set(order.id, stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored as Record<string, unknown>)) : null);
   }
-  return { billing, kinds, notes, cashiers };
+  return { billing, kinds, notes, cashiers, tendered };
 }

@@ -26,7 +26,7 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function HealthLogs({ baseUrl, waiting }: { baseUrl: string; waiting: number }) {
+export function HealthLogs({ baseUrl, email, waiting }: { baseUrl: string; email: string; waiting: number }) {
   const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
   const [logs, setLogs] = useState(recentLogs);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
@@ -34,12 +34,12 @@ export function HealthLogs({ baseUrl, waiting }: { baseUrl: string; waiting: num
   const [query, setQuery] = useState('');
   useEffect(() => {
     const refresh = () => {
-      markLogsSeen(baseUrl);
+      markLogsSeen({ baseUrl, email });
       setLogs(recentLogs());
     };
     refresh();
     return subscribeRecentLogs(refresh);
-  }, [baseUrl]);
+  }, [baseUrl, email]);
   const onCopy = () => {
     setCopyStatus(null);
     copyText(logs.map(formatLogLine).join('\n')).then(() => setCopyStatus('Copied'), () => setCopyStatus('Could not copy'));
