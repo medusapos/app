@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import type { PosRefundCollection } from '@tallyui/pos';
+import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
@@ -18,7 +19,7 @@ import { RecordJsonView } from './record-json-view';
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
 // didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, note, cashier, tillKind, onReopen, refundOrder, refunds }: {
+export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
@@ -26,6 +27,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
   note?: string; cashier?: string;
   /** The till's tender kind from the table's row read. */
   tillKind?: PaymentMethodKind | null;
+  /** A till sale's one tender's tendered and change, from the same row read; drawn only under a single payment row. */
+  tendered?: StoreOrderTenderedChange | null;
   onReopen?: (order: StoreOrder) => void;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
@@ -75,6 +78,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
             <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKind)}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
+          {tendered && order.clientOrderId && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
+            className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={tillSale} pending={pendingRefunds} money={money} testID="store-order-refunds" />
