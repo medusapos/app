@@ -658,6 +658,33 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(within(screen.getByTestId('store-order-detail-sheet')).getByText('Manual payment')).toBeTruthy();
   });
 
+  describe('another till\'s sale shows its one tender\'s Tendered · change, as the till\'s own sheet does', () => {
+    const cash = { method: 'cash', amountMinor: 1500, tenderedMinor: 2000, changeMinor: 450 };
+    const openWith = async (extra: Partial<StoreOrder>, entries: unknown[]) => {
+      listOrders.mockResolvedValue(page([storeOrder(2, { payments: [{ id: 'p2', method: 'pp_system_default', amountMinor: 1500 }], ...extra })]));
+      billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_2', metadata: { tally_payments: entries },
+        payment_collections: [{ payments: [{ id: 'p2', canceled_at: null }] }] }]));
+      await mount();
+      fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: 'Open order #1002' }));
+      await settle();
+      return within(screen.getByTestId('store-order-detail-sheet'));
+    };
+    it('one cash tender draws the line under its payment', async () => {
+      const sheet = await openWith({ clientOrderId: 'other-till-2' }, [cash]);
+      expect(sheet.getByTestId('store-order-detail-payment-tendered').textContent).toBe('Tendered €20.00 · change €4.50');
+    });
+    it('two tenders draw no line', async () => {
+      const sheet = await openWith({ clientOrderId: 'other-till-2' }, [cash, cash]);
+      expect(sheet.getAllByText('€15.00').length).toBeGreaterThan(0);
+      expect(sheet.queryByTestId('store-order-detail-payment-tendered')).toBeNull();
+    });
+    it('a web order draws no line, even with a good entry', async () => {
+      const sheet = await openWith({}, [cash]);
+      expect(sheet.getAllByText('€15.00').length).toBeGreaterThan(0);
+      expect(sheet.queryByTestId('store-order-detail-payment-tendered')).toBeNull();
+    });
+  });
+
   it('a till\'s sale with its own stored address shows it; one without shows its store order\'s', async () => {
     const own = { ...sale('Red hat', 'applied'), customer: { id: 'c1', name: 'Ada', billing: { address1: 'Main St 5', city: 'Berlin', country: 'DE' } } };
     const plain = sale('Blue shirt', 'applied');
