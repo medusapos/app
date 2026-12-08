@@ -6,7 +6,7 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, XIcon,
+  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, useTender, XIcon,
   DEFAULT_PRODUCT_FILTERS, posProductColumns, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
@@ -470,6 +470,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   }, [cartSale, cartSettings.settings.sortItems]);
   // The Tender pane beside this read-only Cart already shows the sale's error.
   const tenderCartSale = useMemo(() => ({ ...sortedCartSale, error: null }), [sortedCartSale]);
+  // v2's Pay by item: one tender reducer for the pane and the bill beside it, so the bill's picks are this payment.
+  const tender = useTender(sale, methods);
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string) => {
@@ -533,7 +535,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
     // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
     : <>
-      <Tender sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+      <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} beforeTake={online ? undefined : confirmOfflineTake} />
@@ -923,13 +925,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue}
             <View className="flex-1 border-t border-border bg-card">
               {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
-                <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
+                <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
                   orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
                   tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
                     legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
               </View>}
             </View>
-          </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">{tenderPane}</View>
+          </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
+            {/* Phone: no bill beside the pane and no Pick items toggle in TU 6.19, so no Pay by item here (as7). */}
+            {tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">
               {cart}
             </View> : catalogue}

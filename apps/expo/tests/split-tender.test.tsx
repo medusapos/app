@@ -523,3 +523,107 @@ it('does not hold Print on the new template while a thermal print is still pendi
   await chooseTemplate('standard');
   expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
 }, 15000);
+
+// as7, v2's Pay by item (split-payments #by-item): with Split on, the bill beside the pane picks this payment's units;
+// TallyUI owns the steppers and every figure, so each leg is checked against what its Take button showed.
+const summary = () => within(screen.getByTestId('tender-order-summary'));
+const pickOne = (name: string) => fireEvent.click(summary().getByRole('button', { name: `One more ${name}` }));
+const pickUnits = (name: string) => screen.getByTestId(summary().getByRole('button', { name: `One more ${name}` })
+  .dataset.testid!.replace(/-plus$/, '-units')).textContent;
+const steppers = () => screen.queryAllByTestId(/-pick-plus$/);
+/** Takes the leg and returns the figure TallyUI's Take button showed for it. */
+function takeShown() {
+  const shown = screen.getByTestId('tender-take').textContent!.match(/€\d+\.\d{2}/)![0];
+  take();
+  return shown;
+}
+/** Shirt and a €10.00 Hat (or a second Shirt), checked out, then Split pressed. */
+async function startPick(second: 'Hat' | 'Shirt') {
+  const replicated = vi.mocked(useReplicatedProducts).getMockImplementation()!(...([] as unknown as Parameters<typeof useReplicatedProducts>));
+  vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, products: [...replicated.products, { id: 'hat', title: 'Hat',
+    status: 'published', variants: [{ id: 'red', title: 'Red', sku: 'RED', prices: [{ amount: 8, currency_code: 'eur' }] }] }] });
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+  add();
+  fireEvent.click(screen.getByTestId(`product-tile-${second}`));
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  expect(steppers()).toHaveLength(0);
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+}
+async function takeHatByCard() {
+  await startPick('Hat');
+  expect(tenderBalance()).toBe('€34.00');
+  pickMethod('external');
+  pickOne('Hat');
+  const shown = takeShown();
+  expect(shown).toBe('€10.00');
+  return shown;
+}
+
+it('takes a picked whole line by card at the figure its Take button showed (as7 row 1)', async () => {
+  const shown = await takeHatByCard();
+  expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
+  expect(tenderBalance()).toBe('€24.00');
+}, 15000);
+
+it('takes 1 of 2 picked units in cash above its money and shows the change (as7 row 2)', async () => {
+  await startPick('Shirt');
+  expect(pickUnits('Shirt')).toBe('0 of 2');
+  pickOne('Shirt');
+  expect(pickUnits('Shirt')).toBe('1 of 2');
+  keyIn('30.00');
+  expect(screen.getByTestId('tender-change').textContent).toBe('Change €6.00');
+  const shown = takeShown();
+  expect(shown).toBe('€24.00');
+  expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
+  expect(tenderBalance()).toBe('€24.00');
+}, 15000);
+
+it('completes a picked leg and the rest, recording both legs in order at the order total (as7 row 3)', async () => {
+  await takeHatByCard();
+  pickMethod('cash');
+  const rest = takeShown();
+  expect(rest).toBe('€24.00');
+  const { payload } = await complete();
+  expect(payload.totalMinor).toBe(3400);
+  expect(payload.payments).toEqual([
+    expect.objectContaining({ method: 'external', amountMinor: 1000 }),
+    expect.objectContaining({ method: 'cash', amountMinor: 2400 }),
+  ]);
+  expect(payload.payments.reduce((sum, leg) => sum + leg.amountMinor, 0)).toBe(payload.totalMinor);
+}, 15000);
+
+it('voiding a picked leg returns its balance and its units to unpaid (as7 row 4)', async () => {
+  await startPick('Shirt');
+  pickMethod('external');
+  pickOne('Shirt');
+  expect(takeShown()).toBe('€24.00');
+  expect(tenderBalance()).toBe('€24.00');
+  expect(pickUnits('Shirt')).toBe('0 of 1');
+  fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  confirmVoid();
+  expect(tenderBalance()).toBe('€48.00');
+  expect(pickUnits('Shirt')).toBe('0 of 2');
+}, 15000);
+
+it('shows no pick stepper on a phone, even with Split on (as7 row 5)', async () => {
+  setWindowWidth(390);
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+  add();
+  add();
+  fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+  expect(screen.getByTestId('tender-pane')).toBeTruthy();
+  expect(steppers()).toHaveLength(0);
+}, 15000);
+
+it('without Split, the bill shows no stepper and a full card take completes as before (as7 row 6)', async () => {
+  await startSplit();
+  expect(steppers()).toHaveLength(0);
+  tender('card', '24.00');
+  expect(steppers()).toHaveLength(0);
+  const { payload } = await complete();
+  expect(payload.payments).toEqual([expect.objectContaining({ method: 'external', amountMinor: 2400 })]);
+}, 15000);
