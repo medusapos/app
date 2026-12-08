@@ -72,10 +72,10 @@ it('C4: a customer without billing has a name but no address label', async () =>
   expect(sheet.queryByText('Billing address')).toBeNull();
 });
 
-it('C5: a guest with billing has the Guest name and G avatar', async () => {
+it('C5: a guest with billing has the Guest name and GU avatar, as in v2', async () => {
   const block = within((await till(null, address)).getByTestId('order-detail-customer'));
   expect(block.getByText('Guest')).toBeTruthy();
-  expect(block.getByTestId('order-detail-customer-avatar').textContent).toBe('G');
+  expect(block.getByTestId('order-detail-customer-avatar').textContent).toBe('GU');
 });
 
 it('C6: the store Customer block follows Payment, with no customer details above Items', async () => {
@@ -98,6 +98,7 @@ it('C7: the store sheet has no Customer block without a customer or billing', as
 it('C9: a store order note shows in its Customer block, even for a guest without billing', async () => {
   const block = within((await store(null, '—', 'Gift wrap')).getByTestId('store-order-detail-customer'));
   expect(block.getByTestId('store-order-detail-note').textContent).toBe('Customer note: Gift wrap');
+  expect(block.getByTestId('store-order-detail-customer-avatar').textContent).toBe('GU');
   expect(block.getByText('Guest')).toBeTruthy();
 });
 
