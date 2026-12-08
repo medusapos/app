@@ -2804,13 +2804,14 @@ describe('ProductsScreen search code miss', () => {
     expect(toast.textContent).toContain('ZZ999 — not in this store');
   });
 
-  it('Enter on a known code adds the product and shows no toast', () => {
+  it("Enter on a known code adds the product and shows v2's added toast", () => {
     const search = screen.getByRole('searchbox') as HTMLInputElement;
     fireEvent.change(search, { target: { value: 'AB123' } });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
     expect(search.value).toBe('');
-    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Shirt');
   });
 
   it('Enter on text shorter than minCodeLength shows no toast', () => {
