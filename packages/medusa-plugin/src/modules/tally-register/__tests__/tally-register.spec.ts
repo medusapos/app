@@ -995,6 +995,51 @@ moduleIntegrationTestRunner<TallyRegisterModuleService>({
       expect(await snapshot()).toEqual(before)
     })
 
+    // #875: a closure id is answered only to its own session; the session's own resend under an alias is covered by
+    // 'a closure stored before the next open still replays ok after it, with the session closed'.
+    it.each([
+      ['on the same register', () => ({ ...second }), 2],
+      ['on another register', () => ({ ...second, registerId: randomUUID() }), 1],
+    ])("refuses another session's closure id %s, answering none of that closure's figures", async (_, other, number) => {
+      await service.openSession(first)
+      const submitted = closure()
+      expect(await service.submitClosure(submitted)).toMatchObject({ kind: 'ok' })
+      await service.transition({ sessionId: first.sessionId, status: 'closed', at })
+      const session = other()
+      expect(await service.openSession(session)).toMatchObject({ kind: 'ok' })
+      const before = await snapshot()
+      for (const contract of [undefined, 3]) {
+        expect(await service.submitClosure({
+          ...closure({ closureId: submitted.closureId, sessionId: session.sessionId, registerId: session.registerId, number }),
+          contract, thresholdMinor: 100000,
+        })).toEqual({ kind: 'invalid', message: 'closure id belongs to another session' })
+      }
+      expect(await snapshot()).toEqual(before)
+    })
+
+    it("two sessions racing to store one closure id: the loser is refused and never answered the winner's closure", async () => {
+      const other = { ...second, registerId: randomUUID() }
+      await service.openSession(first)
+      await service.openSession(other)
+      // Delay the inserts so both submits miss the stored row and the loser reaches the re-read after its insert.
+      await sql(`create function delay_closure_insert() returns trigger language plpgsql as $$
+        begin perform pg_sleep(0.2); return new; end $$`)
+      await sql(`create trigger delay_closure_insert before insert on tally_register_closure
+        for each row execute function delay_closure_insert()`)
+      try {
+        const closureId = randomUUID()
+        const outcomes = await Promise.all([first, other].map(s =>
+          service.submitClosure(closure({ closureId, sessionId: s.sessionId, registerId: s.registerId }))))
+        const [stored] = await sql('select session_id from tally_register_closure where id = ?', [closureId])
+        const winner = stored.session_id === first.sessionId ? 0 : 1
+        expect(outcomes[winner]).toMatchObject({ kind: 'ok', register: { closure: { serverClosureId: closureId } } })
+        expect(outcomes[1 - winner]).toEqual({ kind: 'invalid', message: 'closure id belongs to another session' })
+      } finally {
+        await sql('drop trigger delay_closure_insert on tally_register_closure')
+        await sql('drop function delay_closure_insert()')
+      }
+    })
+
     it('two concurrent opens for one register: exactly one wins', async () => {
       // Pre-existing drawers must be protected by the partial unique index too.
       await sql('insert into tally_register (id) values (?)', [first.registerId])

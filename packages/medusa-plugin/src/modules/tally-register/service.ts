@@ -285,7 +285,7 @@ export default class TallyRegisterModuleService extends MedusaService({
       const session = await this.lockSession(p.sessionId, em)
       if (!session) return { kind: 'invalid', message: 'unknown session' }
       p = { ...p, sessionId: session.id }
-      let [closure] = await em.execute(`select id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
+      let [closure] = await em.execute(`select id, session_id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
         where id = ? or session_id = ? order by (id = ?) desc`, [p.closureId, p.sessionId, p.closureId])
       if (closure?.id !== p.closureId) {
         if (p.registerId !== session.register_id) return { kind: 'invalid', message: "closure registerId does not match the session's register" }
@@ -344,7 +344,7 @@ export default class TallyRegisterModuleService extends MedusaService({
             await em.execute('update tally_register_session set approved_by = ?, updated_at = now() where id = ?', [approval.approved_by, session.id])
           }
         }
-        ;[closure] = await em.execute(`select id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
+        ;[closure] = await em.execute(`select id, session_id, register_id, number, approval_id, expected, variance, period_refunds_total_minor, till_period_refunds_total_minor from tally_register_closure
           where id = ? or session_id = ? order by (id = ?) desc`, [p.closureId, p.sessionId, p.closureId])
         if (closure?.id !== p.closureId) {
           if (closure) return { kind: 'conflict', code: 'register_closure_exists', data: { closureId: closure.id } }
@@ -352,6 +352,8 @@ export default class TallyRegisterModuleService extends MedusaService({
           return { kind: 'conflict', code: 'register_closure_number_invalid', data: { counters } }
         }
       }
+      // #875: a closure id is answered only to its own session (an alias resolves to it), never to another.
+      if (closure.session_id !== session.id) return { kind: 'invalid', message: 'closure id belongs to another session' }
       const [{ counters }] = await em.execute(COUNTER_STATE, [closure.register_id])
       return { kind: 'ok', register: { counters, closure: { serverClosureId: closure.id, number: closure.number,
         ...(closure.expected === null ? {} : { expected: closure.expected }),
