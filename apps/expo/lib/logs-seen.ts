@@ -1,21 +1,23 @@
 import { useSyncExternalStore } from 'react';
 import type { LogEntry } from '@tallyui/pos';
 import { recentLogs, subscribeRecentLogs } from './logging';
-import { defaultStorage } from './session';
+import { defaultStorage, type Session } from './session';
 
-// Under medusapos. so Clear local data wipes it; one key per store base URL, per device.
+// Under medusapos. so Clear local data wipes it; one key per store and cashier, per device, as v2's count is.
 export const LOGS_SEEN_PREFIX = 'medusapos.logs-seen.';
 const listeners = new Set<() => void>();
+export type LogsSeenScope = Pick<Session, 'baseUrl' | 'email'>;
+const seenKey = ({ baseUrl, email }: LogsSeenScope) => LOGS_SEEN_PREFIX + baseUrl + '|' + email;
 
-export function readLogsSeen(baseUrl: string, storage = defaultStorage()): number {
+export function readLogsSeen(scope: LogsSeenScope, storage = defaultStorage()): number {
   try {
-    const stamp = Number(storage?.getItem(LOGS_SEEN_PREFIX + baseUrl));
+    const stamp = Number(storage?.getItem(seenKey(scope)) ?? storage?.getItem(LOGS_SEEN_PREFIX + scope.baseUrl));
     return Number.isFinite(stamp) ? stamp : 0;
   } catch { return 0; }
 }
 
-export function markLogsSeen(baseUrl: string, now = Date.now(), storage = defaultStorage()): void {
-  try { storage?.setItem(LOGS_SEEN_PREFIX + baseUrl, String(now)); } catch {}
+export function markLogsSeen(scope: LogsSeenScope, now = Date.now(), storage = defaultStorage()): void {
+  try { storage?.setItem(seenKey(scope), String(now)); } catch {}
   for (const listener of [...listeners]) {
     try { listener(); } catch {}
   }
@@ -40,7 +42,7 @@ function subscribeCount(listener: () => void) {
   return () => { offLogs(); offSeen(); };
 }
 
-export function useNewErrorCount(baseUrl: string | null): number {
-  const count = () => baseUrl === null ? 0 : newErrorCount(recentLogs(), readLogsSeen(baseUrl));
+export function useNewErrorCount(scope: LogsSeenScope | null): number {
+  const count = () => scope === null ? 0 : newErrorCount(recentLogs(), readLogsSeen(scope));
   return useSyncExternalStore(subscribeCount, count, count);
 }

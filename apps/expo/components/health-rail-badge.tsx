@@ -16,7 +16,7 @@ export function HealthRailBadge() {
   const { session } = useSession();
   const pathname = usePathname();
   const live = session && pathname !== '/login' ? session : null;
-  useFrameBadge('health', errorCountBadge(useNewErrorCount(live?.baseUrl ?? null)));
+  useFrameBadge('health', errorCountBadge(useNewErrorCount(live)));
   const { state: sales } = useOutboxContext();
   const { registerOutbox } = useRegister();
   usePluginSummaryRefresh(live);

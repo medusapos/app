@@ -4,6 +4,7 @@ import { clearRecentLogs, installLogSinks, recentLogs } from './logging';
 import { errorCountBadge, LOGS_SEEN_PREFIX, markLogsSeen, newErrorCount, readLogsSeen, subscribeLogsSeen } from './logs-seen';
 
 const baseUrl = 'https://store.test';
+const cashier = { baseUrl, email: 'a@store.test' };
 beforeEach(() => {
   const items = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -23,32 +24,60 @@ it('errorCountBadge reads 99+ past 99', () => {
   expect([99, 100, 0].map(errorCountBadge)).toEqual([99, '99+', 0]);
 });
 
-it('readLogsSeen is 0 for a missing or malformed value, and each store base URL has its own key', () => {
-  expect(readLogsSeen(baseUrl)).toBe(0);
+it('readLogsSeen is 0 for a missing or malformed value, or when storage throws', () => {
+  expect(readLogsSeen(cashier)).toBe(0);
   for (const invalid of ['bad', 'Infinity']) {
-    localStorage.setItem(LOGS_SEEN_PREFIX + baseUrl, invalid);
-    expect(readLogsSeen(baseUrl)).toBe(0);
+    localStorage.setItem(LOGS_SEEN_PREFIX + baseUrl + '|' + cashier.email, invalid);
+    expect(readLogsSeen(cashier)).toBe(0);
   }
-  markLogsSeen(baseUrl, 123);
-  markLogsSeen('https://other.test', 456);
-  expect(localStorage.getItem('medusapos.logs-seen.' + baseUrl)).toBe('123');
-  expect(readLogsSeen('https://other.test')).toBe(456);
-  expect(readLogsSeen(baseUrl)).toBe(123);
+  markLogsSeen(cashier, 123);
+  expect(readLogsSeen(cashier)).toBe(123);
   vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error('denied'); });
-  expect(readLogsSeen(baseUrl)).toBe(0);
+  expect(readLogsSeen(cashier)).toBe(0);
+});
+
+it('two cashiers on the same store have separate stamps', () => {
+  const other = { baseUrl, email: 'b@store.test' };
+  markLogsSeen(cashier, 123);
+  expect(readLogsSeen(other)).toBe(0);
+  markLogsSeen(other, 456);
+  expect(readLogsSeen(cashier)).toBe(123);
+  expect(readLogsSeen(other)).toBe(456);
+});
+
+it('the same cashier on two stores has separate stamps', () => {
+  const elsewhere = { ...cashier, baseUrl: 'https://other.test' };
+  markLogsSeen(cashier, 123);
+  markLogsSeen(elsewhere, 456);
+  expect(readLogsSeen(cashier)).toBe(123);
+  expect(readLogsSeen(elsewhere)).toBe(456);
+});
+
+it('reads the old per-store stamp until the cashier opens Logs, and never touches it', () => {
+  const other = { baseUrl, email: 'b@store.test' };
+  localStorage.setItem(LOGS_SEEN_PREFIX + baseUrl, '50');
+  expect([readLogsSeen(cashier), readLogsSeen(other)]).toEqual([50, 50]);
+  markLogsSeen(cashier, 70);
+  expect([readLogsSeen(cashier), readLogsSeen(other)]).toEqual([70, 50]);
+  expect(localStorage.getItem(LOGS_SEEN_PREFIX + baseUrl)).toBe('50');
+});
+
+it('markLogsSeen writes the key for the store and cashier', () => {
+  markLogsSeen(cashier, 123);
+  expect(vi.mocked(localStorage.setItem).mock.calls).toEqual([['medusapos.logs-seen.https://store.test|a@store.test', '123']]);
 });
 
 it('markLogsSeen notifies subscribers', () => {
   const offThrowing = subscribeLogsSeen(() => { throw new Error('listener failed'); });
-  const listener = vi.fn(() => readLogsSeen(baseUrl));
+  const listener = vi.fn(() => readLogsSeen(cashier));
   const off = subscribeLogsSeen(listener);
-  markLogsSeen(baseUrl, 123);
+  markLogsSeen(cashier, 123);
   expect(listener).toHaveLastReturnedWith(123);
   vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('denied'); });
-  markLogsSeen(baseUrl, 456);
+  markLogsSeen(cashier, 456);
   expect(listener).toHaveBeenCalledTimes(2);
   offThrowing(); off();
-  markLogsSeen(baseUrl, 789);
+  markLogsSeen(cashier, 789);
   expect(listener).toHaveBeenCalledTimes(2);
 });
 
@@ -57,15 +86,15 @@ it('the stamp and the count survive a reload', async () => {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(100);
   installLogSinks(); clearRecentLogs();
   saleLogger.error('already seen');
-  markLogsSeen(baseUrl);
+  markLogsSeen(cashier);
   clock.mockReturnValue(101);
   saleLogger.error('new error');
   saleLogger.error('another new error');
-  expect(newErrorCount(recentLogs(), readLogsSeen(baseUrl))).toBe(2);
+  expect(newErrorCount(recentLogs(), readLogsSeen(cashier))).toBe(2);
   vi.resetModules();
   const logging = await import('./logging');
   const seen = await import('./logs-seen');
   logging.installLogSinks();
-  expect(seen.readLogsSeen(baseUrl)).toBe(100);
-  expect(seen.newErrorCount(logging.recentLogs(), seen.readLogsSeen(baseUrl))).toBe(2);
+  expect(seen.readLogsSeen(cashier)).toBe(100);
+  expect(seen.newErrorCount(logging.recentLogs(), seen.readLogsSeen(cashier))).toBe(2);
 });
