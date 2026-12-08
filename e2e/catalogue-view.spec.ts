@@ -51,6 +51,30 @@ test.describe('at 1280 × 800', () => {
     await view.getByTestId('view-toggle-grid').click();
   });
 
+  test("v2's Columns: the SKU column turned on in Product settings shows in the table and survives a reload", async ({ page }) => {
+    await signIn(page, 'Europe', false);
+    await page.getByTestId('product-settings-button').click();
+    await page.getByTestId('product-settings-view-table').click();
+    const skuSwitch = page.getByTestId('product-settings-column-sku');
+    const skuHead = page.getByTestId('product-table-sort-sku');
+    await expect(skuSwitch).toHaveAttribute('aria-checked', 'false');
+    await expect(skuHead).toHaveCount(0);
+    await skuSwitch.click();
+    await expect(skuSwitch).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('product-settings-close').click();
+    const row = page.getByTestId(/^product-row-/).filter({ has: page.getByText('E2E product 3', { exact: true }) });
+    await expect(skuHead).toHaveText('SKU');
+    await expect(row.getByText('E2E-3', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
+    await expect(skuHead).toHaveText('SKU');
+    await expect(row.getByText('E2E-3', { exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
+    });
+  });
+
   test('Browse by Categories opens the Sale on category tiles, a tile opens its category, and it survives a reload until Restore', async ({ page }) => {
     await signIn(page, 'Europe', false);
     await page.getByTestId('product-settings-button').click();

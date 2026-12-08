@@ -31,7 +31,6 @@ import { PosSourceBadge } from './orders-table';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
-import { receiptTaxIdsFooter } from './receipt-tax-ids';
 import { RecordJsonView } from './record-json-view';
 import { SummaryPaymentRow } from './summary-payments';
 
@@ -163,8 +162,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             print={paper && networkPrinter && reprintReceipt ? () => printReceiptToNetwork(networkPrinter, reprintReceipt, paper) : () => printSalePage(page)}
             doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
         </> : <><ReceiptZoom><View ref={receiptRef}>
-          <Receipt receipt={receipt} posOrder={order} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false}
-            footerSlot={receiptTaxIdsFooter(order.customer?.taxIds)} />
+          <Receipt receipt={receipt} posOrder={order} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
         </View></ReceiptZoom>
           <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={() => setReprint(false)} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
         </>}

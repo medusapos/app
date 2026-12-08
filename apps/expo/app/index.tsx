@@ -7,9 +7,9 @@ import { getCalendars } from 'expo-localization';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
   Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, XIcon,
-  DEFAULT_PRODUCT_FILTERS, type ProductFilters,
+  DEFAULT_PRODUCT_FILTERS, posProductColumns, type ProductFilters,
 } from '@tallyui/components';
-import { ConnectorProvider, ConnectorUnauthorizedError, formatMoney, resolvePrice } from '@tallyui/core';
+import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
@@ -51,7 +51,6 @@ import { HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../c
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
-import { receiptTaxIdsFooter } from '../components/receipt-tax-ids';
 import { ProductSettingsButton } from '../components/product-settings';
 import {
   GETTING_READY, RegisterClosedSheet, RegisterGate, RegisterPanelSheet, useGatedSale,
@@ -580,6 +579,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const collectionIds = useMemo(() => productCollectionIds(sorted), [sorted]);
   const collectionTitles = useProductCollections(session.baseUrl, collectionIds);
   const catalogueTraits = useMemo(() => ({ ...traits, getTerms: (doc: unknown) => saleTerms(doc, collectionTitles) }), [traits, collectionTitles]);
+  // v2's Product settings › Columns for the table view. This body renders the ConnectorProvider, so it calls TallyUI's
+  // posProductColumns (usePosProductColumns' own body) rather than the hook, which would run outside the provider.
+  const tableColumns = useMemo(() => posProductColumns(catalogueTraits, traitContext, {
+    show: productSettings.tableColumns.show, underName: productSettings.tableColumns.underName,
+    currencySymbol: pricing.currency ? currencySymbol(pricing.currency) : undefined,
+  }), [catalogueTraits, traitContext, productSettings.tableColumns, pricing.currency]);
   const anyOnSale = useMemo(() => sorted.some((doc) => isOnSale(doc, traits, pricing.currency)), [sorted, traits, pricing.currency]);
   const onSale = anyOnSale && saleFilters.onSale;
   const savedButtons = useSavedFilterButtons(defaultStorage(), session.baseUrl);
@@ -634,7 +639,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onSelect={add} cartLines={sale.order.lineItems} footer={footer}
       onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
-      tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }}
+      tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon}
       showFilterBar filterChips={anyOnSale ? ['inStock', 'onSale'] : ['inStock']} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
@@ -817,7 +822,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <ReceiptZoom>{thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} paymentMethods={methods} actions={false}
-            footerSlot={receiptTaxIdsFooter((paidPosOrder ?? sale.stage.posOrder)?.customer?.taxIds ?? sale.stage.order.customer?.taxIds)}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
         </View>}</ReceiptZoom>
