@@ -213,3 +213,11 @@ it('applies a button\'s Order by when it turns on and no sort when it turns off'
   expect(onApply).toHaveBeenLastCalledWith(NO_SAVED_FILTERS);
   expect(onApply.mock.lastCall).toHaveLength(1);
 });
+
+it('turns on a button whose filters match but whose Order by is not in force, with its sort', () => {
+  mount(current, [sorted], { sort: { field: 'name', dir: 'desc' } });
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenCalledWith(current, { field: 'price', dir: 'desc' });
+  expect(onApply).not.toHaveBeenCalledWith(NO_SAVED_FILTERS);
+});

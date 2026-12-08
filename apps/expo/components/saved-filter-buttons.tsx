@@ -7,7 +7,7 @@ import {
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import {
-  anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, sameSort, savedButtonLit, tapSavedButton, type SavedFilterButton, type SavedFilters,
+  anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, sameSort, savedButtonLit, type SavedFilterButton, type SavedFilters,
 } from '../lib/saved-filter-buttons';
 
 type Labels = { category: string | null; tag: string | null; collection: string | null };
@@ -131,10 +131,10 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   return <View className="flex-row items-center gap-2">
     {buttons.map((button, index) => {
       const live = livePicks(button.filters);
-      const next = tapSavedButton(picked, button, live);
-      const turnsOn = !savedButtonLit(picked, button, live);
-      return <SavedButton key={button.id} button={button} index={index} lit={savedButtonLit(picked, button, live, sort)}
-        onApply={() => turnsOn && button.sort ? onApply(next, button.sort) : onApply(next)}
+      // As v2's, a tap follows the sort-aware lit state: an unlit chip turns on, even when only its sort is off.
+      const lit = savedButtonLit(picked, button, live, sort);
+      return <SavedButton key={button.id} button={button} index={index} lit={lit}
+        onApply={() => lit ? onApply(NO_SAVED_FILTERS) : button.sort ? onApply(live, button.sort) : onApply(live)}
         onEdit={() => setEditing(button)} onRemove={() => onRemove(button.id)} />;
     })}
     {anyFilter(active) && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {

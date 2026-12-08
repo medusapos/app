@@ -1134,15 +1134,34 @@ describe('Product settings sheet', () => {
       expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
     });
 
-    it('keeps the sort the cashier picked in Product settings when the button goes off', async () => {
+    it('turns on again, by its own sort, after the cashier changes the sort, and goes off to the sort before it', async () => {
       await mount();
       tap();
       click('button'); click('sort-field'); click('sort-field-name'); click('x');
       expect(storedSort()).toEqual({ field: 'name', dir: 'desc' });
       expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
       tap();
-      expect(JSON.parse(localStorage.getItem(viewKey)!)).toMatchObject({ categoryId: null, sort: { field: 'name', dir: 'desc' } });
+      expect(storedSort()).toEqual({ field: 'price', dir: 'desc' });
       expect(tiles()).toEqual(['product-tile-Zebra', 'product-tile-Apple']);
+      expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+      tap();
+      expect(JSON.parse(localStorage.getItem(viewKey)!)).toMatchObject({ categoryId: null, sort: nameAsc });
+    });
+
+    it('keeps the cashier\'s sort when a button with no Order by is tapped next', async () => {
+      const veg = (id: string, title: string) => ({ id, title, status: 'published', categories: [{ id: 'veg', name: 'Veg' }],
+        variants: [{ id: `${id}-one`, title: 'One size', prices: [{ amount: 3, currency_code: 'eur' }] }] });
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [...products, veg('carrot', 'Carrot'), veg('leek', 'Leek')] }));
+      localStorage.setItem('medusapos.saved-filter-buttons.https://store.test', JSON.stringify([
+        { id: 'one', name: 'Fruit by price', filters: { categoryId: 'fruit' }, sort: { field: 'price', dir: 'desc' } },
+        { id: 'two', name: 'Veg', filters: { categoryId: 'veg' } }]));
+      await mount();
+      tap();
+      click('button'); click('sort-field'); click('sort-field-name'); click('x');
+      fireEvent.click(screen.getByTestId('saved-filter-1'));
+      expect(JSON.parse(localStorage.getItem(viewKey)!)).toMatchObject({ categoryId: 'veg', sort: { field: 'name', dir: 'desc' } });
+      expect(tiles()).toEqual(['product-tile-Leek', 'product-tile-Carrot']);
+      expect(screen.getByTestId('saved-filter-1').getAttribute('aria-pressed')).toBe('true');
     });
   });
 
