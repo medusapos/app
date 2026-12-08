@@ -427,9 +427,13 @@ test.describe('at 1280 × 800', () => {
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-scanner').click();
     await expect(page.getByTestId('barcode-input-sources')).toContainText('No setup needed for most scanners.');
+    // v2's guide links open MedusaPOS's barcode scanner page; not clicked, so the test stays off the internet.
+    await expect(page.getByTestId('scanner-setup-guide-link')).toBeVisible();
+    await expect(page.getByTestId('scanner-setup-guide-link')).toHaveText('Scanner setup guide');
     await page.getByTestId('scanner-advanced-trigger').click();
     const sheet = page.getByTestId('scanner-advanced-content');
     await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('bluetooth-service-class-id-docs-link')).toBeVisible();
     await expect(sheet.getByTestId('hid-connect-button')).toBeVisible();
     await expect(sheet.getByTestId('serial-connect-button')).toBeVisible();
     await expect(async () => {

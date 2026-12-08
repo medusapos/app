@@ -1416,6 +1416,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('barcode-test-history-1')).toBeVisible();
     await page.getByTestId('barcode-test-verdict').scrollIntoViewIfNeeded();
   } },
+  { id: '15f.5', title: 'Settings, barcode scanning: Direct connection sheet', state: "Settings › Barcode Scanning, the Direct connection sheet open beside v2's Scanner setup guide link", only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await settings(page, size, 'scanner');
+    await page.getByTestId('scanner-setup-guide-link').scrollIntoViewIfNeeded();
+    await page.getByTestId('scanner-advanced-trigger').click();
+    await expect(page.getByTestId('scanner-advanced-content')).toBeVisible();
+  } },
   { id: '15g', title: 'Settings, theme', state: 'Settings › Theme', reach: (page, size) => settings(page, size, 'theme') },
   { id: '15g.2', title: 'Settings, theme: Scale', state: 'Settings › Theme scrolled to the joined Scale control', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await settings(page, size, 'theme');

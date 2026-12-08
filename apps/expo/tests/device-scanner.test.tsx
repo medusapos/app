@@ -144,4 +144,23 @@ describe('Direct scanner connection', () => {
     await press('bluetooth-service-class-id-add');
     expect(loadScannerProfiles(localStorage)).toEqual([expect.objectContaining({ connectionType: 'bluetooth-spp', serviceUuid })]);
   });
+
+  it("v2's Scanner setup guide link opens MedusaPOS's barcode scanner page", async () => {
+    await mount({ hid: fakeHid().hid });
+    expect(screen.getByTestId('scanner-setup-guide-link').textContent).toBe('Scanner setup guide');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    await press('scanner-setup-guide-link');
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('https://medusapos.com/docs/barcode-scanners', '_blank', 'noopener,noreferrer');
+  });
+
+  it("the Direct connection sheet's service UUID link opens the same page", async () => {
+    await mount({ serial: fakeSerial('').serial });
+    await press('scanner-advanced-trigger');
+    expect(screen.getByTestId('bluetooth-service-class-id-docs-link').textContent).toContain('service UUID');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    await press('bluetooth-service-class-id-docs-link');
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('https://medusapos.com/docs/barcode-scanners', '_blank', 'noopener,noreferrer');
+  });
 });
