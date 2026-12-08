@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@te
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
-import { DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
+import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
@@ -1696,7 +1696,7 @@ describe('the Variations choice', () => {
     expect(screen.getByTestId('products-settings-variations-list').getAttribute('aria-pressed')).toBe('true');
     press('products-settings-variations-popover');
     expect(screen.getByTestId('products-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
-    expect(JSON.parse(data.get('medusapos.product-settings.https://store.test')!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
+    expect(JSON.parse(data.get('medusapos.product-settings.https://store.test')!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     press('products-settings-close');
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect(rowIds()).toEqual(['v1', 'p4']);
@@ -1709,12 +1709,12 @@ describe('the Variations choice', () => {
     storage();
     show();
     const { result } = renderHook(() => useProductSettings(localStorage, session.baseUrl));
-    expect(result.current.settings).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
-    act(() => result.current.save({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' }));
+    expect(result.current.settings).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+    act(() => result.current.save({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS }));
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     press('products-settings-button');
     press('products-settings-variations-list');
-    expect(result.current.settings).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
+    expect(result.current.settings).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     expect(toggle().hasAttribute('aria-expanded')).toBe(false);
   });
 

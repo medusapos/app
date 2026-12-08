@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
-import { DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TILE_FIELDS, type CatalogueViewState, type TileField } from '@tallyui/pos';
+import {
+  DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TABLE_COLUMN_CHOICES, TILE_FIELDS, UNDER_NAME_LINES, type CatalogueViewState, type TileField,
+} from '@tallyui/pos';
 import type { useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
 import { RestoreDefaultsButton } from './restore-defaults-button';
@@ -11,6 +13,8 @@ import { RestoreDefaultsButton } from './restore-defaults-button';
 const TILE_FIELD_LABELS: Record<TileField, string> = {
   name: 'Product Name', price: 'Price', onSale: 'On Sale', categories: 'Categories', sku: 'SKU', barcode: 'Barcode', stock: 'Stock',
 };
+// v2's words for Columns (columns-form.tsx): the lines under Product Name, then the optional columns.
+const COLUMN_LABELS = { stock: 'Stock', sku: 'SKU', barcode: 'Barcode', categories: 'Categories', type: 'Type' } as const;
 const SORT_LABELS: Record<string, string> = { name: 'Name', sku: 'SKU', barcode: 'Barcode', price: 'Price', stock: 'Stock', category: 'Category' };
 
 // Auto is the slider's first stop.
@@ -113,6 +117,23 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               onCheckedChange={(on) => save({ ...settings, tileFields: { ...settings.tileFields, [field]: on } })} />
             <Label nativeID={`product-settings-tile-field-${field}-label`}>{TILE_FIELD_LABELS[field]}</Label>
           </View>)}
+          {/* v2's Columns: the table view's, so the phone (grid only) has none. */}
+          {!phone && <View testID="product-settings-columns" className="gap-4">
+            <Text>Columns</Text>
+            <Text>Product Name</Text>
+            {UNDER_NAME_LINES.map((line) => <View key={line} className="flex-row items-center gap-3 pl-6">
+              <Switch testID={`product-settings-under-name-${line}`} className="flex-row" aria-labelledby={`product-settings-under-name-${line}-label`}
+                checked={settings.tableColumns.underName[line]}
+                onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, underName: { ...settings.tableColumns.underName, [line]: on } } })} />
+              <Label nativeID={`product-settings-under-name-${line}-label`}>{COLUMN_LABELS[line]}</Label>
+            </View>)}
+            {TABLE_COLUMN_CHOICES.map((column) => <View key={column} className="flex-row items-center gap-3">
+              <Switch testID={`product-settings-column-${column}`} className="flex-row" aria-labelledby={`product-settings-column-${column}-label`}
+                checked={settings.tableColumns.show[column]}
+                onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, show: { ...settings.tableColumns.show, [column]: on } } })} />
+              <Label nativeID={`product-settings-column-${column}-label`}>{COLUMN_LABELS[column]}</Label>
+            </View>)}
+          </View>}
         </ScrollView>
         <View className="mt-auto flex-row justify-between gap-2">
           <RestoreDefaultsButton testID="product-settings-restore" onPress={() => {

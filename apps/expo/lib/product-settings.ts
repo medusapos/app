@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_TILE_FIELDS, normalizeTileFields, type TileFields } from '@tallyui/pos';
+import {
+  DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, normalizeCatalogueTableColumns, normalizeTileFields, type CatalogueTableColumns, type TileFields,
+} from '@tallyui/pos';
 import type { SessionStorage } from './session';
 
 // browse: v2's "Browse by". 'tiles' opens the Sale on category tiles; 'chips' (product tiles under the category
 // chips) stays the default so a till keeps today's start until someone picks Categories.
-export type ProductSettings = { variations: 'list' | 'popover'; tileFields: TileFields; browse: 'chips' | 'tiles' };
-export const DEFAULT_PRODUCT_SETTINGS: ProductSettings = { variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' };
+// tableColumns: v2's Product settings › Columns for the table view, fed to TallyUI's posProductColumns.
+export type ProductSettings = { variations: 'list' | 'popover'; tileFields: TileFields; browse: 'chips' | 'tiles'; tableColumns: CatalogueTableColumns };
+export const DEFAULT_PRODUCT_SETTINGS: ProductSettings = {
+  variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS,
+};
 const PREFIX = 'medusapos.product-settings.';
 
 export function loadProductSettings(storage: SessionStorage | null, baseUrl: string): ProductSettings {
@@ -17,6 +22,7 @@ export function loadProductSettings(storage: SessionStorage | null, baseUrl: str
       variations: value.variations === 'popover' ? 'popover' : 'list',
       tileFields: normalizeTileFields(value.tileFields) ?? DEFAULT_TILE_FIELDS,
       browse: value.browse === 'tiles' ? 'tiles' : 'chips',
+      tableColumns: normalizeCatalogueTableColumns(value.tableColumns) ?? DEFAULT_CATALOGUE_TABLE_COLUMNS,
     };
   } catch { return DEFAULT_PRODUCT_SETTINGS; }
 }

@@ -7,7 +7,7 @@ import { formatStockSyncTime, SyncStatus, type ToggleGroupProps } from '@tallyui
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
-import { createOrderBuilder, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
@@ -951,7 +951,7 @@ describe('Product settings sheet', () => {
     fireEvent.click(screen.getByTestId('category-nav-fruit'));
     click('button');
     click('variations-popover');
-    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
+    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     const thumb = screen.getByRole('slider');
     for (let press = 0; press < 3; press++) fireEvent.keyDown(thumb, { key: 'ArrowRight' });
@@ -963,7 +963,7 @@ describe('Product settings sheet', () => {
     click('out-of-stock');
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', sort: nameAsc });
-    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
+    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
     expect(thumb.getAttribute('aria-valuenow')).toBe('1');
@@ -1114,7 +1114,7 @@ describe('Product settings sheet', () => {
       expect(apple().getByText('Apple')).toBeTruthy();
       expect(apple().getByText('SKU APL-1')).toBeTruthy();
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list',
-        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips' });
+        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     });
 
     it('keeps the tile fields when Variations changes to Popover', async () => {
@@ -1127,7 +1127,7 @@ describe('Product settings sheet', () => {
       expect(apple().queryByText(/€/)).toBeNull();
       expect(apple().getByText('SKU APL-1')).toBeTruthy();
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover',
-        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips' });
+        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     });
 
     it("keeps the choice across a remount for the same store, and never takes another store's", async () => {
@@ -1156,7 +1156,7 @@ describe('Product settings sheet', () => {
       for (const [name, on] of Object.entries(DEFAULT_TILE_FIELDS)) {
         expect(field(name).getAttribute('aria-checked')).toBe(String(on));
       }
-      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
+      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     });
   });
 
@@ -1216,7 +1216,7 @@ describe('Product settings sheet', () => {
       click('variations-popover');
       click('browse-tiles');
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover',
-        tileFields: { ...DEFAULT_TILE_FIELDS, price: false }, browse: 'tiles' });
+        tileFields: { ...DEFAULT_TILE_FIELDS, price: false }, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
       expect(screen.getByTestId('product-settings-tile-field-price').getAttribute('aria-checked')).toBe('false');
     });
 
@@ -1230,7 +1230,7 @@ describe('Product settings sheet', () => {
       expect(screen.queryByTestId('category-tile-all')).toBeNull();
       expect(screen.getByTestId('category-nav-fruit')).toBeTruthy();
       expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
-      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips' });
+      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     });
   });
 
