@@ -242,3 +242,21 @@ describe('a closure the store refused', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+// #673 item 3: while a bound register's session loads, the gate shows RegisterColumn's skeleton, never the Open register card.
+describe('a bound register whose session is loading', () => {
+  const gate = () => <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>{null}</RegisterGate>;
+
+  it("shows RegisterColumn's skeleton, then the Open register card once it loads with no session", async () => {
+    signIn(STORE_CAPABILITIES);
+    withRegister({ session: null, loading: true });
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(gate()); });
+    expect(screen.getByTestId('register-column-loading')).toBeTruthy();
+    expect(screen.queryByTestId('open-register-card')).toBeNull();
+    withRegister({ session: null, loading: false });
+    await act(async () => { view.rerender(gate()); });
+    expect(screen.getByTestId('open-register-card')).toBeTruthy();
+    expect(screen.queryByTestId('register-column-loading')).toBeNull();
+  });
+});

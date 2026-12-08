@@ -250,13 +250,14 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const openCarts = openCartsWarning(openSaleCount);
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
-    {boundRegisterId && !session ? <OpenRegisterCard register={register} currency={currency} /> : null}
+    {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
+    {boundRegisterId && !session && !register.loading ? <OpenRegisterCard register={register} currency={currency} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}
     {session?.status === 'closed' && !register.closing && close.error
       ? <Text testID="close-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">{close.error}</Text> : null}
-    {boundRegisterId && session && session.status !== 'conflict' ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
+    {boundRegisterId && (session ? session.status !== 'conflict' : register.loading) ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
       onPick={pick} currency={currency} cartEmpty={cartEmpty}
       countSlot={<View className="flex-1">
         {/* mx-4 lines up with the count's own p-4 content. */}
