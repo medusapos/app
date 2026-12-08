@@ -1705,6 +1705,20 @@ describe('the Variations choice', () => {
     expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
   });
 
+  // #592: the area's Variations save spreads the stored settings, so the Sale's Tile Fields choice survives it.
+  it("choosing the other Variations option keeps the store's non-default Tile Fields", () => {
+    const key = 'medusapos.product-settings.https://store.test';
+    const tileFields = { ...DEFAULT_TILE_FIELDS, price: false, sku: true };
+    const data = storage([key, JSON.stringify({ variations: 'list', tileFields })]);
+    show();
+    press('products-settings-button');
+    expect(screen.getByTestId('products-settings-variations-list').getAttribute('aria-pressed')).toBe('true');
+    press('products-settings-variations-popover');
+    const stored = JSON.parse(data.get(key)!);
+    expect(stored.variations).toBe('popover');
+    expect(stored.tileFields).toEqual(tileFields);
+  });
+
   it("is the Sale's own setting: a save through the Sale's hook is what the area shows, and the area's choice is what the Sale reads", () => {
     storage();
     show();
