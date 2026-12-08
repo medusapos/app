@@ -211,6 +211,39 @@ async function cashOnly(state: SyncState = 'synced') {
 it('cash only', async () => { await cashOnly(); await closeCounting(11500); });
 it('offline reopen', async () => { await cashOnly('offline'); });
 
+// TU#1899 (ae4): useSale's variantGone lifts the mark once the loaded catalogue sells the variant again.
+const marked = () => screen.queryAllByTestId(/^cart-line-.*-unavailable$/);
+async function reopenedGone() {
+  await mount();
+  await reopen(await refuse(await sell([['cash', 2500]]), ['A'], 'synced'));
+  expect(marked()).toHaveLength(1);
+  expect(within(marked()[0].parentElement!).getByRole('button', { name: 'Edit quantity of A' })).toBeTruthy();
+}
+async function expectCleared() {
+  expect(marked()).toHaveLength(0);
+  await click('cart-checkout');
+  expect(screen.queryByTestId('tender-line-unavailable')).toBeNull();
+}
+it('gone mark clears when the loaded catalogue sells the variant again', async () => {
+  await reopenedGone();
+  setCatalogue(catalogue, 'synced'); await refresh();
+  await expectCleared();
+});
+it('gone mark stays while the catalogue is loading', async () => {
+  await reopenedGone();
+  setCatalogue(catalogue, 'syncing'); await refresh();
+  expect(marked()).toHaveLength(1);
+  setCatalogue(catalogue, 'synced'); await refresh();
+  await expectCleared();
+});
+it('gone mark stays for a variant the loaded catalogue does not sell, and a catalogue change re-checks', async () => {
+  await reopenedGone();
+  setCatalogue(catalogue.filter(({ title }) => title === 'B'), 'synced'); await refresh();
+  expect(marked()).toHaveLength(1);
+  setCatalogue(catalogue, 'synced'); await refresh();
+  await expectCleared();
+});
+
 for (const { name, initial, final, parked, after, owed } of [
   { name: 'card only', initial: [['external', 2500]], final: [['external', 1500, 1000]], parked: 10000, after: 10000, owed: 1000 },
   { name: 'split cash first', initial: [['cash', 1200], ['external', 1300]], final: [['cash', 200, 1000], ['external', 1300]], parked: 11200, after: 10200, owed: 0 },

@@ -98,7 +98,7 @@ import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
 import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-order';
-import { refusedStillSold, registerTillReopen, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
+import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -254,8 +254,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       forgetDeletedCashierCustomer(defaultStorage(), session.baseUrl, session.email, order.warnings);
     }
   }, [recent, session.baseUrl, session.email]);
+  // Reconciled stock over replicated stock, for everything the catalogue shows (ADR-060).
+  const sorted = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, stockOverlay]);
+  const categoryCount = useMemo(() => listCategories(sorted, traits).length, [sorted, traits]);
+  const entries = useMemo(() => catalogueEntries(sorted, traits), [sorted]);
+  entriesRef.current = entries;
+  // TU#1899: a reopened sale's "No longer sold" mark lifts once the loaded catalogue sells the variant again. Undefined
+  // while loading, and a new lookup for each catalogue, as useSale checks each (cart, lookup) pair once.
+  const catalogueLoaded = !(!entries.length || pullState === 'syncing' || pullState === 'connecting');
+  const variantGone = useMemo(() => saleVariantGone({ loaded: catalogueLoaded,
+    sells: (id) => entries.some(({ variant }) => variant.id === id) }), [entries, catalogueLoaded]);
   const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: isDemoAccount(session.email) ? withDemoSaleEvent(record) : record,
-    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, currentPrice: (variantId) => {
+    paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, variantGone, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;
     } });
@@ -357,11 +367,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   }, [sale.stage.kind]);
   const traitContext = useMemo(() => ({ currency: pricing.currency }), [pricing.currency]);
 
-  // Reconciled stock over replicated stock, for everything the catalogue shows (ADR-060).
-  const sorted = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, stockOverlay]);
-  const categoryCount = useMemo(() => listCategories(sorted, traits).length, [sorted, traits]);
-  const entries = useMemo(() => catalogueEntries(sorted, traits), [sorted]);
-  entriesRef.current = entries;
   const taxContext = useTax();
   const checked = useRef(new Set<string>());
   const till = useRef({ orders, drafts, taxContext, session, pullState, switchSale, reconcileIds });

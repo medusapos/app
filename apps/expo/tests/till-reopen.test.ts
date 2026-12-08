@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createOrderBuilder, finalizeOrder, type PosOrder, type ReopenRefusal } from '@tallyui/pos';
 import { registerTillReopen, reopensWithoutCoupons, requestTillReopen, resumeTillSale, tillReopenable, tillReopenText,
-  refusedStillSold, retriesReopen, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
+  refusedStillSold, retriesReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 
 const builder = createOrderBuilder({ currency: 'EUR', taxContext: { getTaxRatePpm: () => 0, pricesIncludeTax: false } });
 builder.addLine({ productId: 'item', name: 'Item', unitPrice: { amount: 100, currency: 'EUR' } });
@@ -58,6 +58,18 @@ describe('tillVariantGone', () => {
     expect(synced('product', 'gone')).toBe(true);
     expect(synced('product', 'sold')).toBe(false);
     expect(tillVariantGone({ sells, refusedIds: null, synced: false })('gone')).toBe(false);
+  });
+});
+
+describe('saleVariantGone', () => {
+  const sells = (id: string) => id === 'sold';
+  it('not loaded returns undefined', () => expect(saleVariantGone({ loaded: false, sells })).toBeUndefined());
+  const lookup = saleVariantGone({ loaded: true, sells })!;
+  it('a sold variant is not gone', () => expect(lookup('product', 'sold')).toBe(false));
+  it('a variant the catalogue does not sell is gone', () => expect(lookup('sold', 'other')).toBe(true));
+  it('looks up a simple product by its product id', () => {
+    expect(lookup('sold')).toBe(false);
+    expect(lookup('other')).toBe(true);
   });
 });
 
