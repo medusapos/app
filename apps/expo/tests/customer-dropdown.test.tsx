@@ -127,6 +127,14 @@ it('refreshes the saved default addresses once on the open sale and in the cache
   expect(loadCustomerAddresses).toHaveBeenCalledWith(expect.objectContaining({ baseUrl }), saved.id);
 });
 
+it('a refresh with no billing clears the cached billing from the open sale', async () => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  vi.mocked(loadCustomerAddresses).mockResolvedValue({});
+  await start();
+  expect(loadCustomerAddresses).toHaveBeenCalledTimes(1);
+  expect(observed.sale!.order.customer).toStrictEqual({ id: saved.id, name: saved.name });
+});
+
 it('starts offline on the cached billing without an address read', async () => {
   saveDefaultCustomer(localStorage, baseUrl, saved);
   pullState = 'offline';

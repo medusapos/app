@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
-import { catalogueEntries, TaxProvider, taxProviderProps, useSale } from '@tallyui/pos';
+import { catalogueEntries, SALE_HAS_PAYMENT, TaxProvider, taxProviderProps, useSale } from '@tallyui/pos';
 import { Cart } from '@tallyui/components';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { createMedusaDiscountCodes } from '../lib/coupons';
@@ -85,6 +85,25 @@ describe('AppliedCoupons', () => {
     await waitFor(() => expect(within(screen.getByTestId('coupon-row-save5')).getByText(`−${money(750)}`)).toBeTruthy());
     expect(screen.queryByTestId('coupon-reprice')).toBeNull();
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a refused removal\'s message while the coupons stay the same and clears it when they change (#1009)', async () => {
+    const fetchImpl = start();
+    await applySave5(fetchImpl);
+    let leg: string | null = null;
+    act(() => { leg = sale.addTender({ method: 'cash', amountMinor: 500 }); });
+    expect(leg).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove coupon SAVE5' }));
+    expect(within(screen.getByTestId('applied-coupons')).getByRole('alert').textContent).toBe(SALE_HAS_PAYMENT);
+    let voided = false;
+    act(() => { voided = sale.voidTender(leg!); });
+    expect(voided).toBe(true);
+    expect(sale.order.display.coupons).toStrictEqual([{ code: 'save5', amountMinor: 500 }]);
+    expect(within(screen.getByTestId('applied-coupons')).getByRole('alert').textContent).toBe(SALE_HAS_PAYMENT);
+    fetchImpl.mockResolvedValueOnce(priced(750));
+    act(() => { sale.add(blue, traits); });
+    await waitFor(() => expect(within(screen.getByTestId('coupon-row-save5')).getByText(`−${money(750)}`)).toBeTruthy());
+    expect(within(screen.getByTestId('applied-coupons')).queryByRole('alert')).toBeNull();
   });
 
   it('enables coupons only with coupons and order.create v6 or above', () => {

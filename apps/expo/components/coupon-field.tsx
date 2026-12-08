@@ -20,6 +20,10 @@ export function couponDiscountMinor(order: Order): number {
 /** Applied coupons, repricing status and removal refusals under Subtotal. */
 export function AppliedCoupons({ sale }: { sale: Sale }): JSX.Element | null {
   const [message, setMessage] = useState<string | null>(null);
+  // #1009: a refusal belongs to the coupons it was shown for; a change of the applied codes or amounts clears it.
+  const coupons = JSON.stringify(sale.order.display.coupons?.map(({ code, amountMinor }) => [code, amountMinor]) ?? []);
+  const [messageCoupons, setMessageCoupons] = useState(coupons);
+  if (messageCoupons !== coupons) { setMessageCoupons(coupons); setMessage(null); }
   if (!sale.order.display.coupons?.length && !sale.couponsRepricing && !sale.order.couponPricesStale && message === null) return null;
   return <View testID="applied-coupons" className="gap-2">
     {sale.order.display.coupons?.map(({ code, amountMinor }) => <View key={code} testID={`coupon-row-${code}`} className="flex-row items-center justify-between gap-2">

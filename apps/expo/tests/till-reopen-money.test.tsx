@@ -555,6 +555,7 @@ it('busy cart', async () => {
   expect(text(`${row}-reopen-error`)).toBe(SALE_PARTLY_PAID);
   expect(text(`${row}-reopened`)).toBe('Reopened as a parked sale.');
   expect(screen.getByTestId(`${row}-resume`)).toBeTruthy();
+  expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
   expect(await draftsCollection(store.orders)!.findOne(order.id).exec()).toBeTruthy();
 });
 it('not ready', async () => {
