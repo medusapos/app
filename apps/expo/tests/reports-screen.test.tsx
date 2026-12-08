@@ -99,7 +99,12 @@ afterEach(async () => { cleanup(); withdrawCatalogue('sale'); await closeOrderSt
 
 function mount(signedIn = true) {
   if (signedIn) saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-  render(<SessionProvider><ReportsScreen /></SessionProvider>);
+  return render(<SessionProvider><ReportsScreen /></SessionProvider>);
+}
+async function settlePresses(view: ReturnType<typeof render>, ui: ReactNode) {
+  // react-native-web's Pressable reads onPress in a passive effect. Store-driven renders commit
+  // outside act, leaving effects on React's scheduler; rerendering inside act runs them before the press.
+  await act(async () => { view.rerender(ui); });
 }
 function openRegister(status: RegisterSession['status'] = 'open') {
   vi.mocked(useRegister).mockReturnValue({ boundRegisterId: 'register-1',
@@ -542,13 +547,16 @@ describe('ReportsScreen', () => {
   it('Print summary names the registers and cashiers without exposing email addresses', async () => {
     await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
-    mount();
+    const view = mount();
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('20.00')));
+    await settlePresses(view, <SessionProvider><ReportsScreen /></SessionProvider>);
     fireEvent.click(screen.getByTestId('reports-print-summary'));
     const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
     const sections = Array.from(frame.contentDocument!.querySelectorAll('section'));
+    const headings = sections.map((section) => section.querySelector('h3')?.textContent);
+    expect(headings).toEqual(expect.arrayContaining(['Registers', 'Cashiers']));
     for (const [heading, labels] of [['Registers', ['Register 1', 'No register']], ['Cashiers', ['ana', 'ben']]] as const) {
       const group = sections.find((section) => section.querySelector('h3')?.textContent === heading)!;
       expect(Array.from(group.querySelectorAll('th'), (cell) => cell.textContent)).toEqual(labels);
@@ -560,8 +568,9 @@ describe('ReportsScreen', () => {
     await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    const view = render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
+    await settlePresses(view, <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
     const ben = sheet.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card'))!;
