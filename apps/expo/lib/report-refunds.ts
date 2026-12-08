@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { StoreOrder, SyncContext } from '@tallyui/core';
 import { salesRangeQuery, useStoreOrdersInRange, type PosOrder } from '@tallyui/pos';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
-import { localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, type StoreRefunds } from './reports';
+import { localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
 import type { Session } from './session';
 
 /** Reports' read of the store's refunds: `off` when the store records none, so the Refunds card is left out. */
 export type ReportRefundsRead = { state: 'off' } | { state: 'reading' } | { state: 'failed' }
   | { state: 'ready'; refunds: StoreRefunds };
+/** The same read's web orders for Where sold (ar2): `null` until the range read is complete, or when it can't be. */
+export type ReportStoreRead = ReportRefundsRead & { webOrders: readonly StoreOrder[] | null };
 
 function dayAfter(day: string, by = 1): string {
   const [year, month, date] = day.split('-').map(Number);
@@ -21,8 +23,9 @@ function dayAfter(day: string, by = 1): string {
 // after the range). Matching keeps only the till's own sales in the window, so the wider read can't over-count.
 // A reopened sale keeps its store order, which can predate that read: once the range read is complete, every sale's
 // store order it missed is read by id in one call, and its refunds count by the same matching rule.
+// The same range read also gives the store's web orders, unwindowed: Where sold keeps those in each period's range.
 export function useReportStoreRefunds(session: Session | null, window: { from: string; to: string } | null,
-  sales: readonly PosOrder[]): ReportRefundsRead {
+  sales: readonly PosOrder[]): ReportStoreRead {
   const connector = useMemo(() => createPosConnector(), []);
   const readable = !!session && !!window && storeRefundsReadable(session.capabilities);
   const baseUrl = session?.baseUrl;
@@ -54,13 +57,17 @@ export function useReportStoreRefunds(session: Session | null, window: { from: s
   const current = byId && byId.context === context && byId.key === missingKey ? byId : null;
   const refunds = useMemo(() => storeRefundsByLocalOrder(sales, current?.orders ? [...read.orders, ...current.orders] : read.orders),
     [sales, read.orders, current]);
-  if (!readable) return { state: 'off' };
-  if (read.error) return { state: 'failed' };
-  if (read.unreadable > 0) return { state: 'failed' }; // a store order the connector could not parse: the total would be short
-  if (!read.complete) return { state: 'reading' };
-  if (missingKey === '') return { state: 'ready', refunds };
-  if (!connector.getOrders) return { state: 'failed' }; // the missed store orders can't be read: the total would be short
-  if (!current) return { state: 'reading' };
-  if (!current.orders) return { state: 'failed' };
-  return { state: 'ready', refunds };
+  const webOrders = useMemo(() => rangeDone ? webStoreOrders(sales, read.orders) : null, [rangeDone, sales, read.orders]);
+  return { ...refundsState(), webOrders };
+  function refundsState(): ReportRefundsRead {
+    if (!readable) return { state: 'off' };
+    if (read.error) return { state: 'failed' };
+    if (read.unreadable > 0) return { state: 'failed' }; // a store order the connector could not parse: the total would be short
+    if (!read.complete) return { state: 'reading' };
+    if (missingKey === '') return { state: 'ready', refunds };
+    if (!connector.getOrders) return { state: 'failed' }; // the missed store orders can't be read: the total would be short
+    if (!current) return { state: 'reading' };
+    if (!current.orders) return { state: 'failed' };
+    return { state: 'ready', refunds };
+  }
 }

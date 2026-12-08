@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { finishClose } from './capture/rows';
-import { adminToken, closeOrderDetail, credentials, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, backend, closeOrderDetail, credentials, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test,
+  variantIdBySku } from './helpers';
 
 async function openNewestSale(page: Page) {
   await openArea(page, 'Orders');
@@ -28,6 +29,47 @@ async function refundsShown(page: Page): Promise<{ count: number; amountMinor: n
   await sheet.getByTestId('report-sheet-close').click();
   await expect(sheet).toHaveCount(0);
   return { count, amountMinor };
+}
+
+// The Where sold sheet's Online amount once the store read is done (0 with no Online row).
+async function onlineShown(page: Page): Promise<number> {
+  await expect(page.getByTestId('card-refunds')).toBeVisible();
+  await expect(page.getByTestId('reports-refunds-reading')).toHaveCount(0);
+  await page.getByTestId('card-where-sold-open').click();
+  const sheet = page.getByTestId('report-sheet');
+  const rows = sheet.getByTestId('report-sheet-row');
+  await expect(rows.first()).toBeVisible();
+  const online = rows.filter({ has: page.getByRole('cell', { name: 'Online', exact: true }) });
+  const amountMinor = await online.count() ? minorOf(await online.getByRole('cell').nth(2).textContent()) : 0;
+  await sheet.getByTestId('report-sheet-close').click();
+  await expect(sheet).toHaveCount(0);
+  return amountMinor;
+}
+
+// A store-front order through Medusa's store API (the publishable key, Europe, in-store pickup, the system payment
+// provider): a web order no till rang. Returns its id and gross in minor units.
+async function placeWebOrder(token: string, sku: string): Promise<{ id: string; totalMinor: number }> {
+  const admin = { headers: { Authorization: `Bearer ${token}` } };
+  const { regions } = await (await fetch(`${backend}/admin/regions?limit=100&fields=id,name`, admin)).json();
+  const regionId = regions.find((entry: { name: string }) => entry.name === 'Europe').id;
+  const { api_keys } = await (await fetch(`${backend}/admin/api-keys?type=publishable&fields=token,revoked_at`, admin)).json();
+  const key = api_keys.find((entry: { revoked_at: string | null }) => !entry.revoked_at).token;
+  const store = async (path: string, body?: unknown) => {
+    const response = await fetch(`${backend}/store${path}`, { method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-publishable-api-key': key }, body: body === undefined ? undefined : JSON.stringify(body) });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return response.json();
+  };
+  const { cart } = await store('/carts', { region_id: regionId, email: `web-${crypto.randomUUID()}@example.com`, shipping_address:
+    { first_name: 'Web', last_name: 'Order', address_1: 'Nyhavn 1', city: 'Copenhagen', postal_code: '1051', country_code: 'dk' } });
+  await store(`/carts/${cart.id}/line-items`, { variant_id: await variantIdBySku(token, sku), quantity: 1 });
+  const { shipping_options } = await store(`/shipping-options?cart_id=${cart.id}`);
+  await store(`/carts/${cart.id}/shipping-methods`, { option_id: shipping_options[0].id });
+  const { payment_collection } = await store('/payment-collections', { cart_id: cart.id });
+  await store(`/payment-collections/${payment_collection.id}/payment-sessions`, { provider_id: 'pp_system_default' });
+  const completed = await store(`/carts/${cart.id}/complete`, {});
+  expect(completed.type, JSON.stringify(completed)).toBe('order');
+  return { id: completed.order.id, totalMinor: Math.round(completed.order.total * 100) };
 }
 
 // v2's Print summary: the button closes the Sales filter row and prints the period's figures through the print frame.
@@ -230,6 +272,34 @@ test.describe('at 1280 × 800', () => {
       expect(await refundsShown(page)).toEqual({ count: before.count + 1, amountMinor: before.amountMinor + refundMinor });
       await expect(hero).toHaveText(grossBefore ?? '');
     } finally {
+      const now = await inventoryLevel(token, 'E2E-1');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+  });
+
+  // ar2: the store's web orders count as Online in Where sold only; the web order is cancelled and E2E-1's stock put back.
+  test('a store-front web order shows as Online in the Where sold card', async ({ page }) => {
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-1');
+    let webId: string | undefined;
+    try {
+      await signIn(page);
+      await sellBySku(page, ['E2E-1'], 'exact');
+      await expectSalesSynced(page);
+      await openArea(page, 'Reports');
+      const hero = page.getByTestId('hero-total');
+      await expect.poll(async () => minorOf(await hero.textContent())).toBeGreaterThan(0);
+      const grossBefore = await hero.textContent();
+      const before = await onlineShown(page);
+      const web = await placeWebOrder(token, 'E2E-1');
+      webId = web.id;
+      expect(web.totalMinor).toBeGreaterThan(0);
+      await page.reload();
+      await expect.poll(() => onlineShown(page), { timeout: 20_000 }).toBe(before + web.totalMinor);
+      await expect(page.getByTestId('card-where-sold')).toContainText('Online');
+      await expect(hero).toHaveText(grossBefore ?? '');
+    } finally {
+      if (webId) await fetch(`${backend}/admin/orders/${webId}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
       const now = await inventoryLevel(token, 'E2E-1');
       if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
     }

@@ -1101,6 +1101,26 @@ describe('the Refunds card', () => {
       .toEqual([`Refunds1${ctx.formatMoney('5.00')}`]);
   });
 
+  it('counts the store\'s web order as Online in Where sold only', async () => {
+    listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 })], hasMore: false });
+    await mountRefundable();
+    await waitFor(() => expect(screen.getByTestId('card-where-sold').textContent).toContain('Online'));
+    expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00'));
+    expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('card-where-sold-open'));
+    const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getAllByTestId('report-sheet-row').map((row) => row.textContent))
+      .toEqual([`In store1${ctx.formatMoney('12.00')}60.0%`, `Online1${ctx.formatMoney('8.00')}40.0%`]);
+  });
+
+  it('says online orders could not be read when the store read fails, and keeps Where sold In store', async () => {
+    listOrders.mockRejectedValue(new TypeError('Failed to fetch'));
+    await mountRefundable();
+    expect((await screen.findByTestId('report-where-sold-online-note')).textContent)
+      .toBe("Online orders couldn't be read, so Where sold shows this till's sales only.");
+    expect(screen.getByTestId('card-where-sold').textContent).not.toContain('Online');
+  });
+
   it('says the refunds could not be read when the store read fails', async () => {
     listOrders.mockRejectedValue(new TypeError('Failed to fetch'));
     await mountRefundable();

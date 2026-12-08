@@ -99,11 +99,11 @@ export default function ReportsScreen() {
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
-  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders) : null;
+  let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders, refundsRead.webOrders) : null;
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
   const category = categories.find(({ id }) => id === productCategory);
   if (productCategory !== null && !category) setProductCategory(null);
-  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id, leftOutOrders);
+  if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id, leftOutOrders, refundsRead.webOrders);
   const periodLeftOut = summary?.periodOrders.filter((order) => leftOutOrders.has(order.id)).length ?? 0;
   const leftOutChip = periodLeftOut > 0 ? <View className={`min-h-11 flex-row rounded-md border border-border${width < PHONE_BREAKPOINT ? ' self-start' : ''}`}>
     <Pressable testID="reports-orders-left-out" accessibilityRole="button" className="justify-center px-3" onPress={() => setOpenCard('orders')}>
@@ -201,7 +201,8 @@ export default function ReportsScreen() {
                   const { period, registerLabel, statusLabel } = reportScope(filters, registers, today, ctx.locale);
                   try {
                     await printSalesSummary({ figures: summary.figures, context: ctx, notSentCount: summary.notSentCount,
-                      // Reports holds only this till's sales, never web store orders, so there is no Online row.
+                      // Only the Where sold card counts the store's web orders; the summary prints no Where sold and
+                      // its registers, cashiers and totals are this till's own sales.
                       registers: summary.byRegister.map(({ key, ...totals }) => ({ ...totals,
                         label: (registers.find(({ id }) => id === key)?.name ?? (key ? key.slice(0, 8) : 'No register')).split('@')[0] })),
                       cashiers: summary.byCashier.map(({ key, ...totals }) => ({ ...totals,
@@ -230,6 +231,9 @@ export default function ReportsScreen() {
             {refundsRead.state === 'reading' ? <Text testID="reports-refunds-reading" className="text-sm text-muted-foreground">
               Refunds are still being read from the store, so the Refunds card may be short.
             </Text> : null}
+            {/* Unread web orders: Where sold keeps this till's "In store" rows (not while the read is still running). */}
+            {summary.onlineUnread && refundsRead.state !== 'reading' ? <Text testID="report-where-sold-online-note"
+              className="text-sm text-muted-foreground">Online orders couldn't be read, so Where sold shows this till's sales only.</Text> : null}
           </View>
           <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={panelPrintError}
             {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
