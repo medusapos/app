@@ -1969,21 +1969,188 @@ medusaIntegrationTestRunner({
         expect(await returns(till.orderId)).toEqual([])
       })
 
-      it('an order without tally_client_id is not_till_order', async () => {
-        const till = await tillSale()
-        const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-        await knex('order').where({ id: till.orderId }).update({ metadata: knex.raw("metadata - 'tally_client_id'") })
-        const order = refund(till)
-        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected',
-          error: { code: 'not_till_order', message: expect.any(String) } }])
-      })
-
       it('a wrong totalMinor is amount_mismatch with both figures', async () => {
         const till = await tillSale()
         const order = refund(till, { totalMinor: 999 })
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'amount_mismatch',
           message: expect.any(String), data: { expectedMinor: 999, serverMinor: 1000 } } }])
         expect(await returns(till.orderId)).toEqual([])
+      })
+    })
+
+    describe('same-channel non-till orders (AUDIT 19)', () => {
+      async function webSale() {
+        const till = await tillSale()
+        const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+          fields: ['metadata', 'payment_collections.payments.id'], filters: { id: till.orderId } }) as unknown as Rows
+        await knexOf()('order').where({ id: till.orderId }).update({ metadata: JSON.stringify(
+          Object.fromEntries(Object.entries(order.metadata).filter(([key]) => !key.startsWith('tally_')))) })
+        return { ...till, paymentId: order.payment_collections[0].payments[0].id as string }
+      }
+
+      it('SC1: a full web refund goes to its own payment, receives stock and records the cashier without moving session figures', async () => {
+        const sale = await webSale()
+        const { data: { user } } = await api.get('/admin/users/me', { headers })
+        expect(user.id).toEqual(expect.any(String))
+        const figures = await loadSessionFigures(container, sale.sessionId), stock = await stockA()
+        const order = refund(sale)
+        const [result] = await applied([order])
+        const row = await knexOf()('tally_refund').where({ command_id: order.id }).first()
+        expect(row).toMatchObject({ session_id: sale.sessionId, by_method: {} })
+        expect(result).toEqual({ id: order.id, status: 'applied', refund: { totalMinor: 1000, byMethod: {}, ownPaymentMinor: 1000,
+          refunds: [{ id: `${row.id}:0`, paymentId: sale.paymentId, totalMinor: 1000, state: 'succeeded' }] } })
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
+        expect(await knexOf()('refund').where({ id: row.medusa_refund_id }).first('created_by')).toEqual({ created_by: user.id })
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ id: row.return_id, status: 'received', location_id: data.berlinId,
+          items: [expect.objectContaining({ quantity: 1, received_quantity: 1, damaged_quantity: 0 })] })])
+        expect(await knexOf()('return').where({ id: row.return_id }).first('created_by')).toEqual({ created_by: user.id })
+        expect(await stockA()).toBe(stock + 1)
+        expect(await loadSessionFigures(container, sale.sessionId)).toEqual({ ...figures, refundsTotalMinor: 0 })
+        expect((await post([order])).data.results).toEqual([{ ...result, status: 'duplicate' }])
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
+      })
+
+      it('SC2: a web adjustment leaves only the remaining money for the line, then nothing more', async () => {
+        const sale = await webSale()
+        const adjustment = (await applied([refund(sale, { lines: [], adjustmentMinor: 400, totalMinor: 400 })]))[0].refund
+        expect(adjustment).toMatchObject({ totalMinor: 400, ownPaymentMinor: 400 })
+        expect(adjustment.byMethod).toEqual({})
+        const full = refund(sale)
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 600 } } }])
+        const remaining = (await applied([refund(sale, { totalMinor: 600 })]))[0].refund
+        expect(remaining).toMatchObject({ totalMinor: 600, ownPaymentMinor: 600 })
+        expect(remaining.byMethod).toEqual({})
+        const excess = refund(sale, { lines: [], adjustmentMinor: 1, totalMinor: 1 })
+        expect((await post([excess])).data.results).toEqual([{ id: excess.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: expect.any(String), data: { expectedMinor: 1, serverMinor: 0 } } }])
+        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([4, 6])
+      })
+
+      it('SC3: a prior Admin refund is baselined once and reduces the refundable line to 700', async () => {
+        const sale = await webSale()
+        expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 3 }, { headers })).status).toBe(200)
+        const admin = await knexOf()('refund').where({ payment_id: sale.paymentId }).first('id')
+        const full = refund(sale)
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 700 } } }])
+        const remaining = (await applied([refund(sale, { totalMinor: 700 })]))[0].refund
+        expect(remaining).toMatchObject({ totalMinor: 700, ownPaymentMinor: 700 })
+        expect(remaining.byMethod).toEqual({})
+        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([3, 7])
+        const { metadata } = await knexOf()('order').where({ id: sale.orderId }).first('metadata')
+        expect(metadata.tally_refund_baselines).toEqual([{ refundId: admin.id, amountMinor: 300, at: expect.any(String), reason: expect.any(String) }])
+      })
+
+      it('SC4: an Admin refund after a till adjustment still refuses refunded_outside_till', async () => {
+        const sale = await webSale()
+        const adjustment = refund(sale, { lines: [], adjustmentMinor: 100, totalMinor: 100 })
+        expect((await applied([adjustment]))[0].refund.totalMinor).toBe(100)
+        expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 1 }, { headers })).status).toBe(200)
+        const line = refund(sale, { totalMinor: 800 })
+        expect((await post([line])).data.results).toEqual([{ id: line.id, status: 'rejected', error: { code: 'order_state',
+          message: outsideMessage, data: { reason: 'refunded_outside_till', outsideMinor: 100 } } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId }).select('command_id')).toEqual([{ command_id: adjustment.id }])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount)).toEqual([1, 1])
+      })
+
+      it('SC5: a web order on another sales channel is not_till_order', async () => {
+        const sale = await webSale()
+        const channel = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels({ name: 'Another sales channel' })
+        await knexOf()('order').where({ id: sale.orderId }).update({ sales_channel_id: channel.id })
+        const order = refund(sale)
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'not_till_order',
+          message: 'This order was taken on another sales channel, so this till cannot refund it.' } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('SC6: a web order with another payment provider is refused without offering another tender', async () => {
+        const sale = await webSale()
+        await otherProvider(sale.orderId)
+        const order = refund(sale)
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
+          message: "This sale was paid through pp_stripe_stripe, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.",
+          data: { paymentProvider: 'pp_stripe_stripe' } } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('SC7: a web order cannot be refunded to cash', async () => {
+        const sale = await webSale()
+        const order = refund(sale, { destination: 'cash' })
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
+          message: 'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', data: { reason: 'own_payment_only' } } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('SC8: a web order cannot hand back cash rounding even when its metadata carries it', async () => {
+        const sale = await webSale(), knex = knexOf()
+        await knex('order').where({ id: sale.orderId }).update({ metadata: knex.raw('metadata || ?::jsonb',
+          [JSON.stringify({ tally_cash_roundings: [{ paymentId: sale.cashId, minor: 2 }] })]) })
+        const order = { ...refund(sale, { cashRoundingMinor: 2, totalMinor: 1002 }), version: 2 }
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: 'This sale took no cash rounding to hand back.', data: { expectedRoundingMinor: 0, requestedRoundingMinor: 2 } } }])
+      })
+
+      it('SC9: a web refund still needs an open register session', async () => {
+        const sale = await webSale()
+        await applied([command('register.session.transition', { sessionId: sale.sessionId, status: 'closed', at: closedAt, counted: { cash: 100 } })])
+        const order = refund(sale)
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'no_open_session',
+          message: 'This refund needs an open session of its register.', data: { sessionId: sale.sessionId } } }])
+      })
+
+      it('SC10: an uncaptured web payment refuses the refund without moving money or stock', async () => {
+        const sale = await webSale(), knex = knexOf(), stock = await stockA()
+        await knex('capture').where({ payment_id: sale.paymentId }).delete()
+        await knex('payment').where({ id: sale.paymentId }).update({ captured_at: null })
+        const full = refund(sale)
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'nothing_to_refund',
+          message: expect.any(String) } }])
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await stockA()).toBe(stock)
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('SC11: a partially captured web payment refunds the full line only for the captured money', async () => {
+        const sale = await webSale(), knex = knexOf(), stock = await stockA()
+        await knex('capture').where({ payment_id: sale.paymentId }).update({ amount: 6, raw_amount: { value: '6', precision: 20 } })
+        const full = refund(sale)
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 600 } } }])
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await stockA()).toBe(stock)
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+
+        const remaining = (await applied([refund(sale, { totalMinor: 600 })]))[0].refund
+        expect(remaining).toMatchObject({ totalMinor: 600, ownPaymentMinor: 600 })
+        expect(remaining.byMethod).toEqual({})
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 6 }])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received' })])
+        expect(await stockA()).toBe(stock + 1)
+      })
+
+      it('SC12: a prior Admin refund reduces the captured remainder on a partially captured web payment', async () => {
+        const sale = await webSale(), knex = knexOf()
+        await knex('capture').where({ payment_id: sale.paymentId }).update({ amount: 8, raw_amount: { value: '8', precision: 20 } })
+        expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 3 }, { headers })).status).toBe(200)
+        const full = refund(sale)
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 500 } } }])
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+
+        const remaining = (await applied([refund(sale, { totalMinor: 500 })]))[0].refund
+        expect(remaining).toMatchObject({ totalMinor: 500, ownPaymentMinor: 500 })
+        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([3, 5])
       })
     })
 

@@ -158,6 +158,19 @@ describe('order.refund applied result (ADR-080)', () => {
     expect(() => parseCommandResult({ id: 'c', status: 'applied', refund: { ...stockOnly, byMethod: { cash: 0 } } })).toThrow('Invalid refund.refunds')
   })
 
+  it('accepts ownPaymentMinor alone or alongside till tenders and preserves its presence', () => {
+    const paid = { totalMinor: 1000, refunds: [{ ...refund.refunds[0], totalMinor: 1000 }] }
+    for (const breakdown of [
+      { byMethod: {}, ownPaymentMinor: 1000 },
+      { byMethod: { cash: 400 }, ownPaymentMinor: 600 },
+      { byMethod: { cash: 1000 } },
+      { byMethod: { cash: 1000 }, ownPaymentMinor: 0 },
+    ]) {
+      const value = { id: 'c', status: 'applied', refund: { ...paid, ...breakdown } }
+      expect(parseCommandResult(value)).toStrictEqual(value)
+    }
+  })
+
   it.each([
     [null, 'Invalid refund'],
     [{ ...refund, totalMinor: -1 }, 'Invalid refund.totalMinor'],
@@ -165,6 +178,11 @@ describe('order.refund applied result (ADR-080)', () => {
     [{ ...refund, byMethod: [] }, 'Invalid refund.byMethod'],
     [{ ...refund, byMethod: { card: '3000', cash: 2000 } }, 'Invalid refund.byMethod.card'],
     [{ ...refund, byMethod: { card: 3000 } }, 'Invalid refund.byMethod: expected to sum to totalMinor'],
+    [{ ...refund, ownPaymentMinor: -1 }, 'Invalid refund.ownPaymentMinor'],
+    [{ ...refund, ownPaymentMinor: 1.5 }, 'Invalid refund.ownPaymentMinor'],
+    [{ ...refund, ownPaymentMinor: '1000' }, 'Invalid refund.ownPaymentMinor'],
+    [{ ...refund, totalMinor: 1000, byMethod: {}, ownPaymentMinor: 900 }, 'Invalid refund.byMethod: expected to sum to totalMinor'],
+    [{ ...refund, totalMinor: 1000, byMethod: {} }, 'Invalid refund.byMethod: expected to sum to totalMinor'],
     [{ ...refund, refunds: [] }, 'Invalid refund.refunds'],
     [{ ...refund, refunds: [null] }, 'Invalid refund.refunds[0]'],
     [{ ...refund, refunds: [{ ...refund.refunds[0], paymentId: '' }, refund.refunds[1]] }, 'Invalid refund.refunds[0].paymentId'],

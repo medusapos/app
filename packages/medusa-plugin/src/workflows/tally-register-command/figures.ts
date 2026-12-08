@@ -76,6 +76,7 @@ export async function loadSessionFigures(container: MedusaContainer, sessionId: 
     : input.movements
   // A refund counts in the session that made it (ADR 0026 decision 6); passed only when there is one, so a session
   // without refunds keeps today's figures exactly.
+  // Non-till refunds store by_method {}, so own-payment money lowers no expected figure and is not in refundsTotalMinor (TallyUI 6.18.0 deriveSessionFigures, #1914).
   const refunds = await knex('tally_refund').select('by_method as byMethod').where('status', 'applied')
     .whereRaw('session_id = any(?)', [input.sessionIds]).orderBy('created_at', 'asc')
   const figures = deriveSessionFigures({ countedFloatMinor: input.countedFloatMinor, orders: await query, movements,
