@@ -8,7 +8,9 @@ import { PortalHost } from '@tallyui/primitives';
 import {
   formatMoney, type OrderRefundEnvelope, type ServerCapabilities, type StoreOrder, type StoreOrderPage, type SyncContext,
 } from '@tallyui/core';
-import { addPosRefundCollection, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome } from '@tallyui/pos';
+import {
+  addPosRefundCollection, createOrderBuilder, finalizeOrder, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
+} from '@tallyui/pos';
 import OrdersScreen from '../app/orders';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -309,5 +311,55 @@ describe('Refund a sale another till took (row 84)', () => {
       expect(sheet.queryByTestId('store-order-refund-admin')).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe('An open refund form whose order leaves page 1 (#647)', () => {
+  // Page 1 lists the order until a test empties it; Refresh reads page 1 again, as a sale or refund applying does.
+  let page: StoreOrder[] = [];
+  const serve = (order: StoreOrder) => {
+    page = [listed(order)];
+    listOrders.mockImplementation(async () => ({ orders: page, hasMore: false, total: page.length }));
+    getOrders.mockImplementation(async (_context, ids) => (ids.includes(order.id) ? [order] : []));
+  };
+  const fill = (form: Awaited<ReturnType<typeof modal>>) => {
+    plus(form, 'line_1');
+    fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
+  };
+  const dropOffPage1 = async () => {
+    page = [];
+    fireEvent.click(screen.getByTestId('orders-refresh'));
+    await waitFor(() => expect(screen.getByTestId('orders-count').textContent).toBe('Showing 0 of 0'));
+  };
+  const expectEntries = () => {
+    expect(screen.queryByTestId('refund-modal')).not.toBeNull();
+    expect(within(screen.getByTestId('refund-qty-line_1')).getByText('1')).toBeTruthy();
+    expect((screen.getByTestId('refund-reason') as HTMLInputElement).value).toBe('Damaged');
+  };
+
+  it('another till\'s order keeps its store sheet and the form\'s entries', async () => {
+    serve(sale);
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: `Open order #${sale.reference}` }));
+    fill(await openModal());
+    await dropOffPage1();
+    expect(screen.queryByTestId('store-order-detail-sheet')).not.toBeNull();
+    expectEntries();
+  });
+
+  it('this till\'s own sale keeps its sheet and the form\'s entries', async () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: 1200 });
+    const own: PosOrder = { ...finalizeOrder(builder.getSnapshot()), syncStatus: 'applied' };
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), recent: [own] });
+    serve({ ...sale, clientOrderId: own.id, lines: [{ ...sale.lines[0], clientLineId: own.lines[0].id }] });
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: /^Open order / }));
+    fireEvent.click(await within(await screen.findByTestId('order-detail-sheet')).findByTestId('order-detail-refund'));
+    fill(await modal());
+    await dropOffPage1();
+    expect(screen.queryByTestId('order-detail-sheet')).not.toBeNull();
+    expectEntries();
   });
 });

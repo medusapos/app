@@ -2,6 +2,7 @@ import { useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
 import { Button, IconButton, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { RefreshIcon } from '../components/catalogue-sync-button';
@@ -43,6 +44,16 @@ export default function OrdersScreen() {
   const { session, reportUnauthorized } = useSession();
   if (!session) return <Redirect href="/login" />;
   return <StoreWideOrders session={session} onUnauthorized={reportUnauthorized} />;
+}
+
+// While a sheet stays open on an id, it keeps the last copy the list had for it: page 1 read again after a sale or refund
+// applies, or on Refresh, may no longer list that order, and losing it would close the sheet or unmount its refund form
+// with the cashier's entries (#647). A new id or a closed sheet starts fresh.
+function useKeptWhileOpen(id: string | null, found: StoreOrder | null): StoreOrder | null {
+  const [kept, setKept] = useState<{ id: string; order: StoreOrder } | null>(null);
+  const next = id ? (found ? { id, order: found } : kept?.id === id ? kept : null) : null;
+  if (next?.id !== kept?.id || next?.order !== kept?.order) setKept(next);
+  return next?.order ?? null;
 }
 
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
@@ -112,10 +123,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openSale = recent.find((order) => order.id === openId) ?? null;
-  const openSaleStore = openId ? store.orders.find((order) => order.clientOrderId === openId) ?? null : null;
+  const openSaleStore = useKeptWhileOpen(openId, openId ? store.orders.find((order) => order.clientOrderId === openId) ?? null : null);
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
-  const openStore = store.orders.find((order) => order.id === openStoreId) ?? null;
+  const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? null);
   // Another till's sale refunds from the same reread (row 84); an order no till took has nothing to refund here.
   const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore?.clientOrderId ? openStore : null, appliedCount);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
