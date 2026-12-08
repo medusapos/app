@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+// v2's "✓ Register open · float €x" (row 09b, as5): after the gate's Open register card opens the session, a toast
+// names the float the cashier opened with, for REGISTER_OPEN_TOAST_MS. Never on a failed open, never for a session
+// that was already open when the gate mounted.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RegisterGate } from '../components/register';
+import { REGISTER_OPEN_TOAST_MS } from '../components/register-open-toast';
+import { useRegister, type RegisterContextValue } from '../lib/register-context';
+import type { Session } from '../lib/session';
+import { useSession } from '../lib/session-context';
+import { openRegisterFixture, OPEN_SESSION } from './register-fixture';
+
+vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('../lib/register-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
+}));
+vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(() => ({ orders: null })) }));
+
+let context: RegisterContextValue;
+/** The fixture bound to Register 1 with the given session; `openSession` resolves by opening it, or rejects. */
+function gate(session: typeof OPEN_SESSION | null, refusal?: Error) {
+  const fixture = openRegisterFixture();
+  const openSession = vi.fn(async () => {
+    if (refusal) throw refusal;
+    context = { ...context, register: { ...context.register, session: OPEN_SESSION } } as RegisterContextValue;
+  });
+  context = { ...fixture, register: { ...fixture.register, session, loading: false, liveAtStore: false,
+    actions: { ...fixture.register.actions, openSession } } } as unknown as RegisterContextValue;
+  vi.mocked(useRegister).mockImplementation(() => context);
+  vi.mocked(useSession).mockReturnValue({ session: { baseUrl: 'https://open-toast.test', email: 'admin@store.test', token: 'token',
+    capabilities: {} as Session['capabilities'] } } as ReturnType<typeof useSession>);
+  return openSession;
+}
+async function mount() {
+  await act(async () => {
+    render(<RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
+      <span data-testid="cart-child">Cart</span>
+    </RegisterGate>);
+  });
+}
+async function openWith(amount: string) {
+  fireEvent.change(screen.getByTestId('open-register-amount'), { target: { value: amount } });
+  await act(async () => { fireEvent.click(screen.getByTestId('open-register-button')); });
+}
+const toast = () => screen.queryByTestId('register-open-toast');
+
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
+
+describe("the register open toast (v2's Register open · float)", () => {
+  it('1. a successful open shows the float it opened with', async () => {
+    const openSession = gate(null);
+    await mount();
+    expect(toast()).toBeNull();
+    await openWith('100.00');
+    expect(openSession).toHaveBeenCalledWith(expect.objectContaining({ countedFloatMinor: 10000 }));
+    expect(screen.queryByTestId('open-register-card')).toBeNull();
+    expect(toast()?.textContent).toBe('Register open · float €100.00');
+  });
+
+  it('2. the toast goes after REGISTER_OPEN_TOAST_MS', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    gate(null);
+    await mount();
+    await openWith('100.00');
+    expect(toast()).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(REGISTER_OPEN_TOAST_MS - 1); });
+    expect(toast()).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(toast()).toBeNull();
+  });
+
+  it("3. a refused open shows no toast, and the card's own error still shows", async () => {
+    const openSession = gate(null, new Error('Store refused the open'));
+    await mount();
+    await openWith('100.00');
+    expect(openSession).toHaveBeenCalledTimes(1);
+    expect(toast()).toBeNull();
+    expect(screen.getByTestId('open-register-card').textContent).toContain('Store refused the open');
+  });
+
+  it('4. a gate that mounts with a session already open shows no toast', async () => {
+    gate(OPEN_SESSION);
+    await mount();
+    expect(screen.queryByTestId('open-register-card')).toBeNull();
+    expect(screen.getByTestId('cart-child')).toBeTruthy();
+    expect(toast()).toBeNull();
+  });
+});
