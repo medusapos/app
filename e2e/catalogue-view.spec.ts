@@ -126,6 +126,31 @@ test.describe('at 1280 × 800', () => {
     await expect(value).toHaveText('Auto');
   });
 
+  test("v2's Sort Direction sits beside Sort By, and wraps under it on a phone without overflowing the sheet", async ({ page }) => {
+    await signIn(page, 'Europe', false);
+    const field = page.getByTestId('product-settings-sort-field');
+    const asc = page.getByTestId('product-settings-sort-asc');
+    const desc = page.getByTestId('product-settings-sort-desc');
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    await page.getByTestId('product-settings-button').click();
+    await expect(field).toBeVisible();
+    let [f, a] = [await box('product-settings-sort-field'), await box('product-settings-sort-asc')];
+    expect(a.y).toBeLessThan(f.y + f.height);
+    expect(f.y).toBeLessThan(a.y + a.height);
+    expect(a.x).toBeGreaterThan(f.x + f.width);
+    await page.getByTestId('product-settings-close').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('product-settings-button').click();
+    for (const control of [field, asc, desc]) await expect(control).toBeInViewport({ ratio: 1 });
+    const sheet = await box('product-settings-sheet');
+    [f, a] = [await box('product-settings-sort-field'), await box('product-settings-sort-asc')];
+    expect(a.y).toBeGreaterThanOrEqual(f.y + f.height);
+    for (const b of [f, a, await box('product-settings-sort-desc')]) {
+      expect(b.x).toBeGreaterThanOrEqual(sheet.x);
+      expect(b.x + b.width).toBeLessThanOrEqual(sheet.x + sheet.width);
+    }
+  });
+
   test('the sale screen\'s Product and Cart Settings switch thumbs sit inside their tracks, at the start off and the end on', async ({ page }) => {
     await signIn(page);
     for (const [sheet, ids] of [['product', ['product-settings-out-of-stock']],
