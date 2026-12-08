@@ -47,9 +47,25 @@ export function paymentLabel(method: PosOrderPayment['method']): string {
   return method === 'cash' ? 'Cash' : 'Card terminal';
 }
 
+// The plugin decides these refusals from the payload alone, so a resend is refused again (#528), but TallyUI 6.18.0's
+// NOT_REQUEUEABLE lacks them. Stopgap for TallyUI#1925: drop this set at the TallyUI bump that ships it.
+export const TERMINAL_REFUSAL_CODES: ReadonlySet<string> = new Set(['tender_mismatch', 'overpaid']);
+
+export const TERMINAL_REFUSAL_TEXT = "The store refused the payments on this sale, so it can't be sent again. Take it again as a new sale.";
+
+// The line the order sheet adds under TallyUI's generic refusal sentence for those codes.
+export function terminalRefusalText(order: Pick<PosOrder, 'syncStatus' | 'error'>): string | undefined {
+  return order.syncStatus === 'rejected' && TERMINAL_REFUSAL_CODES.has(order.error?.code ?? '') ? TERMINAL_REFUSAL_TEXT : undefined;
+}
+
+// TallyUI's requeue rule, less the refusals a resend can never pass.
+export function isRequeueableTillOrder(order: Pick<PosOrder, 'syncStatus' | 'storeOrderId' | 'error' | 'storeSettlement'>): boolean {
+  return isRequeueableOrder(order) && terminalRefusalText(order) === undefined;
+}
+
 // Sync flushes pending sales and only offers to requeue rejected sales the outbox can resend.
 export function canSyncOrder(order: Pick<PosOrder, 'syncStatus' | 'storeOrderId' | 'error' | 'storeSettlement'>): boolean {
-  return order.syncStatus === 'pending' || (order.syncStatus === 'rejected' && isRequeueableOrder(order));
+  return order.syncStatus === 'pending' || (order.syncStatus === 'rejected' && isRequeueableTillOrder(order));
 }
 
 export async function syncOrder(

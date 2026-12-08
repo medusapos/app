@@ -1,8 +1,8 @@
 import type { OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type StoreOrderPayment } from '@tallyui/core';
-import { isRequeueableOrder, type PosOrder } from '@tallyui/pos';
+import type { PosOrder } from '@tallyui/pos';
 import { formatOrderAddress } from './order-billing';
-import { paymentLabel } from './order-detail';
+import { isRequeueableTillOrder, paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
 
 // The words one Orders table row shows; the total is the stored figure, formatted, never a sum the app makes.
@@ -17,8 +17,8 @@ export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<
     cashier: typeof name === 'string' && name ? name : ref || '—',
     payment: payments.length > 0 ? payments.join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
-    // OrdersList's own Retry rule, so the table offers Retry exactly where TallyUI's list did.
-    retryable: isRequeueableOrder(order),
+    // OrdersList's own Retry rule, less the refusals a resend can never pass (order-detail.ts, #528).
+    retryable: isRequeueableTillOrder(order),
   };
 }
 

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
-import { canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, syncOrder } from './order-detail';
+import {
+  canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
+} from './order-detail';
 
 function sale(): PosOrder {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
@@ -93,6 +95,20 @@ describe('canSyncOrder / syncOrder', () => {
     } })).toBe(false);
     expect(canSyncOrder(rejected('idempotency_mismatch'))).toBe(false);
     expect(canSyncOrder(sale())).toBe(false);
+  });
+
+  // The plugin refuses these from the payload alone, so a resend is refused again (#528; TallyUI#1925 stopgap).
+  it('canSyncOrder is false for a sale refused tender_mismatch or overpaid', () => {
+    expect(canSyncOrder(rejected('tender_mismatch'))).toBe(false);
+    expect(canSyncOrder(rejected('overpaid'))).toBe(false);
+    expect(canSyncOrder(rejected('platform_error'))).toBe(true);
+  });
+
+  it('terminalRefusalText names the refused payments only for tender_mismatch and overpaid', () => {
+    expect(terminalRefusalText(rejected('tender_mismatch'))).toBe(TERMINAL_REFUSAL_TEXT);
+    expect(terminalRefusalText(rejected('overpaid'))).toBe(TERMINAL_REFUSAL_TEXT);
+    expect(terminalRefusalText(rejected('platform_error'))).toBeUndefined();
+    expect(terminalRefusalText({ ...sale(), syncStatus: 'pending' })).toBeUndefined();
   });
 
   it('flushes a pending sale', async () => {
