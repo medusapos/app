@@ -69,6 +69,8 @@ export default function SettingsScreen() {
   const { session } = useSession();
   const phonePageHeaderTitle = usePhonePageHeaderTitle();
   const { available, paired } = useCustomerDisplay();
+  // A native till cannot pair a display, so an advertised store gets the row with a note to pair from the web (ar1, 2026-12-08).
+  const nativeNote = Platform.OS !== 'web' && !!session?.capabilities?.customerDisplay;
   const { width } = useWindowDimensions();
   const [chosenSection, setChosenSection] = useState('store');
   // A phone's section page is /settings?section=<id>, its own router entry, so browser and hardware back return to the list.
@@ -84,7 +86,8 @@ export default function SettingsScreen() {
     { id: 'tax', label: 'Tax', element: <TaxSection session={session} /> },
     { id: 'printing', label: 'Printing', element: <PrintingSection session={session} /> },
     { id: 'card-readers', label: 'Card readers', element: <CardReadersSection session={session} /> },
-    ...(available ? [{ id: 'customer-display', label: 'Customer display', detail: paired ? 'Paired' : 'Not paired', element: <CustomerDisplaySection session={session} /> }] : []),
+    ...(available ? [{ id: 'customer-display', label: 'Customer display', detail: paired ? 'Paired' : 'Not paired', element: <CustomerDisplaySection session={session} /> }]
+      : nativeNote ? [{ id: 'customer-display', label: 'Customer display', element: <CustomerDisplayNativeNote /> }] : []),
     { id: 'scanner', label: 'Barcode Scanning', element: <ScannerSection session={session} /> },
     { id: 'theme', label: 'Theme', element: <ThemeSection /> },
     { id: 'register', label: 'Register', element: <RegisterSection session={session} /> },
@@ -369,6 +372,11 @@ function CustomerDisplaySection({ session }: { session: Session }) {
       <SettingsRow label="Display page URL" className="[&>:last-child]:min-w-0 [&>:last-child]:flex-1" action={<DisplayPageAddress url={displayPageUrl(window.location.origin, session.baseUrl)} />} />
     </SettingsGroup>
   </View>;
+}
+function CustomerDisplayNativeNote() {
+  return <Text testID="customer-display-native-note" className="text-sm text-muted-foreground">
+    Customer displays pair from MedusaPOS in a web browser. Open this store's MedusaPOS on a computer or tablet browser to pair a display.
+  </Text>;
 }
 
 function DisplayPageAddress({ url }: { url: string }) {
