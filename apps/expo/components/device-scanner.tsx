@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import type { BarcodeScanningSettingsProps } from '@tallyui/components';
 import { ScanHubProvider, useDeviceScanControls, type DeviceScannerErrorHandler, type HidLike, type SerialLike } from '@tallyui/pos';
 import { forgetScannerProfile, scannerProfileStoreFor, useScannerProfiles } from '../lib/scanner-profiles';
@@ -11,6 +12,16 @@ const onError: DeviceScannerErrorHandler = (error, { cancelled }) => {
   if (!cancelled) console.warn('Scanner connection failed:', error);
 };
 
+// MedusaPOS's barcode scanner page, which v2's "Scanner setup guide" link opens (pinned by medusapos/web#306).
+export const SCANNER_GUIDE_URL = 'https://medusapos.com/docs/barcode-scanners';
+
+// As offline-toast.tsx opens its help: a new browser tab on web, the system browser on native (expo-linking on demand).
+function openScannerGuide(): void {
+  if (Platform.OS === 'web') window.open(SCANNER_GUIDE_URL, '_blank', 'noopener,noreferrer');
+  else void import('expo-linking').then((Linking) => Linking.openURL(SCANNER_GUIDE_URL))
+    .catch((error) => console.warn('Failed to open scanner guide URL:', error));
+}
+
 /** TallyUI's app-scoped scan hub and direct (WebHID, Web Serial) connections, on the till's scanner settings.
  * `hid` and `serial` default to the browser's (absent on native); they are props for tests. */
 export function DeviceScannerProvider({ children, hid, serial }: { children: ReactNode; hid?: HidLike; serial?: SerialLike }) {
@@ -21,7 +32,7 @@ export function DeviceScannerProvider({ children, hid, serial }: { children: Rea
     onError={onError} {...(hid ? { hid } : {})} {...(serial ? { serial } : {})}>{children}</ScanHubProvider>;
 }
 
-/** Settings > Scanner's "Direct connection" (v2's advanced connect): web only, where WebHID or Web Serial exists. */
+/** Settings > Scanner's "Direct connection" (v2's advanced connect) and Scanner setup guide link: web only, where WebHID or Web Serial exists. */
 export function useScannerInputSources(): NonNullable<BarcodeScanningSettingsProps['inputSources']> {
   const controls = useDeviceScanControls();
   const { hid, serial } = controls;
@@ -32,5 +43,5 @@ export function useScannerInputSources(): NonNullable<BarcodeScanningSettingsPro
     forgetScannerProfile(defaultStorage(), deviceKey);
   }
   return { profiles, controls, onRemove: (profile) => remove(profile.deviceKey),
-    onAddProfile: (profile) => scannerProfileStoreFor(defaultStorage()).save(profile) };
+    onAddProfile: (profile) => scannerProfileStoreFor(defaultStorage()).save(profile), onOpenGuide: openScannerGuide };
 }
