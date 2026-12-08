@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
+import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { printSalePage, saveReceiptTemplate } from '../lib/receipt-templates';
+import { saveSession } from '../lib/session';
+import { SessionProvider } from '../lib/session-context';
+import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
+
+vi.mock('../lib/outbox-context', async (original) => ({
+  ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
+}));
+vi.mock('../lib/receipt-templates', async (original) => ({
+  ...await original<typeof import('../lib/receipt-templates')>(), printSalePage: vi.fn(),
+}));
+
+const settings: StoreSettings = {
+  storeName: 'Default Store', currency: 'EUR',
+  location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', countryCode: 'dk' },
+};
+const formatDate = (iso: string) => iso.slice(0, 10);
+
+beforeEach(() => {
+  vi.mocked(printSalePage).mockClear();
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  });
+  saveSession(localStorage, { baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' });
+  saveCachedSettings(localStorage, 'https://store.test', settings);
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+// Another till's sale carries its clientOrderId; a web order has none.
+function storeOrder(overrides: Partial<StoreOrder> = {}): StoreOrder {
+  return {
+    id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z', currency: 'EUR',
+    pricesIncludeTax: false, customer: null, fees: [], taxLines: [], taxMinor: 0, refunds: [],
+    lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
+    discountMinor: 0, discountTaxMinor: 0, coupons: [], shipping: [], totalMinor: 1200,
+    payments: [{ method: 'cash', amountMinor: 1200 }], clientOrderId: 'pos_sale_1',
+    ...overrides,
+  };
+}
+
+function sheet(order: StoreOrder | null, cashier?: string) {
+  return <SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} onClose={vi.fn()} formatDate={formatDate} />
+    <PortalHost /></SessionProvider>;
+}
+
+async function openReceipt() {
+  fireEvent.click(await within(await screen.findByTestId('store-order-detail-sheet')).findByTestId('order-detail-receipt'));
+  return within(await screen.findByTestId('store-order-receipt-view'));
+}
+
+describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
+  it("another till's sale offers Receipt, which shows TallyUI's receipt of the store's copy in place of the tabs", async () => {
+    render(sheet(storeOrder()));
+    expect(await screen.findByTestId('store-order-tab-view')).toBeTruthy();
+    const receipt = await openReceipt();
+    expect(receipt.getByTestId('receipt-order').textContent).toBe('Order #1001');
+    expect(receipt.getByText('Default Store')).toBeTruthy();
+    expect(receipt.getByText('Blue shirt')).toBeTruthy();
+    expect(receipt.getByLabelText(`Total: ${formatMoney({ amount: 1200, currency: 'EUR' })}`)).toBeTruthy();
+    expect(screen.queryByTestId('store-order-tab-view')).toBeNull();
+    expect(screen.queryByTestId('store-order-tab-json')).toBeNull();
+    expect(screen.queryByTestId('order-detail-receipt')).toBeNull();
+  });
+
+  it('a web order also offers Receipt and shows its receipt', async () => {
+    render(sheet(storeOrder({ id: 'order_web', reference: '1002', clientOrderId: undefined,
+      lines: [{ id: 'mug', name: 'Red mug', quantity: 2, subtotalMinor: 800, subtotalTaxMinor: 0, totalMinor: 800, taxMinor: 0 }],
+      totalMinor: 800, payments: [{ method: 'card', amountMinor: 800 }] })));
+    const receipt = await openReceipt();
+    expect(receipt.getByTestId('receipt-order').textContent).toBe('Order #1002');
+    expect(receipt.getByText('Red mug')).toBeTruthy();
+    expect(receipt.getByLabelText(`Total: ${formatMoney({ amount: 800, currency: 'EUR' })}`)).toBeTruthy();
+  });
+
+  it('on web with no saved template, the Template and Printer pickers show and Print receipt calls window.print once', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    render(sheet(storeOrder()));
+    const receipt = await openReceipt();
+    expect(receipt.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
+    expect(receipt.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    fireEvent.click(receipt.getByRole('button', { name: 'Print receipt' }));
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('with Thermal 80mm saved, the reprint shows the thermal page of this order', async () => {
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(storeOrder()));
+    const receipt = await openReceipt();
+    const page = receipt.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
+    expect(page).toContain('#1001');
+    expect(page).toContain('Blue shirt');
+  });
+
+  it("Back returns to the order's View, and another order opens on its View", async () => {
+    const { rerender } = render(sheet(storeOrder()));
+    const receipt = await openReceipt();
+    fireEvent.click(receipt.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.getByTestId('store-order-tab-view')).toBeTruthy();
+    expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+    await openReceipt();
+    rerender(sheet(storeOrder({ id: 'order_2', reference: '1003' })));
+    expect(await screen.findByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.queryByTestId('store-order-receipt-view')).toBeNull();
+  });
+
+  it('the footer has no Email Receipt', async () => {
+    render(sheet(storeOrder()));
+    await openReceipt();
+    const footer = within(screen.getByTestId('paid-footer'));
+    expect(footer.getByTestId('paid-print')).toBeTruthy();
+    expect(footer.queryByTestId('receipt-email-open')).toBeNull();
+  });
+
+  it.each([['ada@example.com', 'Cashier: ada@example.com'], ['—', null]] as const)('with cashier %s the Standard receipt shows %s',
+    async (cashier, line) => {
+      render(sheet(storeOrder(), cashier));
+      const receipt = await openReceipt();
+      if (line) expect(receipt.getByText(line)).toBeTruthy();
+      else expect(receipt.queryByText(/Cashier:/)).toBeNull();
+    });
+});
