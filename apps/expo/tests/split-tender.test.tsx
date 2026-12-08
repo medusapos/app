@@ -572,7 +572,8 @@ it('takes 1 of 2 picked units in cash above its money and shows the change (as7 
   pickOne('Shirt');
   expect(pickUnits('Shirt')).toBe('1 of 2');
   keyIn('30.00');
-  expect(screen.getByTestId('tender-change').textContent).toBe('Change €6.00');
+  // Before the take, TU 6.19's pane writes a picked cash leg's change in its entry hint (tender-change is the order's, after).
+  expect(screen.getByTestId('tender-entry-hint').textContent).toBe('Change €6.00');
   const shown = takeShown();
   expect(shown).toBe('€24.00');
   expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
@@ -599,10 +600,16 @@ it('voiding a picked leg returns its balance and its units to unpaid (as7 row 4)
   pickOne('Shirt');
   expect(takeShown()).toBe('€24.00');
   expect(tenderBalance()).toBe('€24.00');
+  // A take closes Split and clears the picks (TU 6.19 tenderReducer "tender-started"); Split again shows what is left.
+  expect(steppers()).toHaveLength(0);
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
   expect(pickUnits('Shirt')).toBe('0 of 1');
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   confirmVoid();
   expect(tenderBalance()).toBe('€48.00');
+  // The void changes the payments, so the pane's "tender-recorded" closes Split again while nothing is picked.
+  expect(steppers()).toHaveLength(0);
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
   expect(pickUnits('Shirt')).toBe('0 of 2');
 }, 15000);
 
