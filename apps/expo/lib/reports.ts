@@ -1,6 +1,6 @@
 import type { SalesFilters } from '@tallyui/components';
 import type { ProductTraits, ServerCapabilities, StoreOrder } from '@tallyui/core';
-import { clampClosureScope, closureVariance, comparisonRange, inRange, minorToDecimal, productCategories, reportOrderFromPosOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
+import { clampClosureScope, closureVariance, comparisonRange, inRange, minorToDecimal, productCategories, reportOrderFromPosOrder, reportOrderFromStoreOrder, salesFigures, type Closure, type ClosureContext, type ClosureScope, type DatePreset, type DayRange, type LineJoin, type PosOrder, type ReportCategory, type ReportRefund, type SalesFigures } from '@tallyui/pos';
 import { dayBefore, type ClosureHistoryEntry } from './closure-history';
 import { REFUND_PLUGIN_CONTRACT } from './plugin-contract';
 
@@ -64,6 +64,15 @@ export function storeOrderIdsUnread(local: readonly PosOrder[], store: readonly 
   return [...new Set(unread.map((sale) => sale.storeOrderId!))].sort();
 }
 
+/**
+ * The store's web orders: store orders no till rang (no TallyUI client id) and no till sale here holds (a reopened
+ * web order keeps its store id on the till's sale, which already counts it).
+ */
+export function webStoreOrders(local: readonly PosOrder[], store: readonly StoreOrder[]): StoreOrder[] {
+  const held = new Set(local.map((sale) => sale.storeOrderId).filter(Boolean));
+  return store.filter((order) => !order.clientOrderId && !held.has(order.id));
+}
+
 /** The store records refunds (the Orders sheet's own gate), so its orders' refunds can be read for Reports. */
 export function storeRefundsReadable(capabilities: ServerCapabilities | undefined): boolean {
   return (capabilities?.orderRefund ?? 0) >= 1 && (capabilities?.pluginContract ?? 0) >= REFUND_PLUGIN_CONTRACT;
@@ -86,9 +95,9 @@ export function reportCategoryOptions(figures: SalesFigures): { id: string; name
 export type SummaryGroupRow = { key: string; orderCount: number; grossMinor: number };
 
 export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin,
-  productCategoryId?: string | null, leftOut?: ReadonlySet<string>): {
+  productCategoryId?: string | null, leftOut?: ReadonlySet<string>, web?: readonly StoreOrder[] | null): {
   figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; leftOutCount: number; periodOrders: PosOrder[];
-  byRegister: SummaryGroupRow[]; byCashier: SummaryGroupRow[];
+  byRegister: SummaryGroupRow[]; byCashier: SummaryGroupRow[]; onlineUnread: boolean;
 } {
   const matching = orders.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
     && (filters.registerId === null || order.registerId === filters.registerId)
@@ -121,9 +130,14 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
       return { key, orderCount, grossMinor };
     }).filter((row) => row.orderCount > 0).sort((first, second) => second.grossMinor - first.grossMinor || first.key.localeCompare(second.key));
   };
+  // Web orders have no register, cashier or till status, so those filters leave them out.
+  const webCounts = filters.registerId === null && filters.cashierId === null && filters.status !== 'pending';
+  const figures = salesFigures({ ...options, orders: reportOrders });
   return {
     byRegister: groupRows('registerId'), byCashier: groupRows('cashierRef'),
-    figures: salesFigures({ ...options, orders: reportOrders }),
+    figures: web && webCounts ? withWebOrders(figures, web.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
+      && inRange(order.placedAt, filters.range, 'device')), join) : figures,
+    onlineUnread: web === null && webCounts,
     ...(productCategoryId ? { categoryFigures: salesFigures({ ...options, orders: reportOrders.map((order) => ({
       ...order, lines: order.lines.filter((line) => line.category?.id === productCategoryId),
     })).filter((order) => order.lines.length > 0) }) } : {}),
@@ -133,6 +147,23 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     periodOrders: matching.filter((order) => inRange(order.createdAt, filters.range, 'device'))
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
   };
+}
+
+/**
+ * Where sold over the till's sales and the store's web orders (ar2): only `whereSold` changes, its shares now of the
+ * combined gross; every other figure stays the till's own. `web` is already in the report's currency and range.
+ */
+function withWebOrders(figures: SalesFigures, web: readonly StoreOrder[], join?: LineJoin): SalesFigures {
+  if (web.length === 0) return figures;
+  const online = web.map((order) => reportOrderFromStoreOrder(order, join, { inStore: () => false }));
+  const rows = new Map(figures.whereSold.channel.map(({ key, amountMinor, orders }) => [key, { amountMinor, orders }]));
+  const row = rows.get('online') ?? { amountMinor: 0, orders: 0 };
+  for (const order of online) { row.amountMinor += order.totalMinor; row.orders += 1; }
+  rows.set('online', row);
+  const gross = figures.totals.grossMinor + online.reduce((sum, order) => sum + order.totalMinor, 0);
+  const channel = Array.from(rows, ([key, { amountMinor, orders }]) => ({ key, amountMinor, orders, share: gross !== 0 ? amountMinor / gross : 0 }))
+    .sort((first, second) => second.amountMinor - first.amountMinor);
+  return { ...figures, whereSold: { ...figures.whereSold, channel } };
 }
 
 export function closureScopeFor(input: { today: string; boundRegisterId: string | null | undefined; storeKey: string }): ClosureScope {

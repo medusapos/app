@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -689,5 +689,68 @@ describe('storeRefundsReadable', () => {
     expect(storeRefundsReadable({ orderCreate: 1, orderRefund: 1, pluginContract: 4 })).toBe(false);
     expect(storeRefundsReadable({ orderCreate: 1, pluginContract: 5 })).toBe(false);
     expect(storeRefundsReadable({ orderCreate: 1, orderRefund: 1, pluginContract: 5 })).toBe(true);
+  });
+});
+
+describe('salesRoomFigures with the store\'s web orders (ar2)', () => {
+  const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null };
+  const at = (day: number, hour = 12) => new Date(2026, 10, day, hour, 0).toISOString();
+  const sales = [order({ id: 'sale-1', registerId: 'reg-1', cashierRef: 'ana@store.test' }),
+    order({ id: 'sale-0', totalMinor: 700, createdAt: at(9), registerId: 'reg-1', cashierRef: 'ana@store.test' })];
+  const web = storeOrder({ id: 'web-1', totalMinor: 800, taxMinor: 100, placedAt: at(10, 15) });
+  const where = (orders: readonly StoreOrder[] | null | undefined, narrowed: Partial<SalesFilters> = {}) =>
+    salesRoomFigures(sales, { ...filters, ...narrowed }, 'EUR', undefined, undefined, undefined, undefined, orders);
+
+  it('a: counts a web order in the range as Online, with shares of the combined gross', () => {
+    expect(where([web]).figures.whereSold.channel).toEqual([
+      { key: 'store', amountMinor: 1200, orders: 1, share: 0.6 }, { key: 'online', amountMinor: 800, orders: 1, share: 0.4 }]);
+  });
+
+  it('b: changes no figure but Where sold', () => {
+    const refunds = new Map([['sale-1', [{ id: 'r1', amountMinor: 200 }]]]);
+    const run = (orders?: readonly StoreOrder[]) => salesRoomFigures(sales, filters, 'EUR', refunds, undefined, undefined, undefined, orders);
+    const { figures: withWeb, ...restWithWeb } = run([web, storeOrder({ id: 'web-2', totalMinor: 300, placedAt: at(10, 9) })]);
+    const { figures: plain, ...restPlain } = run();
+    expect(withWeb.whereSold).not.toEqual(plain.whereSold);
+    expect({ ...withWeb, whereSold: null }).toEqual({ ...plain, whereSold: null });
+    expect(restWithWeb).toEqual(restPlain);
+  });
+
+  it('c: leaves out web orders outside the range, in another currency, and store orders a till rang or holds', () => {
+    const read = [
+      storeOrder({ id: 'web-later', placedAt: at(11) }), storeOrder({ id: 'web-before', placedAt: at(8, 23) }),
+      storeOrder({ id: 'web-usd', currency: 'USD' }), storeOrder({ id: 'other-till', clientOrderId: 'their-sale' }),
+      storeOrder({ id: 'reopened' }),
+    ];
+    const local = [...sales, order({ id: 'sale-r', createdAt: at(10, 8), storeOrderId: 'reopened', totalMinor: 500 })];
+    expect(webStoreOrders(local, read).map(({ id }) => id)).toEqual(['web-later', 'web-before', 'web-usd']);
+    const { figures } = salesRoomFigures(local, filters, 'EUR', undefined, undefined, undefined, undefined, webStoreOrders(local, read));
+    expect(figures.whereSold.channel).toEqual([{ key: 'store', amountMinor: 1700, orders: 2, share: 1 }]);
+  });
+
+  it('d: a register, cashier or not-sent filter leaves web orders out', () => {
+    for (const narrowed of [{ registerId: 'reg-1' }, { cashierId: 'ana@store.test' }, { status: 'pending' }]) {
+      const summary = where([web], narrowed);
+      expect(summary.figures.whereSold.channel.map(({ key }) => key)).not.toContain('online');
+      expect(where(null, narrowed).onlineUnread).toBe(false);
+    }
+    expect(where([web], { status: 'applied' }).figures.whereSold.channel.map(({ key }) => key)).toEqual(['store', 'online']);
+  });
+
+  it('e: each period counts its own web orders', () => {
+    // TallyUI 6.19.0 builds Where sold for the range only (`comparison` has no `whereSold`), so a compare-day web order
+    // counts when that day is the range, and never in today's Where sold or comparison.
+    const earlier = storeOrder({ id: 'web-0', totalMinor: 300, placedAt: at(9, 15) });
+    expect(where([earlier]).figures).toEqual(where(undefined).figures);
+    expect(where([earlier, web], { preset: 'yesterday', range: { from: '2026-11-09', to: '2026-11-09' } }).figures.whereSold.channel)
+      .toEqual([{ key: 'store', amountMinor: 700, orders: 1, share: 0.7 }, { key: 'online', amountMinor: 300, orders: 1, share: 0.3 }]);
+  });
+
+  it('f: unread web orders keep today\'s Where sold and set the note flag', () => {
+    const unread = where(null);
+    expect(unread).toEqual({ ...where(undefined), onlineUnread: true });
+    expect(unread.figures.whereSold.channel).toEqual([{ key: 'store', amountMinor: 1200, orders: 1, share: 1 }]);
+    expect(where([]).onlineUnread).toBe(false);
   });
 });
