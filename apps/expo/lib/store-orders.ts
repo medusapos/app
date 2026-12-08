@@ -89,7 +89,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useEffect(() => { unauthorized.current = onUnauthorized; }, [onUnauthorized]);
   // The listed orders' billing addresses by store order id, for the store and token they were read with. Each read
   // outlives a newer page, search or filter; per id, a later read's answer wins. A new store or token starts empty.
-  const [billing, setBilling] = useState(() => ({ context, byId: NO_BILLING, kinds: NO_KINDS, notes: NO_NOTES }));
+  const [billing, setBilling] = useState(() => ({ context, byId: NO_BILLING, kinds: NO_KINDS, notes: NO_NOTES, cashiers: NO_NOTES }));
   const billingReads = useRef({ context, live: true, sent: 0, applied: new Map<string, number>() });
   useEffect(() => {
     const reads = { context, live: true, sent: 0, applied: new Map<string, number>() };
@@ -100,7 +100,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     const reads = billingReads.current;
     const sent = ++reads.sent;
     // The rows never wait for it; only a refused session is acted on, any other failure leaves the cells empty.
-    loadOrderRowDetails(reads.context, ids).then(({ billing: found, kinds, notes }) => {
+    loadOrderRowDetails(reads.context, ids).then(({ billing: found, kinds, notes, cashiers }) => {
       const fresh = [...found].filter(([id]) => reads.live && (reads.applied.get(id) ?? 0) < sent);
       if (fresh.length === 0) return;
       for (const [id] of fresh) reads.applied.set(id, sent);
@@ -113,6 +113,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         notes: new Map([
           ...[...(before.context === reads.context ? before.notes : [])].filter(([id]) => !freshIds.has(id)),
           ...[...notes].filter(([id]) => freshIds.has(id)),
+        ]),
+        cashiers: new Map([
+          ...[...(before.context === reads.context ? before.cashiers : [])].filter(([id]) => !freshIds.has(id)),
+          ...[...cashiers].filter(([id]) => freshIds.has(id)),
         ]),
         byId: new Map([...(before.context === reads.context ? before.byId : []), ...fresh]) }));
     }, (error: unknown) => {
@@ -160,6 +164,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     billing: billing.context === context ? billing.byId : NO_BILLING,
     paymentKinds: billing.context === context ? billing.kinds : NO_KINDS,
     notes: billing.context === context ? billing.notes : NO_NOTES,
+    cashiers: billing.context === context ? billing.cashiers : NO_NOTES,
   };
 }
 

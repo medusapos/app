@@ -22,7 +22,7 @@ import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
-import { orderBillingCell } from '../lib/orders-table';
+import { orderBillingCell, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { requestReopen } from '../lib/reopen-order';
@@ -149,7 +149,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4">
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
-        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} onRetry={requeue} stuck={state.stuck}
+        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           onFilterStatus={onFilterStatus}
           columns={columns.settings} order={columns.order}
@@ -172,7 +172,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         columns={columns.settings} order={columns.order}
         paymentKinds={store.paymentKinds}
         cashierNames={cashierNames}
-        onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} notes={store.notes} days
+        onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} notes={store.notes} cashiers={store.cashiers} days
         emptyState={firstLoad || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
@@ -203,6 +203,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <StoreOrderDetailSheet order={openStore} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
+      note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
+      cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}
       tillKind={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names a single kind.
       onReopen={(order) => {
         // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.

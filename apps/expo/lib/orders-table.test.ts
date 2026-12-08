@@ -147,6 +147,14 @@ describe('storeOrderTableCells', () => {
     expect(storeOrderTableCells({ ...order, payments }).payment).toBe('Stripe, Manual payment');
     expect(storeOrderTableCells(order).payment).toBe('—');
   });
+
+  it('names a known cashier ref, shows an unknown ref as itself, and "—" for none or while unanswered', () => {
+    const names = { 'ada@example.com': 'Ada Lovelace' };
+    expect(storeOrderTableCells(tillOrder, 'cash', 'ada@example.com', names).cashier).toBe('Ada Lovelace');
+    expect(storeOrderTableCells(tillOrder, 'cash', 'bob@example.com', names).cashier).toBe('bob@example.com');
+    expect(storeOrderTableCells(tillOrder, 'cash', null, names).cashier).toBe('—');
+    expect(storeOrderTableCells(tillOrder, 'cash', undefined, names).cashier).toBe('—');
+  });
 });
 
 describe('orderBillingCell', () => {

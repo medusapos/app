@@ -5,16 +5,20 @@ import { formatOrderAddress } from './order-billing';
 import { isRequeueableTillOrder, paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
 
+// A cashier ref's name if known, else the ref, else "—": the same rule for a till's sale and another till's store order.
+const cashierCell = (ref: string, cashierNames: Readonly<Record<string, string>>): string => {
+  const name = ref && cashierNames[ref];
+  return typeof name === 'string' && name ? name : ref || '—';
+};
+
 // The words one Orders table row shows; the total is the stored figure, formatted, never a sum the app makes.
 export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<string, string>> = {}): {
   customer: string; cashier: string; payment: string; total: string; retryable: boolean;
 } {
   const payments = [...new Set(order.payments.map((payment) => paymentLabel(payment.method)))];
-  const ref = typeof order.cashierRef === 'string' ? order.cashierRef : '';
-  const name = ref && cashierNames[ref];
   return {
     customer: order.customer?.name || order.customer?.email || 'Guest',
-    cashier: typeof name === 'string' && name ? name : ref || '—',
+    cashier: cashierCell(typeof order.cashierRef === 'string' ? order.cashierRef : '', cashierNames),
     payment: payments.length > 0 ? payments.join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
     // OrdersList's own Retry rule, less the refusals a resend can never pass (order-detail.ts, #528).
@@ -39,7 +43,9 @@ export function storePaymentLabel(payment: Pick<StoreOrderPayment, 'method' | 't
 export const storeOrderPaymentLabel = (order: StoreOrder, payment: StoreOrderPayment, tillKind?: PaymentMethodKind | null): string =>
   order.clientOrderId && !payment.kind && tillKind !== null ? (tillKind ? paymentLabel(tillKind) : '') : storePaymentLabel(payment);
 
-export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethodKind | null): {
+// `cashierRef` is the store order's tally_cashier_ref from the row read: undefined (unanswered) and null show "—".
+export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethodKind | null, cashierRef?: string | null,
+  cashierNames: Readonly<Record<string, string>> = {}): {
   status: OrderStatus; number: string; customer: string; date: string; cashier: string; payment: string; total: string;
 } {
   return {
@@ -47,7 +53,7 @@ export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethod
     number: `#${order.reference}`,
     customer: order.customer?.name || order.customer?.email || 'Guest',
     date: order.placedAt,
-    cashier: '—',
+    cashier: cashierCell(cashierRef ?? '', cashierNames),
     payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKind)))].join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
   };

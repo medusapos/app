@@ -37,7 +37,7 @@ export function PosSourceBadge({ testID }: { testID: string }) {
 // v2's Orders table: a row opens the sale. With `onRetry` (the attention table only) each row is followed by a
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
 // `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` and `notes` hold
-// store orders' addresses and notes by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
+// store orders' addresses, notes and cashier refs by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 // `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   onHandled, onReceipt, onReopen, onResume,
@@ -46,11 +46,12 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
-  billing = NO_BILLING, notes = NO_NOTES, days, emptyState }: {
+  billing = NO_BILLING, notes = NO_NOTES, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
+  cashiers?: ReadonlyMap<string, string | null>;
   paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
@@ -110,7 +111,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     const cells = item.kind === 'local'
       ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order),
         date: item.order.createdAt }
-      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id)), retryable: false };
+      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false };
     const status = onFilterStatus && orderRowFilterStatus(item);
     const badge = <OrderStatusBadge status={cells.status} />;
     const statusBadge = onFilterStatus && status ? <Pressable testID={`${row}-status-chip`}
