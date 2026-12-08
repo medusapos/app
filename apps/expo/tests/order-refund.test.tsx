@@ -557,7 +557,7 @@ describe('Refund form across a reread (#636)', () => {
     plus(form, 'line_1');
     reason(form, 'Damaged');
     return { form, reread: (count: number) => view.rerender(<RereadSheet listed={listed} appliedCount={count} />),
-      answer: () => act(async () => answer([read])), fail: () => act(async () => fail(new Error('offline'))) };
+      answer: (order: StoreOrder = read) => act(async () => answer([order])), fail: () => act(async () => fail(new Error('offline'))) };
   }
 
   it('R1: keeps the unit and reason during and after the reread', async () => {
@@ -607,8 +607,9 @@ describe('Refund form across a reread (#636)', () => {
     await submit(view.form);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 
+    // A reread that answers the list's copy (no sold figures) hides the form; the next good read remounts it.
     view.reread(1);
-    await view.fail();
+    await view.answer(listed);
     expect(screen.queryByTestId('refund-modal')).toBeNull();
     getOrders.mockResolvedValueOnce([read]);
     view.reread(2);
@@ -632,17 +633,22 @@ describe('Refund form across a reread (#636)', () => {
     await view.form.findByTestId('refund-error');
     view.reread(1);
     await view.fail();
-    if (!screen.queryByTestId('refund-modal')) {
-      expect(send).toHaveBeenCalledTimes(1);
-      getOrders.mockResolvedValueOnce([read]);
-      view.reread(2);
-    }
+    expect(screen.queryByTestId('refund-modal')).not.toBeNull();
     const current = await modal();
-    if (!within(current.getByTestId('refund-qty-line_1')).queryByText('1')) plus(current, 'line_1');
+    expect(within(current.getByTestId('refund-qty-line_1')).getByText('1')).toBeTruthy();
     reason(current, 'Damaged');
     await submit(current);
     await screen.findByTestId('order-detail-refunded');
     expect(sent(1).payload.clientRefundId).toBe(sent().payload.clientRefundId);
+  });
+
+  it('R4: a failed reread keeps the form with its unit and reason (#647)', async () => {
+    const view = await openAcrossRead();
+    view.reread(1);
+    await view.fail();
+    expect(screen.queryByTestId('refund-modal')).not.toBeNull();
+    expect(within(screen.getByTestId('refund-qty-line_1')).getByText('1')).toBeTruthy();
+    expect((screen.getByTestId('refund-reason') as HTMLInputElement).value).toBe('Damaged');
   });
 });
 

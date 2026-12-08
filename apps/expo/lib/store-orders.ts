@@ -164,7 +164,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 }
 
 // Reread the open order with capabilities for refund lines at contract 6, and for sold figures and returned quantities
-// at 7 even without a till refund. Until it arrives or if it fails, the form refuses any missing figures on the list copy.
+// at 7 even without a till refund. Until the first read arrives or if it fails, the form refuses any missing figures on the
+// list copy. A failed reread keeps the last good read, so an open refund form keeps the cashier's entries (#647).
 export function useStoreOrderWithRefundLines(session: Session, storeOrder: StoreOrder | null, appliedCount: number): StoreOrder | null {
   const connector = useMemo(() => createPosConnector(), []);
   const id = storeOrder?.id;
@@ -181,7 +182,7 @@ export function useStoreOrderWithRefundLines(session: Session, storeOrder: Store
       capabilities: session.capabilities, signal: controller.signal }, [id]).then((orders) => {
       if (!controller.signal.aborted) setRead(orders.find((order) => order.id === id) ?? null);
     }, () => {
-      if (!controller.signal.aborted) setRead(null);
+      // The last good read stays; the store refuses an offer it has since outdated (amount_mismatch / quantity_exceeds).
     });
     // A newer read aborts this one, and its late answer is dropped.
     return () => controller.abort();

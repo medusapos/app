@@ -117,4 +117,17 @@ describe('useStoreOrderWithRefundLines', () => {
     await act(async () => { second.resolve([secondRead]); });
     expect(result.current).toBe(secondRead);
   });
+
+  it('L7: a reread that fails keeps the last good read, not the list order (#647)', async () => {
+    const good = withLines();
+    getOrders.mockResolvedValueOnce([good]).mockRejectedValueOnce(new Error('offline'));
+    const listed = storeOrder();
+    const { result, rerender } = renderHook(({ applied }) => useStoreOrderWithRefundLines(SESSION_6, listed, applied),
+      { initialProps: { applied: 0 } });
+    await waitFor(() => expect(result.current).toBe(good));
+    rerender({ applied: 1 });
+    await act(async () => {});
+    expect(getOrders).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe(good);
+  });
 });
