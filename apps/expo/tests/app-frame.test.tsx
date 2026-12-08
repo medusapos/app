@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
 import { AppFrame, AreaAccountButton, FrameMenuButton, HEALTH_AREA_LABEL, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
+import { useFrameRail } from '../lib/frame-rail';
 import { ICON_SETS, IconSetProvider, type IconSetId } from '@tallyui/components';
 import { readPluginInfoSummary } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
@@ -79,6 +80,21 @@ describe('AppFrame icons', () => {
 });
 
 describe('AppFrame on a wide window', () => {
+  it('tells its children the rail is drawn only on a window at least 768 wide and 480 tall', () => {
+    const RailProbe = () => <span data-testid="rail-probe">{String(useFrameRail())}</span>;
+    const rail = (width: number, height: number) => {
+      setWindowWidth(width, height);
+      vi.mocked(usePathname).mockReturnValue('/');
+      const view = render(<AppFrame signedIn><RailProbe /></AppFrame>);
+      const text = screen.getByTestId('rail-probe').textContent;
+      view.unmount();
+      return text;
+    };
+    expect(rail(1440, 900)).toBe('true');
+    expect(rail(700, 900)).toBe('false');
+    expect(rail(1024, 400)).toBe('false');
+  });
+
   it('shows the package version through the rail\'s own footer, under its bottom items', () => {
     mount('/');
     const version = screen.getByTestId('frame-version');

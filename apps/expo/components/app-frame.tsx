@@ -8,6 +8,7 @@ import { router, usePathname, type Href } from 'expo-router';
 import { Line } from 'react-native-svg';
 import { ActivityHeartbeatIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
+import { FrameRailContext } from '../lib/frame-rail';
 import type { Session } from '../lib/session';
 import { useShortcut, useShortcutKeys } from '../lib/shortcuts';
 import { AboutDialog } from './about-dialog';
@@ -184,7 +185,7 @@ export function AppFrame({ signedIn, fallbackAccount, store = null, children }: 
   // The drawer closes first, so two modals never stack.
   const openAboutFromDrawer = () => { setMenuOpen(false); setAboutOpen(true); };
   // One tree whether or not the frame shows, so signing in or out never remounts the Stack under it.
-  return <FrameContext.Provider value={state}>
+  return <FrameContext.Provider value={state}><FrameRailContext.Provider value={active !== null && wide}>
     <View testID={active ? 'app-frame' : undefined} className="flex-1 flex-row bg-background">
       {active && wide ? (
         <View testID="frame-rail" className="z-10">
@@ -199,5 +200,5 @@ export function AppFrame({ signedIn, fallbackAccount, store = null, children }: 
       {shortcuts ? <ShortcutsSheet open={helpOpen} onOpenChange={setHelpOpen} /> : null}
       {active ? <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} store={store} /> : null}
     </View>
-  </FrameContext.Provider>;
+  </FrameRailContext.Provider></FrameContext.Provider>;
 }

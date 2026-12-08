@@ -4,7 +4,7 @@ export function sheetEdge(cartSide: 'left' | 'right', phone: boolean): 'left' | 
 }
 
 // side="right" plus these classes moves a sheet to the left edge (kept over TU's side="left": same testIDs, dataSet.side, border).
-// As in v2, a left sheet starts beside the nav rail: left-16 is TallyUI NavRail's own w-16 (components/app-frame.tsx).
-export function sheetEdgeClass(edge: 'left' | 'right'): string {
-  return edge === 'left' ? 'left-16 right-auto border-l-0 border-r' : '';
+// As in v2, a left sheet starts beside the nav rail where the frame draws it (useFrameRail; left-16 is NavRail's w-16), else at the edge.
+export function sheetEdgeClass(edge: 'left' | 'right', rail: boolean): string {
+  return edge === 'left' ? `${rail ? 'left-16' : 'left-0'} right-auto border-l-0 border-r` : '';
 }
