@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ReactElement } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Badge, TableCell, TableRow, Text as TableText } from '@tallyui/components';
@@ -89,15 +90,29 @@ it('shows each closure as a two-line row with the counted total and the result a
   expect(screen.getByTestId('row-c10-cashier').textContent).toBe('—');
 });
 
-it('shows a positive difference and passes the result variants to the badges', () => {
+// The badge's tint and the class of its word, as TU's ClosureList draws them: a pale tint, never a solid variant.
+const badgeLooks = () => vi.mocked(Badge).mock.calls.map(([{ className, variant, children }]) => {
+  const word = children as ReactElement<{ className: string; children: string }>;
+  return [word.props.children, className, variant, word.props.className.split(' ').at(-1)];
+});
+
+it('shows a positive difference and draws the result badges in pale tints', () => {
   vi.mocked(Badge).mockClear();
   render(<ClosureTable rows={[...rows, { ...rows[0], id: 'over', countedMinor: 4700, varianceMinor: 200 }]} ctx={ctx}
     testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
   expect(screen.getByTestId('row-over-variance').textContent).toBe(`+${ctx.formatMoney('2.00')}`);
   expect(screen.getByTestId('row-over-result').textContent).toBe('Over');
-  expect(vi.mocked(Badge).mock.calls.map(([{ label, variant }]) => [label, variant])).toEqual([
-    ['Exact', 'secondary'], ['Short', 'destructive'], ['Over', 'success'],
+  expect(badgeLooks()).toEqual([
+    ['Exact', 'bg-muted', undefined, 'text-muted-foreground'], ['Short', 'bg-destructive/15', undefined, 'text-destructive-text'],
+    ['Over', 'bg-success/15', undefined, 'text-success'],
   ]);
+});
+
+it('draws Corrected in the warning tint', () => {
+  vi.mocked(Badge).mockClear();
+  render(<ClosureTable rows={[{ ...rows[2], correctionsCount: 1 }]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
+  expect(screen.getByTestId('row-c10-corrected').textContent).toBe('Corrected');
+  expect(badgeLooks()).toEqual([['Corrected', 'self-start bg-warning/15', undefined, 'text-warning-text']]);
 });
 
 it('shows the reconciliation column heads in order and none of the old table cells', () => {

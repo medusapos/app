@@ -105,7 +105,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
             : orderId === undefined ? <Text className="text-muted-foreground">The receipt is emailed once this sale reaches the store.</Text> : null}
           {message !== null ? <Text className="text-destructive" accessibilityRole="alert">{message}</Text> : null}
         </View>
-        <DialogFooter>
+        <DialogFooter className="flex-row justify-end gap-2">
           <Button variant="outline" testID="receipt-email-cancel" disabled={sending} onPress={close}><Text>Cancel</Text></Button>
           <Button testID="receipt-email-send" disabled={sending}
             onPress={() => { void submit(); }}><Text>{sending ? 'Sending…' : willQueue ? 'Send when online' : 'Send'}</Text></Button>

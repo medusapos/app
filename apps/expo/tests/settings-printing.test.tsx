@@ -82,6 +82,13 @@ async function mount(children: ReactNode = <SettingsScreen />) {
 }
 
 const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
 
 describe('Settings › Printing', () => {
   it('on a wide window lists Printing between Tax and Card readers and shows its section', async () => {
@@ -444,6 +451,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Add printer')).toBeTruthy();
+    expect(classes(screen.getByTestId('printer-dialog'))).toContain('max-w-xl');
+    expect(classes(screen.getByTestId('printer-dialog'))).not.toContain('max-w-lg');
     fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
     fireEvent.click(dialog.getByTestId('printer-form-vendor-epson'));
     fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });

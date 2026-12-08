@@ -82,6 +82,13 @@ function openMenu(name?: string) {
   if (name) fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 const FIVE_ROWS = ['Add new customer', 'Add Miscellaneous Product', 'Add Fee', 'Add Discount', 'Add Shipping'];
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
 it('lists the five actions in order and hides the inline controls', async () => {
   await start();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -114,6 +121,15 @@ it('each + menu row leads with its own icon', async () => {
   });
   expect(new Set(icons).size).toBe(FIVE_ROWS.length);
 });
+it('gives each + menu row v2\'s height and a muted icon', async () => {
+  await start();
+  openMenu();
+  for (const row of screen.getAllByRole('menuitem')) {
+    expect(classes(row)).toContain('min-h-11');
+    expect(classes(row.firstElementChild!)).toContain('text-muted-foreground');
+    expect(classes(row.firstElementChild!)).not.toContain('text-foreground');
+  }
+});
 it('a greyed row keeps its icon', async () => {
   connectorOptions.createCustomer = false;
   await start();
@@ -121,6 +137,7 @@ it('a greyed row keeps its icon', async () => {
   const item = screen.getByRole('menuitem', { name: 'Add new customer' });
   expect(item.getAttribute('aria-disabled')).toBe('true');
   expect(item.querySelector('svg')).toBeTruthy();
+  expect(classes(item)).toEqual(expect.arrayContaining(['min-h-11', 'opacity-50']));
 });
 it('marks the trigger open only while its menu is open', async () => {
   await start();
