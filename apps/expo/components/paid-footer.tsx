@@ -73,7 +73,12 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
     {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
       <Text>Download PDF</Text>
     </Button> : null}
-    <Button variant="outline" testID="paid-print" disabled={status === 'printing'} onPress={() => trackPrint(print())}>
+    <Button variant="outline" testID="paid-print" disabled={status === 'printing'} onPress={() => {
+      let result: void | Promise<void>;
+      // A throw before print's promise exists fails the same way as a rejection.
+      try { result = print(); } catch (error) { result = Promise.reject(error); }
+      trackPrint(result);
+    }}>
       <Text>{printedLabel && printed ? 'Print again' : 'Print receipt'}</Text>
     </Button>
     <Button testID="paid-new-sale" onPress={newSale}><Text>{doneLabel}</Text></Button>

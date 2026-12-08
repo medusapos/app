@@ -145,6 +145,16 @@ describe('PaidFooter', () => {
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
   });
 
+  it('a print that throws at once shows the print failure', async () => {
+    const print = vi.fn<() => void>(() => { throw new Error('no dialog'); });
+    mount({ print });
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(await screen.findByTestId('paid-print-status')).toBeTruthy();
+    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
   it('holds Print while a print is pending and says so when it fails', async () => {
     let fail!: (error: Error) => void;
     const print = vi.fn(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
