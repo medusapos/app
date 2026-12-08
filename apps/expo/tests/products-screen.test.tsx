@@ -1113,6 +1113,39 @@ describe('Product settings sheet', () => {
     }
   });
 
+  describe('a quick filter with an Order by', () => {
+    const tap = () => fireEvent.click(screen.getByTestId('saved-filter-0'));
+    const storedSort = () => JSON.parse(localStorage.getItem(viewKey)!).sort;
+    beforeEach(() => {
+      localStorage.setItem('medusapos.saved-filter-buttons.https://store.test',
+        JSON.stringify([{ id: 'one', name: 'Fruit by price', filters: { categoryId: 'fruit' }, sort: { field: 'price', dir: 'desc' } }]));
+    });
+
+    it('re-orders the grid by price, high to low, and a second tap puts back Name ascending', async () => {
+      await mount();
+      expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
+      tap();
+      expect(tiles()).toEqual(['product-tile-Zebra', 'product-tile-Apple']);
+      expect(storedSort()).toEqual({ field: 'price', dir: 'desc' });
+      expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+      tap();
+      expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
+      expect(JSON.parse(localStorage.getItem(viewKey)!)).toMatchObject({ categoryId: null, sort: nameAsc });
+      expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('keeps the sort the cashier picked in Product settings when the button goes off', async () => {
+      await mount();
+      tap();
+      click('button'); click('sort-field'); click('sort-field-name'); click('x');
+      expect(storedSort()).toEqual({ field: 'name', dir: 'desc' });
+      expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+      tap();
+      expect(JSON.parse(localStorage.getItem(viewKey)!)).toMatchObject({ categoryId: null, sort: { field: 'name', dir: 'desc' } });
+      expect(tiles()).toEqual(['product-tile-Zebra', 'product-tile-Apple']);
+    });
+  });
+
   describe('Tile Fields', () => {
     // Apple's tile, with a SKU so the SKU switch has something to show.
     const apple = () => within(screen.getByTestId('product-tile-Apple'));

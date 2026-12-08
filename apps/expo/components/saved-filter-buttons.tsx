@@ -3,15 +3,21 @@ import { Pressable, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
   Button, Checkbox, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuTrigger, IconButton, Input, Text, XIcon,
+  DropdownMenuTrigger, IconButton, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
 } from '@tallyui/components';
-import { anyFilter, savedButtonLit, tapSavedButton, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
+import type { ProductSort } from '@tallyui/pos';
+import {
+  anyFilter, NO_SAVED_FILTERS, QUICK_FILTER_ORDERS, sameSort, savedButtonLit, tapSavedButton, type SavedFilterButton, type SavedFilters,
+} from '../lib/saved-filter-buttons';
+
+type Labels = { category: string | null; tag: string | null; collection: string | null };
+type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null };
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
 const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
 
-function SavedButton({ button, index, lit, onApply, onRemove }: {
-  button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onRemove: () => void;
+function SavedButton({ button, index, lit, onApply, onEdit, onRemove }: {
+  button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<View & { open?: () => void }>(null);
@@ -31,18 +37,85 @@ function SavedButton({ button, index, lit, onApply, onRemove }: {
       </Pressable>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
+      <DropdownMenuItem testID="saved-filter-edit" onPress={onEdit}><Text>Edit</Text></DropdownMenuItem>
       <DropdownMenuItem testID="saved-filter-remove" onPress={onRemove}><Text className="text-destructive">Remove from bar</Text></DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
 }
 
-export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, labels, matchNames, onApply, onAdd, onRemove }: {
-  buttons: readonly SavedFilterButton[]; current: SavedFilters;
-  picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters;
-  labels: { category: string | null; tag: string | null; collection: string | null };
-  matchNames: (filters: SavedFilters) => string[]; onApply: (filters: SavedFilters) => void;
-  onAdd: (name: string, filters: SavedFilters) => void; onRemove: (id: string) => void;
+// v2's Edit sheet: each change saves as it is made. The rows are the conditions the button held when the sheet opened.
+function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClose }: {
+  button: SavedFilterButton; original: SavedFilters; labels: Labels;
+  matchNames: (filters: SavedFilters) => string[]; onUpdate: (patch: Patch) => void; onClose: () => void;
 }) {
+  const [name, setName] = useState(button.name);
+  const names = matchNames(button.filters);
+  const rows = ([
+    ['categoryId', `In category: ${labels.category ?? original.categoryId}`], ['onSale', 'On Sale'],
+    ['tag', `Tag: ${labels.tag ?? original.tag}`], ['collection', `Collection: ${labels.collection ?? original.collection}`],
+  ] as const).filter(([key]) => original[key]);
+  const ticked = rows.filter(([key]) => button.filters[key]).length;
+  const order = QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, button.sort)) ?? QUICK_FILTER_ORDERS[0];
+  return <DialogContent side="right" testID="edit-quick-filter-sheet" className="flex-col gap-4">
+    <View className="flex-row items-center justify-between">
+      <DialogTitle>{`Edit “${button.name}”`}</DialogTitle>
+      <IconButton testID="edit-quick-filter-close" accessibilityLabel="Close" onPress={onClose}><XIcon size={24} /></IconButton>
+    </View>
+    <View className="gap-1.5">
+      <Text className="text-sm font-medium">Button name</Text>
+      <Input><Input.Field testID="edit-quick-filter-name" accessibilityLabel="Button name" value={name} onChangeText={(text) => {
+        setName(text);
+        if (text.trim()) onUpdate({ name: text.trim() });
+      }} /></Input>
+    </View>
+    <View className="gap-1">
+      <Text className="text-sm font-medium">Show products that are…</Text>
+      {rows.map(([key, label]) => {
+        const checked = Boolean(button.filters[key]);
+        return <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
+          <Checkbox testID={`edit-quick-filter-row-${key === 'categoryId' ? 'category' : key}`} accessibilityLabel={label} checked={checked}
+            disabled={checked && ticked === 1}
+            onCheckedChange={(next) => onUpdate({ filters: { ...button.filters, [key]: next ? original[key] : NO_SAVED_FILTERS[key] } })} />
+          <Text>{label}</Text>
+        </View>;
+      })}
+    </View>
+    <View>
+      <Text testID="edit-quick-filter-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
+      {names.slice(0, 5).map((product, index) => <Text key={index} className="text-sm text-muted-foreground">{product}</Text>)}
+    </View>
+    <View className="gap-1.5">
+      <Text className="text-sm font-medium">Then</Text>
+      <Text className="text-sm text-muted-foreground">Order by</Text>
+      <Select value={{ value: order.id, label: order.label }} onValueChange={(option) => {
+        const chosen = QUICK_FILTER_ORDERS.find((entry) => entry.id === option?.value);
+        if (chosen) onUpdate({ sort: chosen.sort });
+      }}>
+        <SelectTrigger testID="edit-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" /></SelectTrigger>
+        <SelectContent>
+          {QUICK_FILTER_ORDERS.map((entry) => <SelectItem key={entry.id} testID={`edit-quick-filter-order-${entry.id}`} value={entry.id} label={entry.label}>
+            <Text>{entry.label}</Text>
+          </SelectItem>)}
+        </SelectContent>
+      </Select>
+    </View>
+    <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
+      <Button testID="edit-quick-filter-done" onPress={onClose}><Text>Done</Text></Button>
+    </View>
+  </DialogContent>;
+}
+
+export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, sort, labels, labelsOf, matchNames,
+  onApply, onAdd, onRemove, onUpdate }: {
+  buttons: readonly SavedFilterButton[]; current: SavedFilters;
+  picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null;
+  labels: Labels; labelsOf: (filters: SavedFilters) => Labels;
+  // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
+  matchNames: (filters: SavedFilters) => string[]; onApply: (filters: SavedFilters, sort?: ProductSort | null) => void;
+  onAdd: (name: string, filters: SavedFilters) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
+}) {
+  const [editing, setEditing] = useState<SavedFilterButton | null>(null);
+  const edited = editing && buttons.find((button) => button.id === editing.id);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [unchecked, setUnchecked] = useState<(keyof SavedFilters)[]>([]);
@@ -58,8 +131,11 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   return <View className="flex-row items-center gap-2">
     {buttons.map((button, index) => {
       const live = livePicks(button.filters);
-      return <SavedButton key={button.id} button={button} index={index} lit={savedButtonLit(picked, button, live)}
-        onApply={() => onApply(tapSavedButton(picked, button, live))} onRemove={() => onRemove(button.id)} />;
+      const next = tapSavedButton(picked, button, live);
+      const turnsOn = !savedButtonLit(picked, button, live);
+      return <SavedButton key={button.id} button={button} index={index} lit={savedButtonLit(picked, button, live, sort)}
+        onApply={() => turnsOn && button.sort ? onApply(next, button.sort) : onApply(next)}
+        onEdit={() => setEditing(button)} onRemove={() => onRemove(button.id)} />;
     })}
     {anyFilter(active) && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
       setName(''); setUnchecked([]); setOpen(true);
@@ -101,6 +177,10 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
           </Button>
         </View>
       </DialogContent>
+    </Dialog>
+    <Dialog open={Boolean(edited)} onOpenChange={(next) => { if (!next) setEditing(null); }}>
+      {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} labels={labelsOf(editing.filters)}
+        matchNames={matchNames} onUpdate={(patch) => onUpdate(editing.id, patch)} onClose={() => setEditing(null)} /> : null}
     </Dialog>
   </View>;
 }

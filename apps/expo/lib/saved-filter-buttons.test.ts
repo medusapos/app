@@ -97,3 +97,43 @@ it('matches category and tag together and looks up their display names', () => {
   expect(filterLabels(docs, picks, traits)).toEqual({ category: 'Drinks', tag: 'Red', collection: null });
   expect(filterLabels(docs, { ...picks, categoryId: 'gone', tag: 'missing' }, traits)).toEqual({ category: null, tag: null, collection: null });
 });
+
+it('loads a stored Order by that is one of the offered orders', () => {
+  const sorted = { ...button, sort: { field: 'price', dir: 'desc' } };
+  expect(loadSavedFilterButtons(memory([[key, JSON.stringify([sorted])]]), store)).toEqual([sorted]);
+});
+
+it('drops an unknown, badly directed or non-object Order by and still loads the button', () => {
+  for (const sort of [{ field: 'popularity', dir: 'desc' }, { field: 'price', dir: 'up' }, { field: 'sku', dir: 'asc' }, 'price', 7, null, []]) {
+    const [loaded] = loadSavedFilterButtons(memory([[key, JSON.stringify([{ ...button, sort }])]]), store);
+    expect(loaded).toEqual(button);
+    expect('sort' in loaded).toBe(false);
+  }
+});
+
+it('updates the name, the filters and the Order by, and a null sort removes it', () => {
+  const storage = memory([[key, JSON.stringify([button, { ...button, id: 'two' }])]]);
+  const { result } = renderHook(() => useSavedFilterButtons(storage, store));
+  act(() => result.current.update('one', { name: 'Reds' }));
+  act(() => result.current.update('one', { filters: { ...filters, tag: null } }));
+  act(() => result.current.update('one', { sort: { field: 'price', dir: 'asc' } }));
+  const updated = { ...button, name: 'Reds', filters: { ...filters, tag: null }, sort: { field: 'price', dir: 'asc' } };
+  expect(result.current.buttons).toEqual([updated, { ...button, id: 'two' }]);
+  act(() => result.current.update('one', { name: 'Reds again' }));
+  expect(result.current.buttons[0].sort).toEqual({ field: 'price', dir: 'asc' });
+  expect(loadSavedFilterButtons(storage, store)[0]).toEqual({ ...updated, name: 'Reds again' });
+  act(() => result.current.update('one', { sort: null }));
+  expect('sort' in result.current.buttons[0]).toBe(false);
+  expect(loadSavedFilterButtons(storage, store)).toEqual([{ ...button, name: 'Reds again', filters: { ...filters, tag: null } },
+    { ...button, id: 'two' }]);
+});
+
+it('lights a button with an Order by only while that sort is in force', () => {
+  const sorted = { ...button, sort: { field: 'price', dir: 'desc' } } as const;
+  expect(savedButtonLit(filters, sorted, filters, { field: 'price', dir: 'desc' })).toBe(true);
+  expect(savedButtonLit(filters, sorted, filters, { field: 'price', dir: 'asc' })).toBe(false);
+  expect(savedButtonLit(filters, sorted, filters, { field: 'name', dir: 'desc' })).toBe(false);
+  expect(savedButtonLit(filters, sorted, filters)).toBe(true);
+  expect(savedButtonLit(filters, button, filters, { field: 'name', dir: 'asc' })).toBe(true);
+  expect(savedButtonLit({ ...filters, tag: null }, sorted, filters, { field: 'price', dir: 'desc' })).toBe(false);
+});
