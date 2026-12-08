@@ -16,6 +16,13 @@ const onUnauthorized = vi.fn();
 const props = { orderId: 'store-order', online: true, defaultEmail: 'buyer@example.com', send, queue, onUnauthorized };
 beforeEach(() => { send.mockReset().mockResolvedValue(undefined); onUnauthorized.mockReset(); queue.mockClear(); onSentChange.mockClear(); });
 afterEach(cleanup);
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
 
 // The dialog renders into a portal in document.body (the app mounts its PortalHost at the root), so it is read through
 // screen, never container.
@@ -138,6 +145,15 @@ describe('EmailReceipt', () => {
     expect(screen.getByRole('alert').textContent).toBe(RECEIPT_EMAIL_FAILED);
     expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('sets Cancel and Send side by side, Cancel first, at any width', () => {
+    render(<Harness {...props} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    const footer = screen.getByTestId('receipt-email-cancel').parentElement!;
+    expect(classes(footer)).toEqual(expect.arrayContaining(['flex-row', 'justify-end', 'gap-2']));
+    expect(classes(footer)).not.toContain('flex-col-reverse');
+    expect(Array.from(footer.children, (child) => child.getAttribute('data-testid'))).toEqual(['receipt-email-cancel', 'receipt-email-send']);
   });
 
   it.each(['receipt-email-cancel', 'receipt-email-x'])('closes on %s without sending', (testID) => {

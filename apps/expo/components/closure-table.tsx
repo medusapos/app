@@ -1,7 +1,7 @@
 import { Fragment, type ReactElement } from 'react';
 import { Pressable, useWindowDimensions } from 'react-native';
 import { AppText as Text } from './app-text';
-import { Badge, Table, TableBody, TableRow, TableCell, TableHead, TableHeader, Text as TableText } from '@tallyui/components';
+import { Badge, badgeTextVariants, Table, TableBody, TableRow, TableCell, TableHead, TableHeader, Text as TableText } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import { closureDayLabel, closureDays, closureDayTotal, varianceLabel, type ClosureDay, type ClosureTableRow } from '../lib/reports';
 
@@ -10,6 +10,16 @@ const PHONE_BREAKPOINT = 600;
 
 const varianceClass = (varianceMinor: number | null) =>
   varianceMinor === null || varianceMinor === 0 ? 'text-muted-foreground' : varianceMinor < 0 ? 'text-destructive' : 'text-success';
+// The result badges as TU's ClosureList draws them (6.19.0): a pale tint with a tone word, never a solid fill.
+const RESULT = {
+  exact: ['Exact', 'bg-muted', 'text-muted-foreground'],
+  short: ['Short', 'bg-destructive/15', 'text-destructive-text'],
+  over: ['Over', 'bg-success/15', 'text-success'],
+} as const;
+const resultBadge = (testID: string, varianceMinor: number) => {
+  const [word, tint, tone] = RESULT[varianceMinor === 0 ? 'exact' : varianceMinor < 0 ? 'short' : 'over'];
+  return <Badge testID={testID} className={tint}><TableText className={`${badgeTextVariants()} ${tone}`}>{word}</TableText></Badge>;
+};
 
 export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, openable, todayLead, onRecount, recountable }: {
   rows: ClosureTableRow[]; ctx: ClosureContext; testID: string; rowTestID: (id: string) => string; today: string;
@@ -51,9 +61,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
       {row.varianceMinor === null ? '—' : phone ? varianceLabel(row.varianceMinor, ctx)
         : (row.varianceMinor < 0 ? '−' : row.varianceMinor > 0 ? '+' : '') + ctx.formatMoney(minorToDecimal(Math.abs(row.varianceMinor), ctx.exponent))}
     </Text>;
-    const result = row.varianceMinor === null ? null : <Badge testID={`${id}-result`}
-      label={row.varianceMinor === 0 ? 'Exact' : row.varianceMinor < 0 ? 'Short' : 'Over'}
-      variant={row.varianceMinor === 0 ? 'secondary' : row.varianceMinor < 0 ? 'destructive' : 'success'} />;
+    const result = row.varianceMinor === null ? null : resultBadge(`${id}-result`, row.varianceMinor);
     const cells = <>
       <TableCell className="min-w-0 gap-0.5">
         <Text testID={`${id}-title`} numberOfLines={1} className="text-foreground">{`Closure ${row.number} · ${row.registerName}`}</Text>
@@ -61,7 +69,8 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
           {`${formatClosureDate(row.openedAt, ctx).time} → ${formatClosureDate(row.closedAt, ctx).time} · `}
           <Text testID={`${id}-cashier`}>{row.cashierName}</Text>
         </Text>
-        {(row.correctionsCount ?? 0) >= 1 ? <Badge testID={`${id}-corrected`} label="Corrected" variant="warning" className="self-start" /> : null}
+        {(row.correctionsCount ?? 0) >= 1 ? <Badge testID={`${id}-corrected`} className="self-start bg-warning/15">
+          <TableText className={`${badgeTextVariants()} text-warning-text`}>Corrected</TableText></Badge> : null}
       </TableCell>
       {phone ? <TableCell className="flex-none items-end gap-0.5">{counted}{variance}{result}</TableCell> : <>
         <TableCell className="w-24 flex-none items-end"><Text testID={`${id}-expected`} className="text-right tabular-nums text-muted-foreground">

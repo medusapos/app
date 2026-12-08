@@ -95,17 +95,17 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       </Portal>}
       <DropdownMenuContent align="end">
         {/* Greyed when customers can't be created here (no createCustomer, or offline). */}
-        <DropdownMenuItem testID="cart-add-new-customer" disabled={!onAddCustomer} className={onAddCustomer ? 'gap-2' : 'gap-2 opacity-50'}
-          onPress={() => onAddCustomer?.()}><View className="text-foreground"><UserPlusIcon size={16} /></View><Text>Add new customer</Text></DropdownMenuItem>
+        <DropdownMenuItem testID="cart-add-new-customer" disabled={!onAddCustomer} className={onAddCustomer ? 'min-h-11 gap-2' : 'min-h-11 gap-2 opacity-50'}
+          onPress={() => onAddCustomer?.()}><View className="text-muted-foreground"><UserPlusIcon size={16} /></View><Text>Add new customer</Text></DropdownMenuItem>
         <DropdownMenuSeparator />
-        {chargesOffered && <DropdownMenuItem className="gap-2" onPress={() => setKind('custom')}>
-          <View className="text-foreground"><BoxIcon size={16} /></View><Text>Add Miscellaneous Product</Text></DropdownMenuItem>}
-        {chargesOffered && <DropdownMenuItem className="gap-2" onPress={() => setKind('fee')}>
-          <View className="text-foreground"><ReceiptIcon size={16} /></View><Text>Add Fee</Text></DropdownMenuItem>}
-        <DropdownMenuItem className="gap-2" onPress={() => openDiscount()}>
-          <View className="text-foreground"><TagIcon size={16} /></View><Text>Add Discount</Text></DropdownMenuItem>
-        {chargesOffered && <DropdownMenuItem className="gap-2" onPress={() => setKind('shipping')}>
-          <View className="text-foreground"><TruckIcon size={16} /></View><Text>Add Shipping</Text></DropdownMenuItem>}
+        {chargesOffered && <DropdownMenuItem className="min-h-11 gap-2" onPress={() => setKind('custom')}>
+          <View className="text-muted-foreground"><BoxIcon size={16} /></View><Text>Add Miscellaneous Product</Text></DropdownMenuItem>}
+        {chargesOffered && <DropdownMenuItem className="min-h-11 gap-2" onPress={() => setKind('fee')}>
+          <View className="text-muted-foreground"><ReceiptIcon size={16} /></View><Text>Add Fee</Text></DropdownMenuItem>}
+        <DropdownMenuItem className="min-h-11 gap-2" onPress={() => openDiscount()}>
+          <View className="text-muted-foreground"><TagIcon size={16} /></View><Text>Add Discount</Text></DropdownMenuItem>
+        {chargesOffered && <DropdownMenuItem className="min-h-11 gap-2" onPress={() => setKind('shipping')}>
+          <View className="text-muted-foreground"><TruckIcon size={16} /></View><Text>Add Shipping</Text></DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={kind !== null && kind !== 'discount'} onOpenChange={(open) => { if (!open) close(); }}>
