@@ -296,7 +296,7 @@ test.describe('at 1280 × 800', () => {
       expect(web.totalMinor).toBeGreaterThan(0);
       await page.reload();
       await expect.poll(() => onlineShown(page), { timeout: 20_000 }).toBe(before + web.totalMinor);
-      await expect(page.getByTestId('card-where-sold-legend')).toContainText('Online');
+      await expect(page.getByTestId('card-where-sold')).toContainText('Online');
       await expect(hero).toHaveText(grossBefore ?? '');
     } finally {
       if (webId) await fetch(`${backend}/admin/orders/${webId}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });

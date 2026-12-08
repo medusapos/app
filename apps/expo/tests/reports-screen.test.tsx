@@ -1104,7 +1104,7 @@ describe('the Refunds card', () => {
   it('counts the store\'s web order as Online in Where sold only', async () => {
     listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 })], hasMore: false });
     await mountRefundable();
-    await waitFor(() => expect(screen.getByTestId('card-where-sold-legend').textContent).toContain('Online'));
+    await waitFor(() => expect(screen.getByTestId('card-where-sold').textContent).toContain('Online'));
     expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00'));
     expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
     fireEvent.click(screen.getByTestId('card-where-sold-open'));
@@ -1118,7 +1118,7 @@ describe('the Refunds card', () => {
     await mountRefundable();
     expect((await screen.findByTestId('report-where-sold-online-note')).textContent)
       .toBe("Online orders couldn't be read, so Where sold shows this till's sales only.");
-    expect(screen.getByTestId('card-where-sold-legend').textContent).not.toContain('Online');
+    expect(screen.getByTestId('card-where-sold').textContent).not.toContain('Online');
   });
 
   it('says the refunds could not be read when the store read fails', async () => {
