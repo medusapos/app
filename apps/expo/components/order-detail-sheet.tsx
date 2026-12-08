@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import {
-  Avatar, avatarInitials, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
+  Avatar, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices, Receipt,
   Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
@@ -12,6 +12,7 @@ import {
   canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { formatReceiptDate } from '../lib/format-date';
+import { customerInitials } from '../lib/guest-initials';
 import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
@@ -61,14 +62,14 @@ export function DetailLine({ testID, label, value }: { testID: string; label: st
   </View>;
 }
 
-export function OrderCustomerBlock({ testID, name = 'Guest', billing, note }: {
+export function OrderCustomerBlock({ testID, name, billing, note }: {
   testID: 'order-detail' | 'store-order-detail'; name?: string; billing?: string; note?: string;
 }) {
   return <View testID={`${testID}-customer`} className="gap-1">
     <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
     <View className="flex-row items-center gap-2">
-      <Avatar size="sm" tone="primary" fallback={avatarInitials(name)} testID={`${testID}-customer-avatar`} />
-      <Text className="text-sm text-foreground">{name}</Text>
+      <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
+      <Text className="text-sm text-foreground">{name ?? 'Guest'}</Text>
     </View>
     <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
     {note ? <Text testID={`${testID}-note`} className="text-sm text-muted-foreground">{`Customer note: ${note}`}</Text> : null}

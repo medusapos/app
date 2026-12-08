@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
-import { Avatar, avatarInitials, createSvgIcon, IconButton, OpenSaleTabs, XIcon } from '@tallyui/components';
+import { Avatar, createSvgIcon, IconButton, OpenSaleTabs, XIcon } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import type { OpenSale } from '@tallyui/pos';
+import { customerInitials } from '../lib/guest-initials';
 import { openOrderAge, openOrderState } from '../lib/open-order-row';
 import { AppText as Text } from './app-text';
 
@@ -80,7 +81,7 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
           accessibilityState={{ selected: sale.current }} aria-selected={sale.current} onPress={() => onSelect(sale.id)}
           className={`border-b border-border px-3 py-2${sale.current ? ' bg-muted border-l-2 border-l-primary' : ''}`}>
           <View className="flex-row items-center gap-3">
-            <Avatar size="sm" tone="primary" fallback={avatarInitials(sale.customerName ?? 'Guest')}
+            <Avatar size="sm" tone="primary" fallback={customerInitials(sale.customerName)}
               testID={`open-orders-row-${sale.id}-avatar`} />
             <View className="min-w-0 flex-1">
               <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-medium text-foreground">

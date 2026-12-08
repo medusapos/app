@@ -151,7 +151,7 @@ it('when the tabs overflow, the count sits left of the tabs and opens the Open o
     expect(list.getByTestId(`open-orders-row-${id}-total`).textContent).toBe(amount);
     expect(list.getByTestId(`open-orders-row-${id}-state`).textContent).toBe('Parked');
     expect(list.getByTestId(`open-orders-row-${id}-age`).textContent).toBe('now');
-    expect(list.getByTestId(`open-orders-row-${id}-avatar`).textContent).toBe('G');
+    expect(list.getByTestId(`open-orders-row-${id}-avatar`).textContent).toBe('GU');
   }
   expect(amount).toBe('€15.00');
   expect(screen.queryByTestId('cart-empty')).toBeNull();
@@ -210,6 +210,8 @@ it('a row shows its sale\'s customer, and a guest sale\'s row says Guest', async
   const list = within(await screen.findByTestId('open-orders-list'));
   await waitFor(() => expect(list.getByTestId(`open-orders-row-${withCustomer}-who`).textContent).toBe('Ada Lovelace'));
   expect(list.getByTestId(`open-orders-row-${guest}-who`).textContent).toBe('Guest');
+  expect(list.getByTestId(`open-orders-row-${guest}-avatar`).textContent).toBe('GU');
+  expect(list.getByTestId(`open-orders-row-${withCustomer}-avatar`).textContent).toBe('AL');
 });
 
 it('Close and a second tap on the count both close the list', async () => {
