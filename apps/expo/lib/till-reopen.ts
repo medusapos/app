@@ -30,6 +30,11 @@ export function tillVariantGone({ refusedIds, sells, synced }: { refusedIds: str
     return (refusedIds === null ? synced : refusedIds.includes(id)) && !sells(id);
   };
 }
+// useSale's variantGone lookup, the opposite of tillVariantGone: false only when the loaded catalogue sells the id, true when unsure.
+export function saleVariantGone({ loaded, sells }: { loaded: boolean; sells: (id: string) => boolean }) {
+  if (!loaded) return undefined;
+  return (productId: string, variantId?: string) => !sells(variantId ?? productId);
+}
 export function refusedStillSold(order: PosOrder, sells: (id: string) => boolean): string[] {
   return order.error?.code === 'unknown_variant' ? unknownVariantIds(order.error.message)?.filter(sells) ?? [] : [];
 }
