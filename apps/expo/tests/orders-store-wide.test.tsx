@@ -475,10 +475,10 @@ describe('Orders lists the whole store (row 10)', () => {
     const sheet = within(screen.getByTestId('store-order-detail-sheet'));
     expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
     expect(sheet.getByText('Card reader')).toBeTruthy();
-    expect(sheet.queryByText('Receipt')).toBeNull();
+    expect(sheet.getByText('Receipt')).toBeTruthy();
     const actions = within(sheet.getByTestId('order-detail-actions'));
     expect(actions.queryByTestId('order-detail-sync')).toBeNull();
-    expect(actions.queryByTestId('order-detail-receipt')).toBeNull();
+    expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
     fireEvent.click(actions.getByTestId('order-detail-close'));
     await settle();
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
