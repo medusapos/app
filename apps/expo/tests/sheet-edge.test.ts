@@ -14,8 +14,9 @@ describe('sheetEdge', () => {
 });
 
 describe('sheetEdgeClass', () => {
-  it('moves the sheet to the left edge only for the left', () => {
-    expect(sheetEdgeClass('left')).toContain('left-0');
+  it('moves the sheet to the left edge, beside the nav rail, only for the left', () => {
+    expect(sheetEdgeClass('left').split(' ')).toContain('left-16');
+    expect(sheetEdgeClass('left').split(' ')).not.toContain('left-0');
     expect(sheetEdgeClass('left')).toContain('right-auto');
     expect(sheetEdgeClass('right')).toBe('');
   });

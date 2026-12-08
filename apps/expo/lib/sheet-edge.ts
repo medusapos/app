@@ -3,7 +3,8 @@ export function sheetEdge(cartSide: 'left' | 'right', phone: boolean): 'left' | 
   return phone ? 'right' : cartSide === 'left' ? 'right' : 'left';
 }
 
-// TallyUI's DialogContent side="right" has no left variant; these classes move it to the left edge.
+// side="right" plus these classes moves a sheet to the left edge (kept over TU's side="left": same testIDs, dataSet.side, border).
+// As in v2, a left sheet starts beside the nav rail: left-16 is TallyUI NavRail's own w-16 (components/app-frame.tsx).
 export function sheetEdgeClass(edge: 'left' | 'right'): string {
-  return edge === 'left' ? 'left-0 right-auto border-l-0 border-r' : '';
+  return edge === 'left' ? 'left-16 right-auto border-l-0 border-r' : '';
 }

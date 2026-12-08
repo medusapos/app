@@ -8,11 +8,13 @@ import { PortalHost } from '@tallyui/primitives';
 import { CartAddMenu } from '../components/cart-add-menu';
 import { AppliedCoupons } from '../components/coupon-field';
 import { createMedusaDiscountCodes } from '../lib/coupons';
+import { openMedusaAdmin } from '../lib/medusa-admin';
 import type { StoreCoupon } from '../lib/store-coupons';
 
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }] }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
+vi.mock('../lib/medusa-admin', async (importOriginal) => ({ ...await importOriginal<object>(), openMedusaAdmin: vi.fn() }));
 
 const pricing: StoreSettings = { currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 } };
 const traits = medusaConnector.traits.product;
@@ -30,7 +32,7 @@ function start(capabilities: ServerCapabilities = { orderCreate: 6, coupons: tru
   const discountCodes = createMedusaDiscountCodes({ baseUrl: 'https://store.test', token: () => 't', fetchImpl });
   function SaleView() {
     sale = useSale(pricing, { registerId: 'register-1', cashierRef: 'cashier', capabilities, discountCodes });
-    return <><CartAddMenu sale={sale} readCoupons={readCoupons} /><AppliedCoupons sale={sale} /></>;
+    return <><CartAddMenu sale={sale} readCoupons={readCoupons} storeBaseUrl="https://store.test" /><AppliedCoupons sale={sale} /></>;
   }
   render(<><TaxProvider {...taxProviderProps(pricing)}><SaleView /></TaxProvider><PortalHost /></>);
   act(() => { sale.add(blue, traits); });
@@ -104,6 +106,15 @@ describe('Add Discount coupon tab', () => {
     const sheet = await openDiscount();
     expect(readCoupons).not.toHaveBeenCalled();
     expect(sheet.queryByTestId('add-discount-kind-coupon')).toBeNull();
+    expect(screen.queryByTestId('add-coupon-new')).toBeNull();
+  });
+
+  it("offers v2's New coupon, which opens Medusa Admin's new-promotion page for the store", async () => {
+    start();
+    const sheet = await openDiscount();
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-new'));
+    expect(openMedusaAdmin).toHaveBeenCalledExactlyOnceWith('https://store.test/app/promotions/create');
   });
 
   it('lists both codes with their amounts and the store label', async () => {

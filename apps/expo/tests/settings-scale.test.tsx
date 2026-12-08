@@ -57,6 +57,14 @@ afterEach(() => {
   delete params.section;
 });
 
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
 async function mount() {
   await act(async () => { render(<SessionProvider><AppScale><SettingsScreen /></AppScale></SessionProvider>); });
 }
@@ -108,6 +116,13 @@ describe('SettingsScreen Scale choice', () => {
     fireEvent.click(screen.getByTestId('settings-nav-theme'));
     expect(screen.getByTestId('scale-choice-auto').getAttribute('aria-pressed')).toBe('true');
     expect(document.documentElement.style.getPropertyValue('--text-base')).toBe('14px');
+  });
+
+  it('tints only the chosen segment pale, as v2 and the Closures tabs do', async () => {
+    localStorage.setItem('medusapos.scale', 'compact');
+    await mount();
+    expect(classes(screen.getByTestId('scale-choice-compact'))).toContain('bg-accent');
+    expect(classes(screen.getByTestId('scale-choice-auto'))).not.toContain('bg-accent');
   });
 
   it('a stored Spacious choice is pressed on open', async () => {

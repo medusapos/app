@@ -27,3 +27,8 @@ export function filterChipIcon(chip: ProductFilterChip): ReactElement | null {
   if (chip === 'featured') return null;
   return <FolderIcon size={16} />;
 }
+
+// v2's Tag and Collection pills draw the folder their term chips draw (Catalogue `filterGroupIcon`, keyed by group id).
+export function filterGroupIcon(): ReactElement {
+  return <FolderIcon size={16} />;
+}

@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import { CheckIcon, IconSetProvider, PrinterIcon, RadioGroup, RadioGroupItem, ReceiptIcon, SearchIcon, SettingsIcon, ShoppingCartIcon, Text } from '@tallyui/components';
+import { CheckIcon, createSvgIcon, IconSetProvider, RadioGroup, RadioGroupItem, SearchIcon, SettingsIcon, ShoppingCartIcon, Text } from '@tallyui/components';
 import { defaultStorage } from '../lib/session';
 import { ICON_CHOICES, ICON_LABELS, iconSetFor, isIconChoice, useIconChoice } from '../lib/icon-choice';
 
-// v2's preview, with receipt and print for its grid and list glyphs, which TallyUI does not export.
-const PREVIEW = [ShoppingCartIcon, SearchIcon, ReceiptIcon, PrinterIcon, SettingsIcon, CheckIcon];
+// v2's preview, grid and list included. TallyUI exports no grid or list component, so these draw the row's set's viewGrid and
+// viewList; every row sits inside a full ICON_SETS family (iconSetFor), so the empty fallback is never drawn.
+const ViewGridIcon = createSvgIcon('ViewGridIcon', () => null, 'viewGrid');
+const ViewListIcon = createSvgIcon('ViewListIcon', () => null, 'viewList');
+const PREVIEW = [ShoppingCartIcon, SearchIcon, ViewGridIcon, ViewListIcon, SettingsIcon, CheckIcon];
 
 export function AppIconSetProvider({ children }: { children: ReactNode }) {
   const { choice } = useIconChoice(defaultStorage());

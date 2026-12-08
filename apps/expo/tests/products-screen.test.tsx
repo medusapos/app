@@ -11,6 +11,7 @@ import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
+import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
 import { SCAN_TOAST_MS } from '../components/scan-toast';
 import { storeConfig } from '../lib/config';
 import { formatReceiptDate } from '../lib/format-date';
@@ -3612,6 +3613,9 @@ describe('ProductsScreen sale filter pills', () => {
     expect(screen.getAllByRole('button', { name: 'In Stock' })).toHaveLength(1);
     expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Tag');
     expect(screen.getByTestId('filter-chip-group-collection').textContent).toBe('Collection');
+    // v2's folder before the Tag and Collection labels, the one the term chips draw (as4).
+    for (const id of ['tag', 'collection']) expect(screen.getByTestId(`chip-icon-group-${id}`).querySelector('svg')).not.toBeNull();
+    expect(filterGroupIcon().type).toBe(FolderIcon);
     expect(tiles()).toEqual(all);
   });
 

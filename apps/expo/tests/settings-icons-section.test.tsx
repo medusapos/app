@@ -6,7 +6,7 @@ import { ICON_SETS, useIconSet } from '@tallyui/components';
 import { AppIconSetProvider } from '../components/icon-choice';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
-import { chooseIcons, ICON_CHOICES, subscribeIconChoice } from '../lib/icon-choice';
+import { chooseIcons, ICON_CHOICES, iconSetFor, subscribeIconChoice } from '../lib/icon-choice';
 import SettingsScreen from '../app/settings';
 
 // The phone opens one section per page, named by the route's `section` param.
@@ -86,6 +86,19 @@ describe('SettingsScreen Icons section', () => {
     const html = (id: string) => screen.getByTestId(`icon-preview-${id}`).innerHTML;
     expect(html('hugeicons')).not.toBe(html('tabler'));
     expect(html('auto')).toBe(html('tabler'));
+  });
+
+  it('draws six glyphs per row, the third and fourth the family viewGrid and viewList, as v2', async () => {
+    await mount();
+    for (const id of ICON_CHOICES) {
+      const glyphs = screen.getByTestId(`icon-preview-${id}`).querySelectorAll('svg');
+      expect(glyphs).toHaveLength(6);
+      const drawn = (name: 'viewGrid' | 'viewList') => {
+        const Glyph = iconSetFor(id)[name]!;
+        return render(<Glyph width={20} height={20} />).container.querySelector('svg')!.innerHTML;
+      };
+      expect([glyphs[2].innerHTML, glyphs[3].innerHTML]).toEqual([drawn('viewGrid'), drawn('viewList')]);
+    }
   });
 });
 

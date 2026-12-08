@@ -9,6 +9,7 @@ import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Text,
 } from '@tallyui/components';
 import { couponsEnabled } from './coupon-field';
+import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import type { StoreCoupon } from '../lib/store-coupons';
 import { useShortcut } from '../lib/shortcuts';
 
@@ -30,7 +31,9 @@ const TruckIcon = createSvgIcon('TruckIcon', () => <><Path d="M14 18V6a2 2 0 0 0
   <Path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><Circle cx={17} cy={18} r={2} /><Circle cx={7} cy={18} r={2} /></>);
 
 /** v2's cart "+" menu: Add new customer, then the charges and the order discount (offered on an empty cart too). */
-export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut }: { sale: ReturnType<typeof useSale>; onAddCustomer?: () => void; discountShortcut?: boolean;
+export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut, storeBaseUrl }: { sale: ReturnType<typeof useSale>; onAddCustomer?: () => void; discountShortcut?: boolean;
+  /** The session's store base URL (as the user sheet's Medusa Admin link): the Coupon tab's "New coupon" opens Admin there. */
+  storeBaseUrl?: string;
   readCoupons?: () => Promise<{ coupons: StoreCoupon[]; truncated: boolean } | null> }) {
   const [kind, setKind] = useState<'custom' | 'fee' | 'discount' | 'shipping' | null>(null);
   const [open, setOpen] = useState(false);
@@ -133,7 +136,9 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
             coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),
               detail: [label, endsAt === null ? null : `Ends ${new Date(endsAt).toLocaleDateString()}`].filter(part => part !== null).join(' · ') || undefined,
-            })) })}
+            })),
+            // Coupons are made in Medusa Admin (desk ruling 2026-12-03); the till never creates one.
+            ...(storeBaseUrl !== undefined && { onNewCoupon: () => openMedusaAdmin(medusaAdminUrl(storeBaseUrl, 'promotionsCreate')) }) })}
           onApply={(discount) => sale.applyDiscount(null, discount)} onClose={close} />
       </DialogContent>
     </Dialog>
