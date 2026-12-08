@@ -346,6 +346,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('view-toggle-table').click();
     await expect(page.getByTestId('product-table-sort-name')).toBeVisible();
   } },
+  { id: '02b.2', title: 'Table columns, SKU on', state: 'SKU turned on in Product settings › Columns; the table view shows the SKU column after Product Name (#1045)', only: ['desktop', 'tablet'], reach: async (page) => {
+    const sku = page.getByTestId('product-settings-column-sku');
+    await page.getByTestId('product-settings-button').click();
+    await sku.scrollIntoViewIfNeeded();
+    await sku.click();
+    await expect(sku).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('product-settings-close').click();
+    // As 02d.4: the next load (the next row's reset) drops this store's product settings once, back to the defaults.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('capture-02b.2-restored')) return;
+      sessionStorage.setItem('capture-02b.2-restored', '1');
+      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
+    });
+    await page.getByTestId('view-toggle-table').click();
+    await expect(page.getByTestId('product-table-sort-sku')).toHaveText('SKU');
+  } },
   { id: '02c', title: 'Variable product', state: 'Variant chooser open on E2E product 4', reach: async (page) => {
     await page.getByText('E2E product 4', { exact: true }).click();
     await expect(page.locator('[data-testid^="variation-tile-"]').first()).toBeVisible();
@@ -392,6 +408,14 @@ export const rows: CaptureRow[] = [
     });
     await expect(tiles(page).first()).toContainText('SKU E2E-1');
     await expect(tiles(page).first()).not.toContainText('€');
+  } },
+  { id: '02d.5', title: 'Columns', state: "Product settings scrolled to v2's Columns: Stock, SKU, Barcode and Categories under Product Name, then SKU, Barcode, Type and Stock (a phone has no table view, so no Columns; #1045)", only: ['desktop', 'tablet'], reach: async (page) => {
+    await page.getByTestId('product-settings-button').click();
+    await expect(page.getByTestId('product-settings-sheet')).toBeVisible();
+    await page.getByTestId('product-settings-column-stock').scrollIntoViewIfNeeded();
+    const columns = page.getByTestId('product-settings-columns');
+    await expect(columns.getByText('Columns', { exact: true })).toBeInViewport();
+    await expect(page.getByTestId('product-settings-column-stock')).toBeInViewport();
   } },
   { id: '02e', title: 'Category filter', state: 'Drinks chip selected', reach: async (page) => {
     await page.getByRole('radiogroup', { name: 'Categories' }).getByRole('radio', { name: 'Drinks', exact: true }).click();
@@ -1151,6 +1175,22 @@ export const rows: CaptureRow[] = [
     await country.fill('DE');
     await country.press('Tab');
     await page.getByTestId('customer-form-tax-ids-0').scrollIntoViewIfNeeded();
+  } },
+  { id: '11.12', title: 'Receipt Tax ID', state: "A paid cash sale for Ada Lovelace with a per-sale EU VAT DE123456789: the Standard receipt prints \"VAT ID: DE123456789\" under the Customer line (TU 6.19.0, #1045; v2 cti-1)", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '11.11')!.reach(page, size);
+    const dialog = page.getByTestId('customer-address-dialog');
+    await dialog.getByLabel('City', { exact: true }).fill('Berlin');
+    await dialog.getByTestId('customer-save').click();
+    await expect(dialog).toBeHidden();
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await page.getByTestId('tender-complete').click();
+    const line = page.getByTestId('paid-receipt').getByTestId('receipt-customer-tax-id');
+    await expect(line).toHaveText('VAT ID: DE123456789');
+    await line.scrollIntoViewIfNeeded();
   } },
   { id: '12', title: 'Products', state: 'Products area', reach: async (page) => {
     await openArea(page, 'Products');
