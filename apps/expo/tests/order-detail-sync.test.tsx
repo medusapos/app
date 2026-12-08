@@ -8,6 +8,7 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { TERMINAL_REFUSAL_TEXT } from '../lib/order-detail';
 
 const settings: StoreSettings = {
   storeName: 'Default Store', currency: 'EUR',
@@ -98,6 +99,7 @@ describe('order detail Sync (row 10.3)', () => {
     const order = sale('rejected', 'store_configuration');
     render(sheet(order, onRetry, onFlush));
     await act(async () => { fireEvent.click(await screen.findByTestId('order-detail-sync')); });
+    expect(screen.queryByTestId('order-detail-terminal-refusal')).toBeNull();
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onRetry).toHaveBeenCalledWith([order.id]);
     expect(onFlush).not.toHaveBeenCalled();
@@ -111,6 +113,16 @@ describe('order detail Sync (row 10.3)', () => {
     expect(screen.queryByTestId('order-detail-sync')).toBeNull();
     expect(actions.getByTestId('order-detail-close')).toBeTruthy();
     expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
+  });
+
+  // The store refuses these again on every resend (#528; stopgap until TallyUI#1925).
+  it.each(['tender_mismatch', 'overpaid'])('a sale refused %s shows no Sync and the plain reason line', async (code) => {
+    render(sheet(sale('rejected', code)));
+    const actions = within(await screen.findByTestId('order-detail-actions'));
+    expect(screen.queryByTestId('order-detail-sync')).toBeNull();
+    expect(actions.getByTestId('order-detail-close')).toBeTruthy();
+    expect(actions.getByTestId('order-detail-receipt')).toBeTruthy();
+    expect(screen.getByTestId('order-detail-terminal-refusal').textContent).toBe(TERMINAL_REFUSAL_TEXT);
   });
 
   it('an applied sale shows no Sync, and keeps Close and Receipt', async () => {

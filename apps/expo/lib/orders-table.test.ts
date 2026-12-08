@@ -70,6 +70,13 @@ describe('ordersTableCells', () => {
     expect(ordersTableCells(sale(['cash'], { ...refused, storeOrderId: 'order_1' })).retryable).toBe(false);
     expect(ordersTableCells(sale(['cash'], refused)).retryable).toBe(true);
   });
+
+  it('not retryable for a sale refused tender_mismatch or overpaid', () => {
+    for (const code of ['tender_mismatch', 'overpaid']) {
+      expect(ordersTableCells(sale(['cash'], { syncStatus: 'rejected', error: { code, message: 'Refused' } })).retryable, code)
+        .toBe(false);
+    }
+  });
 });
 
 const storeOrder = (id: string, placedAt = '2026-11-24T09:00:00.000Z'): StoreOrder => ({

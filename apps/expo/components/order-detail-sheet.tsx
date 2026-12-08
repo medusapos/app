@@ -9,7 +9,7 @@ import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefun
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { legChangeShownMinor } from '../lib/change-due';
 import {
-  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder,
+  canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { formatReceiptDate } from '../lib/format-date';
 import { ordersTableCells } from '../lib/orders-table';
@@ -177,7 +177,10 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         customerSlot={<View testID="order-detail-notices" className="gap-1">
           {/* The notices OrdersList showed under each sale. */}
-          <OrderSyncNotices order={order} stuck={stuck} />
+          <OrderSyncNotices order={order} stuck={stuck}>
+            {terminalRefusalText(order) ? <Text testID="order-detail-terminal-refusal" className="text-destructive">
+              {terminalRefusalText(order)}</Text> : null}
+          </OrderSyncNotices>
         </View>}
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
