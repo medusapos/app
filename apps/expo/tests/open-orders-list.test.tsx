@@ -22,7 +22,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 it('shows initials, age and till state for each sale and updates the age after a minute', () => {
   mount();
   for (const [id, initials, age, state] of [
-    ['guest', 'G', '5 min', 'Parked'], ['ada', 'AL', '2 h', 'Partly paid'], ['current', 'G', 'now', 'On the till'],
+    ['guest', 'GU', '5 min', 'Parked'], ['ada', 'AL', '2 h', 'Partly paid'], ['current', 'GU', 'now', 'On the till'],
   ]) {
     expect(screen.getByTestId(`open-orders-row-${id}-avatar`).textContent).toBe(initials);
     expect(screen.getByTestId(`open-orders-row-${id}-age`).textContent).toBe(age);
