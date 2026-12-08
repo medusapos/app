@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -660,6 +660,25 @@ describe('salesRoomFigures with the store\'s refunds', () => {
     for (const key of ['grossMinor', 'netMinor', 'taxMinor', 'orderCount'] as const) expect(withRefunds.totals[key]).toBe(without.totals[key]);
     expect(withRefunds.payments).toEqual(without.payments);
     expect(withRefunds.taxes).toEqual(without.taxes);
+  });
+});
+
+describe('storeOrderIdsUnread', () => {
+  it('returns a local sale\'s storeOrderId that no store order matches', () => {
+    expect(storeOrderIdsUnread([order({ id: 'reopened', storeOrderId: 'store-old' })], [storeOrder({ id: 'store-1', clientOrderId: 'other' })]))
+      .toEqual(['store-old']);
+    expect(storeOrderIdsUnread([order({ id: 'reopened', storeOrderId: 'store-old' })], [])).toEqual(['store-old']);
+  });
+  it('leaves out a sale matched by clientOrderId, one matched by store id, and one with no storeOrderId', () => {
+    const sales = [order({ id: 'by-client', storeOrderId: 'store-a' }), order({ id: 'by-store-id', storeOrderId: 'store-2' }),
+      order({ id: 'not-on-store' })];
+    expect(storeOrderIdsUnread(sales, [storeOrder({ id: 'store-1', clientOrderId: 'by-client' }), storeOrder({ id: 'store-2' })]))
+      .toEqual([]);
+  });
+  it('deduplicates and sorts the ids', () => {
+    const sales = [order({ id: 'c', storeOrderId: 'store-c' }), order({ id: 'a', storeOrderId: 'store-a' }),
+      order({ id: 'a-again', storeOrderId: 'store-a' }), order({ id: 'b', storeOrderId: 'store-b' })];
+    expect(storeOrderIdsUnread(sales, [])).toEqual(['store-a', 'store-b', 'store-c']);
   });
 });
 

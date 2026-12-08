@@ -227,6 +227,9 @@ export default function ReportsScreen() {
             {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
               Refunds couldn't be read from the store, so the Refunds card may be short.
             </Text> : null}
+            {refundsRead.state === 'reading' ? <Text testID="reports-refunds-reading" className="text-sm text-muted-foreground">
+              Refunds are still being read from the store, so the Refunds card may be short.
+            </Text> : null}
           </View>
           <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={panelPrintError}
             {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}

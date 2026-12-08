@@ -53,6 +53,17 @@ export function storeRefundsByLocalOrder(local: readonly PosOrder[], store: read
   return refunds;
 }
 
+/**
+ * The `storeOrderId` of each till sale no order in `store` matches (by `storeRefundsByLocalOrder`'s rule), deduplicated
+ * and sorted: a reopened sale keeps its store order, which can predate the range read, so Reports reads these by id.
+ */
+export function storeOrderIdsUnread(local: readonly PosOrder[], store: readonly StoreOrder[]): string[] {
+  const clientIds = new Set(store.map((order) => order.clientOrderId));
+  const storeIds = new Set(store.map((order) => order.id));
+  const unread = local.filter((sale) => sale.storeOrderId && !clientIds.has(sale.id) && !storeIds.has(sale.storeOrderId));
+  return [...new Set(unread.map((sale) => sale.storeOrderId!))].sort();
+}
+
 /** The store records refunds (the Orders sheet's own gate), so its orders' refunds can be read for Reports. */
 export function storeRefundsReadable(capabilities: ServerCapabilities | undefined): boolean {
   return (capabilities?.orderRefund ?? 0) >= 1 && (capabilities?.pluginContract ?? 0) >= REFUND_PLUGIN_CONTRACT;

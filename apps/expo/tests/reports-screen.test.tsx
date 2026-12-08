@@ -60,11 +60,12 @@ vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: vi.fn((
   }, [session.baseUrl]);
   return <span data-testid="reports-catalogue-gate" />;
 }) }));
-// The store's orders read for the Refunds card: the real connector with its listOrders replaced.
+// The store's orders read for the Refunds card: the real connector with its listOrders and getOrders replaced.
 const listOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrderPage>>());
+const getOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrder[]>>());
 vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
-  return { ...actual, createPosConnector: () => ({ ...actual.createPosConnector(), listOrders }) };
+  return { ...actual, createPosConnector: () => ({ ...actual.createPosConnector(), listOrders, getOrders }) };
 });
 vi.mock('../lib/reports', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/reports')>(), downloadCsv: vi.fn(),
@@ -75,6 +76,7 @@ let baseUrl: string;
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 beforeEach(async () => {
   listOrders.mockReset();
+  getOrders.mockReset();
   baseUrl = `https://reports-${++n}.test`;
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -1021,15 +1023,17 @@ describe('the Refunds card', () => {
       pricesIncludeTax: false, customer: null, lines: [], fees: [], shipping: [], coupons: [], taxLines: [], discountMinor: 0,
       discountTaxMinor: 0, taxMinor: 0, totalMinor: 1200, payments: [], refunds: [], ...overrides };
   }
-  async function mountRefundable(capabilities: ServerCapabilities = { orderCreate: 1, orderRefund: 1, pluginContract: 5 }) {
-    await store.orders.insert(order(1200, 'cash', { id: 'sale-1' }));
+  async function mountRefundable(capabilities: ServerCapabilities = { orderCreate: 1, orderRefund: 1, pluginContract: 5 },
+    sale: Partial<PosOrder> = {}) {
+    await store.orders.insert(order(1200, 'cash', { id: 'sale-1', ...sale }));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token', capabilities });
     render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00')));
   }
 
   it('hides the Refunds card and reads nothing when the store cannot refund', async () => {
-    await mountRefundable({ orderCreate: 1, orderRefund: 1, pluginContract: 4 });
+    // A reopened sale with a store order: the off state still reads nothing by id.
+    await mountRefundable({ orderCreate: 1, orderRefund: 1, pluginContract: 4 }, { storeOrderId: 'store-old' });
     expect(screen.getByTestId('card-orders')).toBeTruthy();
     expect(screen.queryByTestId('card-refunds')).toBeNull();
     cleanup();
@@ -1037,6 +1041,52 @@ describe('the Refunds card', () => {
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00')));
     expect(screen.queryByTestId('card-refunds')).toBeNull();
     expect(listOrders).not.toHaveBeenCalled();
+    expect(getOrders).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+  });
+
+  it('reads by id a reopened sale\'s store order the range missed, and counts its refund', async () => {
+    listOrders.mockResolvedValue({ orders: [], hasMore: false });
+    getOrders.mockResolvedValue([storeOrder({ id: 'store-old', refunds: [{ id: 'r1', amountMinor: 500 }] })]);
+    await mountRefundable(undefined, { storeOrderId: 'store-old' });
+    await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
+    expect(getOrders).toHaveBeenCalledOnce();
+    expect(getOrders.mock.calls[0][1]).toEqual(['store-old']);
+    expect(screen.queryByTestId('reports-refunds-reading')).toBeNull();
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+  });
+
+  it('stays reading while the by-id read is pending', async () => {
+    listOrders.mockResolvedValue({ orders: [], hasMore: false });
+    getOrders.mockReturnValue(new Promise<StoreOrder[]>(() => {}));
+    await mountRefundable(undefined, { storeOrderId: 'store-old' });
+    await waitFor(() => expect(getOrders).toHaveBeenCalled());
+    expect(screen.getByTestId('reports-refunds-reading')).toBeTruthy();
+    expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe('Refunds are still being read from the store.');
+  });
+
+  it('says the refunds could not be read when the by-id read fails', async () => {
+    listOrders.mockResolvedValue({ orders: [], hasMore: false });
+    getOrders.mockRejectedValue(new TypeError('Failed to fetch'));
+    await mountRefundable(undefined, { storeOrderId: 'store-old' });
+    expect((await screen.findByTestId('reports-refunds-unread')).textContent)
+      .toBe("Refunds couldn't be read from the store, so the Refunds card may be short.");
+    expect(getOrders).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('reports-refunds-reading')).toBeNull();
+    fireEvent.click(screen.getByTestId('card-refunds-open'));
+    const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getByTestId('report-sheet-empty').textContent).toBe("Refunds couldn't be read from the store.");
+  });
+
+  it('shows the reading note on the Sales screen while the store read is pending', async () => {
+    listOrders.mockReturnValue(new Promise<StoreOrderPage>(() => {}));
+    await mountRefundable();
+    await waitFor(() => expect(listOrders).toHaveBeenCalled());
+    expect(screen.getByTestId('reports-refunds-reading').textContent)
+      .toBe('Refunds are still being read from the store, so the Refunds card may be short.');
     expect(screen.queryByTestId('reports-refunds-unread')).toBeNull();
   });
 
