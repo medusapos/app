@@ -393,12 +393,6 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02d.4', title: 'Tile fields', state: 'Price off and SKU on in Product settings; grid tiles show name, SKU and stock', reach: async (page) => {
     const field = (name: string) => page.getByTestId(`product-settings-tile-field-${name}`);
-    await page.getByTestId('product-settings-button').click();
-    for (const [name, on] of [['price', 'false'], ['sku', 'true']] as const) {
-      await field(name).click();
-      await expect(field(name)).toHaveAttribute('aria-checked', on);
-    }
-    await page.getByTestId('product-settings-close').click();
     // Rows share this page's storage, and the shot is taken after reach returns, so the next load (the next row's
     // reset) drops this store's product settings once: the defaults that Restore Default Settings would give.
     await page.addInitScript(() => {
@@ -406,6 +400,12 @@ export const rows: CaptureRow[] = [
       sessionStorage.setItem('capture-02d.4-restored', '1');
       for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
     });
+    await page.getByTestId('product-settings-button').click();
+    for (const [name, on] of [['price', 'false'], ['sku', 'true']] as const) {
+      await field(name).click();
+      await expect(field(name)).toHaveAttribute('aria-checked', on);
+    }
+    await page.getByTestId('product-settings-close').click();
     await expect(tiles(page).first()).toContainText('SKU E2E-1');
     await expect(tiles(page).first()).not.toContainText('€');
   } },
