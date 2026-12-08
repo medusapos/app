@@ -83,25 +83,32 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               checked={showOutOfStock} onCheckedChange={onShowOutOfStockChange} />
             <Label nativeID="product-settings-out-of-stock-label">Show out-of-stock products</Label>
           </View>
-          <Text>Sort By</Text>
-          <Select value={{ value: sortField, label: SORT_LABELS[sortField] }} onValueChange={(option) => {
-            if (option) onViewStateChange({ ...viewState, sort: { field: option.value, dir: viewState.sort?.dir ?? 'asc' } });
-          }}>
-            <SelectTrigger testID="product-settings-sort-field" accessibilityLabel="Sort By"><SelectValue placeholder="Sort By" /></SelectTrigger>
-            <SelectContent>
-              {PRODUCT_SORT_FIELDS.map((field) => <SelectItem key={field} testID={`product-settings-sort-field-${field}`} value={field} label={SORT_LABELS[field]}>
-                <Text>{SORT_LABELS[field]}</Text>
-              </SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Text>Sort Direction</Text>
-          <ToggleGroup type="single" variant="outline" attached aria-label="Sort Direction" value={viewState.sort?.dir}
-            onValueChange={(dir) => { if (dir === 'asc' || dir === 'desc') onViewStateChange({ ...viewState, sort: { field: sortField, dir } }); }}>
-            {(['asc', 'desc'] as const).map((dir) => <ToggleGroupItem key={dir} value={dir}
-              testID={`product-settings-sort-${dir}`} className="min-h-11 flex-1">
-              <Text>{dir === 'asc' ? 'Ascending' : 'Descending'}</Text>
-            </ToggleGroupItem>)}
-          </ToggleGroup>
+          {/* v2 puts Sort Direction beside Sort By; on a narrow sheet it wraps under it. */}
+          <View testID="product-settings-sort-row" className="flex-row flex-wrap gap-4">
+            <View className="min-w-48 flex-1 gap-4">
+              <Text>Sort By</Text>
+              <Select value={{ value: sortField, label: SORT_LABELS[sortField] }} onValueChange={(option) => {
+                if (option) onViewStateChange({ ...viewState, sort: { field: option.value, dir: viewState.sort?.dir ?? 'asc' } });
+              }}>
+                <SelectTrigger testID="product-settings-sort-field" accessibilityLabel="Sort By"><SelectValue placeholder="Sort By" /></SelectTrigger>
+                <SelectContent>
+                  {PRODUCT_SORT_FIELDS.map((field) => <SelectItem key={field} testID={`product-settings-sort-field-${field}`} value={field} label={SORT_LABELS[field]}>
+                    <Text>{SORT_LABELS[field]}</Text>
+                  </SelectItem>)}
+                </SelectContent>
+              </Select>
+            </View>
+            <View className="min-w-48 flex-1 gap-4">
+              <Text>Sort Direction</Text>
+              <ToggleGroup type="single" variant="outline" attached aria-label="Sort Direction" value={viewState.sort?.dir}
+                onValueChange={(dir) => { if (dir === 'asc' || dir === 'desc') onViewStateChange({ ...viewState, sort: { field: sortField, dir } }); }}>
+                {(['asc', 'desc'] as const).map((dir) => <ToggleGroupItem key={dir} value={dir}
+                  testID={`product-settings-sort-${dir}`} className="min-h-11 flex-1">
+                  <Text>{dir === 'asc' ? 'Ascending' : 'Descending'}</Text>
+                </ToggleGroupItem>)}
+              </ToggleGroup>
+            </View>
+          </View>
           <Text>Variations</Text>
           <ToggleGroup type="single" variant="outline" attached aria-label="Variations" value={settings.variations}
             onValueChange={(variations) => { if (variations === 'list' || variations === 'popover') save({ ...settings, variations }); }}>
