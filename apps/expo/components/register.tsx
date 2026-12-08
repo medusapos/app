@@ -17,11 +17,13 @@ import { useSession } from '../lib/session-context';
 import { formatShiftDuration } from '../lib/shift-duration';
 import { closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { RegisterConflictCard } from './register-conflict';
+import { RegisterOpenToast, useRegisterOpenToast } from './register-open-toast';
 import { WarningIcon } from './warning-icon';
 
 // RegisterColumn's Finish closing button's nativeID (TallyUI #175).
 const FINISH_CLOSE_BUTTON = 'register-column-finish-close-button';
 type CloseInput = Parameters<ReturnType<typeof useRegisterSession>['actions']['closeSession']>[0];
+type OpenInput = Parameters<ReturnType<typeof useRegisterSession>['actions']['openSession']>[0];
 
 // The refusals at tender start (ADR 0017): paying needs an open register; browsing and the cart don't.
 export const OPEN_TO_PAY = 'Open the register to take payment.';
@@ -247,11 +249,18 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   // Finish closing card (TallyUI #174), which resumes with the count and approver stored on the session. During a
   // close (`register.closing`, TallyUI #175) the column keeps the count instead, so the card never flashes.
   const column = { ...register, actions: { ...register.actions, closeSession: (input: CloseInput) => close.run(input, false) } };
+  // v2's "Register open · float €x" (row 09b), kept here as the card unmounts on open; a failed open rethrows as is.
+  const openToast = useRegisterOpenToast();
+  const opening = { ...register, actions: { ...register.actions, openSession: async (input: OpenInput) => {
+    const opened = await register.actions.openSession(input);
+    openToast.show(formatMoney({ currency, amount: input.countedFloatMinor }) ?? '');
+    return opened;
+  } } };
   const openCarts = openCartsWarning(openSaleCount);
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
-    {boundRegisterId && !session && !register.loading ? <OpenRegisterCard register={register} currency={currency} /> : null}
+    {boundRegisterId && !session && !register.loading ? <OpenRegisterCard register={opening} currency={currency} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}
@@ -282,6 +291,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
       {children}
     </RegisterColumn> : children}
     {dialog}
+    {openToast.float !== null ? <RegisterOpenToast float={openToast.float} /> : null}
   </View>;
 }
 
