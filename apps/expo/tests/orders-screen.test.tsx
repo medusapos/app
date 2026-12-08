@@ -341,9 +341,18 @@ describe('order detail (row 10)', () => {
       resume.mockRejectedValueOnce({ reason: 'switch_refused', message: 'Finish the current sale first.' });
       await act(async () => { fireEvent.click(screen.getByTestId(`${row}-resume`)); });
       expect(screen.getByTestId(`${row}-reopen-error`).textContent).toBe('Finish the current sale first.');
+      expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
       await act(async () => { fireEvent.click(screen.getByTestId(`${row}-resume`)); });
       expect(resume).toHaveBeenLastCalledWith(order.id);
       expect(router.dismissTo).toHaveBeenCalledExactlyOnceWith('/');
+    });
+    it('shows the inexact-carry refusal with Handled when no amount to collect comes back', async () => {
+      reopen.mockRejectedValueOnce({ reason: 'coupon_carry_inexact' });
+      const { row } = await attention('unknown_variant');
+      await act(async () => { fireEvent.click(screen.getByTestId(`${row}-reopen`)); });
+      expect(screen.getByTestId(`${row}-reopen-error`).textContent).toBe(tillReopenText({ reason: 'coupon_carry_inexact' }));
+      expect(screen.queryByTestId(`${row}-reopen-without-coupon`)).toBeNull();
+      expect(screen.getByTestId(`${row}-handled`)).toBeTruthy();
     });
     it('shows the refusal sentence when reopen fails', async () => {
       const { row } = await attention('unknown_variant');
