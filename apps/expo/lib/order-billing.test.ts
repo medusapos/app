@@ -90,9 +90,17 @@ describe('loadOrderRowDetails', () => {
       ['blank', null], ['noKey', null], ['noMetadata', null]]);
   });
 
+  it('reads trimmed string cashier refs, null for non-strings, and nothing for unasked ids', async () => {
+    const orders = [{ id: 'text', metadata: { tally_cashier_ref: ' ada@example.com ' } }, { id: 'number', metadata: { tally_cashier_ref: 3 } },
+      { id: 'object', metadata: { tally_cashier_ref: {} } }, { id: 'blank', metadata: { tally_cashier_ref: ' ' } }, { id: 'noMetadata' }];
+    const { context } = contextWith(json({ orders: [...orders, { id: 'unasked', metadata: { tally_cashier_ref: 'bob' } }] }));
+    const { cashiers } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...cashiers]).toEqual([['text', 'ada@example.com'], ['number', null], ['object', null], ['blank', null], ['noMetadata', null]]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
-    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map() });
+    expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

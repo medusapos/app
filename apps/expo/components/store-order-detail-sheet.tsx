@@ -18,10 +18,12 @@ import { RecordJsonView } from './record-json-view';
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
 // didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, tillKind, onReopen, refundOrder, refunds }: {
+export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, note, cashier, tillKind, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
+  /** The order's note, and its cashier as its table row names them ('—' when it has none). */
+  note?: string; cashier?: string;
   /** The till's tender kind from the table's row read. */
   tillKind?: PaymentMethodKind | null;
   onReopen?: (order: StoreOrder) => void;
@@ -58,7 +60,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
       <TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
         {...storeOrderDetailFigures(order)}
-        meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }]}
+        meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
         metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
         couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
@@ -77,8 +79,8 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, til
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={tillSale} pending={pendingRefunds} money={money} testID="store-order-refunds" />
         </View>}
-        footerSlot={order.customer || (billing && billing !== '—') ? <OrderCustomerBlock testID="store-order-detail"
-          name={order.customer?.name || order.customer?.email || undefined} billing={billing} /> : undefined}
+        footerSlot={order.customer || (billing && billing !== '—') || note ? <OrderCustomerBlock testID="store-order-detail"
+          name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={note} /> : undefined}
         onRefund={onRefund}
         onClose={onClose} />
       </TabsContent>

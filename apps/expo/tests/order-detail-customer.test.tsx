@@ -24,12 +24,12 @@ async function till(customer: PosOrder['customer'], billing?: string, note?: str
   return within(await screen.findByTestId('order-detail'));
 }
 
-async function store(customer: StoreOrder['customer'], billing?: string) {
+async function store(customer: StoreOrder['customer'], billing?: string, note?: string) {
   const order: StoreOrder = { id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z',
     currency: 'EUR', pricesIncludeTax: false, customer, fees: [], taxLines: [], taxMinor: 0, refunds: [],
     lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
     discountMinor: 0, discountTaxMinor: 0, coupons: [], shipping: [], totalMinor: 1200, payments: [{ method: 'cash', kind: 'cash', amountMinor: 1200 }] };
-  render(<SessionProvider><StoreOrderDetailSheet order={order} billing={billing} onClose={vi.fn()} formatDate={formatDate} />
+  render(<SessionProvider><StoreOrderDetailSheet order={order} billing={billing} note={note} onClose={vi.fn()} formatDate={formatDate} />
     <PortalHost /></SessionProvider>);
   return within(await screen.findByTestId('store-order-detail'));
 }
@@ -93,6 +93,12 @@ it('C7: the store sheet has no Customer block without a customer or billing', as
   const sheet = await store(null);
   expect(sheet.queryByTestId('store-order-detail-customer')).toBeNull();
   expect(sheet.queryByText('Guest')).toBeNull();
+});
+
+it('C9: a store order note shows in its Customer block, even for a guest without billing', async () => {
+  const block = within((await store(null, '—', 'Gift wrap')).getByTestId('store-order-detail-customer'));
+  expect(block.getByTestId('store-order-detail-note').textContent).toBe('Customer note: Gift wrap');
+  expect(block.getByText('Guest')).toBeTruthy();
 });
 
 it.each([

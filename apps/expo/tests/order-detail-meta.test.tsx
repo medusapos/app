@@ -95,8 +95,8 @@ function storeOrder(): StoreOrder {
   };
 }
 
-function renderStore(order: StoreOrder) {
-  render(<SessionProvider><StoreOrderDetailSheet order={order} onClose={vi.fn()} formatDate={formatDate} /><PortalHost /></SessionProvider>);
+function renderStore(order: StoreOrder, cashier?: string) {
+  render(<SessionProvider><StoreOrderDetailSheet order={order} cashier={cashier} onClose={vi.fn()} formatDate={formatDate} /><PortalHost /></SessionProvider>);
 }
 
 it('shows the store order date and store, coupon code and shipping method', async () => {
@@ -107,6 +107,14 @@ it('shows the store order date and store, coupon code and shipping method', asyn
   expect(screen.getByTestId('order-detail-discount').textContent).toContain('SAVE2');
   expect(screen.getByTestId('order-detail-shipping').textContent).toContain('· Courier');
 });
+
+it.each([['Ann Archer', ['Ann Archer']], ['—', []], [undefined, []]] as const)('a store order with cashier %s ends the meta line with it',
+  async (cashier, tail) => {
+    const order = storeOrder();
+    renderStore(order, cashier);
+    expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(
+      [formatDate(order.placedAt), settings.storeName, ...tail].join(' · '));
+  });
 
 it('omits empty shipping method names from the store shipping row', async () => {
   const order: StoreOrder = {
