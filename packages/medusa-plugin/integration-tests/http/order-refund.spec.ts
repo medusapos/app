@@ -2152,6 +2152,41 @@ medusaIntegrationTestRunner({
         expect(remaining).toMatchObject({ totalMinor: 500, ownPaymentMinor: 500 })
         expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([3, 5])
       })
+
+      it('SC10b: an uncaptured web payment refuses a stock-only ask before writing a refund row, a return or stock', async () => {
+        const sale = await webSale(), knex = knexOf()
+        await knex('capture').where({ payment_id: sale.paymentId }).delete()
+        await knex('payment').where({ id: sale.paymentId }).update({ captured_at: null })
+        const stock = await stockA()
+        const stockOnly = refund(sale, { totalMinor: 0 })
+        expect((await post([stockOnly])).data.results).toEqual([{ id: stockOnly.id, status: 'rejected', error: { code: 'nothing_to_refund',
+          message: expect.any(String) } }])
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await stockA()).toBe(stock)
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('SC13: a web order on the till channel with no payment at all is refused nothing_to_refund without a row, a return or stock', async () => {
+        const sale = await webSale(), knex = knexOf(), stock = await stockA()
+        const graph = async () => (await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+          fields: ['payment_collections.id', 'payment_collections.payments.id'], filters: { id: sale.orderId } }) as unknown as Rows).data[0]
+        const collections = (await graph()).payment_collections as Row[]
+        expect(collections).toHaveLength(1)
+        await container.resolve(ContainerRegistrationKeys.LINK).dismiss(collections.map(collection => ({
+          [Modules.ORDER]: { order_id: sale.orderId }, [Modules.PAYMENT]: { payment_collection_id: collection.id } })))
+        expect(((await graph()).payment_collections ?? []).flatMap((collection: Row) => collection?.payments ?? [])).toEqual([])
+        const full = refund(sale)
+        const response = await post([full])
+        expect(response.status).toBe(200)
+        expect(response.data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'nothing_to_refund',
+          message: expect.any(String) } }])
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await stockA()).toBe(stock)
+        const { metadata } = await knex('order').where({ id: sale.orderId }).first('metadata')
+        expect(metadata.tally_refund_baselines).toBeUndefined()
+      })
     })
 
     it('I8: a closure after a cash refund counts it: periodRefundsTotalMinor and expected cash', async () => {
