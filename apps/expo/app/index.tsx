@@ -478,10 +478,19 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const entry = findEntryByCode(entries, code);
     if (!entry) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
     playScanFeedback(scannerSettings, 'success');
-    const added = add(entry);
+    showAdded(entry, add(entry));
+  };
+  const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>) => {
     if (typeof added === 'object') scanToast.show({ kind: 'added',
       description: scanAddedDescription(traits.getName(entry.product), entry.variant, traits.getVariants?.(entry.product).length ?? 1) });
     else scanToast.clear();
+  };
+  // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
+  const onCatalogueSelect = (entry: Parameters<typeof add>[0]) => {
+    const added = add(entry);
+    const typed = catalogueQuery.trim() ? findEntryByCode(entries, catalogueQuery) : undefined;
+    if (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id) showAdded(entry, added);
+    return added;
   };
   useWedgeScan(wedgeActive, scannerSettings, onScan);
   // A device scanner adds only with the Sale cart in front (every layout on `/`), never on an area; Products takes its own scans.
@@ -638,7 +647,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onCodeMiss={(code) => {
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
       }}
-      onSelect={add} cartLines={sale.order.lineItems} footer={footer}
+      onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}

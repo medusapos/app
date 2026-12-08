@@ -485,6 +485,28 @@ describe('ProductsScreen catalogue', () => {
     }
   });
 
+  it('a code typed in the search box and entered shows the Added to cart toast, a tile tap does not (as2)', async () => {
+    const product = (id: string, title: string) => ({ id, title, status: 'published', variants: [{ id: `${id}-one`,
+      title: 'One size', sku: id, prices: [{ amount: 12.5, currency_code: 'eur' }] }] });
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [product('zebra', 'Zebra'), product('a', 'Apple')] }));
+    await mount();
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zebra' } });
+      fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
+      expect(cartLineCells('Zebra')).toEqual(['1', 'Zebra', '€12.50', '€12.50']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Zebra');
+      act(() => { vi.advanceTimersByTime(SCAN_TOAST_MS); });
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'app' } });
+      fireEvent.click(screen.getByTestId('product-tile-Apple'));
+      expect(cartLineCells('Apple')).toEqual(['1', 'Apple', '€12.50', '€12.50']);
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      cleanup();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('publishes the sellable catalogue for the session\'s store to the Products area, and withdraws it on unmount', async () => {
     const product = (id: string, title: string, status = 'published') => ({ id, title, status,
       variants: [{ id: `${id}-one`, title: 'One size', sku: id, prices: [{ amount: 12.5, currency_code: 'eur' }] }] });
@@ -2783,13 +2805,14 @@ describe('ProductsScreen search code miss', () => {
     expect(toast.textContent).toContain('ZZ999 — not in this store');
   });
 
-  it('Enter on a known code adds the product and shows no toast', () => {
+  it("Enter on a known code adds the product and shows v2's added toast", () => {
     const search = screen.getByRole('searchbox') as HTMLInputElement;
     fireEvent.change(search, { target: { value: 'AB123' } });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
     expect(search.value).toBe('');
-    expect(screen.queryByTestId('scan-toast')).toBeNull();
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Shirt');
   });
 
   it('Enter on text shorter than minCodeLength shows no toast', () => {
