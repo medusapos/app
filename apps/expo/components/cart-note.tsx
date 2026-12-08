@@ -11,6 +11,7 @@ import { ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/cor
 import type { SentOrder } from '@tallyui/pos';
 import { formatReceiptDate } from '../lib/format-date';
 import { receiptTaxLabel } from '../lib/order-detail';
+import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { injectReceiptPrintStyle } from './order-detail-sheet';
 import { RecordJsonView } from './record-json-view';
@@ -46,6 +47,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   customFields?: OrderNoteSheetProps['customFields'];
 }) {
   const edge = sheetEdge(cartSide, phone);
+  const rail = useFrameRail();
   const [tab, setTab] = useState('form');
   const [receipt, setReceipt] = useState(false);
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null);
@@ -72,7 +74,7 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   const voidButton = onVoid ? <Button variant="outline" testID="cart-note-void" className={phone ? 'w-full border-destructive' : 'border-destructive'}
     onPress={() => { onOpenChange(false); onVoid(); }}><Text className="text-destructive">Void</Text></Button> : null;
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent side="right" testID="cart-note-sheet" dataSet={{ side: edge }} className={"flex-col gap-4 " + sheetEdgeClass(edge)}>
+    <DialogContent side="right" testID="cart-note-sheet" dataSet={{ side: edge }} className={"flex-col gap-4 " + sheetEdgeClass(edge, rail)}>
       <View className="flex-row items-center justify-between">
         <DialogTitle>Order details</DialogTitle>
         <IconButton testID="cart-note-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => onOpenChange(false)}>

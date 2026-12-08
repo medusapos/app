@@ -25,7 +25,7 @@ import { CartAddMenu } from '../components/cart-add-menu';
 import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
-import { filterChipIcon } from '../components/filter-chip-icons';
+import { filterChipIcon, filterGroupIcon } from '../components/filter-chip-icons';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
@@ -642,7 +642,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
-      filterChipIcon={filterChipIcon}
+      filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}
       showFilterBar filterChips={anyOnSale ? ['inStock', 'onSale'] : ['inStock']} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
@@ -710,7 +710,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {/* ml-auto keeps this group at the right with or without the chip; shrink-0 so a long name never pushes it off. */}
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
-          readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} />
+          readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} storeBaseUrl={session.baseUrl} />
         <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
     </View>

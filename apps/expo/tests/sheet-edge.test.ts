@@ -14,9 +14,10 @@ describe('sheetEdge', () => {
 });
 
 describe('sheetEdgeClass', () => {
-  it('moves the sheet to the left edge only for the left', () => {
-    expect(sheetEdgeClass('left')).toContain('left-0');
-    expect(sheetEdgeClass('left')).toContain('right-auto');
-    expect(sheetEdgeClass('right')).toBe('');
+  it('moves a left sheet beside the nav rail where the frame draws it, else to the window edge; never a right sheet', () => {
+    expect(sheetEdgeClass('left', true)).toBe('left-16 right-auto border-l-0 border-r');
+    expect(sheetEdgeClass('left', false)).toBe('left-0 right-auto border-l-0 border-r');
+    expect(sheetEdgeClass('right', true)).toBe('');
+    expect(sheetEdgeClass('right', false)).toBe('');
   });
 });

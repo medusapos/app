@@ -535,7 +535,8 @@ function ThemeSection() {
       <Text className="text-sm text-muted-foreground" testID="settings-scale-current">Current scale: {SCALE_LABELS[scale]}</Text>
       <ToggleGroup type="single" variant="outline" attached aria-label="Scale" value={scale} className="self-start"
         onValueChange={(value) => { if (value && value !== scale) saveScale(value as ScaleChoice); }}>
-        {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`}>
+        {/* v2 tints the chosen segment pale, as the Closures tabs do. */}
+        {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`} className={scale === id ? 'bg-accent' : ''}>
           <TallyText>{SCALE_LABELS[id]}</TallyText>
         </ToggleGroupItem>)}
       </ToggleGroup>

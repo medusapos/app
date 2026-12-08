@@ -6,6 +6,7 @@ import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, 
 import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
 import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
+import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { RestoreDefaultsButton } from './restore-defaults-button';
@@ -31,6 +32,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   const order = cartColumnOrder(settings.columns);
   const { boxes, drag, startDrag } = useColumnDrag(open, order, (next) => save({ ...settings, columns: { ...settings.columns, order: next } }));
   const edge = sheetEdge(settings.cartSide, phone);
+  const rail = useFrameRail();
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
     <IconButton testID="cart-settings-button" accessibilityLabel="Cart settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="cart-settings-sheet" dataSet={{ side: edge }}
-        className={`flex-col gap-4 ${sheetEdgeClass(edge)}`.trimEnd()}>
+        className={`flex-col gap-4 ${sheetEdgeClass(edge, rail)}`.trimEnd()}>
         <View className="flex-row items-center justify-between">
           <DialogTitle>Cart Settings</DialogTitle>
           <IconButton testID="cart-settings-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => setOpen(false)}>

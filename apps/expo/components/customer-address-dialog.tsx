@@ -4,6 +4,7 @@ import { Button, Dialog, DialogContent, DialogTitle, IconButton, Text, XIcon, ty
 import { ConnectorUnauthorizedError, type Customer, type CustomerAddress, type CustomerPatch } from '@tallyui/core';
 import { CustomerEditor } from './customer-editor';
 import { saveCustomerEdits } from '../lib/save-customer-edits';
+import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 
 export const CUSTOMER_LOADING = 'Loading customer…';
@@ -44,6 +45,7 @@ export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAd
   }, [customerId]);
   const customer = loaded && loaded.id === customerId ? loaded.customer : undefined;
   const edge = sheetEdge(cartSide, phone);
+  const rail = useFrameRail();
   // The scrolling body, a failed save's message above the footer, and the footer: Close, then Save once the editor shows.
   const parts = ({ form, message = null, save = null }: { form: ReactNode; message?: ReactNode; save?: ReactNode }) => <>
     <ScrollView className="flex-1" keyboardShouldPersistTaps="handled">{form}</ScrollView>
@@ -55,7 +57,7 @@ export function CustomerAddressDialog({ customerId, onClose, getCustomer, loadAd
   </>;
   return <Dialog open={customerId !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent side="right" testID="customer-address-dialog" dataSet={{ side: edge }}
-      className={"flex-col gap-4 " + sheetEdgeClass(edge)}>
+      className={"flex-col gap-4 " + sheetEdgeClass(edge, rail)}>
       <View className="flex-row items-center justify-between">
         <DialogTitle>Edit customer address</DialogTitle>
         <IconButton testID="customer-address-x" accessibilityLabel="Close" className="h-11 w-11" onPress={onClose}>
