@@ -85,11 +85,23 @@ it('SC-URL-4: Open in browser opens the display page in a separate tab', async (
   expect(open).toHaveBeenCalledWith(expectedDisplayUrl, '_blank', 'noopener,noreferrer');
 });
 
-it.each([['SC-2', 'web', false], ['SC-3', 'ios', true]] as const)('%s: no Customer display section', async (_, os, advertised) => {
+it.each([['SC-2', 'web', false], ['SC-3b', 'ios', false]] as const)('%s: no Customer display section', async (_, os, advertised) => {
   Platform.OS = os;
   await mount(advertised);
   expect(screen.getByTestId('settings-nav-card-readers')).toBeTruthy();
   expect(screen.queryByText('Customer display')).toBeNull();
+});
+
+it('SC-3: a native till shows the row after Card readers with a note to pair from a web browser', async () => {
+  Platform.OS = 'ios';
+  await mount(true);
+  const nav = screen.getByTestId('settings-nav-customer-display');
+  expect(screen.getByTestId('settings-nav-card-readers').nextElementSibling).toBe(nav);
+  expect(screen.queryByTestId('settings-nav-customer-display-detail')).toBeNull();
+  fireEvent.click(nav);
+  expect(screen.getByTestId('customer-display-native-note').textContent).toMatch(/web browser/);
+  expect(screen.queryByTestId('pairing-start')).toBeNull();
+  expect(screen.queryByTestId('display-page-url')).toBeNull();
 });
 
 it('SC-4: the wide row shows the saved pairing state before the display list returns', async () => {
