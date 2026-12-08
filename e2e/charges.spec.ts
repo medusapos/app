@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { addE2E1, adminToken, backend, captureCommands, expectSalesSynced, ordersByClientId, signIn, tenderCash, test } from './helpers';
-import { appliedResponse } from './helpers';
+import { appliedResponse, saleResults } from './helpers';
 
 // OrderCreatePayload v5: charges are fees/shipping; custom items are lines[].custom.
 type Sale = { clientOrderId: string; totalMinor: number;
@@ -34,7 +34,10 @@ test('a sale with a fee, shipping and a custom item reaches Medusa once at the t
   const receiptTotal = page.getByLabel(/^Total: /);
   await expect(receiptTotal).toBeVisible();
   expect(Math.round(Number((await receiptTotal.getAttribute('aria-label'))!.match(/(\d+\.\d{2})\D*$/)![1]) * 100)).toBe(totalMinor);
-  const { results } = await (await applied).json();
+  const results = await saleResults(await applied);
+  expect(results).toHaveLength(1);
+  expect(results[0].status).toBe('applied');
+  expect(results[0].warnings).toBeUndefined();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
   await expectSalesSynced(page);
@@ -55,13 +58,13 @@ test('a sale with a fee, shipping and a custom item reaches Medusa once at the t
   const orders = (await ordersByClientId(token)).filter((order) => order.metadata.tally_client_id === payload.clientOrderId);
   expect(orders).toHaveLength(1);
   expect(Math.round(orders[0].total * 100)).toBe(totalMinor);
-  const response = await fetch(`${backend}/admin/orders/${orders[0].id}?fields=id,total,items.title,items.variant_id,items.quantity,shipping_methods.name,shipping_methods.amount`, {
+  const response = await fetch(`${backend}/admin/orders/${orders[0].id}?fields=id,total,items.title,items.variant_id,items.quantity,items.is_tax_inclusive,shipping_methods.name,shipping_methods.amount`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   expect(response.ok, await response.clone().text()).toBeTruthy();
   const { order } = await response.json() as { order: { total: number;
     shipping_methods: { name: string; amount: number }[];
-    items: { title: string; variant_id: string | null; quantity: number }[] } };
+    items: { title: string; variant_id: string | null; quantity: number; is_tax_inclusive: boolean }[] } };
   expect(Math.round(order.total * 100)).toBe(totalMinor);
   expect(order.shipping_methods).toHaveLength(1);
   expect(order.shipping_methods[0].name).toBe('Local delivery');
@@ -74,6 +77,8 @@ test('a sale with a fee, shipping and a custom item reaches Medusa once at the t
   expect(order.items.filter((item) => item.variant_id !== null)).toEqual([
     expect.objectContaining({ title: 'E2E product 1', variant_id: expect.any(String), quantity: 1 }),
   ]);
+  // Row 3 (#829): the fee keeps the exclusive order's mode in Medusa too.
+  expect(order.items.find((item) => item.title === 'Gift wrap')).toEqual(expect.objectContaining({ is_tax_inclusive: false }));
 });
 
 // #828, row 315 (contract 15 chargeTaxMode): in the till's tax-exclusive region (DK 25%), an existing fee and shipping line
@@ -111,7 +116,10 @@ test('an edited fee and shipping switched to Amount Includes Tax reach Medusa ta
   const receiptTotal = page.getByLabel(/^Total: /);
   await expect(receiptTotal).toBeVisible();
   expect(Math.round(Number((await receiptTotal.getAttribute('aria-label'))!.match(/(\d+\.\d{2})\D*$/)![1]) * 100)).toBe(totalMinor);
-  const { results } = await (await applied).json();
+  const results = await saleResults(await applied);
+  expect(results).toHaveLength(1);
+  expect(results[0].status).toBe('applied');
+  expect(results[0].warnings).toBeUndefined();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
   await expectSalesSynced(page);
@@ -171,7 +179,10 @@ test('a fee and shipping added with Amount Includes Tax on reach Medusa tax-incl
   const receiptTotal = page.getByLabel(/^Total: /);
   await expect(receiptTotal).toBeVisible();
   expect(Math.round(Number((await receiptTotal.getAttribute('aria-label'))!.match(/(\d+\.\d{2})\D*$/)![1]) * 100)).toBe(totalMinor);
-  const { results } = await (await applied).json();
+  const results = await saleResults(await applied);
+  expect(results).toHaveLength(1);
+  expect(results[0].status).toBe('applied');
+  expect(results[0].warnings).toBeUndefined();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
   await expectSalesSynced(page);
