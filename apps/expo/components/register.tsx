@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { AppText as Text } from './app-text';
 import {
   ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
@@ -15,7 +15,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { formatShiftDuration } from '../lib/shift-duration';
-import { closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
+import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { RegisterConflictCard } from './register-conflict';
 import { RegisterOpenToast, useRegisterOpenToast } from './register-open-toast';
 import { WarningIcon } from './warning-icon';
@@ -165,7 +165,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
     <RegisterPanel register={drawerRegister} currency={currency} registerName={registerName ?? undefined} open={open}
       movementKeypad
       presentation="side" storeName={store.name} openedBy={opener ? { name: opener } : undefined}
-      onPrintXReport={Platform.OS === 'web' && register.session?.status === 'open'
+      onPrintXReport={canPrintHtml() && register.session?.status === 'open'
         ? () => printXReport({ session: register.session!, expected: register.expected,
           salesCount: register.salesCount, registerName, context: closureContext(currency, store) }) : undefined}
       onOpenChange={onOpenChange} reapprove={reapprove} />
@@ -235,7 +235,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   // The close has already happened and the count is going away, so a print failure has nowhere to show: it is
   // logged, never rethrown. The closure sheet that opens next has its own Print, which retries and shows its own
   // error. A failed print never undoes or repeats the close.
-  const printCount = Platform.OS === 'web' && printStore ? async () => {
+  const printCount = canPrintHtml() && printStore ? async () => {
     const closure = closed.current;
     closed.current = null;
     if (!closure) return;
@@ -298,12 +298,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
 /**
  * TallyUI's ClosureSheet for the closure a close through the app resolved with (it shows "Approved by …" itself,
  * #174), until Done. Mounted by the sale screen, not the gate, so a phone's cart view closing doesn't lose it.
- * On the web it passes `onPrint`, which prints the Z report.
+ * On the web or a native till it passes `onPrint`, which prints the Z report.
  */
 export function RegisterClosedSheet({ currency, store }: { currency: string; store: { name: string; address?: string } }) {
   const { register, close } = useRegister();
   if (!close.shown || register.lastClosure?.id !== close.shown) return null;
   const closure = register.lastClosure;
   return <ClosureSheet register={register} currency={currency} onDone={close.dismiss}
-    onPrint={Platform.OS === 'web' ? () => printClosure(closure, currency, store) : undefined} />;
+    onPrint={canPrintHtml() ? () => printClosure(closure, currency, store) : undefined} />;
 }

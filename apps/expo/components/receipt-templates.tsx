@@ -4,6 +4,7 @@ import {
   Badge, Button, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
 } from '@tallyui/components';
 import type { PrinterProfile } from '@tallyui/pos';
+import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
@@ -40,6 +41,9 @@ function TemplatePrinterSelect({ session, template, printers }: { session: Sessi
 export function ReceiptTemplatesGroup({ session }: { session: Session }) {
   const printers = usePrinterProfiles(useOutboxOrders());
   const web = Platform.OS === 'web';
+  // A native till prints through the OS print dialog, but has no preview frame: Test print sits on the row there.
+  const printable = web || nativePrintHtml !== undefined;
+  const [rowStatus, setRowStatus] = useState<Record<string, PrintStatus>>({});
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   // A flat row's actions fill its value column, so the select can shrink; a boxed row's wrap at the select's width.
   const flat = useContext(SettingsFlatContext);
@@ -47,15 +51,24 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
   const [status, setStatus] = useState<PrintStatus>('idle');
   // Each opening is its own; a print still pending from an earlier opening never shows its outcome here.
   const opening = useRef(0);
-  const open = (template: Template) => {
-    if (!template.paper) return;
+  const samplePage = (paper: NonNullable<Template['paper']>) => {
     const settings = loadCachedSettings(defaultStorage(), session.baseUrl);
     const store = settings
       ? { name: settings.storeName, address: settings.location.addressLine, currency: settings.currency }
       : { name: 'Your store', currency: 'USD' };
+    return receiptTemplatePage(paper, sampleReceipt(store));
+  };
+  const open = (template: Template) => {
+    if (!template.paper) return;
     opening.current += 1;
     setStatus('idle');
-    setPreview({ template, page: receiptTemplatePage(template.paper, sampleReceipt(store)) });
+    setPreview({ template, page: samplePage(template.paper) });
+  };
+  const rowTestPrint = (template: Template) => {
+    if (!template.paper || rowStatus[template.id] === 'printing') return;
+    const settle = (next: PrintStatus) => setRowStatus((current) => ({ ...current, [template.id]: next }));
+    settle('printing');
+    printReceiptPage(samplePage(template.paper)).then(() => settle('sent'), () => settle('failed'));
   };
   const close = () => {
     opening.current += 1;
@@ -75,7 +88,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
     {RECEIPT_TEMPLATES.map((template, index) => {
       const actions = <>
         <Badge variant="secondary" label={template.tag} />
-        {web ? <TemplatePrinterSelect session={session} template={template} printers={printers} /> :
+        {printable ? <TemplatePrinterSelect session={session} template={template} printers={printers} /> :
           <Text testID={`settings-receipt-template-${template.id}-printer`} className="text-right text-sm text-foreground">
             Not available on this device
           </Text>}
@@ -83,13 +96,21 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
           accessibilityLabel={`Preview ${template.name}`} onPress={() => open(template)}>
           <Text>Preview</Text>
         </Button> : null}
+        {!web && printable && template.paper ? <Button variant="outline" size="sm" testID={`settings-receipt-template-${template.id}-test-print`}
+          accessibilityLabel={`Test print ${template.name}`} disabled={rowStatus[template.id] === 'printing'} onPress={() => rowTestPrint(template)}>
+          <Text>Test print</Text>
+        </Button> : null}
       </>;
+      const printed = rowStatus[template.id];
       return <Fragment key={template.id}>
         <SettingsRow label={template.name} testID={`settings-receipt-template-${template.id}`}
           divider={index > 0}
           action={phone ? undefined : <View className={`flex-row flex-wrap items-center gap-3 ${flat ? 'w-full' : 'max-w-56 justify-end'}`}>{actions}</View>} />
         {phone ? <View testID={`settings-receipt-template-${template.id}-actions`}
           className="flex-row flex-wrap items-center gap-3 px-4 pb-3">{actions}</View> : null}
+        {printed === 'sent' || printed === 'failed' ? <Text testID={`settings-receipt-template-${template.id}-print-status`}
+          className={`px-4 pb-3 text-sm ${printed === 'sent' ? 'text-muted-foreground' : 'text-destructive'}`}>
+          {printed === 'sent' ? 'Sent to Print dialog' : "Couldn't print. Try again."}</Text> : null}
       </Fragment>;
     })}
     <Dialog open={preview !== null} onOpenChange={(next) => { if (!next) close(); }}>

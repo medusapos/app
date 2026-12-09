@@ -3,6 +3,7 @@ import {
   createPrintQueue, createSystemPrintTransport, RECEIPT_SCHEMA_VERSION, renderReceiptHtml, SYSTEM_PRINTER_ID,
   type PrintTransport, type ReceiptData, type ReceiptPaper,
 } from '@tallyui/pos';
+import { nativePrintHtml } from './native-print';
 import type { SessionStorage } from './session';
 
 export type ReceiptTemplateId = 'standard' | 'thermal-80mm' | 'thermal-58mm';
@@ -102,7 +103,7 @@ let systemTransport: PrintTransport | undefined;
 const queue = createPrintQueue({
   transportFor: () => ({
     name: 'receipt-templates',
-    print: (job) => (jobTransports.get(job.id) ?? (systemTransport ??= createSystemPrintTransport())).print(job),
+    print: (job) => (jobTransports.get(job.id) ?? (systemTransport ??= createSystemPrintTransport(nativePrintHtml ? { printHtml: nativePrintHtml } : undefined))).print(job),
   }),
 });
 let jobCount = 0;

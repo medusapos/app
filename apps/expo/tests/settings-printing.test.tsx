@@ -52,6 +52,8 @@ vi.mock('../lib/outbox-context', async (importOriginal) => ({
 vi.mock('../lib/thermal-printing', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/thermal-printing')>(), printTestReceipt: vi.fn(),
 }));
+// Metro's choice of native-print: the OS print dialog on a native till, none on the web.
+vi.mock('../lib/native-print', () => ({ get nativePrintHtml() { return Platform.OS === 'web' ? undefined : async () => {}; } }));
 // Test print goes to the print dialog; the rest of the module (templates, sample, page) stays real.
 vi.mock('../lib/receipt-templates', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/receipt-templates')>(),
@@ -265,7 +267,7 @@ describe('Settings › Printing › Receipt templates', () => {
     expect(tokens).toContain('allow-same-origin');
   });
 
-  it('on a native till lists the templates with no printer and no Preview', async () => {
+  it('on a native till lists the templates with their printer and Test print, and no Preview', async () => {
     const original = Platform.OS;
     Platform.OS = 'ios';
     try {
@@ -273,10 +275,16 @@ describe('Settings › Printing › Receipt templates', () => {
       params.section = 'printing';
       await mount();
       for (const id of templateIds) {
-        expect(screen.getByTestId(`settings-receipt-template-${id}-printer`).textContent).toBe('Not available on this device');
+        expect(screen.getByTestId(`settings-receipt-template-${id}-printer`).textContent).toBe('Auto — Print dialog');
         expect(screen.queryByTestId(`settings-receipt-template-${id}-preview`)).toBeNull();
       }
       expect(screen.queryByRole('button', { name: /^Preview/ })).toBeNull();
+      // The Standard receipt has no HTML yet (at2b); the thermal templates print their sample.
+      expect(screen.queryByTestId('settings-receipt-template-standard-test-print')).toBeNull();
+      vi.mocked(printReceiptPage).mockResolvedValueOnce(undefined);
+      await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
+      expect(printReceiptPage).toHaveBeenCalledOnce();
+      expect(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')).toBeTruthy();
     } finally { Platform.OS = original; }
   });
 });
@@ -349,16 +357,15 @@ describe('Settings › Printing › Printers', () => {
     expect(within(screen.getByTestId('settings-printers')).getByTestId('settings-printer-system-test-print')).toBeTruthy();
   });
 
-  it('on a native till says the printer is not available, with no Test print', async () => {
+  it('on a native till gives the built-in printer its Test print', async () => {
     const original = Platform.OS;
     Platform.OS = 'ios';
     try {
       setWindowWidth(390, 844);
       params.section = 'printing';
       await mount();
-      expect(screen.getByTestId('settings-printer-system-status').textContent).toBe('Not available on this device');
-      expect(screen.queryByTestId('settings-printer-system-test-print')).toBeNull();
-      expect(screen.queryByRole('button', { name: /^Test print/ })).toBeNull();
+      expect(screen.queryByTestId('settings-printer-system-status')).toBeNull();
+      expect(screen.getByTestId('settings-printer-system-test-print').textContent).toBe('Test print');
     } finally { Platform.OS = original; }
   });
 });
