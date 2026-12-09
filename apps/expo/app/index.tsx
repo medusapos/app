@@ -548,7 +548,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
-        offline={!online} beforeTake={online ? undefined : confirmOfflineTake} />
+        offline={!online} beforeTake={online ? undefined : confirmOfflineTake}
+        pickList={phone ? <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
+          picker={tender.picker} orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }} /> : undefined} />
       <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
         tone="default" testID="tender-offline-confirm" onConfirm={() => settleOfflineTake(true)}
         title={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method} while offline?` : ''}
@@ -961,7 +963,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
               </View>}
             </View>
           </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
-            {/* Phone: no bill beside the pane and no Pick items toggle in TU 6.19, so no Pay by item here (as7). */}
+            {/* Phone: Pay by item is TallyUI's Pick items toggle in the pane (pickList), with no bill beside it. */}
             {tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">
               {cart}

@@ -537,11 +537,15 @@ function takeShown() {
   take();
   return shown;
 }
-/** Shirt and a €10.00 Hat (or a second Shirt), checked out, then Split pressed. */
-async function startPick(second: 'Hat' | 'Shirt') {
+/** Adds a €10.00 Hat (€8.00 + 25%) to the catalogue beside the Shirt. */
+function stockHat() {
   const replicated = vi.mocked(useReplicatedProducts).getMockImplementation()!(...([] as unknown as Parameters<typeof useReplicatedProducts>));
   vi.mocked(useReplicatedProducts).mockReturnValue({ ...replicated, products: [...replicated.products, { id: 'hat', title: 'Hat',
     status: 'published', variants: [{ id: 'red', title: 'Red', sku: 'RED', prices: [{ amount: 8, currency_code: 'eur' }] }] }] });
+}
+/** Shirt and a €10.00 Hat (or a second Shirt), checked out, then Split pressed. */
+async function startPick(second: 'Hat' | 'Shirt') {
+  stockHat();
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
   await screen.findByTestId('product-tile-Shirt');
   add();
@@ -633,4 +637,129 @@ it('without Split, the bill shows no stepper and a full card take completes as b
   expect(steppers()).toHaveLength(0);
   const { payload } = await complete();
   expect(payload.payments).toEqual([expect.objectContaining({ method: 'external', amountMinor: 2400 })]);
+}, 15000);
+
+// Phone Pay by item: TallyUI 6.21.0's pane offers Pick items while Split is open with no plan, and swaps its chips and
+// keypad for the app's pickList (a Cart on useTender's picker). TallyUI owns every figure; each leg is checked against
+// what its Take button showed and what the stored order carries.
+const pickToggle = () => screen.queryByTestId('tender-pick-items');
+const pickList = () => within(screen.getByTestId('tender-pick-list'));
+const phonePickOne = (name: string) => fireEvent.click(pickList().getByRole('button', { name: `One more ${name}` }));
+const phonePickUnits = (name: string) => screen.getByTestId(pickList().getByRole('button', { name: `One more ${name}` })
+  .dataset.testid!.replace(/-plus$/, '-units')).textContent;
+/** At phone width: a Shirt and, when named, a €10.00 Hat or a second Shirt, checked out from the Cart tab; Split not pressed. */
+async function startPhone(second?: 'Hat' | 'Shirt') {
+  setWindowWidth(390);
+  if (second === 'Hat') stockHat();
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+  add();
+  if (second) fireEvent.click(screen.getByTestId(`product-tile-${second}`));
+  fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+}
+/** Split, then Pick items. */
+function openPickList() {
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+  fireEvent.click(screen.getByTestId('tender-pick-items'));
+}
+async function phoneHatByCard() {
+  await startPhone('Hat');
+  expect(tenderBalance()).toBe('€34.00');
+  pickMethod('external');
+  openPickList();
+  phonePickOne('Hat');
+  const shown = takeShown();
+  expect(shown).toBe('€10.00');
+  return shown;
+}
+
+it('phone: with Split open, Pick items swaps the chips and keypad for the pick list (phone row 1)', async () => {
+  await startPhone('Shirt');
+  pickMethod('cash');
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+  expect(pickToggle()!.textContent).toBe('Pick items');
+  expect(screen.getByTestId('tender-quick')).toBeTruthy();
+  expect(screen.getByTestId('tender-keypad')).toBeTruthy();
+  fireEvent.click(pickToggle()!);
+  expect(pickToggle()!.textContent).toBe('Back to keypad');
+  expect(phonePickUnits('Shirt')).toBe('0 of 2');
+  expect(steppers()).toHaveLength(1);
+  expect(screen.queryByTestId('tender-quick')).toBeNull();
+  expect(screen.queryByTestId('tender-keypad')).toBeNull();
+}, 15000);
+
+it('phone: takes a picked whole line by card at the figure its Take button showed (phone row 2)', async () => {
+  const shown = await phoneHatByCard();
+  expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
+  expect(tenderBalance()).toBe('€24.00');
+}, 15000);
+
+it('phone: takes 1 of 2 picked units in cash above its money and shows the change (phone row 3)', async () => {
+  await startPhone('Shirt');
+  pickMethod('cash');
+  openPickList();
+  phonePickOne('Shirt');
+  expect(phonePickUnits('Shirt')).toBe('1 of 2');
+  // The picks stay in the shared reducer when the pane goes back to its keypad, where the cashier types what was handed over.
+  fireEvent.click(pickToggle()!);
+  keyIn('30.00');
+  expect(screen.getByTestId('tender-entry-hint').textContent).toBe('Change €6.00');
+  const shown = takeShown();
+  expect(shown).toBe('€24.00');
+  expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual([shown]);
+  expect(tenderBalance()).toBe('€24.00');
+}, 15000);
+
+it('phone: a picked leg and the rest complete the sale, both legs stored in order at the order total (phone row 4)', async () => {
+  await phoneHatByCard();
+  pickMethod('cash');
+  const rest = takeShown();
+  expect(rest).toBe('€24.00');
+  const { payload } = await complete();
+  expect(payload.totalMinor).toBe(3400);
+  expect(payload.payments).toEqual([
+    expect.objectContaining({ method: 'external', amountMinor: 1000 }),
+    expect.objectContaining({ method: 'cash', amountMinor: 2400 }),
+  ]);
+  expect(payload.payments.reduce((sum, leg) => sum + leg.amountMinor, 0)).toBe(payload.totalMinor);
+}, 15000);
+
+it('phone: Back to keypad returns the chips and keypad, and a keypad amount takes as before (phone row 5)', async () => {
+  await startPhone();
+  pickMethod('cash');
+  openPickList();
+  expect(screen.queryByTestId('tender-keypad')).toBeNull();
+  fireEvent.click(pickToggle()!);
+  expect(pickToggle()!.textContent).toBe('Pick items');
+  expect(screen.getByTestId('tender-quick')).toBeTruthy();
+  expect(screen.queryByTestId('tender-pick-list')).toBeNull();
+  pickMethod('external');
+  keyIn('10.00');
+  expect(takeShown()).toBe('€10.00');
+  expect(tenderLegRows().map((row) => within(row).getByText(/^€/).textContent)).toEqual(['€10.00']);
+  expect(tenderBalance()).toBe('€14.00');
+}, 15000);
+
+it.each(['before Split', 'an even plan', 'percent entry'] as const)('phone: no Pick items with %s (phone row 6)', async (when) => {
+  await startPhone('Shirt');
+  expect(pickToggle()).toBeNull();
+  if (when === 'before Split') return;
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+  expect(pickToggle()).toBeTruthy();
+  fireEvent.click(screen.getByTestId(when === 'an even plan' ? 'tender-split-even-2' : 'tender-percent'));
+  expect(pickToggle()).toBeNull();
+  expect(screen.getByTestId('tender-keypad')).toBeTruthy();
+}, 15000);
+
+it.each([768, 1280])('at %ipx there is no Pick items toggle, and the bill beside the pane keeps the steppers (phone row 7)', async (width) => {
+  setWindowWidth(width);
+  await startPick('Hat');
+  expect(pickToggle()).toBeNull();
+  expect(screen.queryByTestId('tender-pick-list')).toBeNull();
+  pickMethod('external');
+  pickOne('Hat');
+  expect(pickUnits('Hat')).toBe('1 of 1');
+  expect(takeShown()).toBe('€10.00');
+  expect(tenderBalance()).toBe('€24.00');
 }, 15000);
