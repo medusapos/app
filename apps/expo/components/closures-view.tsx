@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Path } from 'react-native-svg';
-import { Card, ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
+import { Card, ChevronLeftIcon, ClosurePanel, ClosureSheet, createSvgIcon, IconButton, RecountSheet } from '@tallyui/components';
 import type { SyncContext } from '@tallyui/core';
 import { exportCsv, presetRange, selectClosureRows, useClosureRecount, useStoreClosure, watchFresh, type Closure, type ClosureContext } from '@tallyui/pos';
 import { AreaAccountButton, useFrameMenu } from './app-frame';
@@ -27,7 +27,6 @@ import type { RegisterContextValue } from '../lib/register-context';
 import { byCashier, closureCashierOptions, closureScopeFor, closuresCsvFilename, closureTableRow, csvLabel, downloadCsv, showsTodayClosures, type ClosureFilters } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 
-const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
 // lucide download
 const DownloadIcon = createSvgIcon('DownloadIcon', () => <><Path d="M12 15V3" /><Path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
   <Path d="m7 10 5 5 5-5" /></>);
@@ -125,7 +124,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const header = <>
     <View testID="closures-header" className="flex-row items-center gap-2">
       <IconButton testID="closures-back" accessibilityRole="button" accessibilityLabel="Back to Reports" variant="ghost" onPress={onBack}>
-        <View className="text-foreground"><ChevronLeftIcon size={24} /></View>
+        <ChevronLeftIcon size={24} />
       </IconButton>
       <ClosureRegisterSelect value={chosenRegister ?? ''}
         options={registers.map((r) => ({ value: r.id, label: storeName ? `${storeName} · ${r.name}` : r.name }))}

@@ -1,17 +1,16 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, View, useWindowDimensions, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, View, useWindowDimensions, type NativeSyntheticEvent, type TextInputKeyPressEventData } from 'react-native';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { Path } from 'react-native-svg';
-import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronRightIcon, createSvgIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
 import { ConnectorUnauthorizedError, type SyncContext } from '@tallyui/core';
 import { ClearLocalDataRow } from '../components/clear-local-data';
-import { useScannerInputSources } from '../components/device-scanner';
+import { SCANNER_GUIDE_URL, useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
 import { FontPicker } from '../components/font-choice';
@@ -21,7 +20,6 @@ import { PaymentProvidersGroup } from '../components/payment-providers-group';
 import { ReceiptTemplatesGroup } from '../components/receipt-templates';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { StripHeightContext } from '../components/store-refused';
-import { ExternalLinkIcon } from '../components/external-link-icon';
 import { version as appVersion } from '../package.json';
 import { feedbackUrl, openFeedbackUrl } from '../lib/feedback-url';
 import { medusaAdminUrl, openMedusaAdmin, type MedusaAdminPage } from '../lib/medusa-admin';
@@ -56,7 +54,6 @@ const SETTINGS_SPLIT_MIN_WIDTH = 768;
 const RETIRED_SECTIONS: Record<string, string> = { danger: 'store' };
 // Below this width the wide card has no room for the note beside a value. At Spacious the label column and note are about 25% wider.
 const ADMIN_SOURCE_MIN_WIDTH: Record<ScaleStep, number> = { compact: 1024, regular: 1024, spacious: 1280 };
-const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
 
 function Field({ label, help, ...input }: { label: string; help?: string } & ComponentProps<typeof InputField>) {
   return <View className="gap-1">
@@ -152,7 +149,7 @@ function SettingsBackButton() {
   return <Pressable testID="settings-back" accessibilityRole="button" accessibilityLabel="Back to Settings"
     onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
     className="ml-1 min-h-11 flex-row items-center gap-1 rounded-md pr-2">
-    <View className="text-foreground"><ChevronLeftIcon size={24} /></View>
+    <ChevronLeftIcon size={24} />
     <Text className="text-foreground">Settings</Text>
   </Pressable>;
 }
@@ -492,7 +489,8 @@ function ScannerSection({ session }: { session: Session }) {
             setSwitchError(null);
           } catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
-      onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history, capture: <View className="gap-3 px-4 py-3">
+      onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history,
+        onOpenTroubleshooting: () => { void Linking.openURL(`${SCANNER_GUIDE_URL}#if-a-scan-doesnt-come-through`); }, capture: <View className="gap-3 px-4 py-3">
         <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" help="Click or tap here, then scan a barcode."
           value={keyDisplay} onKeyPress={captureKey} blurOnSubmit={false} submitBehavior="submit" />
         <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" editable={false} value={analysis?.code ?? ''} />
@@ -536,7 +534,7 @@ function ThemeSection() {
       <ToggleGroup type="single" variant="outline" attached aria-label="Scale" value={scale} className="self-start"
         onValueChange={(value) => { if (value && value !== scale) saveScale(value as ScaleChoice); }}>
         {/* v2 tints the chosen segment pale, as the Closures tabs do. */}
-        {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`} className={scale === id ? 'bg-accent' : ''}>
+        {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`}>
           <TallyText>{SCALE_LABELS[id]}</TallyText>
         </ToggleGroupItem>)}
       </ToggleGroup>

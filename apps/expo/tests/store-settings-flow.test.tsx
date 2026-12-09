@@ -278,7 +278,7 @@ describe('store settings flow', () => {
   it('shows the choice screen for regions, persists the pick with the location\'s country, and opens the POS', async () => {
     storeSettings.mockRejectedValueOnce(choiceRequired({ regions })).mockResolvedValueOnce(pricing);
     render(<ProductsScreen />);
-    expect(await screen.findByText('Set up this till')).toBeTruthy();
+    expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Country')).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Europe' }));
     await act(async () => { fireEvent.click(screen.getByText('Continue')); });
@@ -292,7 +292,7 @@ describe('store settings flow', () => {
     await act(async () => { render(<StoreSettingsGate hidden session={session} Leaf={() => null} signOut={vi.fn()}
       onUnauthorized={vi.fn()} onNoPosAccess={vi.fn()} onCapabilities={vi.fn()} />); });
     expect(storeSettings).toHaveBeenCalledWith(expect.anything(), { country: 'dk' });
-    expect(screen.queryByText('Set up this till')).toBeNull();
+    expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
     expect(screen.queryByRole('radio', { name: 'Europe' })).toBeNull();
     expect(stackScreen.mock.calls.map(([props]) => props.options?.title)).not.toContain('Set up this till');
     expect(loadSettingsChoice(localStorage, session.baseUrl)).toBeUndefined();
@@ -320,8 +320,10 @@ describe('store settings flow', () => {
     storeSettings.mockRejectedValueOnce(choiceRequired({ regions })).mockResolvedValueOnce(pricing);
     const headerTitle = () => stackScreen.mock.lastCall?.[0].options?.title;
     render(<ProductsScreen />);
-    expect(await screen.findByText('Set up this till')).toBeTruthy();
+    expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
     expect(headerTitle()).toBe('Set up this till');
+    // TallyUI 6.20.0 title={null}: the Stack header is the one heading, so the body draws none.
+    expect(screen.queryByText('Set up this till')).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Europe' }));
     await act(async () => { fireEvent.click(screen.getByText('Continue')); });
     await pos();
@@ -331,7 +333,7 @@ describe('store settings flow', () => {
   it('asks only for the channel when that is the only ambiguity, never for a country', async () => {
     storeSettings.mockRejectedValueOnce(choiceRequired({ countries: ['dk', 'de'], channels })).mockResolvedValueOnce(pricing);
     render(<ProductsScreen />);
-    expect(await screen.findByText('Set up this till')).toBeTruthy();
+    expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Country')).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Denmark' })).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Web' }));
@@ -350,10 +352,10 @@ describe('store settings flow', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Germany' }));
     await act(async () => { fireEvent.click(screen.getByText('Continue')); });
     expect(await screen.findByText('Stock location Copenhagen is in DK, which region Germany does not cover.')).toBeTruthy();
-    expect(screen.queryByText('Set up this till')).toBeNull();
+    expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
     expect(screen.queryByRole('radio')).toBeNull();
     await act(async () => { fireEvent.click(button('Choose another region')); });
-    expect(await screen.findByText('Set up this till')).toBeTruthy();
+    expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
     expect(storeSettings).toHaveBeenLastCalledWith(expect.anything(), { channel: 'pk_1', country: 'dk' });
   });
 
@@ -512,16 +514,16 @@ describe('store settings flow', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
     await act(async () => { settle.reject(choiceRequired({ regions })); });
-    expect(screen.queryByText('Set up this till')).toBeNull();
+    expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
     expect(tenderLegs()).toEqual(['Card terminal €15.00']);
     // A held choose result is not an outage: the status says the change waits for the sale, never "Offline".
     expect(within(screen.getByTestId('till-settings-notice')).getByText('Store settings changed; this applies after the current sale')).toBeTruthy();
     expect(screen.queryByText('Offline')).toBeNull();
     await act(async () => { fireEvent.click(button('Complete sale')); });
     expect(vi.mocked(useOutboxContext().record).mock.calls[0][0]).toMatchObject({ totalMinor: 1500, taxMinor: 300 });
-    expect(screen.queryByText('Set up this till')).toBeNull();
+    expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
     await act(async () => { fireEvent.click(button('New sale')); });
-    expect(await screen.findByText('Set up this till')).toBeTruthy();
+    expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
   }, 20000);
 
   it('resolves again when the stock location\'s country changes (D1)', async () => {

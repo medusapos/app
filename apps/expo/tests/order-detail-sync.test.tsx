@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import { formatMoney } from '@tallyui/core';
-import { createOrderBuilder, finalizeOrder, type PosOrder, type PosOrderSyncStatus } from '@tallyui/pos';
+import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder, type PosOrderSyncStatus } from '@tallyui/pos';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -76,6 +76,12 @@ describe('order detail Sync (row 10.3)', () => {
     it('has no notice text for an applied sale without notice fields', async () => {
       render(sheet(sale('applied')));
       expect((await screen.findByTestId('order-detail-notices')).textContent).toBe('');
+    });
+
+    it('the update-unsendable notice names the sheet\'s Sync button, not Retry', async () => {
+      render(sheet(sale('pending', UPDATE_UNSENDABLE)));
+      expect((await screen.findByTestId('order-detail-notices')).textContent)
+        .toBe("The store can't accept this change yet. Ask the owner to update the POS plugin, then press Sync.");
     });
   });
 
