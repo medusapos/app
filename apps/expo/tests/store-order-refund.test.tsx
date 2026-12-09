@@ -489,6 +489,46 @@ describe('A same-channel web order refunds to its own payment (ae13, contract 20
     expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
     expect(send).not.toHaveBeenCalled();
   });
+
+  // A3: a till sale (clientOrderId) keeps the till refund form at contract 20, never the own-payment one.
+  it("contract 20: another till sale's cash is refunded through the till form", async () => {
+    await openStoreSheet(sale);
+    const form = await openModal();
+    // A cash-only sale has no original method, so TallyUI draws no destination picker: cash is the one destination.
+    expect(form.queryByTestId('refund-destination-original_method')).toBeNull();
+    expect(form.queryByTestId('refund-destination-only')).toBeNull();
+    plus(form, 'line_1');
+    expect(form.getByTestId('refund-total').textContent).toBe(money(1200));
+    await submit(form);
+    await closed();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sent()).toMatchObject({ type: 'order.refund', payload: { orderId: 'order_1', clientOrderId: 'till-b-sale',
+      lines: [{ orderLineId: 'line_1', quantity: 1 }], totalMinor: 1200, destination: 'cash' } });
+  });
+
+  it("contract 20: another till sale's card offers its original method", async () => {
+    await openStoreSheet({ ...sale, payments: [{ ...sale.payments[0], kind: 'external' }] });
+    const form = await openModal();
+    expect(form.getByTestId('refund-destination-original_method').textContent).toBe('Refund to Card terminal');
+    expect(form.getByTestId('refund-destination-cash').textContent).toBe('Refund via cash');
+    expect(form.queryByTestId('refund-destination-only')).toBeNull();
+  });
+
+  it("contract 20: a rounded till sale's last units hand its rounding back", async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: { ...OWN_PAYMENT, cashRounding: true } };
+    roundsCash('0.05');
+    // 11.98 rang up, 12.00 taken in cash: the store's copy carries R = 2.
+    const rounded: StoreOrder = { ...sale, cashRoundingMinor: 2, totalMinor: 1198, payments: [{ ...sale.payments[0], amountMinor: 1198 }],
+      lines: [{ ...sale.lines[0], subtotalMinor: 1198, totalMinor: 1198, soldTotalMinor: 1198 }] };
+    const sheetView = await openStoreSheet(rounded);
+    const form = await openModal();
+    expect(sheetView.queryByTestId('store-order-refund-admin')).toBeNull();
+    plus(form, 'line_1');
+    expect(form.getByTestId('refund-total').textContent).toBe(money(1200));
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ payload: { clientOrderId: 'till-b-sale', totalMinor: 1200, cashRoundingMinor: 2, destination: 'cash' } });
+  });
 });
 
 describe('An open refund form whose order leaves page 1 (#647)', () => {
