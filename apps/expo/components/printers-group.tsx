@@ -31,11 +31,14 @@ const NETWORK_FAILED = "Couldn't print. Check the printer's address and that it 
 const networkLine = (profile: PrinterProfile) => [VENDORS[profile.vendor ?? 'generic'], profile.address,
   profile.autoOpenDrawer ? 'Opens cash drawer' : null].filter(Boolean).join(' · ');
 
-// v2's Settings › Printing "Printers": the print dialog built in, and on the web v2's "+ Add printer" for an Epson or
-// Star network printer. Receipts still go through the print dialog; a network printer opens the cash drawer.
+// v2's Settings › Printing "Printers": the print dialog built in, and on the web and iOS v2's "+ Add printer" for an
+// Epson or Star network printer; Android says network printers are not available yet (desk ruling 2026-12-09, A2).
+// Receipts still go through the print dialog; a network printer opens the cash drawer.
 export function PrintersGroup({ session }: { session: Session }) {
   const flat = useContext(SettingsFlatContext);
   const web = Platform.OS === 'web';
+  const networkable = web || Platform.OS === 'ios';
+  const android = Platform.OS === 'android';
   const orders = useOutboxOrders();
   const collection = orders ? printerProfilesOf(orders) : undefined;
   const profiles = usePrinterProfiles(orders);
@@ -89,8 +92,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
     {profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
-      const network = web && !profile.isBuiltIn && profile.connectionType === 'network';
-      const printable = web && (profile.connectionType === 'system' || network);
+      const network = networkable && !profile.isBuiltIn && profile.connectionType === 'network';
+      const printable = (web && profile.connectionType === 'system') || network;
       const subtitle = profile.isBuiltIn ? 'Print dialog · built-in' : profile.connectionType === 'network' ? networkLine(profile) : undefined;
       return <Fragment key={profile.id}>
         <View testID={id} className={`flex-row items-center gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>
@@ -106,8 +109,10 @@ export function PrintersGroup({ session }: { session: Session }) {
             {printable ? <Button variant="outline" size="sm" testID={`${id}-test-print`} accessibilityLabel={`Test print ${profile.name}`}
               disabled={status[profile.id] === 'printing'} onPress={() => testPrint(profile)}>
               <Text>Test print</Text>
-            </Button> : <Text testID={`${id}-status`} className="text-right text-sm text-muted-foreground">Not available on this device</Text>}
-            {web && networkRows.length > 0 ? <View className="w-9">{network && <DropdownMenu>
+            </Button> : <Text testID={`${id}-status`} className="text-right text-sm text-muted-foreground">
+              {android && profile.connectionType === 'network' ? 'Not available on Android yet' : 'Not available on this device'}
+            </Text>}
+            {networkable && networkRows.length > 0 ? <View className="w-9">{network && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton size="sm" testID={`${id}-menu`} accessibilityLabel={`More actions for ${profile.name}`}>
                   <View className="text-muted-foreground"><MoreVerticalIcon size={16} /></View>
@@ -135,7 +140,10 @@ export function PrintersGroup({ session }: { session: Session }) {
     {networkRows.length > 0 ? <Text testID="settings-printers-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Receipts still print through the print dialog. Network printers open the cash drawer.
     </Text> : null}
-    {web && collection ? <View className="flex-row px-4 py-3">
+    {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
+      Network printers are not available on Android yet.
+    </Text> : null}
+    {networkable && collection ? <View className="flex-row px-4 py-3">
       <Button variant="outline" testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
         <View className="text-foreground"><PlusIcon size={16} /></View>
         <Text>Add printer</Text>
