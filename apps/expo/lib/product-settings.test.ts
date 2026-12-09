@@ -54,7 +54,7 @@ describe('product-settings', () => {
     storage.setItem('medusapos.product-settings.https://a.test', JSON.stringify({ variations: 'popover', tileFields, browse: 'tiles' }));
     expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
     expect(DEFAULT_CATALOGUE_TABLE_COLUMNS).toEqual({
-      show: { sku: false, barcode: false, type: false, stock: false },
+      show: { sku: false, barcode: false, type: false, stock: false, category: false },
       underName: { stock: true, sku: false, barcode: false, categories: true },
     });
   });

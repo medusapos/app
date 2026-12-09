@@ -14,7 +14,7 @@ const TILE_FIELD_LABELS: Record<TileField, string> = {
   name: 'Product Name', price: 'Price', onSale: 'On Sale', categories: 'Categories', sku: 'SKU', barcode: 'Barcode', stock: 'Stock',
 };
 // v2's words for Columns (columns-form.tsx): the lines under Product Name, then the optional columns.
-const COLUMN_LABELS = { stock: 'Stock', sku: 'SKU', barcode: 'Barcode', categories: 'Categories', type: 'Type' } as const;
+const COLUMN_LABELS = { stock: 'Stock', sku: 'SKU', barcode: 'Barcode', categories: 'Categories', type: 'Type', category: 'Category' } as const;
 const SORT_LABELS: Record<string, string> = { name: 'Name', sku: 'SKU', barcode: 'Barcode', price: 'Price', stock: 'Stock', category: 'Category' };
 
 // Auto is the slider's first stop.

@@ -4,7 +4,8 @@
    variables as light and dark; register each name in metro.config.js. No :root
    wrapper as in v2: Uniwind's web build rewrites each theme's first block to a bare
    .name, which under :root would never match the theme class on <html>.
-   TallyUI 6.8.0's destructive-text is each theme's destructive, darkened or lightened in 0.01 steps until it reads at 4.5:1 on muted and accent. */
+   TallyUI 6.8.0's destructive-text is each theme's destructive, darkened or lightened in 0.01 steps until it reads at 4.5:1 on muted and accent.
+   TallyUI 6.20.0's selected pair is TU's own dark (#0a3149 / #6dcfff) or light (#d9eaff / #1043a8) value in OKLCH, achromatic in monochrome. */
 @layer theme {
   @variant ocean {
     --color-background: oklch(0.19 0.03 230);
@@ -65,6 +66,8 @@
     --color-rail-accent: oklch(0.23 0.03 228);
     --color-rail-selected: oklch(0.30 0.06 200);
     --color-rail-selected-foreground: oklch(0.84 0.12 195);
+    --color-selected: oklch(0.300 0.061 240.7);
+    --color-selected-foreground: oklch(0.813 0.114 231.8);
   }
 
   @variant sunset {
@@ -126,6 +129,8 @@
     --color-rail-accent: oklch(0.245 0.04 318);
     --color-rail-selected: oklch(0.32 0.07 45);
     --color-rail-selected-foreground: oklch(0.84 0.14 45);
+    --color-selected: oklch(0.300 0.061 240.7);
+    --color-selected-foreground: oklch(0.813 0.114 231.8);
   }
 
   @variant monochrome {
@@ -187,6 +192,8 @@
     --color-rail-accent: oklch(0.21 0 0);
     --color-rail-selected: oklch(0.32 0 0);
     --color-rail-selected-foreground: oklch(0.95 0 0);
+    --color-selected: oklch(0.32 0 0);
+    --color-selected-foreground: oklch(0.95 0 0);
   }
 
   @variant paper {
@@ -248,6 +255,8 @@
     --color-rail-accent: oklch(0.87 0.035 84);
     --color-rail-selected: oklch(0.977 0.011 85);
     --color-rail-selected-foreground: oklch(0.227 0.016 71);
+    --color-selected: oklch(0.931 0.034 253.7);
+    --color-selected-foreground: oklch(0.420 0.171 262.1);
   }
 
   @variant warm {
@@ -309,6 +318,8 @@
     --color-rail-accent: oklch(0.88 0.03 41);
     --color-rail-selected: oklch(0.995 0.005 78);
     --color-rail-selected-foreground: oklch(0.42 0.10 41);
+    --color-selected: oklch(0.931 0.034 253.7);
+    --color-selected-foreground: oklch(0.420 0.171 262.1);
   }
 
   @variant bold {
@@ -370,6 +381,8 @@
     --color-rail-accent: oklch(0.25 0 0);
     --color-rail-selected: oklch(0.908 0.201 123);
     --color-rail-selected-foreground: oklch(0.145 0 0);
+    --color-selected: oklch(0.931 0.034 253.7);
+    --color-selected-foreground: oklch(0.420 0.171 262.1);
   }
 
   @variant market {
@@ -431,5 +444,7 @@
     --color-rail-accent: oklch(0.30 0.045 290);
     --color-rail-selected: oklch(0.686 0.205 34);
     --color-rail-selected-foreground: oklch(0.232 0.038 290);
+    --color-selected: oklch(0.931 0.034 253.7);
+    --color-selected-foreground: oklch(0.420 0.171 262.1);
   }
 }

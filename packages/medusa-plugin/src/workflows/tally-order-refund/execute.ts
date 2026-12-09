@@ -45,6 +45,8 @@ const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await tak
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
+// A web order's units the customer has not received: Medusa refuses to return more than was fulfilled.
+const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
 const sessionClosedMessage = (id: string) =>
   `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.`
 
@@ -53,7 +55,7 @@ export interface RefundOrder {
   salesChannelId?: string
   cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
-  lines: RefundableLine[]; linesMoneyMinor: number | null; shippingMinor: number; payment: { id: string; providerId: string; amountMinor: number; capturedMinor: number; refundedMinor: number } | null
+  lines: (RefundableLine & { fulfilledQuantity: number })[]; linesMoneyMinor: number | null; shippingMinor: number; payment: { id: string; providerId: string; amountMinor: number; capturedMinor: number; refundedMinor: number } | null
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -65,7 +67,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     'items.raw_tax_total', 'items.metadata', 'shipping_methods.raw_total', 'fulfillments.location_id', 'fulfillments.canceled_at',
     'payment_collections.payments.id', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount', 'payment_collections.payments.canceled_at',
     'payment_collections.payments.captures.raw_amount', 'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
-    'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'items.raw_unit_price',
+    'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'items.detail.fulfilled_quantity', 'items.raw_unit_price',
     'items.is_tax_inclusive', 'items.tax_lines.rate', 'items.adjustments.raw_amount', 'items.adjustments.is_tax_inclusive',
   ], filters: { id: orderId } })
   if (!order) return null
@@ -84,7 +86,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     // The till's own payment id is clientPaymentId (order.create's payload).
     tenders: tenders.map(tender => ({ ...tender, id: tender.clientPaymentId ?? tender.id }) as TillTender),
     lines: (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => ({ id: item.id, quantity: Number(item.quantity),
-      returnedQuantity: returnedQuantity(item),
+      returnedQuantity: returnedQuantity(item), fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0),
       ...asSoldSplit(item as unknown as SoldItem, decimals) })),
     ...refundMoneyMinor(decimals, payment ? (payment.raw_amount as unknown as Raw).value : null,
       (order.shipping_methods ?? []).map(method => (method?.raw_total as unknown as Raw).value),
@@ -222,6 +224,12 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         // The till's totals include the rounding that pricing excludes.
         return { outcome: rejected(id, code, message, code === 'amount_mismatch' && roundingMinor !== 0
           ? { ...data, expectedMinor: Number(data!.expectedMinor) + roundingMinor, serverMinor: Number(data!.serverMinor) + roundingMinor } : data), keepClaim: false }
+      }
+      // After the capture check and pricing, so their sentences win. A till sale is fulfilled at create.
+      const unfulfilled = (line: PricedLine) => { const held = current.lines.find(entry => entry.id === line.orderLineId)
+        return line.quantity > (held ? held.fulfilledQuantity - held.returnedQuantity : 0) }
+      if (!current.tillId && price.lines.some(unfulfilled)) {
+        return { outcome: rejected(id, 'order_state', NOT_FULFILLED_MESSAGE, { reason: 'not_fulfilled' }), keepClaim: false }
       }
       let refunds: SplitEntry[], byMethod: Record<string, number>
       if (current.tillId) {

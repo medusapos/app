@@ -1987,6 +1987,30 @@ medusaIntegrationTestRunner({
           Object.fromEntries(Object.entries(order.metadata).filter(([key]) => !key.startsWith('tally_')))) })
         return { ...till, paymentId: order.payment_collections[0].payments[0].id as string }
       }
+      // A storefront order on the till's channel (store API cart, then complete, on the system provider), captured and not
+      // fulfilled: a webSale() comes from a till sale, which is fulfilled at create.
+      async function storeOrder(quantity: number) {
+        const { data: { api_key: key } } = await api.post('/admin/api-keys', { title: 'Storefront', type: 'publishable' }, { headers })
+        await api.post(`/admin/api-keys/${key.id}/sales-channels`, { add: [data.channelId] }, { headers })
+        const store = { headers: { 'x-publishable-api-key': key.token } }
+        const { data: { cart } } = await api.post('/store/carts', { region_id: data.regionId, email: `web-${randomUUID()}@example.com`,
+          items: [{ variant_id: data.variantA, quantity }], shipping_address: { first_name: 'Web', last_name: 'Order',
+            address_1: 'Alexanderplatz 3', city: 'Berlin', postal_code: '10178', country_code: 'de' } }, store)
+        await api.post(`/store/carts/${cart.id}/shipping-methods`, { option_id: data.berlinShippingOptionId }, store)
+        const { data: { payment_collection: collection } } = await api.post('/store/payment-collections', { cart_id: cart.id }, store)
+        await api.post(`/store/payment-collections/${collection.id}/payment-sessions`, { provider_id: 'pp_system_default' }, store)
+        const { data: completed } = await api.post(`/store/carts/${cart.id}/complete`, {}, store)
+        expect(completed.type).toBe('order')
+        const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+          fields: ['total', 'items.id', 'payment_collections.payments.id'], filters: { id: completed.order.id } }) as unknown as Rows
+        const paymentId = order.payment_collections[0].payments[0].id as string
+        expect((await api.post(`/admin/payments/${paymentId}/capture`, {}, { headers })).status).toBe(200)
+        const session = { sessionId: randomUUID(), registerId: randomUUID() }
+        await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })])
+        return { ...session, orderId: order.id as string, lineId: order.items[0].id as string, paymentId, unitMinor: Math.round(Number(order.total) * 100) / quantity }
+      }
+      const notFulfilled = (id: string) => ({ id, status: 'rejected', error: { code: 'order_state', data: { reason: 'not_fulfilled' },
+        message: "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin." } })
 
       it('SC1: a full web refund goes to its own payment, receives stock and records the cashier without moving session figures', async () => {
         const sale = await webSale()
@@ -2186,6 +2210,36 @@ medusaIntegrationTestRunner({
         expect(await stockA()).toBe(stock)
         const { metadata } = await knex('order').where({ id: sale.orderId }).first('metadata')
         expect(metadata.tally_refund_baselines).toBeUndefined()
+      })
+
+      it('SC14: an unfulfilled web order is refused not_fulfilled without a row, a return, stock or money, and nothing is parked', async () => {
+        const sale = await storeOrder(1), stock = await stockA()
+        for (const order of [refund(sale as never, { totalMinor: sale.unitMinor }), refund(sale as never, { totalMinor: sale.unitMinor })]) {
+          expect((await post([order])).data.results).toEqual([notFulfilled(order.id)])
+        }
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await stockA()).toBe(stock)
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('SC15: a web order with one of two units fulfilled refunds that unit, then refuses the unfulfilled one', async () => {
+        const sale = await storeOrder(2)
+        expect((await api.post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: data.berlinId,
+          items: [{ id: sale.lineId, quantity: 1 }] }, { headers })).status).toBe(200)
+        const stock = await stockA()
+        const [first] = await applied([refund(sale as never, { totalMinor: sale.unitMinor })])
+        expect(first.refund).toMatchObject({ totalMinor: sale.unitMinor, byMethod: {}, ownPaymentMinor: sale.unitMinor })
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: sale.unitMinor / 100 }])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received', location_id: data.berlinId })])
+        expect(await stockA()).toBe(stock + 1)
+
+        const second = refund(sale as never, { totalMinor: sale.unitMinor })
+        expect((await post([second])).data.results).toEqual([notFulfilled(second.id)])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId }).select('command_id')).toEqual([{ command_id: first.id }])
+        expect(await returns(sale.orderId)).toHaveLength(1)
+        expect(await stockA()).toBe(stock + 1)
+        expect(await medusaRefunds(sale.orderId)).toHaveLength(1)
       })
     })
 

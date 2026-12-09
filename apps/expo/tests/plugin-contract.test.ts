@@ -14,7 +14,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const fetchReturning = (response: Response) => vi.fn<typeof fetch>().mockResolvedValue(response);
 
 it('CURRENT_PLUGIN_CONTRACT is the newest contract a feature uses', () => {
-  expect(CURRENT_PLUGIN_CONTRACT).toBe(19);
+  expect(CURRENT_PLUGIN_CONTRACT).toBe(20);
   for (const contract of [DEVICE_CLEAR_PLUGIN_CONTRACT, REFUND_PLUGIN_CONTRACT, CARD_READERS_PLUGIN_CONTRACT,
     REFUND_LINES_PLUGIN_CONTRACT, PARTIAL_REFUND_PLUGIN_CONTRACT, COUPON_LIST_PLUGIN_CONTRACT, CLOSURE_FLOAT_PLUGIN_CONTRACT,
     CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT, CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT,

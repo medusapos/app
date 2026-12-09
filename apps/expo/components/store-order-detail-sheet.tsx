@@ -6,6 +6,7 @@ import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tally
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
+import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -20,7 +21,8 @@ import { RecordJsonView } from './record-json-view';
 
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Sync: the till didn't ring
 // it up. Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
-// A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
+// A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
+// from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
 export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -41,15 +43,18 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
   const [reprint, setReprint] = useState(false);
   useEffect(() => { setTab('view'); setReprint(false); }, [order?.id]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
-  const tillSale = order?.clientOrderId && refundOrder?.id === order.id ? refundOrder : null;
+  const ownPayment = !!order && !order.clientOrderId && (session?.capabilities?.pluginContract ?? 0) >= OWN_PAYMENT_REFUND_PLUGIN_CONTRACT;
+  const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const receipt = reprint && order ? buildReceiptDataFromStoreOrder(order, { storeName: settings?.storeName ?? '',
     storeAddress: settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
-  const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: tillSale, refunds,
-    tenders: tillSale ? storeOrderTenders(tillSale) : undefined, resetKey: order?.id, roundingUnknown });
-  const adminNotice = !refundsOffered(session?.capabilities) || !order ? null : !order.clientOrderId ? 'Refund it in Medusa Admin.'
+  const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
+    tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
+  const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
+    : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? 'Refund it in Medusa Admin.'
+    : refusal === 'own_payment_remainder' ? 'Refund the rest in Medusa Admin.'
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
@@ -90,7 +95,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
             className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
-          <OrderRefundsSection storeOrder={tillSale} pending={pendingRefunds} money={money} testID="store-order-refunds" />
+          <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" />
         </View>}
         footerSlot={order.customer || (billing && billing !== '—') || note ? <OrderCustomerBlock testID="store-order-detail"
           name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={note} /> : undefined}

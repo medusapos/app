@@ -177,7 +177,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
         for (; rest >= face; rest -= face) await count.getByTestId(`den-tile-${face}`).click();
       }
       await expect(count.getByTestId('count-amount')).toHaveValue(counted.toFixed(2));
-      await expect(count.getByTestId('count-variance')).toContainText('Exact');
+      await expect(count.getByTestId('count-result-word')).toHaveText('Exact');
       await shot(page, 'count');
       await count.getByTestId('count-close').click();
       const closureSheet = page.getByTestId('closure-sheet');

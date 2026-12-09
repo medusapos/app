@@ -201,9 +201,9 @@ function addDiscount(type: 'Percent' | 'Amount', value: string) {
   const sheet = within(discountSheet()!);
   fireEvent.click(sheet.getByRole('button', { name: type }));
   fireEvent.change(sheet.getByLabelText('Discount value'), { target: { value } });
-  fireEvent.click(sheet.getByRole('button', { name: 'Add discount' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Add Discount' }));
 }
-it('Add Discount opens v2\'s left sheet: its title and ✕, the value field then the switch, Cancel and Add discount', async () => {
+it('Add Discount opens v2\'s left sheet: its title and ✕, the value field then the switch, Cancel and Add Discount', async () => {
   await start();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   openMenu('Add Discount');
@@ -216,7 +216,7 @@ it('Add Discount opens v2\'s left sheet: its title and ✕, the value field then
   const field = sheet.getByLabelText('Discount value');
   expect(field.compareDocumentPosition(sheet.getByTestId('discount-percent-switch')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(sheet.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label')))
-    .toEqual(['Percent', 'Amount', 'Cancel', 'Add discount', 'Close']);
+    .toEqual(['Percent', 'Amount', 'Cancel', 'Add Discount', 'Close']);
   // No Coupon tab: the store serves no coupon list yet.
   expect(sheet.queryByText('Coupon')).toBeNull();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
@@ -279,7 +279,7 @@ it('the sheet opens on Amount: 5 with no switch press is a −€5.00 order disc
   expect(sheet.getByRole('button', { name: 'Amount' }).getAttribute('aria-selected')).toBe('true');
   expect(sheet.getByRole('button', { name: 'Percent' }).getAttribute('aria-selected')).not.toBe('true');
   fireEvent.change(sheet.getByLabelText('Discount value'), { target: { value: '5' } });
-  fireEvent.click(sheet.getByRole('button', { name: 'Add discount' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Add Discount' }));
   expect(screen.getByTestId('order-discount-row-0').textContent).toBe('Discount−€5.00');
   expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €14.20');
 });

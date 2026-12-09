@@ -643,7 +643,9 @@ describe('closing the register', () => {
     const count = await startCount();
     fireEvent.change(count.getByTestId('count-amount'), { target: { value: '100.00' } });
     // Not blind: the live variance line and the sheet's figures show.
-    expect(count.getByTestId('count-variance').textContent).toMatch(/^Expected €100\.00 · /);
+    expect(count.getByTestId('count-expected').textContent).toBe('€100.00');
+    expect(count.getByTestId('count-result-word').textContent).toBe('Exact');
+    expect(count.getByTestId('count-variance').textContent).toBe('€0.00');
     await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
     const sheet = within(await screen.findByTestId('closure-sheet'));
     expect(sheet.getByTestId('closure-number').textContent).toBe('Closure #1');

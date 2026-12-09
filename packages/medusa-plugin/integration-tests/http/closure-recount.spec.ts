@@ -279,7 +279,7 @@ medusaIntegrationTestRunner({
         correctionsCount: 1, corrections: [{ id: 1, correctionId: 'rc-t12', type: 'recount' }] })
       expect(response.data.closure).not.toHaveProperty('variance')
       const info = await api.get('/tally/v1/info', { headers: managerHeaders })
-      expect(info.data.pluginContract).toBe(19)
+      expect(info.data.pluginContract).toBe(20)
     })
 
     it("T13: the register closures list counts each closure's corrections: 0, 1 and 2", async () => {

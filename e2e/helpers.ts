@@ -586,6 +586,43 @@ export async function createStoreOnlyOrder(token: string, sku: string, email: st
   return { id: order.id, displayId: order.display_id };
 }
 
+// A store-front order through Medusa's store API (the publishable key, Europe, in-store pickup, the system payment
+// provider): a web order no till rang, of `quantity` units of `sku`. Returns its id and gross in minor units.
+export async function placeWebOrder(token: string, sku: string, quantity = 1): Promise<{ id: string; totalMinor: number }> {
+  const admin = { headers: { Authorization: `Bearer ${token}` } };
+  const { regions } = await (await fetch(`${backend}/admin/regions?limit=100&fields=id,name`, admin)).json();
+  const regionId = regions.find((entry: { name: string }) => entry.name === 'Europe').id;
+  const { api_keys } = await (await fetch(`${backend}/admin/api-keys?type=publishable&fields=token,revoked_at`, admin)).json();
+  const key = api_keys.find((entry: { revoked_at: string | null }) => !entry.revoked_at).token;
+  const store = async (path: string, body?: unknown) => {
+    const response = await fetch(`${backend}/store${path}`, { method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-publishable-api-key': key }, body: body === undefined ? undefined : JSON.stringify(body) });
+    expect(response.ok, await response.clone().text()).toBeTruthy();
+    return response.json();
+  };
+  const { cart } = await store('/carts', { region_id: regionId, email: `web-${crypto.randomUUID()}@example.com`, shipping_address:
+    { first_name: 'Web', last_name: 'Order', address_1: 'Nyhavn 1', city: 'Copenhagen', postal_code: '1051', country_code: 'dk' } });
+  await store(`/carts/${cart.id}/line-items`, { variant_id: await variantIdBySku(token, sku), quantity });
+  const { shipping_options } = await store(`/shipping-options?cart_id=${cart.id}`);
+  await store(`/carts/${cart.id}/shipping-methods`, { option_id: shipping_options[0].id });
+  const { payment_collection } = await store('/payment-collections', { cart_id: cart.id });
+  await store(`/payment-collections/${payment_collection.id}/payment-sessions`, { provider_id: 'pp_system_default' });
+  const completed = await store(`/carts/${cart.id}/complete`, {});
+  expect(completed.type, JSON.stringify(completed)).toBe('order');
+  return { id: completed.order.id, totalMinor: Math.round(completed.order.total * 100) };
+}
+
+// Fulfils every item of a web order at the store's stock location (Medusa's admin fulfilment route), as collecting or
+// shipping it would; Medusa returns only fulfilled units.
+export async function fulfilWebOrder(token: string, orderId: string): Promise<void> {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const { order } = await (await fetch(`${backend}/admin/orders/${orderId}`, { headers })).json();
+  const { stock_locations } = await (await fetch(`${backend}/admin/stock-locations?limit=1&fields=id`, { headers })).json();
+  const response = await fetch(`${backend}/admin/orders/${orderId}/fulfillments`, { method: 'POST', headers, body: JSON.stringify({
+    location_id: stock_locations[0].id, items: order.items.map((item: { id: string; quantity: number }) => ({ id: item.id, quantity: item.quantity })) }) });
+  expect(response.ok, await response.clone().text()).toBeTruthy();
+}
+
 // Adds one E2E-1 by scanning its SKU into the search box.
 export async function addE2E1(page: Page) {
   const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });

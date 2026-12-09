@@ -127,8 +127,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? null);
-  // Another till's sale refunds from the same reread (row 84); an order no till took has nothing to refund here.
-  const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore?.clientOrderId ? openStore : null, appliedCount);
+  // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
+  const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>

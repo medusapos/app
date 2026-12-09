@@ -9,7 +9,7 @@ import { createOrderBuilder, REGISTER_CLOSING, useStoreSettings, writeOrderDraft
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
-import { draftsCollection, openOrderStore, registerCollections } from '../lib/order-store';
+import { draftsCollection, openOrderStore, refundsCollection, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities } from './pos-connector-mock';
 import { RegisterProvider, useRegister } from '../lib/register-context';
@@ -374,6 +374,38 @@ describe('the app\'s own guards', () => {
     clearFirst();
     await act(async () => { await ctx.register.actions.closeSession({ counted: { cash: 10900 } }); });
     expect(await onlyClosure()).toMatchObject({ expected: { cash: 10900 }, variance: { cash: 0 } });
+  });
+});
+
+describe('a web order refunded in the session (ae13)', () => {
+  it("a web order's own-payment refund leaves the session figures unchanged", async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    // L2's till sale: 5.00 cash and the rest on card, so expected cash is the float plus 5.00.
+    await cashLegOnCart();
+    await checkout();
+    pickMethod('external');
+    take();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { fireEvent.click(button('New sale')); });
+    // A same-channel web order's 12.00 refunded to its own payment, stored as submitOrderRefund stores the plugin's answer:
+    // no till tender (byMethod {}), the whole total as ownPaymentMinor (TallyUI#1914).
+    const at = new Date().toISOString();
+    const envelope = { id: 'command-web', type: 'order.refund' as const, version: 2 as const, createdAt: at, deviceId: 'test-device', attempt: 1,
+      payload: { clientRefundId: 'refund-web', orderId: 'order_web', lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: false }],
+        shippingMinor: 0, adjustmentMinor: 0, totalMinor: 1200, destination: 'original_method' as const, reason: 'Damaged',
+        registerId: 'register-1', sessionId: session.id, createdAt: at } };
+    await act(async () => {
+      await refundsCollection(store.orders)!.insert({ id: 'refund-web', commandId: envelope.id, orderId: 'order_web', sessionId: session.id,
+        registerId: 'register-1', envelope, status: 'applied', duplicate: false, createdAt: at, updatedAt: at,
+        result: { totalMinor: 1200, byMethod: {}, ownPaymentMinor: 1200, refunds: [{ id: 'ref_web', paymentId: 'pay_web', totalMinor: 1200, state: 'succeeded' }] } });
+    });
+    await dismiss(await expectedCash('€105.00'));
+    const closure = await closeCounting('105.00');
+    expect(closure).toMatchObject({ expected: { cash: 10500 }, variance: { cash: 0 }, period_refunds_total_minor: 0 });
+    // Nor the session's refund tax: the own-payment refund carries no tax record, so the Z has none and nothing partial.
+    expect(closure.breakdowns?.refunds_tax_minor ?? 0).toBe(0);
+    expect(closure.breakdowns?.refunds_tax_partial).toBeFalsy();
   });
 });
 

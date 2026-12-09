@@ -85,4 +85,11 @@ describe('themes.css', () => {
       expect(contrast, surface).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it.each(EXTRA_CHOICES)('%s selected-foreground reads at 4.5:1 on selected', (theme) => {
+    const body = extraThemes.get(theme) ?? '';
+    const foreground = luminance(oklch(body, 'selected-foreground'));
+    const background = luminance(oklch(body, 'selected'));
+    expect((Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
 });
