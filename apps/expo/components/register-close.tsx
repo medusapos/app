@@ -7,6 +7,7 @@ import { buildClosureDocument, minorToDecimal, type Closure, type ClosureContext
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { closureReportHtml, printHtml, PRINT_FAILED } from '../lib/closure-print';
+import { nativePrintHtml } from '../lib/native-print';
 import { defaultStorage } from '../lib/session';
 
 type Register = ReturnType<typeof useRegisterSession>;
@@ -163,6 +164,11 @@ export function closureContext(currency: string, store: { name: string; address?
   };
 }
 
+// The web prints the X and Z reports through an iframe; a native till through the OS print dialog.
+export function canPrintHtml(): boolean {
+  return Platform.OS === 'web' || nativePrintHtml !== undefined;
+}
+
 export function printClosure(closure: Closure, currency: string, store: { name: string; address?: string }): Promise<void> {
   return printHtml(closureReportHtml(buildClosureDocument(closure, closureContext(currency, store))));
 }
@@ -245,9 +251,9 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
           {`${unsynced} ${unsynced === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`}</Text> : null}
         {approver ? <Text testID="last-closure-approved-by" className="min-h-11">{`Approved by ${approver}`}</Text> : null}
       </ScrollView>
-      {Platform.OS === 'web' && error ? <Text testID="last-closure-print-error" accessibilityRole="alert" className="text-destructive">{error}</Text> : null}
+      {canPrintHtml() && error ? <Text testID="last-closure-print-error" accessibilityRole="alert" className="text-destructive">{error}</Text> : null}
       <View className="flex-row gap-2">
-        {Platform.OS === 'web' ? <Button testID="last-closure-print" variant="outline" className="min-h-11 flex-1" disabled={busy} onPress={print}>
+        {canPrintHtml() ? <Button testID="last-closure-print" variant="outline" className="min-h-11 flex-1" disabled={busy} onPress={print}>
           <Text>{busy ? 'Printing…' : 'Print closure'}</Text>
         </Button> : null}
         <Button testID="last-closure-done" className="min-h-11 flex-1" onPress={() => onOpenChange(false)}><Text>Done</Text></Button>

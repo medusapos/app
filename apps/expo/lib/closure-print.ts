@@ -1,6 +1,7 @@
 import {
   buildXReportDocument, formatClosureDate, minorToDecimal, type buildClosureDocument, type ClosureContext, type RegisterSession, type SalesFigures,
 } from '@tallyui/pos';
+import { nativePrintHtml } from './native-print';
 
 export type ClosureDocument = ReturnType<typeof buildClosureDocument>;
 export type XReportDocument = ReturnType<typeof buildXReportDocument>;
@@ -142,6 +143,16 @@ export function printSalesSummary(input: SalesSummaryInput): Promise<void> {
 
 export async function printHtml(html: string, options: { title?: string; failed?: string } = {}): Promise<void> {
   const { title = 'Z report', failed = PRINT_FAILED } = options;
+  // A native till: the OS print dialog (expo-print), not the iframe.
+  if (nativePrintHtml) {
+    try {
+      await nativePrintHtml(html);
+    } catch (error) {
+      console.warn(`Could not print the ${title}:`, error);
+      throw new Error(failed);
+    }
+    return;
+  }
   if (typeof document === 'undefined') throw new Error(failed);
   try {
     document.getElementById(PRINT_FRAME_ID)?.remove();

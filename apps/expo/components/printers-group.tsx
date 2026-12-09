@@ -8,6 +8,7 @@ import {
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
+import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { deletePrinter, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
@@ -39,6 +40,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   const web = Platform.OS === 'web';
   const networkable = web || Platform.OS === 'ios';
   const android = Platform.OS === 'android';
+  // The built-in print dialog: the browser's on the web, the OS print dialog on a native till.
+  const dialog = web || nativePrintHtml !== undefined;
   const orders = useOutboxOrders();
   const collection = orders ? printerProfilesOf(orders) : undefined;
   const profiles = usePrinterProfiles(orders);
@@ -93,7 +96,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     {profiles.map((profile, index) => {
       const id = `settings-printer-${profile.id}`;
       const network = networkable && !profile.isBuiltIn && profile.connectionType === 'network';
-      const printable = (web && profile.connectionType === 'system') || network;
+      const printable = (dialog && profile.connectionType === 'system') || network;
       const subtitle = profile.isBuiltIn ? 'Print dialog · built-in' : profile.connectionType === 'network' ? networkLine(profile) : undefined;
       return <Fragment key={profile.id}>
         <View testID={id} className={`flex-row items-center gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>

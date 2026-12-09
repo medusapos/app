@@ -10,7 +10,7 @@ import { CatalogueRead } from '../components/catalogue-read';
 import { ClosuresView } from '../components/closures-view';
 import { FittedReceiptFrame } from '../components/receipt-pickers';
 import { ReportSheet } from '../components/report-sheet';
-import { closureContext, printClosure } from '../components/register-close';
+import { canPrintHtml, closureContext, printClosure } from '../components/register-close';
 import { RegisterStrip } from '../components/register-strip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
@@ -125,7 +125,8 @@ export default function ReportsScreen() {
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
   // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
-  const closurePrint = Platform.OS === 'web' && !!lastClosure
+  const canPrint = canPrintHtml();
+  const closurePrint = canPrint && !!lastClosure
     && !['open', 'counting', 'conflict'].includes(register.session?.status ?? '');
 
   return <ScrollView className="flex-1 bg-background" role="main" aria-label="Reports" contentContainerClassName="px-6 pb-6"
@@ -140,7 +141,7 @@ export default function ReportsScreen() {
     <View className="w-full max-w-5xl gap-4 self-center">
       {view === 'sales' && ctx && boundRegisterId ? <>
         <RegisterStrip register={register} ctx={ctx} onOpenClosures={showClosures}
-          panel={{ currency: currency!, store: { name: storeName, address: settings?.location.addressLine } }} action={Platform.OS === 'web' && register.session?.status === 'open' ?
+          panel={{ currency: currency!, store: { name: storeName, address: settings?.location.addressLine } }} action={canPrint && register.session?.status === 'open' ?
           <Pressable testID="reports-x-print" accessibilityRole="button" disabled={xBusy}
             className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
             onPress={async () => {
@@ -170,7 +171,7 @@ export default function ReportsScreen() {
             <View testID="reports-closure-print-icon" className="text-foreground"><PrinterIcon size={18} /></View>
             <Text className="text-foreground">{zBusy ? 'Printing…' : 'Print closure'}</Text>
           </Pressable> : null} />
-        {Platform.OS === 'web' && register.session?.status === 'open' && xError ?
+        {canPrint && register.session?.status === 'open' && xError ?
           <Text testID="reports-x-print-error" accessibilityRole="alert">{xError}</Text> : null}
         {closurePrint && zError ? <Text testID="reports-closure-print-error" accessibilityRole="alert">{zError}</Text> : null}
       </> : null}
@@ -196,7 +197,7 @@ export default function ReportsScreen() {
                   registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
               {width >= PHONE_BREAKPOINT ? leftOutChip : null}
-              {Platform.OS === 'web' ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
+              {canPrint ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
                 className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
                 onPress={async () => {
                   setSummaryBusy(true);
@@ -221,7 +222,7 @@ export default function ReportsScreen() {
               </Pressable> : null}
             </View>
             {width < PHONE_BREAKPOINT ? leftOutChip : null}
-            {Platform.OS === 'web' && summaryError ?
+            {canPrint && summaryError ?
               <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
@@ -250,7 +251,7 @@ export default function ReportsScreen() {
               panel?.rowIds?.some((id) => current.has(id)) ? new Set() : new Set(panel?.rowIds))}
             printIcon={<View className="text-primary-foreground"><PrinterIcon size={18} /></View>}
             onExport={Platform.OS === 'web' ? () => { if (panel) downloadCsv(panel.filename, reportPanelCsv(panel)); } : undefined}
-            onPrint={Platform.OS === 'web' ? () => {
+            onPrint={canPrint ? () => {
               if (!panel) return;
               setPanelPrintError(null);
               setPanelPrintPage(reportPanelHtml(panel, { ctx, covers }));
@@ -258,6 +259,7 @@ export default function ReportsScreen() {
           {/* v2's print sheet (reports/index.mdx "Print or export"): Template and Printer above a preview of the page it prints. */}
           {panel ? <ReceiptSheet open={panelPrintPage !== null} title={panel.title} templates={[{ id: 'report', title: 'Report' }]}
             onOpenChange={(open) => { if (!open) { setPanelPrintPage(null); setPanelPrintError(null); } }}
+            printerLabel={Platform.OS === 'web' ? undefined : 'System print dialog'}
             printLabel="Print report" printing={panelPrinting} onPrint={async () => {
               if (panelPrintPage === null) return;
               setPanelPrinting(true);
@@ -269,10 +271,11 @@ export default function ReportsScreen() {
               } finally { setPanelPrinting(false); }
             }}>
             {panelPrintError ? <Text testID="report-print-error" accessibilityRole="alert">{panelPrintError}</Text> : null}
-            <View className="h-[522px]">
+            {/* The preview is an iframe, so a native till's sheet has none. */}
+            {Platform.OS === 'web' ? <View className="h-[522px]">
               {panelPrintPage === null ? null
                 : <FittedReceiptFrame page={panelPrintPage} title="Report preview" testID="report-print-preview" />}
-            </View>
+            </View> : null}
           </ReceiptSheet> : null}
           {summary.notSentCount > 0 ? <Text testID="reports-not-sent">
             {`${summary.notSentCount} ${summary.notSentCount === 1 ? 'sale' : 'sales'} not sent yet`}

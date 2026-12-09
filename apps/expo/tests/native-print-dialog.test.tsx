@@ -1,0 +1,255 @@
+// @vitest-environment jsdom
+// at2a: on a native till (iOS here) X/Z, Reports and Settings Test prints go to nativePrintHtml (expo-print, faked), never an iframe.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { Platform } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StoreOrder, StoreOrderPage } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
+import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder } from '@tallyui/pos';
+import ReportsScreen from '../app/reports';
+import { PrintersGroup } from '../components/printers-group';
+import { RegisterClosedSheet, RegisterGate, RegisterPanelSheet } from '../components/register';
+import { LastClosureSheet } from '../components/register-close';
+import { ReceiptTemplatesGroup } from '../components/receipt-templates';
+import { PRINT_FAILED, PRINT_FRAME_ID, printHtml } from '../lib/closure-print';
+import { openOrderStore, closeOrderStores } from '../lib/order-store';
+import { useOutboxContext } from '../lib/outbox-context';
+import { printReceiptPage } from '../lib/receipt-templates';
+import { useRegister, type RegisterContextValue } from '../lib/register-context';
+import { localDay } from '../lib/reports';
+import { saveSession, type Session } from '../lib/session';
+import { SessionProvider, useSession } from '../lib/session-context';
+import { saveCachedSettings } from '../lib/store-settings';
+import { openRegisterFixture, OPEN_SESSION } from './register-fixture';
+import { setWindowWidth } from './window-width';
+
+// The OS print dialog, faked.
+const native = vi.hoisted(() => ({ print: vi.fn<(html: string) => Promise<void>>() }));
+vi.mock('../lib/native-print', () => ({ nativePrintHtml: native.print }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('expo-router', () => ({ Redirect: () => null, router: { replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: () => false },
+  usePathname: () => '/reports', Stack: { Screen: () => null } }));
+vi.mock('../lib/outbox-context', async (io) => ({ ...await io<typeof import('../lib/outbox-context')>(),
+  useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
+vi.mock('../lib/register-context', async (io) => ({ ...await io<typeof import('../lib/register-context')>(), useRegister: vi.fn() }));
+// The real session context for Reports; the register gate's tests set their own signed-in session.
+const realSession = vi.hoisted(() => ({ useSession: undefined as unknown as typeof import('../lib/session-context').useSession }));
+vi.mock('../lib/session-context', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/session-context')>();
+  realSession.useSession = actual.useSession;
+  return { ...actual, useSession: vi.fn(actual.useSession) };
+});
+vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: () => null }));
+const listOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrderPage>>());
+const getOrders = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<StoreOrder[]>>());
+vi.mock('../lib/pos-connector', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/pos-connector')>();
+  return { ...actual, createPosConnector: () => ({ ...actual.createPosConnector(), listOrders, getOrders }) };
+});
+
+const SHOP = { name: 'Test shop', address: '1 Main St' };
+let n = 0;
+let baseUrl: string;
+let store: Awaited<ReturnType<typeof openOrderStore>> | null = null;
+let original: typeof Platform.OS;
+
+beforeEach(() => {
+  original = Platform.OS; Platform.OS = 'ios';
+  native.print.mockReset().mockResolvedValue(undefined);
+  document.getElementById(PRINT_FRAME_ID)?.remove();
+  baseUrl = `https://native-print-${++n}.test`;
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } });
+  saveCachedSettings(localStorage, baseUrl, { storeName: 'Test shop', currency: 'EUR', location: { id: 'loc', name: 'Main', countryCode: 'IE' } });
+  vi.mocked(useSession).mockImplementation(realSession.useSession);
+});
+afterEach(async () => {
+  cleanup(); Platform.OS = original;
+  if (store) { await closeOrderStores(); store = null; }
+  vi.clearAllMocks(); vi.unstubAllGlobals();
+});
+
+const closure = (overrides: Partial<Closure> = {}): Closure => ({
+  id: 'c1', session_id: 'session-1', register_id: 'register-1', store_key: baseUrl, business_day: localDay(new Date()), number: 3,
+  opened_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), closed_at: new Date().toISOString(),
+  till_expected: { cash: 1000 }, expected: { cash: 1000 }, counted: { cash: 1000 }, variance: { cash: 0 },
+  period_sales_total_minor: 1000, period_refunds_total_minor: 0, perpetual_sales_total_minor: 1000, perpetual_refunds_total_minor: 0,
+  unsynced_count: 0, unsynced_total_minor: 0, software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], print_count: 0, ...overrides,
+});
+const printed = () => native.print.mock.calls.map(([html]) => new DOMParser().parseFromString(html, 'text/html'));
+
+describe('closure-print on a native till', () => {
+  it('printHtml hands the page to the OS print dialog, with no iframe', async () => {
+    await printHtml('<p>Z</p>', { title: 'Z report', failed: PRINT_FAILED });
+    expect(native.print).toHaveBeenCalledExactlyOnceWith('<p>Z</p>');
+    expect(document.getElementById(PRINT_FRAME_ID)).toBeNull();
+  });
+  it('a refused print rejects with the failed text', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    native.print.mockRejectedValue(new Error('cancelled'));
+    await expect(printHtml('<p>Z</p>', { title: 'Z report', failed: PRINT_FAILED })).rejects.toThrow(PRINT_FAILED);
+    expect(warn).toHaveBeenCalledWith('Could not print the Z report:', expect.any(Error));
+    warn.mockRestore();
+  });
+  it("printReceiptPage with no transport goes to TallyUI's system transport, and so to the OS dialog", async () => {
+    await printReceiptPage('<p>Receipt</p>');
+    expect(native.print).toHaveBeenCalledExactlyOnceWith('<p>Receipt</p>');
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+});
+
+describe('the last closure on a native till', () => {
+  function mount() {
+    render(<><LastClosureSheet register={{ ...openRegisterFixture().register, lastClosure: closure() }} currency="EUR" store={SHOP}
+      open onOpenChange={vi.fn()} /><PortalHost /></>);
+    return within(screen.getByTestId('last-closure'));
+  }
+  it('Print closure prints the Z report through the OS dialog', async () => {
+    const sheet = mount();
+    expect(sheet.getByTestId('last-closure-print').textContent).toBe('Print closure');
+    await act(async () => { fireEvent.click(sheet.getByTestId('last-closure-print')); });
+    expect(native.print).toHaveBeenCalledOnce();
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+    expect(sheet.queryByTestId('last-closure-print-error')).toBeNull();
+  });
+});
+
+describe('the register gate on a native till', () => {
+  function signedIn(context: RegisterContextValue) {
+    vi.mocked(useOutboxContext).mockReturnValue({ orders: null } as unknown as ReturnType<typeof useOutboxContext>);
+    vi.mocked(useRegister).mockReturnValue(context);
+    vi.mocked(useSession).mockReturnValue({ session: { baseUrl, email: 'admin@store.test', token: 'token',
+      capabilities: {} as Session['capabilities'] } } as ReturnType<typeof useSession>);
+  }
+  it("the count's Close & print prints the Z report through the OS dialog, after the close", async () => {
+    const fixture = openRegisterFixture();
+    const run = vi.fn(async () => ({ id: 'c1', toJSON: () => closure() }));
+    signedIn({ ...fixture, register: { ...fixture.register, session: { ...OPEN_SESSION, status: 'counting' }, liveAtStore: false },
+      close: { ...fixture.close, run } } as unknown as RegisterContextValue);
+    await act(async () => { render(<><RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0}
+      focus={{ key: 0, handled: { current: 0 } }} printStore={SHOP}>{null}</RegisterGate><PortalHost /></>); });
+    const count = within(screen.getByTestId('register-count'));
+    expect(count.getByTestId('count-close').textContent).toBe('Close & print');
+    fireEvent.change(count.getByTestId('count-amount'), { target: { value: '100.00' } });
+    await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
+    expect(run).toHaveBeenCalledOnce();
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+    expect(native.print.mock.invocationCallOrder[0]).toBeGreaterThan(run.mock.invocationCallOrder[0]);
+  });
+  it("the register panel's Print X report prints through the OS dialog", async () => {
+    signedIn(openRegisterFixture());
+    await act(async () => { render(<><RegisterPanelSheet currency="EUR" store={SHOP} online open onOpenChange={vi.fn()} /><PortalHost /></>); });
+    const panel = within(await screen.findByTestId('register-panel'));
+    await act(async () => { fireEvent.click(panel.getByTestId('register-panel-print')); });
+    expect(native.print).toHaveBeenCalledOnce();
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('X report');
+  });
+  it("the closure sheet after the close prints the Z report through the OS dialog", async () => {
+    const fixture = openRegisterFixture();
+    signedIn({ ...fixture, register: { ...fixture.register, session: null, lastClosure: closure() },
+      close: { ...fixture.close, shown: 'c1' } } as unknown as RegisterContextValue);
+    await act(async () => { render(<><RegisterClosedSheet currency="EUR" store={SHOP} /><PortalHost /></>); });
+    await act(async () => { fireEvent.click(await screen.findByTestId('closure-print')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+  });
+});
+
+describe('Reports on a native till', () => {
+  function order(totalMinor: number): PosOrder {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: totalMinor, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: totalMinor });
+    return { ...finalizeOrder(builder.getSnapshot()), createdAt: new Date().toISOString(), syncStatus: 'applied' };
+  }
+  function registerWith(register: Partial<RegisterContextValue['register']>) {
+    vi.mocked(useRegister).mockReturnValue({ boundRegisterId: 'register-1', registers: [{ id: 'register-1', name: 'Register 1' }],
+      registerName: 'Register 1', register: { session: null, expected: {}, salesCount: 0, ...register } } as unknown as RegisterContextValue);
+  }
+  const ui = () => <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>;
+  async function mount() {
+    store = await openOrderStore(baseUrl);
+    vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as unknown as ReturnType<typeof useOutboxContext>);
+    await store.orders.insert(order(1200));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    const view = render(ui());
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    // react-native-web's Pressable reads onPress in a passive effect; rerendering inside act runs it before the press.
+    await act(async () => { view.rerender(ui()); });
+  }
+  it('Print summary prints through the OS dialog', async () => {
+    registerWith({});
+    await mount();
+    await act(async () => { fireEvent.click(screen.getByTestId('reports-print-summary')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('Sales summary');
+    expect(document.getElementById(PRINT_FRAME_ID)).toBeNull();
+  });
+  it("the Sales panel's Print report opens the sheet with no preview, on the system print dialog", async () => {
+    registerWith({});
+    await mount();
+    fireEvent.click(screen.getByTestId('card-where-sold-open'));
+    const panel = within(await screen.findByTestId('report-sheet'));
+    await act(async () => { fireEvent.click(panel.getByTestId('report-sheet-print')); });
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    expect(sheet.getByTestId('print-sheet-printer').textContent).toContain('System print dialog');
+    expect(screen.queryByTestId('report-print-preview')).toBeNull();
+    await act(async () => { fireEvent.click(sheet.getByTestId('receipt-print-button')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h1')?.textContent).toBe('Channels');
+    expect(screen.queryByTestId('report-print-error')).toBeNull();
+  });
+  it("the open strip's Print X report prints through the OS dialog", async () => {
+    registerWith({ session: { ...OPEN_SESSION, store_key: baseUrl, expected_float_minor: 1000, opening_variance_minor: 0 },
+      expected: { cash: 2500 }, salesCount: 2, movements: [] });
+    await mount();
+    await act(async () => { fireEvent.click(screen.getByTestId('reports-x-print')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('X report');
+  });
+  it("the closed strip's Print closure prints the Z report through the OS dialog", async () => {
+    registerWith({ lastClosure: closure() });
+    await mount();
+    await act(async () => { fireEvent.click(screen.getByTestId('reports-closure-print')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
+  });
+});
+
+describe('Settings › Printing on a native till', () => {
+  const session = () => ({ baseUrl, email: 'admin@store.test', token: 'token' }) as Session;
+  const wrap = (children: ReactNode) => <>{children}<PortalHost /></>;
+  it('the built-in printer has Test print, and it prints through the OS dialog', async () => {
+    setWindowWidth(390, 844);
+    render(wrap(<PrintersGroup session={session()} />));
+    expect(screen.queryByTestId('settings-printer-system-status')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-system-test-print')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(printed()[0].querySelector('h1')?.textContent).toBe('Test print');
+    expect((await screen.findByTestId('settings-printer-system-print-status')).textContent).toBe('Sent to Print dialog');
+  });
+  it('each printable template shows its printer and Test print, with no Preview, and prints through the OS dialog', async () => {
+    setWindowWidth(390, 844);
+    render(wrap(<ReceiptTemplatesGroup session={session()} />));
+    for (const id of ['thermal-80mm', 'thermal-58mm']) {
+      expect(screen.getByTestId(`settings-receipt-template-${id}-printer`).textContent).not.toBe('Not available on this device');
+      expect(screen.getByTestId(`settings-receipt-template-${id}-test-print`)).toBeTruthy();
+      expect(screen.queryByTestId(`settings-receipt-template-${id}-preview`)).toBeNull();
+    }
+    // The Standard receipt has no HTML yet (at2b), so it has no Test print, as it has no Preview on the web.
+    expect(screen.queryByTestId('settings-receipt-template-standard-test-print')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-58mm-test-print')); });
+    await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
+    expect(native.print.mock.calls[0][0]).toContain('<title>Receipt</title>');
+    expect((await screen.findByTestId('settings-receipt-template-thermal-58mm-print-status')).textContent).toBe('Sent to Print dialog');
+  });
+  it('a refused template Test print says so', async () => {
+    native.print.mockRejectedValue(new Error('cancelled'));
+    render(wrap(<ReceiptTemplatesGroup session={session()} />));
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-receipt-template-thermal-80mm-test-print')); });
+    expect((await screen.findByTestId('settings-receipt-template-thermal-80mm-print-status')).textContent).toBe("Couldn't print. Try again.");
+  });
+});
