@@ -612,6 +612,17 @@ export async function placeWebOrder(token: string, sku: string, quantity = 1): P
   return { id: completed.order.id, totalMinor: Math.round(completed.order.total * 100) };
 }
 
+// Fulfils every item of a web order at the store's stock location (Medusa's admin fulfilment route), as collecting or
+// shipping it would; Medusa returns only fulfilled units.
+export async function fulfilWebOrder(token: string, orderId: string): Promise<void> {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const { order } = await (await fetch(`${backend}/admin/orders/${orderId}`, { headers })).json();
+  const { stock_locations } = await (await fetch(`${backend}/admin/stock-locations?limit=1&fields=id`, { headers })).json();
+  const response = await fetch(`${backend}/admin/orders/${orderId}/fulfillments`, { method: 'POST', headers, body: JSON.stringify({
+    location_id: stock_locations[0].id, items: order.items.map((item: { id: string; quantity: number }) => ({ id: item.id, quantity: item.quantity })) }) });
+  expect(response.ok, await response.clone().text()).toBeTruthy();
+}
+
 // Adds one E2E-1 by scanning its SKU into the search box.
 export async function addE2E1(page: Page) {
   const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
