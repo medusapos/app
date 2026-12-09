@@ -325,7 +325,7 @@ TallyUI registers c2 syncs a till's drawer to the store: sessions, cash movement
 
 `POST /tally/v1/orders/:id/receipt-email` with `{ email, saveToBilling? }` emails a receipt; `id` is the Medusa order id the till received as `serverRefs.orderId`, and only till orders are accepted. `saveToBilling` is accepted but not applied yet (`savedToBilling: false`).
 It sends through the Notification Module on channel `email` with template `tally-pos-receipt`; the store maps that id to its provider's template.
-Template `data` contains `order` (money in minor units) and `posTotals` (the till's `tally_pos_totals`).
+Template `data` contains `order` (money in minor units; `order.customerTaxIds` lists the sale's customer Tax IDs as stored, each `type`, `value` and optional `country`, empty when none, with the till's labels in `WCPOS_TAX_ID_LABELS` from `@tallyui/pos`) and `posTotals` (the till's `tally_pos_totals`).
 Responses: 202 accepted; 400 `invalid_payload`; 404 `order_not_found`; 502 `receipt_email_failed`; 503 `receipt_email_unavailable`.
 A store needs a Notification Module provider on channel `email`. For a dev store, add this to `defineConfig` (the local provider logs instead of sending): `modules: [{ resolve: '@medusajs/medusa/notification', options: { providers: [{ resolve: '@medusajs/medusa/notification-local', id: 'local', options: { name: 'Local Notification Provider', channels: ['email'] } }] } }]`
 
