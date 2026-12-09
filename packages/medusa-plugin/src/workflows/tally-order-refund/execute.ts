@@ -21,7 +21,7 @@ import { placeRounding, refundRoundingRefusal, storedCashRoundings, type CashRou
 import { medusaSumMinor, priceRefund, refundMoneyMinor, takesEveryLine, type PricedLine, type RefundableLine } from './price'
 import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
-  requestReturn } from './workflow'
+  requestedReturnUnits, requestReturn } from './workflow'
 import { moveOrderRefund } from './admin'
 
 type Raw = { value: string }
@@ -45,7 +45,8 @@ const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await tak
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
-// A web order's units the customer has not received: Medusa refuses to return more than was fulfilled.
+// A web order's units the customer has not received. Once one unit is returned, Medusa accepts a return beyond the
+// fulfilled units, so the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
 const sessionClosedMessage = (id: string) =>
   `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.`
@@ -184,7 +185,8 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       // Every refund of the order already started counts, so a refund still running or parked is never priced twice. The
       // order is read again under the lock, so its refunded money includes a refund that finished while this one waited.
       const earlier = await trx('tally_refund').where({ order_id: order.id }).whereIn('status', COUNTED_REFUND_STATUSES)
-        .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor') as RefundRow[]
+        .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor',
+          'return_id', 'received_at') as RefundRow[]
       const current = await loadRefundOrder(container, order.id) ?? order
       const roundingMinor = payload.cashRoundingMinor ?? 0
       const refusal = refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
@@ -226,8 +228,14 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
           ? { ...data, expectedMinor: Number(data!.expectedMinor) + roundingMinor, serverMinor: Number(data!.serverMinor) + roundingMinor } : data), keepClaim: false }
       }
       // After the capture check and pricing, so their sentences win. A till sale is fulfilled at create.
+      // Earlier rows' units not yet in Medusa's returned quantity (no return, or one not requested) are not free either.
+      const requested = current.tillId ? new Map<string, Map<string, number>>() : await requestedReturnUnits(container,
+        earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
+      const unreflected = (lineId: string) => earlier.filter(entry => !entry.received_at).reduce((sum, entry) => sum + Math.max(0,
+        (entry.lines ?? []).filter(line => line.orderLineId === lineId).reduce((units, line) => units + line.quantity, 0)
+          - (entry.return_id ? requested.get(entry.return_id)?.get(lineId) ?? 0 : 0)), 0)
       const unfulfilled = (line: PricedLine) => { const held = current.lines.find(entry => entry.id === line.orderLineId)
-        return line.quantity > (held ? held.fulfilledQuantity - held.returnedQuantity : 0) }
+        return line.quantity > (held ? held.fulfilledQuantity - held.returnedQuantity - unreflected(line.orderLineId) : 0) }
       if (!current.tillId && price.lines.some(unfulfilled)) {
         return { outcome: rejected(id, 'order_state', NOT_FULFILLED_MESSAGE, { reason: 'not_fulfilled' }), keepClaim: false }
       }
