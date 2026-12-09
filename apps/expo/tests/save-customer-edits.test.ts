@@ -38,4 +38,29 @@ describe('saveCustomerEdits', () => {
     const update = vi.fn(async () => updated);
     expect(await saveCustomerEdits(update, ada, { ...same, lastName: 'King' }, undefined, undefined)).toBe(updated);
   });
+
+  it('sends a changed company alone, trimmed', async () => {
+    const update = fakeUpdate();
+    await saveCustomerEdits(update, { ...ada, company: 'Acme' }, { ...same, company: ' Acme Ltd ' }, undefined, undefined);
+    expect(update).toHaveBeenCalledExactlyOnceWith('ada', { company: 'Acme Ltd' });
+  });
+
+  it('sends no patch for the same company with spaces around it', async () => {
+    const update = fakeUpdate();
+    expect(await saveCustomerEdits(update, { ...ada, company: 'Acme' }, { ...same, company: ' Acme ' }, undefined, undefined)).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('sends a blanked company as an empty string to clear it', async () => {
+    const update = fakeUpdate();
+    await saveCustomerEdits(update, { ...ada, company: 'Acme' }, { ...same, company: '' }, undefined, undefined);
+    expect(update).toHaveBeenCalledExactlyOnceWith('ada', { company: '' });
+  });
+
+  it('sends no patch when neither the values nor the customer have a company', async () => {
+    const update = fakeUpdate();
+    expect('company' in same).toBe(false);
+    expect(await saveCustomerEdits(update, ada, same, undefined, undefined)).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
 });

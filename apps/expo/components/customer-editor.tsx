@@ -41,7 +41,8 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   optionalDetails?: boolean;
 }) {
   const [values, setValues] = useState<CustomerFormValues>({ firstName: customer?.firstName ?? '',
-    lastName: customer?.lastName ?? '', email: customer?.email ?? '', phone: customer?.phone ?? '', address: '' });
+    lastName: customer?.lastName ?? '', email: customer?.email ?? '', phone: customer?.phone ?? '',
+    company: customer?.company ?? '', address: '' });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [stored, setStored] = useState(customer && !loadAddresses ? customer.billing : undefined);
@@ -101,7 +102,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   }
   const form = <>
     <CustomerForm values={values} onChangeField={(field, value) => setValues((current) => ({ ...current, [field]: value }))}
-      showAddress={false} taxIds={taxIds} />
+      showAddress={false} showCompany taxIds={taxIds} />
     {optionalDetails && <View className="gap-3 px-4 pt-4">
       <Text className="text-sm font-medium text-muted-foreground">Addresses and other optional details</Text>
       {billingStatus === 'failed' && <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>}

@@ -21,6 +21,8 @@ const stored = { firstName: 'Ada', address1: '1 Old St', city: 'London', postcod
 const input = (label: string) => screen.getByLabelText(label, { exact: true }) as HTMLInputElement;
 const change = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const changeForm = (placeholder: string, value: string) => fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+// TallyUI's Company field has a visible "Company" label but no accessible name or placeholder: find it from that label.
+const companyField = () => screen.getByText('Company', { exact: true }).parentElement!.querySelector('input') as HTMLInputElement;
 const submit = () => act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
 const pickCountry = (query: string, code: string) => {
   change('Country', query);
@@ -435,5 +437,24 @@ describe('CustomerEditor optional details', () => {
     expect(input('Address line 1')).toBeTruthy();
     expect(screen.getByText('Same as billing')).toBeTruthy();
     expect(screen.queryByText(OPTIONAL)).toBeNull();
+  });
+});
+
+describe('CustomerEditor company', () => {
+  it('shows TallyUI\'s Company field, empty, on a new customer', () => {
+    render(<CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} optionalDetails />);
+    expect(companyField().value).toBe('');
+  });
+  it('prefills the stored company when editing', () => {
+    render(<CustomerEditor customer={{ ...ada, company: 'Acme' }} save={vi.fn()} onUnauthorized={vi.fn()} />);
+    expect(companyField().value).toBe('Acme');
+  });
+  it('saves the typed company', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} optionalDetails />);
+    changeForm('email@example.com', 'nia@example.com');
+    fireEvent.change(companyField(), { target: { value: 'Acme Ltd' } });
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ company: 'Acme Ltd' }), undefined, undefined);
   });
 });
