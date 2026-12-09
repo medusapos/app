@@ -603,15 +603,15 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.queryByTestId('printer-form-test-status')).toBeNull();
   });
 
-  it('on a native till offers no Add printer, Edit or Delete', async () => {
+  it('on an Android till offers no Add printer, Edit or Delete', async () => {
     await printers.insert(counter);
     const original = Platform.OS;
-    Platform.OS = 'ios';
+    Platform.OS = 'android';
     try {
       setWindowWidth(390, 844);
       params.section = 'printing';
       await mount();
-      expect(await screen.findByTestId('settings-printer-counter-status')).toBeTruthy();
+      expect((await screen.findByTestId('settings-printer-counter-status')).textContent).toBe('Not available on Android yet');
       expect(screen.queryByRole('button', { name: 'Add printer' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'More actions for Counter' })).toBeNull();
     } finally { Platform.OS = original; }

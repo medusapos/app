@@ -12,7 +12,7 @@ import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
 import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
-import { printReceiptToNetwork } from '../lib/thermal-printing';
+import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
 import { PaidFooter } from './paid-footer';
 import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
 import { ReceiptZoom } from './receipt-zoom';
@@ -43,10 +43,12 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '');
   const printers = usePrinterProfiles(useOutboxOrders());
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
-  const pickers = Platform.OS === 'web';
+  const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
-  const page = paper ? receiptTemplatePage(paper, receipt) : null;
+  // The thermal page shows in an HTML frame, so on the web alone; an iOS till shows the receipt and prints the template.
+  const page = paper && Platform.OS === 'web' ? receiptTemplatePage(paper, receipt) : null;
   const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
+  const printNetwork = paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : undefined;
   // The paid screen's Download PDF (web): a thermal page, or Standard's card column (the Receipt's last child).
   const receiptRef = useRef<View>(null);
   const downloadPdf = Platform.OS === 'web' ? (() => {
@@ -58,12 +60,12 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
     {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
     {page ? <><ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
       <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`}
-        print={paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : () => printSalePage(page)}
+        print={printNetwork ?? (() => printSalePage(page))}
         doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
     </> : <><ReceiptZoom><View ref={receiptRef}>
       <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
     </View></ReceiptZoom>
-      <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
+      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} print={printNetwork ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
     </>}
   </ScrollView>;
 }
