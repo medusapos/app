@@ -179,7 +179,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     }
     if (autoChooseDemo) return <SettingsMessage text="Setting up the demo till…" actions={{}} />;
     return <><Stack.Screen options={{ title: TILL_SETUP_TITLE }} /><EarlierSaleNote />
-      <StoreSettingsChoiceScreen choices={choices} initial={store.initial} title={TILL_SETUP_TITLE}
+      <StoreSettingsChoiceScreen choices={choices} initial={store.initial} title={null}
       onSubmit={(choice) => store.choose({ ...choice, country })} /></>;
   }
   if (store.state === 'unsupported' && !held) return hidden ? null : <SettingsMessage text="This backend can't supply store settings" actions={{ Retry: again }} />;

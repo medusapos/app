@@ -29,7 +29,7 @@ export function RecordJsonView({ record, testID }: { record: unknown; testID: st
   return <>
     {raw ? <View className="rounded-md border border-border p-2">
       <Text testID={`${testID}-raw`} selectable className="font-mono text-xs text-foreground">{recordJson(record)}</Text>
-    </View> : <JsonTree value={value} collapsed={1} testID={testID} copyText={Platform.OS === 'web' ? copyText : undefined} />}
+    </View> : <JsonTree value={value} collapsed={1} testID={testID} copyOnHover copyText={Platform.OS === 'web' ? copyText : undefined} />}
     {copyFailure > 0 && <Toast testID={`${testID}-copy-error`} accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
       <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
       <View className="text-warning"><WarningIcon size={24} /></View>

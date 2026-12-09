@@ -61,6 +61,19 @@ it('web: a leaf copies its value and an object copies its JSON', async () => {
   expect(screen.queryByTestId('rec-copy-error')).toBeNull();
 });
 
+// The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
+it('web: a copy button hides until its line is hovered, as v2 (TallyUI copyOnHover)', () => {
+  render(<RecordJsonView record={record} testID="rec" />);
+  expect(classes(screen.getByTestId('rec-copy-root.id'))).toContain('web:can-hover:opacity-0');
+});
+
 it('native renders no copy button', () => {
   Platform.OS = 'ios';
   render(<RecordJsonView record={record} testID="rec" />);

@@ -348,6 +348,9 @@ it('opens the sign-out confirm over the sheet at phone width, and Cancel returns
   setWindowWidth(599, 800);
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
+  // v2's AlertDialogFooter (TallyUI 6.20.0 layout="footer"): Cancel leads the footer's buttons.
+  const footer = within(screen.getByTestId('switch-confirm-footer'));
+  expect(footer.getAllByRole('button')[0]).toBe(screen.getByTestId('switch-confirm-cancel'));
   expectConfirmOverSheet();
   fireEvent.click(screen.getByTestId('switch-confirm-cancel'));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();

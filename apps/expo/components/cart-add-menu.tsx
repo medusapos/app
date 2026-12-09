@@ -132,7 +132,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       <DialogContent side="left" showClose testID="cart-add-discount-sheet">
         <DialogHeader><DialogTitle>Add Discount</DialogTitle></DialogHeader>
         <DiscountForm layout="dialog" title="Add Discount" currency={sale.order.currency}
-          {...(coupons && { onApplyCoupon: (code: string) => sale.applyCoupon(code),
+          {...(coupons && { onApplyCoupon: (code: string) => sale.applyCouponDetailed(code),
             coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),
               detail: [label, endsAt === null ? null : `Ends ${new Date(endsAt).toLocaleDateString()}`].filter(part => part !== null).join(' · ') || undefined,

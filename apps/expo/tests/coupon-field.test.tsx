@@ -5,6 +5,8 @@ import { formatMoney, type StoreSettings as PricingSettings } from '@tallyui/cor
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { catalogueEntries, SALE_HAS_PAYMENT, TaxProvider, taxProviderProps, useSale } from '@tallyui/pos';
 import { Cart } from '@tallyui/components';
+import { PortalHost } from '@tallyui/primitives';
+import { CartAddMenu } from '../components/cart-add-menu';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 
@@ -85,6 +87,29 @@ describe('AppliedCoupons', () => {
     await waitFor(() => expect(within(screen.getByTestId('coupon-row-save5')).getByText(`−${money(750)}`)).toBeTruthy());
     expect(screen.queryByTestId('coupon-reprice')).toBeNull();
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  // TallyUI 6.20.0: the + menu's Coupon tab gets the coded refusal, so it shows v2's wording, not the English "Coupon save5 is already applied".
+  it('a second apply of the same code in the Coupon tab reads "This coupon is already on the order."', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const discountCodes = createMedusaDiscountCodes({ baseUrl: 'https://store.test', token: () => 't', fetchImpl });
+    function MenuView() {
+      sale = useSale(pricing, { registerId: 'register-1', cashierRef: 'cashier', capabilities: { orderCreate: 6, coupons: true }, discountCodes });
+      return <CartAddMenu sale={sale} />;
+    }
+    render(<><TaxProvider {...taxProviderProps(pricing)}><MenuView /></TaxProvider><PortalHost /></>);
+    act(() => { sale.add(blue, traits); });
+    await applySave5(fetchImpl);
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'save5' } });
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('add-coupon-submit')); });
+    expect(within(screen.getByTestId('cart-add-discount-sheet')).getByRole('alert').textContent).toBe('This coupon is already on the order.');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a refused removal\'s message while the coupons stay the same and clears it when they change (#1009)', async () => {

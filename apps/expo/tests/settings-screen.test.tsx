@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import { WEDGE_END_OF_SCAN_MS } from '@tallyui/pos';
@@ -588,6 +588,15 @@ describe('SettingsScreen', () => {
     press([...'ABC', 'Enter']);
     expect(screen.getByText('Click or tap here, then scan a barcode.')).toBeTruthy();
     expect(screen.queryByText('Counts as a scan')).toBeNull();
+  });
+
+  it("the test's Troubleshooting guide opens the scanner page at \"If a scan doesn't come through\"", async () => {
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    onTestFinished(() => openURL.mockRestore());
+    params.section = 'scanner';
+    await mount();
+    fireEvent.click(screen.getByTestId('barcode-test-troubleshooting-link'));
+    expect(openURL).toHaveBeenCalledWith('https://medusapos.com/docs/barcode-scanners#if-a-scan-doesnt-come-through');
   });
 
   it('on a phone Settings shows one control in the header, the frame\'s Menu (walkthrough item 10)', async () => {

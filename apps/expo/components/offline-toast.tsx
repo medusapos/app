@@ -82,7 +82,7 @@ export function OfflineToast({ kind, onClose }: { kind: OfflineKind; onClose: ()
       <ToastDescription className="text-foreground">Keep working — sync resumes when the store is reachable.</ToastDescription>
     </View>
     <Button size="sm" variant="default" testID="offline-toast-help" onPress={openHelp}><Text>Help</Text></Button>
-    <ToastClose className="opacity-100" accessibilityLabel="Close" testID="offline-toast-close" onPress={onClose} />
+    <ToastClose accessibilityLabel="Close" testID="offline-toast-close" onPress={onClose} />
   </Toast>;
 }
 

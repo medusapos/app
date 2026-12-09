@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable } from 'react-native';
-import { CashierSheet, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
+import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
 import { handToCashiers, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
@@ -12,7 +12,6 @@ import { localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { defaultStorage, type Session } from '../lib/session';
 import { closureContext } from './register-close';
-import { ExternalLinkIcon } from './external-link-icon';
 
 export function UserSheet({ session, displayName, storeName, currency, online, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
@@ -102,7 +101,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
         // As v2: the confirm opens over the sheet, so Cancel returns to it.
         else setConfirm({ kind: 'signOut' });
       }} />}
-    {confirm && !signOutLocked && <SwitchConfirm kind={confirm.kind} warnings={switchWarnings({ kind: confirm.kind, ...warningInput })}
+    {confirm && !signOutLocked && <SwitchConfirm layout="footer" kind={confirm.kind} warnings={switchWarnings({ kind: confirm.kind, ...warningInput })}
       targetName={confirm.targetName} registerName={registerName || undefined}
       amount={confirm.kind === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
       onConfirm={signOut} onCancel={() => setConfirm(null)}

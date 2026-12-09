@@ -118,11 +118,11 @@ describe('SettingsScreen Scale choice', () => {
     expect(document.documentElement.style.getPropertyValue('--text-base')).toBe('14px');
   });
 
-  it('tints only the chosen segment pale, as v2 and the Closures tabs do', async () => {
+  it('tints only the chosen segment, with TallyUI\'s attached bg-selected (6.20.0)', async () => {
     localStorage.setItem('medusapos.scale', 'compact');
     await mount();
-    expect(classes(screen.getByTestId('scale-choice-compact'))).toContain('bg-accent');
-    expect(classes(screen.getByTestId('scale-choice-auto'))).not.toContain('bg-accent');
+    expect(classes(screen.getByTestId('scale-choice-compact'))).toContain('bg-selected');
+    for (const other of ['auto', 'regular', 'spacious']) expect(classes(screen.getByTestId(`scale-choice-${other}`))).not.toContain('bg-selected');
   });
 
   it('a stored Spacious choice is pressed on open', async () => {

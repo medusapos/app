@@ -264,7 +264,7 @@ describe('ProductsAreaScreen', () => {
       .mockResolvedValueOnce(pricing);
     sessionState.session = session;
     await mountRead();
-    expect(await screen.findByText('Set up this till')).toBeTruthy();
+    expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
     expect(useReplicatedProducts).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('radio', { name: 'Europe' }));
     await act(async () => { fireEvent.click(screen.getByText('Continue')); });

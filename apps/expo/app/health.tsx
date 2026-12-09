@@ -1,8 +1,7 @@
 import { useContext, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { Path } from 'react-native-svg';
-import { Card, ChevronRightIcon, createSvgIcon, SettingsLayout } from '@tallyui/components';
+import { Card, ChevronLeftIcon, ChevronRightIcon, SettingsLayout } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, HEALTH_AREA_LABEL, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
 import { HEALTH_PAGES, HealthPage, useHealthOverview } from '../components/health-section';
@@ -13,7 +12,6 @@ import { SettingsFlatContext, SettingsRow } from '../lib/settings-layout';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 
 const HEALTH_SPLIT_MIN_WIDTH = 768; // Matches Settings' split width.
-const ChevronLeftIcon = createSvgIcon('ChevronLeftIcon', () => <Path d="m15 18-6-6 6-6" />);
 
 // v2 keeps the read-only health pages in their own rail area.
 export default function HealthScreen() {
@@ -76,7 +74,7 @@ function HealthBackButton() {
   return <Pressable testID="health-back" accessibilityRole="button" accessibilityLabel={`Back to ${HEALTH_AREA_LABEL}`}
     onPress={() => (router.canGoBack() ? router.back() : router.replace('/health'))}
     className="ml-1 min-h-11 flex-row items-center gap-1 rounded-md pr-2">
-    <View className="text-foreground"><ChevronLeftIcon size={24} /></View>
+    <ChevronLeftIcon size={24} />
     <Text className="text-foreground">{HEALTH_AREA_LABEL}</Text>
   </Pressable>;
 }
