@@ -1,17 +1,71 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-09
 
+### Upgrading from 0.2.4
+
+**Back up the store's Postgres database before you upgrade.** Take a full `pg_dump`. This upgrade can only be undone by restoring that backup.
+
+The upgrade adds eight migrations. Run them with `npx medusa db:migrate` after `npm install @medusapos/medusa-plugin@0.3.0`, then restart the backend.
+
+They create and change only the plugin's own `tally_*` tables. Medusa's own tables are untouched.
+
+- **Registers**
+  - `tally_register_approval`: manager approvals for a cash variance at closure. Closures gain `approval_id`.
+  - `till_period_refunds_total_minor` on `tally_register_closure`.
+  - `tally_register_closure_correction`: recounts, appended to a closure and never overwriting it.
+- **Refunds**
+  - `tally_refund`: every till refund and its progress.
+  - Its `money_started_at` and `cash_rounding_minor` columns.
+- **Customer display**
+  - The pairing and session tables: `tally_display`, `tally_display_code`, `tally_display_device`, `tally_display_pending`, `tally_display_signal`, `tally_display_snapshot`, `tally_display_adoption`, `tally_display_claim_failure`.
+  - `token_expires_at` on `tally_display`.
+  - `tally_display_retired_token`.
+
+Each migration has a `down`, but rolling back drops these tables with their rows: till refunds, closure approvals and recounts, display pairings. Once tills have used 0.3.0, go back to 0.2.4 only by restoring the backup.
+
+No peer dependency changed (Medusa 2.21.0). No option is required. New, optional:
+
+- `approvalThresholdMinor` (default 500) and `minRegisterContract` (both below).
+- `customerDisplay.iceServers` (README, "Customer display").
+- Region metadata `tally_cash_rounding_increment` (README, "Command endpoint").
+
+The MedusaPOS app checks `pluginContract` on `/info`. An app build that needs contract 20 will not work against 0.2.4.
+
+### What's in it
+
+- **Plugin contract 20** (`/info` `pluginContract`; each step is listed in `src/api/tally/v1/versions.ts`):
+  - `GET /tally/v1/orders` with filters, refunds, as-sold line figures and cash rounding.
+  - Till refunds (`order.refund` versions 1 and 2), including a same-channel web order refunded to its own payment.
+  - Coupons: `GET /tally/v1/promotions`.
+  - Staff permissions: `GET /tally/v1/permissions`.
+  - Device-clear approvals.
+  - Closure detail and appended recounts.
+  - Expected count and variance on judged closures.
+  - Stock counts: `GET`/`POST /tally/v1/stock-levels`.
+  - The customer display's pairing and advertisement routes.
+- **`order.create` versions 1–12:**
+  - per-line coupon shares;
+  - cash rounding;
+  - payment method ids;
+  - informational customer addresses;
+  - order meta, customer tax IDs and edited SKUs;
+  - fees and shipping with their own `amountIncludesTax`.
+- **Register commands versions 1–4:** take-over, closure approval, opening float.
+- **Fixed:** a till refund cannot count units that Medusa has not shipped or has not yet recorded as returned (#1084, #1086).
+- **Known limits, tracked:**
+  - Cash-rounding increment drift is refused (#762).
+  - Inclusive coupon-base limits are refused until TallyUI#1605 (#810).
+  - Display pairing behind two proxies (#697).
+  - The refusal of an approval for an MFA account is untested (#256).
+  - Web-order refunds with two live payments are refused late (#1087).
+  - A refused web-order refund can still write baseline metadata (#1088).
 - **Added:** `GET /tally/v1/info` reports the installed plugin's package version as `pluginVersion`, or `null` if unavailable.
 - **Fixed:** the store's automatic promotions no longer apply to POS orders: the order keeps the till's figures, including on the resume path after a crash (#290). Admin draft orders still get them. A dropped automatic promotion leaves no order–promotion link and no campaign budget usage.
 - Orders already stored with an automatic promotion, below what the till charged, are left alone: correcting them is the store owner's call. The README's "Automatic promotions and POS orders stored before the fix" shows how to find them (#295).
-
-## 0.3.0 — 2026-10-07
-
 - **Added:** `POST /tally/v1/register-approvals` with `{ sessionId, variance, email, password }`: a manager signs in at the till and gets a single-use proof valid for 15 minutes, bound to that session and variance. Under RBAC the manager needs `tally_pos:approve_variance` (0.2.3). Failed attempts are limited per requesting user and per manager email (429 `approval_rate_limited`). An account that needs MFA is refused `approval_mfa_unsupported`.
 - **Added:** register contract 3. `register.closure.submit` accepts an optional `approval`; a cash variance over the threshold without one is refused `register_approval_required`, and a proof that is unknown, used, expired, or for another session or variance is refused `register_approval_invalid`. The closure answer carries `approvalVerified` at contract 3 only. Contracts 1 and 2 are unchanged.
 - **Added:** plugin options `approvalThresholdMinor` (default 500) and `minRegisterContract` (unset accepts 1, 2 and 3); `/info` reports `registerApproval.thresholdMinor`.
-- Needs the new migration (`npx medusa db:migrate`).
 
 ## 0.2.4 — 2026-10-08
 
