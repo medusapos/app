@@ -16,6 +16,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
 
@@ -65,6 +66,35 @@ const applied = (batch: OrderRefundEnvelope[]): TransportOutcome => {
   return { kind: 'results', results: [{ id: batch[0].id, status: 'applied',
     refund: { totalMinor, byMethod: { cash: totalMinor }, refunds: [{ id: 'tref_1:0', paymentId: 'pay_1', totalMinor, state: 'succeeded' }] } }] };
 };
+
+// ae13: a same-channel web order, no till's sale: Medusa's item lines, paid online, refunded to its own payment (contract 20).
+const OWN_PAYMENT = { orderRefund: 2, pluginContract: 20 } as ServerCapabilities;
+const { clientOrderId: _till, ...webSale } = sale;
+const web: StoreOrder = { ...webSale, lines: webSale.lines.map(({ clientLineId: _line, ...line }) => line),
+  payments: [{ id: 'pay_1', method: 'pp_stripe', amountMinor: 1200 }] };
+// The plugin's own fixture (price.unit.spec.ts:94-98): three one-unit lines at 0.99 ex 19%, net 99 + tax 19 each, paid 3.53.
+const webLine = (id: string, netMinor = 99, taxMinor = 19): StoreOrder['lines'][number] => ({ id, name: `Item ${id}`, quantity: 1,
+  subtotalMinor: netMinor, subtotalTaxMinor: taxMinor, totalMinor: netMinor, taxMinor, soldTotalMinor: netMinor, soldTaxMinor: taxMinor });
+const webThree = (paid = 353, net = 99, tax = 19): StoreOrder => ({ ...web, taxMinor: 3 * tax, totalMinor: paid,
+  lines: ['ordli_a', 'ordli_b', 'ordli_c'].map((id) => webLine(id, net, tax)), payments: [{ id: 'pay_1', method: 'pp_stripe', amountMinor: paid }] });
+// The plugin's answer for an own-payment refund: no till tender (byMethod {}), the whole total on the order's payment.
+const ownApplied = (batch: OrderRefundEnvelope[]): TransportOutcome => {
+  const totalMinor = batch[0].payload.totalMinor;
+  return { kind: 'results', results: [{ id: batch[0].id, status: 'applied', refund: { totalMinor, byMethod: {}, ownPaymentMinor: totalMinor,
+    refunds: [{ id: `ref_${send.mock.calls.length}`, paymentId: 'pay_1', totalMinor, state: 'succeeded' }] } }] };
+};
+// Serves the web order's reread as the store would after each applied refund: its lines land with the server's net and tax.
+function serveWeb(first: StoreOrder, landed: (lineId: string) => { netMinor: number; taxMinor: number }) {
+  let current = first;
+  listOrders.mockResolvedValue({ orders: [listed(first)], hasMore: false });
+  getOrders.mockImplementation(async (_context, ids) => (ids.includes(current.id) ? [current] : []));
+  send.mockImplementation(async (batch) => {
+    const { lines, totalMinor } = batch[0].payload;
+    current = { ...current, refunds: [...current.refunds, { id: `refund_${current.refunds.length + 1}`, amountMinor: totalMinor,
+      lines: lines.map(({ orderLineId, quantity }) => ({ orderLineId, quantity, ...landed(orderLineId) })) }] };
+    return ownApplied(batch);
+  });
+}
 
 // A negative check waits out the records' first emission and the reread before it looks for Refund.
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
@@ -246,15 +276,16 @@ describe('Refund a sale another till took (row 84)', () => {
     expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
   });
 
-  it('a web order says to refund it in Medusa Admin', async () => {
-    const { clientOrderId: _till, ...web } = sale;
-    // Listed with its sold figures, so only the missing clientOrderId keeps Refund away.
-    const order = { ...web, payments: [{ id: 'pay_1', method: 'pp_stripe', amountMinor: 1200 }] };
-    const sheet = await openStoreSheet(order, order);
-    expect((await sheet.findByTestId('store-order-refund-admin')).textContent).toBe('Refund it in Medusa Admin.');
-    await settled();
-    expect(sheet.queryByTestId('order-detail-refund')).toBeNull();
-    expect(getOrders).not.toHaveBeenCalled();
+  it('below contract 20 a web order says to refund it in Medusa Admin', async () => {
+    for (const capabilities of [REFUND_ON, { orderRefund: 2, pluginContract: 19 }] as ServerCapabilities[]) {
+      sessionState.session = { ...sessionState.session!, capabilities };
+      // Listed with its sold figures, so only the missing clientOrderId keeps Refund away.
+      const sheet = await openStoreSheet(web, web);
+      expect((await sheet.findByTestId('store-order-refund-admin')).textContent).toBe('Refund it in Medusa Admin.');
+      await settled();
+      expect(sheet.queryByTestId('order-detail-refund')).toBeNull();
+      cleanup();
+    }
   });
 
   it('a refund sent without an answer resumes from the store sheet', async () => {
@@ -311,6 +342,152 @@ describe('Refund a sale another till took (row 84)', () => {
       expect(sheet.queryByTestId('store-order-refund-admin')).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe('A same-channel web order refunds to its own payment (ae13, contract 20)', () => {
+  beforeEach(() => {
+    sessionState.session = { ...sessionState.session!, capabilities: OWN_PAYMENT };
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+  });
+  const sheet = () => within(screen.getByTestId('store-order-detail-sheet'));
+  const closed = () => waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+
+  it('a web order refunds in full to its own payment only', async () => {
+    await openStoreSheet(web);
+    const form = await openModal();
+    expect(form.getByTestId('refund-destination-only').textContent).toBe('Refund to Card terminal');
+    expect(form.queryByTestId('refund-destination-cash')).toBeNull();
+    expect(form.queryByTestId('refund-destination-original_method')).toBeNull();
+    plus(form, 'line_1');
+    expect(form.getByTestId('refund-total').textContent).toBe(money(1200));
+    await submit(form);
+    await closed();
+    expect(sent()).toMatchObject({ type: 'order.refund', version: 2, payload: { orderId: 'order_1', lines: [{ orderLineId: 'line_1', quantity: 1 }],
+      totalMinor: 1200, destination: 'original_method' } });
+    expect(sent().payload.clientOrderId).toBeUndefined();
+    expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
+    expect(sent().payload.adjustmentMinor).toBe(0);
+  });
+
+  it('a web order refunds part, then the rest, then offers no Refund', async () => {
+    const twoUnits: StoreOrder = { ...web, totalMinor: 2400, payments: [{ ...web.payments[0], amountMinor: 2400 }],
+      lines: [{ ...web.lines[0], quantity: 2, subtotalMinor: 2400, totalMinor: 2400, soldTotalMinor: 2400 }] };
+    serveWeb(twoUnits, () => ({ netMinor: 1200, taxMinor: 0 }));
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open order #1001' }));
+    let form = await openModal();
+    plus(form, 'line_1');
+    await submit(form);
+    await closed();
+    // The store's copy now carries the first refund: the second form offers the one unit left.
+    form = await openModal();
+    plus(form, 'line_1', 2);
+    expect(within(form.getByTestId('refund-qty-line_1')).getByText('1')).toBeTruthy();
+    expect(form.getByTestId('refund-total').textContent).toBe(money(1200));
+    await submit(form);
+    await closed();
+    expect(send.mock.calls.map(([batch]) => batch[0].payload)).toMatchObject([
+      { lines: [{ orderLineId: 'line_1', quantity: 1 }], totalMinor: 1200, destination: 'original_method' },
+      { lines: [{ orderLineId: 'line_1', quantity: 1 }], totalMinor: 1200, destination: 'original_method' }]);
+    await waitFor(() => expect(sheet().getByTestId('store-order-detail-refunded').textContent).toBe(`−${money(2400)}`));
+    await settled();
+    expect(sheet().queryByTestId('order-detail-refund')).toBeNull();
+    expect(sheet().queryByTestId('store-order-refund-admin')).toBeNull();
+  });
+
+  it("own-payment totals equal the server's: partial 118, last units 235, full 353", async () => {
+    // The server's lines after its refunds: a and b at 99 + 19, c's net 98 carries the −1 share (price.unit.spec.ts:105-109).
+    serveWeb(webThree(), (lineId) => ({ netMinor: lineId === 'ordli_c' ? 98 : 99, taxMinor: 19 }));
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open order #1001' }));
+    let form = await openModal();
+    plus(form, 'ordli_a');
+    // Partial: line a alone is the per-line 118, no share (R2b, price.unit.spec.ts).
+    expect(form.getByTestId('refund-total').textContent).toBe(money(118));
+    expect(form.queryByTestId('refund-remainder')).toBeNull();
+    await submit(form);
+    await closed();
+    form = await openModal();
+    plus(form, 'ordli_b');
+    plus(form, 'ordli_c');
+    // Last units: b + c after a 118 refund is 235, the share −1 on c's net (R2b, price.unit.spec.ts).
+    expect(form.getByTestId('refund-remainder').textContent).toBe(money(-1));
+    expect(form.getByTestId('refund-total').textContent).toBe(money(235));
+    await submit(form);
+    await closed();
+    expect(send.mock.calls.map(([batch]) => batch[0].payload.totalMinor)).toEqual([118, 235]);
+    cleanup();
+    send.mockClear();
+    // Full: a + b + c on a fresh order is the payment, 353 (R1, price.unit.spec.ts:101-115). Another id: this till's records hold order_1's.
+    serveWeb({ ...webThree(), id: 'order_2', reference: '1002' }, () => ({ netMinor: 99, taxMinor: 19 }));
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open order #1002' }));
+    form = await openModal();
+    for (const id of ['ordli_a', 'ordli_b', 'ordli_c']) plus(form, id);
+    expect(form.getByTestId('refund-total').textContent).toBe(money(353));
+    await submit(form);
+    await closed();
+    expect(sent().payload).toMatchObject({ totalMinor: 353, adjustmentMinor: 0, destination: 'original_method' });
+    expect(sent().payload).not.toHaveProperty('cashRoundingMinor');
+  });
+
+  it("own-payment share on tax shows and submits the server's 2", async () => {
+    // Three lines at net 0, tax 1, paid 2: no net covers −1, so the server puts it on the largest gross line's tax (price.ts:150-155).
+    serveWeb(webThree(2, 0, 1), () => ({ netMinor: 0, taxMinor: 1 }));
+    render(<><OrdersScreen /><PortalHost /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open order #1001' }));
+    const form = await openModal();
+    for (const id of ['ordli_a', 'ordli_b', 'ordli_c']) plus(form, id);
+    expect(form.getByTestId('refund-total').textContent).toBe(money(2));
+    await submit(form);
+    await closed();
+    expect(sent().payload.totalMinor).toBe(2);
+  });
+
+  it('a web order refunded in Admin says to refund the rest in Medusa Admin', async () => {
+    const sheetView = await openStoreSheet({ ...web, refunds: [{ id: 'refund_admin', amountMinor: 600 }] });
+    expect((await sheetView.findByTestId('store-order-refund-admin')).textContent).toBe('Refund it in Medusa Admin.');
+    await settled();
+    expect(sheetView.queryByTestId('order-detail-refund')).toBeNull();
+  });
+
+  it.each([
+    ['nothing_to_refund', "This order's payment has no captured money to refund."],
+    ['order_state', "This sale was paid through pp_stripe_stripe, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin."],
+  ])("the store's refusal of a web refund shows as its sentence (%s)", async (code, message) => {
+    send.mockImplementation(async (batch) => ({ kind: 'results', results: [{ id: batch[0].id, status: 'rejected', error: { code, message } }] }));
+    await openStoreSheet(web);
+    const form = await openModal();
+    plus(form, 'line_1');
+    await submit(form);
+    expect((await form.findByTestId('refund-error')).textContent).toBe(message);
+    expect(screen.queryByTestId('refund-modal')).not.toBeNull();
+    expect((await refunds.findOne(sent().payload.clientRefundId).exec())?.status).not.toBe('applied');
+  });
+
+  it("offline, a web order's refund cannot be confirmed", async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await openStoreSheet(web);
+    const form = await openModal();
+    plus(form, 'line_1');
+    fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
+    expect(form.getByTestId('refund-offline-reason')).toBeTruthy();
+    expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(form.getByTestId('refund-submit'));
+    await settled();
+    expect(form.queryByTestId('refund-confirm')).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('a web order with cash rounding is refused by the form', async () => {
+    await openStoreSheet({ ...web, cashRoundingMinor: 2 });
+    const form = await openModal();
+    plus(form, 'line_1');
+    fireEvent.change(form.getByTestId('refund-reason'), { target: { value: 'Damaged' } });
+    expect(form.getByTestId('refund-invalid').textContent).toBe('This order has cash rounding, so it cannot be refunded to its own payment only.');
+    expect(form.getByTestId('refund-submit').getAttribute('aria-disabled')).toBe('true');
+    expect(send).not.toHaveBeenCalled();
   });
 });
 

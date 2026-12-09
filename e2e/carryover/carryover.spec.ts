@@ -97,7 +97,7 @@ async function closeExactAndReopen(page: Page, counted: number) {
     for (; remaining >= face; remaining -= face) await count.getByTestId(`den-tile-${face}`).click();
   }
   await expect(count.getByTestId('count-amount')).toHaveValue((counted / 100).toFixed(2));
-  await expect(count.getByTestId('count-variance')).toContainText('Exact');
+  await expect(count.getByTestId('count-result-word')).toHaveText('Exact');
   await count.getByTestId('count-close').click();
   const closure = page.getByTestId('closure-sheet');
   await expect(closure.getByTestId('closure-number')).toHaveText('Closure #1');

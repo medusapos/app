@@ -50,9 +50,9 @@ export const refundsOffered = (capabilities?: ServerCapabilities) =>
  * this till's applied refunds have not landed on the store's copy. `tenders` undefined offers nothing. `overlays` go
  * beside the sheet's Dialog, as user-sheet's SwitchConfirm: a dialog inside DialogContent never shows on web.
  */
-export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings, resetKey, roundingUnknown }: {
+export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings, resetKey, roundingUnknown, ownPayment }: {
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection; tenders?: PosOrder['payments'];
-  cashRoundings?: PosOrder['cashRoundings']; resetKey?: string; roundingUnknown?: boolean;
+  cashRoundings?: PosOrder['cashRoundings']; resetKey?: string; roundingUnknown?: boolean; ownPayment?: boolean;
 }): { onRefund?: () => void; refundedMinor: number | null; pendingRefunds: PosRefund[]; refusal?: Extract<RefundFormInput, { offered: false }>['reason']; overlays: ReactNode } {
   const { session } = useSession();
   // What is open over the sheet: the refund form, or the dialog that resends a refund sent without a final answer.
@@ -65,7 +65,7 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   const capabilities = session?.capabilities;
   const gate = !!tenders && !!storeOrder && records !== null && refundsOffered(capabilities);
   const input = gate && tenders && storeOrder ? refundFormInput(storeOrder, tenders,
-    { refundVersion: refundVersion(capabilities), cashRoundings, roundingUnknown }) : null;
+    { refundVersion: refundVersion(capabilities), cashRoundings, roundingUnknown, ownPayment }) : null;
   // Until the store's copy carries each applied refund, the form would read stale remaining quantities: no new refund starts.
   const unlanded = unlandedRefunds(records ?? [], storeOrder?.refunds ?? []);
   const canRefund = gate && !resume && unlanded.length === 0 && !!input?.offered;

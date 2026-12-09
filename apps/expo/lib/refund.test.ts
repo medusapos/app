@@ -3,7 +3,7 @@ import type { StoreOrder, StoreOrderLine } from '@tallyui/core';
 import { priceRefund, refundableLines, type PosOrder } from '@tallyui/pos';
 import type { RefundFormValue } from '@tallyui/components';
 import { paymentLabel } from './order-detail';
-import { refundFormInput, refundRequest, refundVersion } from './refund';
+import { ownPaymentRemainderPlan, refundFormInput, refundRequest, refundVersion } from './refund';
 
 // 0.99 ex 19% splits the plugin's way (net = round(gross − tax)): net 99, tax 19, 1.18 a line.
 const line = (id: string, extra: Partial<StoreOrderLine> = {}): StoreOrderLine => ({
@@ -244,5 +244,55 @@ describe('cash rounding on the emptying refund', () => {
 
   it.each([[2, 356], [-2, 354]])('rounding %i leaves the form cap at %i', (minor, cap) => {
     expect(refundFormInput(order({ paid: 354 }), cash, rounded(minor))).toMatchObject({ offered: true, orderTotalMinor: cap });
+  });
+});
+
+describe('own-payment refunds of a same-channel web order (ae13)', () => {
+  // A web order: Medusa's item lines carry no clientLineId, and the payment is the store's own.
+  const web = (extra: Partial<StoreOrder> & { paid: number }) => order({ clientOrderId: undefined,
+    lines: threeLines().map(({ clientLineId: _client, ...item }) => item), ...extra });
+  const own = { refundVersion: 2 as const, ownPayment: true };
+
+  it('own-payment remainder plan: none / form / refuse', () => {
+    expect(ownPaymentRemainderPlan(0)).toEqual({ kind: 'none' });
+    expect(ownPaymentRemainderPlan(0, false)).toEqual({ kind: 'none' });
+    expect(ownPaymentRemainderPlan(-1, true)).toEqual({ kind: 'form', remainderShareMinor: -1 });
+    expect(ownPaymentRemainderPlan(1, true)).toEqual({ kind: 'form', remainderShareMinor: 1 });
+    expect(ownPaymentRemainderPlan(-1, false)).toEqual({ kind: 'refuse' });
+  });
+
+  it('a share that lands on tax plans like any other: form -1 / refuse', () => {
+    // Net 0, tax 1 on three lines, paid 2: no net covers -1, so the share is on the largest gross line's tax (plugin price.ts:150-155).
+    const lines = threeLines().map(({ clientLineId: _client, ...item }) => ({ ...item, totalMinor: 0, taxMinor: 1, soldTotalMinor: 0, soldTaxMinor: 1 }));
+    const input = refundFormInput(web({ paid: 2, lines }), card, own);
+    expect(input).toMatchObject({ offered: true, remainderShareMinor: -1 });
+    expect(ownPaymentRemainderPlan(input.offered ? input.remainderShareMinor : 0, true)).toEqual({ kind: 'form', remainderShareMinor: -1 });
+    expect(ownPaymentRemainderPlan(input.offered ? input.remainderShareMinor : 0, false)).toEqual({ kind: 'refuse' });
+  });
+
+  it('offers Medusa item lines, its own payment only, and no till rounding', () => {
+    const input = refundFormInput(web({ paid: 353, cashRoundingMinor: 2 }), card, { ...own, roundingUnknown: true });
+    expect(input).toMatchObject({ offered: true, ownPayment: true, saleRoundingMinor: 0, orderTotalMinor: 353, remainderShareMinor: -1,
+      originalMethod: { title: paymentLabel('external'), available: true, only: true } });
+    expect(input.offered && input.lines.map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+    // Cash is named too: the order's own payment is the only destination, whatever it was.
+    expect(refundFormInput(web({ paid: 353 }), [...cash, ...card], own))
+      .toMatchObject({ originalMethod: { title: `${paymentLabel('cash')}, ${paymentLabel('external')}`, only: true } });
+    expect(refundFormInput(web({ paid: 353 }), [], own)).toMatchObject({ originalMethod: { title: 'its payment', only: true } });
+    // The same order without ownPayment is a till sale with no till lines: no line is offered.
+    expect(refundFormInput(web({ paid: 353 }), card, { refundVersion: 2 })).toMatchObject({ offered: true, lines: [], ownPayment: false });
+  });
+
+  it('keeps every other refusal', () => {
+    expect(refundFormInput(web({ paid: 353, refunds: [{ id: 'r1', amountMinor: 100 }] }), card, own)).toEqual({ offered: false, reason: 'lines_unknown' });
+    expect(refundFormInput(web({ paid: 360 }), card, own)).toEqual({ offered: false, reason: 'money_drift' });
+    expect(refundFormInput(web({ paid: 353, status: 'canceled' }), card, own)).toEqual({ offered: false, reason: 'canceled' });
+  });
+
+  it('sends the form value unchanged: the total already carries the share', () => {
+    const input = refundFormInput(web({ paid: 353 }), card, own);
+    if (!input.offered) throw new Error('not offered');
+    const value = { ...formValue, adjustmentMinor: 0, destination: 'original_method' as const };
+    expect(refundRequest(value, input)).toBe(value);
   });
 });

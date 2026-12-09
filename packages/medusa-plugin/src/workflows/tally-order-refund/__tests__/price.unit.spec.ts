@@ -125,6 +125,19 @@ describe('the last units take the remainder', () => {
     expect((first as { totalMinor: number }).totalMinor + (last as { totalMinor: number }).totalMinor).toBe(353)
   })
 
+  it('R2b: one line, then the last two lines take the remainder: 118 then 235', () => {
+    const first = priceRefund({ ...order, request: request({ lines: take('ordli_a'), totalMinor: 118 }) })
+    expect(first).toEqual({ ok: true, totalMinor: 118, lines: [{ orderLineId: 'ordli_a', quantity: 1, restock: true, netMinor: 99, taxMinor: 19 }] })
+    const earlier = [{ lines: take('ordli_a').map(line => ({ ...line, netMinor: 99, taxMinor: 19 })), shippingMinor: 0, medusaRefundId: 'refund_1' }]
+    const last = priceRefund({ ...order, earlier, refundableMoneyMinor: 353 - 118,
+      request: request({ lines: take('ordli_b', 'ordli_c'), totalMinor: 235 }) })
+    // The share -1 goes on the net of the request's last line, c.
+    expect(last).toEqual({ ok: true, totalMinor: 235, lines: [
+      { orderLineId: 'ordli_b', quantity: 1, restock: true, netMinor: 99, taxMinor: 19 },
+      { orderLineId: 'ordli_c', quantity: 1, restock: true, netMinor: 98, taxMinor: 19 },
+    ] })
+  })
+
   it('D-drift (R3): a remainder more than one minor unit per line from the per-line sum is order_state', () => {
     // 3 lines allow 3 units: 351 (3 below 354) is rounding, 350 (4 below) is not.
     expect(priceRefund({ ...order, linesMoneyMinor: 351, refundableMoneyMinor: 351, request: request({ lines: take('ordli_a', 'ordli_b', 'ordli_c'), totalMinor: 351 }) }))

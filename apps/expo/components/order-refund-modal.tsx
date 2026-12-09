@@ -5,7 +5,7 @@ import {
   getDeviceId, mintUuid, RefundAnswerPendingError, submitOrderRefund, type PosOrder, type PosRefundCollection,
 } from '@tallyui/pos';
 import { refundCashIncrementMinor } from '../lib/cash-rounding';
-import { REFUND_REASON_MAX, refundRequest, type RefundFormInput } from '../lib/refund';
+import { ownPaymentRemainderPlan, REFUND_REASON_MAX, refundRequest, type RefundFormInput } from '../lib/refund';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -69,10 +69,14 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onClos
   }
 
   const error = !ready ? NOT_READY : message || undefined;
+  const plan = ownPaymentRemainderPlan(input.remainderShareMinor);
   return <RefundModal open onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
     lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
     refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
-    refundVersion={input.refundVersion} cashRoundingMinor={input.remainderShareMinor + input.saleRoundingMinor}
+    refundVersion={input.refundVersion}
+    cashRoundingMinor={input.ownPayment ? (input.lines.length ? order.cashRoundingMinor ?? 0 : 0) : input.remainderShareMinor + input.saleRoundingMinor}
+    // TallyUI#2026: the own-payment form shows and sends the store's remainder share on the emptying refund (desk Q1, 2026-12-09).
+    {...(input.ownPayment && plan.kind === 'form' ? { remainderShareMinor: plan.remainderShareMinor } : {})}
     cashIncrementMinor={refundCashIncrementMinor(session?.capabilities, held.settings, held.pricing, order.currency)}
     currency={order.currency} orderReference={order.reference}
     online={online} error={error} onConfirm={confirm} />;

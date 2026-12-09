@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { finishClose } from './capture/rows';
-import { adminToken, backend, closeOrderDetail, credentials, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test,
-  variantIdBySku } from './helpers';
+import { adminToken, backend, closeOrderDetail, credentials, expectSalesSynced, inventoryLevel, openArea, placeWebOrder, refundInModal, sellBySku, setInventoryLevel,
+  signIn, test } from './helpers';
 
 async function openNewestSale(page: Page) {
   await openArea(page, 'Orders');
@@ -44,32 +44,6 @@ async function onlineShown(page: Page): Promise<number> {
   await sheet.getByTestId('report-sheet-close').click();
   await expect(sheet).toHaveCount(0);
   return amountMinor;
-}
-
-// A store-front order through Medusa's store API (the publishable key, Europe, in-store pickup, the system payment
-// provider): a web order no till rang. Returns its id and gross in minor units.
-async function placeWebOrder(token: string, sku: string): Promise<{ id: string; totalMinor: number }> {
-  const admin = { headers: { Authorization: `Bearer ${token}` } };
-  const { regions } = await (await fetch(`${backend}/admin/regions?limit=100&fields=id,name`, admin)).json();
-  const regionId = regions.find((entry: { name: string }) => entry.name === 'Europe').id;
-  const { api_keys } = await (await fetch(`${backend}/admin/api-keys?type=publishable&fields=token,revoked_at`, admin)).json();
-  const key = api_keys.find((entry: { revoked_at: string | null }) => !entry.revoked_at).token;
-  const store = async (path: string, body?: unknown) => {
-    const response = await fetch(`${backend}/store${path}`, { method: body === undefined ? 'GET' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-publishable-api-key': key }, body: body === undefined ? undefined : JSON.stringify(body) });
-    expect(response.ok, await response.clone().text()).toBeTruthy();
-    return response.json();
-  };
-  const { cart } = await store('/carts', { region_id: regionId, email: `web-${crypto.randomUUID()}@example.com`, shipping_address:
-    { first_name: 'Web', last_name: 'Order', address_1: 'Nyhavn 1', city: 'Copenhagen', postal_code: '1051', country_code: 'dk' } });
-  await store(`/carts/${cart.id}/line-items`, { variant_id: await variantIdBySku(token, sku), quantity: 1 });
-  const { shipping_options } = await store(`/shipping-options?cart_id=${cart.id}`);
-  await store(`/carts/${cart.id}/shipping-methods`, { option_id: shipping_options[0].id });
-  const { payment_collection } = await store('/payment-collections', { cart_id: cart.id });
-  await store(`/payment-collections/${payment_collection.id}/payment-sessions`, { provider_id: 'pp_system_default' });
-  const completed = await store(`/carts/${cart.id}/complete`, {});
-  expect(completed.type, JSON.stringify(completed)).toBe('order');
-  return { id: completed.order.id, totalMinor: Math.round(completed.order.total * 100) };
 }
 
 // v2's Print summary: the button closes the Sales filter row and prints the period's figures through the print frame.
