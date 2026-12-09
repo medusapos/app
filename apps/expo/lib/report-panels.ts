@@ -1,5 +1,6 @@
 import { orderReference, type SalesCardId } from '@tallyui/components';
-import { csvFromCells, formatClosureDate, minorToDecimal, type ClosureContext, type GroupRow, type PosOrder, type SalesFigures } from '@tallyui/pos';
+import { buildReportDocument, csvFromCells, DEFAULT_REPORT_TEMPLATE, minorToDecimal, renderLogiclessTemplate, type ClosureContext, type GroupRow,
+  type Margin, type PosOrder, type ReportTable, type SalesFigures } from '@tallyui/pos';
 import { closureDayLabel, localDay, paymentMethodLabel } from './reports';
 
 // Brands stays hidden because Medusa has no product brand to group by.
@@ -25,6 +26,9 @@ export type ReportPanel = {
   filter?: string;
   /** What the sheet says when the panel has no rows; the sheet's own "None in this period" when absent. */
   empty?: string;
+  /** The panel as TallyUI's report table, with v2's totals row: what Print report prints. */
+  table: ReportTable;
+  range: { from: string; to: string };
 };
 
 // v2's Orders panel lists the 60 most recent orders of the period.
@@ -38,6 +42,16 @@ export const REFUNDS_PANEL_READING = 'Refunds are still being read from the stor
 const left = (label: string): ReportColumn => ({ label, align: 'left' });
 const right = (label: string): ReportColumn => ({ label, align: 'right' });
 
+// A cell is its text, or its text and the wire value TallyUI's report table carries for it; an unknown (dash) cell's is ''.
+type Cell = string | readonly [string, number];
+const text = (cell: Cell) => typeof cell === 'string' ? cell : cell[0];
+const raw = (cell: Cell) => typeof cell === 'string' ? (cell === UNKNOWN ? '' : cell) : cell[1];
+const tableRow = (cells: Cell[], key: string | number) => ({ key, cells: cells.map(text), raw: cells.map(raw) });
+const sum = <T>(rows: readonly T[], of: (row: T) => number) => rows.reduce((total, row) => total + of(row), 0);
+// Column keys are TallyUI's: the label in snake_case, but for these two. Left columns are text, right ones money or a number.
+const KEYS: Record<string, string> = { Payment: 'paid_by', 'Margin %': 'margin' };
+const MONEY_KEYS = new Set(['total', 'amount', 'avg_order', 'cost', 'profit', 'net', 'tax', 'gross']);
+
 export function reportPanel(card: PanelCardId, input: {
   figures: SalesFigures; orders: readonly PosOrder[];
   cashierName?: (id: string) => string | undefined;
@@ -50,22 +64,34 @@ export function reportPanel(card: PanelCardId, input: {
   const { figures, orders, ctx, today } = input;
   const { totals, range } = figures;
   const money = (minor: number) => ctx.formatMoney(minorToDecimal(minor, ctx.exponent));
+  // The wire value of money is decimal major units, never minor: the one float step TallyUI's ReportTable asks for.
+  const m = (minor: number): Cell => [money(minor), minor / 10 ** ctx.exponent];
+  const n = (count: number): Cell => [String(count), count];
+  const pct = (fraction: number): Cell => [`${(fraction * 100).toFixed(1)}%`, fraction * 100];
   // Medusa keeps no cost of goods by default: without a costed line the cost columns would only ever read a dash.
   const costed = totals.margin.costedNetMinor > 0;
   const costColumns = costed ? [right('Cost'), right('Profit'), right('Margin %')] : [];
-  const costCells = (row: GroupRow) => !costed ? [] : row.margin.costedNetMinor === 0 ? [UNKNOWN, UNKNOWN, UNKNOWN] : [
-    money(row.margin.costMinor), money(row.margin.profitMinor),
-    row.margin.marginPct === null ? UNKNOWN : `${(row.margin.marginPct * 100).toFixed(1)}%`,
+  const costCells = (margin: Margin): Cell[] => !costed ? [] : margin.costedNetMinor === 0 ? [UNKNOWN, UNKNOWN, UNKNOWN] : [
+    m(margin.costMinor), m(margin.profitMinor), margin.marginPct === null ? UNKNOWN : pct(margin.marginPct),
   ];
-  const group = (row: GroupRow, name: string) => [name, String(row.quantity), money(row.netMinor), ...costCells(row)];
+  const group = (row: GroupRow, name: string): Cell[] => [name, n(row.quantity), m(row.netMinor), ...costCells(row.margin)];
+  const groupTotal = (label: string, rows: readonly GroupRow[]): Cell[] =>
+    [label, n(sum(rows, (row) => row.quantity)), m(sum(rows, (row) => row.netMinor)), ...costCells(totals.margin)];
   const category = card === 'products' ? input.category : undefined;
   const amount = category ? figures.products.reduce((sum, row) => sum + row.netMinor, 0) : totals.grossMinor;
   let status = `${totals.orderCount} ${totals.orderCount === 1 ? 'order' : 'orders'} · ${money(amount)}`;
   const costStatus = () => {
     if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${totals.margin.missingQuantity} of ${totals.items} items`;
   };
-  const panel = (title: string, slug: string, columns: ReportColumn[], rows: string[][], more = 0): ReportPanel =>
-    ({ card, title, columns, rows, more, status, filename: `${slug}-${range.from}-${range.to}.csv` });
+  const panel = (title: string, slug: string, columns: ReportColumn[], rows: Cell[][], total: Cell[] = columns.map(() => ''), more = 0,
+    rowIds?: string[]): ReportPanel => {
+    const keys = columns.map(({ label }) => KEYS[label] ?? label.toLowerCase().replace(/ /g, '_'));
+    const table: ReportTable = { head: columns.map((column) => column.label), keys, align: columns.map((column) => column.align),
+      types: columns.map((column, i) => column.align === 'left' ? 'text' : MONEY_KEYS.has(keys[i]) ? 'money' : 'number'),
+      rows: rows.map((cells, i) => tableRow(cells, rowIds?.[i] ?? i)), total: total.map(text), totalRaw: total.map(raw) };
+    return { card, title, columns, rows: rows.map((cells) => cells.map(text)), more, status,
+      filename: `${slug}-${range.from}-${range.to}.csv`, range, table };
+  };
 
   switch (card) {
     case 'orders': {
@@ -74,56 +100,65 @@ export function reportPanel(card: PanelCardId, input: {
       if (more > 0) status += ` · ${more} more`;
       const rowIds = listed.map((order) => order.id);
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
-      const rows = listed.map((order) => {
+      const rows = listed.map((order): Cell[] => {
         const at = new Date(order.createdAt);
         const time = at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' });
         const methods = [...new Set(order.payments.map((p) => paymentMethodLabel(p.method)))];
         return [orderReference(order), range.from !== range.to ? `${closureDayLabel(localDay(at), today, ctx.locale)} ${time}` : time,
-          methods.length ? methods.join(' + ') : UNKNOWN, money(order.totalMinor)];
+          methods.length ? methods.join(' + ') : UNKNOWN, m(order.totalMinor)];
       });
-      return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows, more),
-        rowIds, leftOut: input.leftOut, leftOutCount: count };
+      return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows,
+        ['Counted', '', '', m(totals.grossMinor)], more, rowIds), rowIds, leftOut: input.leftOut, leftOutCount: count };
     }
     case 'payments':
       return panel('Sales by payment method', 'payment-methods', [left('Method'), right('Orders'), right('Amount')],
         figures.payments.rows.map((row) => [
           row.label || (row.method === 'unpaid' ? 'Unpaid' : row.method === 'unknown' ? 'Unknown' : paymentMethodLabel(row.method)),
-          String(row.orders), money(row.amountMinor),
-        ]));
+          n(row.orders), m(row.amountMinor),
+        ]), ['Total', n(totals.orderCount), m(totals.grossMinor)]);
     case 'products': {
       if (category) status += ' net';
       costStatus();
       const slug = category?.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category';
       const products = panel('Top products', category ? `top-products-${slug}` : 'top-products', [left('Product'), right('Qty'), right('Amount'), ...costColumns],
-        figures.products.map((row) => group(row, row.name)));
+        figures.products.map((row) => group(row, row.name)), groupTotal('All products', figures.products));
       return category ? { ...products, filter: category.name } : products;
     }
     case 'categories':
       costStatus();
       return panel('Sales by category', 'categories', [left('Category'), right('Qty'), right('Amount'), ...costColumns],
-        figures.categories.map((row) => group(row, row.key === '' ? 'Uncategorised' : row.name)));
-    case 'where-sold':
+        figures.categories.map((row) => group(row, row.key === '' ? 'Uncategorised' : row.name)), groupTotal('Total', figures.categories));
+    case 'where-sold': {
+      const channels = figures.whereSold.channel;
       return panel('Channels', 'channels', [left('Channel'), right('Orders'), right('Amount'), right('Share')],
-        figures.whereSold.channel.map((row) => [row.key === 'store' ? 'In store' : 'Online', String(row.orders),
-          money(row.amountMinor), `${(row.share * 100).toFixed(1)}%`]));
+        channels.map((row) => [row.key === 'store' ? 'In store' : 'Online', n(row.orders),
+          m(row.amountMinor), pct(row.share)]), ['Total', n(sum(channels, (row) => row.orders)), m(sum(channels, (row) => row.amountMinor)),
+          totals.grossMinor === 0 ? '' : pct(sum(channels, (row) => row.share))]);
+    }
     case 'cashiers':
       return panel('Sales by cashier', 'cashiers', [left('Cashier'), right('Orders'), right('Avg order'), right('Amount')],
-        figures.cashiers.map((row) => [(row.key && input.cashierName?.(row.key)) || 'Unknown', String(row.orders),
-          row.orders === 0 ? UNKNOWN : money(Math.round(row.amountMinor / row.orders)), money(row.amountMinor)]));
-    case 'taxes':
-      return panel('Taxes collected', 'taxes', [left('Rate'), right('Net'), right('Tax'), right('Gross')],
-        figures.taxes.map((row) => [row.label || 'Tax', row.netMinor === null ? UNKNOWN : money(row.netMinor),
-          money(row.taxMinor), row.netMinor === null ? UNKNOWN : money(row.netMinor + row.taxMinor)]));
+        figures.cashiers.map((row) => [(row.key && input.cashierName?.(row.key)) || 'Unknown', n(row.orders),
+          row.orders === 0 ? UNKNOWN : m(Math.round(row.amountMinor / row.orders)), m(row.amountMinor)]),
+        ['Total', n(totals.orderCount), m(totals.averageMinor), m(totals.grossMinor)]);
+    case 'taxes': {
+      const taxes = panel('Taxes collected', 'taxes', [left('Rate'), right('Net'), right('Tax'), right('Gross')],
+        figures.taxes.map((row) => [row.label || 'Tax', row.netMinor === null ? UNKNOWN : m(row.netMinor),
+          m(row.taxMinor), row.netMinor === null ? UNKNOWN : m(row.netMinor + row.taxMinor)]),
+        ['Total', m(totals.netMinor), m(totals.taxMinor), m(totals.grossMinor)]);
+      // As TallyUI's own Taxes panel: the printed table's Rounding row makes each column add up to its total.
+      if (totals.roundingMinor !== 0) taxes.table.rows.push(tableRow(['Rounding', '', '', m(totals.roundingMinor)], taxes.rows.length));
+      return taxes;
+    }
     case 'refunds': {
       const refunds = panel('Refunds', 'refunds', [left('Refunds'), right('Orders'), right('Amount')],
-        figures.refunds.count > 0 ? [['Refunds', String(figures.refunds.count), money(figures.refunds.amountMinor)]] : []);
+        figures.refunds.count > 0 ? [['Refunds', n(figures.refunds.count), m(figures.refunds.amountMinor)]] : []);
       if (refunds.rows.length > 0 || !input.refundsState) return refunds;
       return { ...refunds, empty: input.refundsState === 'failed' ? REFUNDS_PANEL_FAILED : REFUNDS_PANEL_READING };
     }
   }
 }
 
-export function includedRows({ rows, rowIds, leftOut }: ReportPanel): string[][] {
+export function includedRows<T>({ rows, rowIds, leftOut }: Pick<ReportPanel, 'rowIds' | 'leftOut'> & { rows: T[] }): T[] {
   return rowIds && leftOut?.size ? rows.filter((_, index) => !leftOut.has(rowIds[index])) : rows;
 }
 
@@ -133,45 +168,22 @@ export function reportPanelCsv(panel: ReportPanel): string {
   return csvFromCells([panel.columns.map((column) => column.label), ...rows]);
 }
 
-// Black on white, readable on 80 mm paper and as a centred column on A4 (as the till's other printed reports).
-const STYLE = `
-@page { margin: 6mm }
-body { margin: 0; font: 11pt/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #000; background: #fff }
-main { max-width: 80mm; margin: 0 auto }
-h1 { font-size: 14pt } h2 { font-size: 12pt }
-table { width: 100%; border-collapse: collapse }
-th { font-weight: normal; border-bottom: 1px solid #000 }
-th, td { text-align: left; vertical-align: top }
-.right { text-align: right; font-variant-numeric: tabular-nums }
-footer { font-size: 9pt }
-`;
-
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export function reportPanelHtml(panel: ReportPanel, input: {
-  ctx: Pick<ClosureContext, 'store' | 'formatMoney' | 'exponent' | 'timezone' | 'locale' | 'printedAt'>;
-  covers: string;
-}): string {
+// v2 prints a report as its report document through the default report template (TallyUI's ports of both).
+export function reportPanelHtml(panel: ReportPanel, input: { ctx: ClosureContext; covers: string }): string {
   const { ctx, covers } = input;
-  const { store } = ctx;
-  const align = (index: number) => panel.columns[index]?.align === 'right' ? ' class="right"' : '';
-  // An empty panel with a note prints the note in place of the empty table body.
-  const note = panel.rows.length === 0 ? panel.empty : undefined;
-  return `<!doctype html>
-<html><head><meta charset="utf-8"><title>${escapeHtml(panel.title)}</title><style>${STYLE}</style></head>
-<body><main class="report-panel">
-  <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
-  <h2>${escapeHtml(panel.title)}</h2>
-  <p class="covers">${escapeHtml(covers)}</p>${panel.filter !== undefined ? `\n  <p class="filter">Category: ${escapeHtml(panel.filter)}</p>` : ''}
-  <table class="report">
-    <thead><tr>${panel.columns.map((column, i) => `<th scope="col"${align(i)}>${escapeHtml(column.label)}</th>`).join('')}</tr></thead>
-    ${note ? '' : `<tbody>${includedRows(panel).map((row) => `<tr>${row.map((cell, i) => `<td${align(i)}>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`}
-  </table>${note ? `
-  <p class="warning">${escapeHtml(note)}</p>` : ''}
-  <p class="status">${escapeHtml(panel.status)}${(panel.leftOutCount ?? 0) > 0 ? ` · ${panel.leftOutCount} left out` : ''}</p>
-  <footer><p>Printed ${escapeHtml(formatClosureDate(ctx.printedAt, ctx).datetime)}</p></footer>
-</main></body></html>`;
+  const doc = buildReportDocument({ ...panel.table, rows: includedRows({ ...panel, rows: panel.table.rows }) }, { key: panel.card,
+    title: panel.title, label: covers, storeId: '', registerId: '', registerName: '', from: panel.range.from, to: panel.range.to,
+    generatedAt: ctx.printedAt }, ctx);
+  if (panel.filter !== undefined) doc.report.subtitle = `Category: ${panel.filter}`;
+  // An empty panel's note, or the Orders list's cut, prints where v2 prints a partial report's reason.
+  const partial = panel.rows.length === 0 ? panel.empty : panel.card === 'orders' && panel.more > 0
+    ? `Lists the ${ORDERS_LISTED} newest of ${panel.rows.length + panel.more} orders.` : undefined;
+  if (partial) Object.assign(doc.report, { is_partial: true, partial_reason: partial });
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(panel.title)}</title></head><body>${
+    renderLogiclessTemplate(DEFAULT_REPORT_TEMPLATE, doc)}</body></html>`;
 }
