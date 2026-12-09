@@ -95,7 +95,13 @@ describe('closure-print on a native till', () => {
   });
   it("printReceiptPage with no transport goes to TallyUI's system transport, and so to the OS dialog", async () => {
     await printReceiptPage('<p>Receipt</p>');
-    expect(native.print).toHaveBeenCalledExactlyOnceWith('<p>Receipt</p>');
+    // TallyUI#2054: the system transport adds a doctype to a fragment, so the page prints in standards mode.
+    expect(native.print).toHaveBeenCalledExactlyOnceWith('<!DOCTYPE html><p>Receipt</p>');
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+  it("printReceiptPage keeps a page's own doctype, with no second one", async () => {
+    await printReceiptPage('<!doctype html><p>Receipt</p>');
+    expect(native.print).toHaveBeenCalledExactlyOnceWith('<!doctype html><p>Receipt</p>');
     expect(document.querySelector('iframe')).toBeNull();
   });
 });
