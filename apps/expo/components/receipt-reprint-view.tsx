@@ -1,0 +1,69 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Platform, ScrollView, View } from 'react-native';
+import { Receipt } from '@tallyui/components';
+import type { PosOrder, ReceiptData } from '@tallyui/pos';
+import { receiptTaxLabel } from '../lib/order-detail';
+import { formatReceiptDate } from '../lib/format-date';
+import { useOutboxOrders } from '../lib/outbox-context';
+import { usePrinterProfiles } from '../lib/printers';
+import { printWindow } from '../lib/printing-settings';
+import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
+import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
+import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { defaultStorage } from '../lib/session';
+import { useSession } from '../lib/session-context';
+import { printReceiptToNetwork } from '../lib/thermal-printing';
+import { PaidFooter } from './paid-footer';
+import { chosenNetworkPrinter, ReceiptPickers, ThermalPaidReceipt } from './receipt-pickers';
+import { ReceiptZoom } from './receipt-zoom';
+
+// While a reprint shows, a print keeps only it: other branches collapse, its ancestors stop positioning, clipping and
+// painting, and it moves to the page's top left. Inert without a reprint on the page, so the paid screen prints as before.
+const RECEIPT = '[data-print="receipt"]';
+const RECEIPT_PRINT_CSS = `@media print {
+  body:has(${RECEIPT}) *:not(:has(${RECEIPT})):not(${RECEIPT}):not(${RECEIPT} *) { display: none !important }
+  :has(${RECEIPT}) { visibility: hidden; position: static !important; overflow: visible !important; transform: none !important }
+  ${RECEIPT} { visibility: visible; position: absolute !important; top: 0; left: 0; width: 100%; height: auto !important; overflow: visible !important }
+  ${RECEIPT_ZOOM_PRINT_RULES}
+}`;
+export function injectReceiptPrintStyle() {
+  if (Platform.OS !== 'web' || typeof document === 'undefined' || document.getElementById('order-receipt-print-style')) return;
+  const style = document.createElement('style');
+  style.id = 'order-receipt-print-style';
+  style.textContent = RECEIPT_PRINT_CSS;
+  document.head.appendChild(style);
+}
+
+// A stored order's receipt printed again in its Orders sheet: the till's own sale (with `posOrder`) or a store order.
+export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, notice, testID }: {
+  receipt: ReceiptData; posOrder?: PosOrder; onBack: () => void; emailReceipt?: ReactNode; notice?: ReactNode; testID: string;
+}) {
+  const { session } = useSession();
+  useEffect(() => { injectReceiptPrintStyle(); }, []);
+  const { templateId, save } = useReceiptTemplate(defaultStorage(), session?.baseUrl ?? '');
+  const printers = usePrinterProfiles(useOutboxOrders());
+  const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
+  const pickers = Platform.OS === 'web';
+  const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
+  const page = paper ? receiptTemplatePage(paper, receipt) : null;
+  const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
+  // The paid screen's Download PDF (web): a thermal page, or Standard's card column (the Receipt's last child).
+  const receiptRef = useRef<View>(null);
+  const downloadPdf = Platform.OS === 'web' ? (() => {
+    const fileName = receiptPdfFileName(receipt.header.orderNumber);
+    return () => downloadReceiptPdf(page ? { html: page }
+      : { element: (receiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
+  })() : undefined;
+  return <ScrollView testID={testID} dataSet={{ print: 'receipt' }} className="flex-1">
+    {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
+    {page ? <><ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
+      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`}
+        print={paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : () => printSalePage(page)}
+        doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
+    </> : <><ReceiptZoom><View ref={receiptRef}>
+      <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
+    </View></ReceiptZoom>
+      <PaidFooter key={templateId} print={printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
+    </>}
+  </ScrollView>;
+}

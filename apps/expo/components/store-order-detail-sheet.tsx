@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
-import type { PosRefundCollection } from '@tallyui/pos';
+import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tallyui/pos';
+import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
 import { storeOrderTenders } from '../lib/refund';
@@ -14,10 +15,12 @@ import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
 import { PosSourceBadge } from './orders-table';
+import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 
-// An order only the store has, in the same right-hand sheet as the till's own sales. It has no Receipt or Sync: the till
-// didn't ring it up. A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
+// An order only the store has, in the same right-hand sheet as the till's own sales. It has no Sync: the till didn't ring
+// it up. Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
+// A sale another till took refunds here as the till's own (row 84); a web order refunds in Admin.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
 export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -35,11 +38,14 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
 }) {
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'json'>('view');
-  useEffect(() => { setTab('view'); }, [order?.id]);
+  const [reprint, setReprint] = useState(false);
+  useEffect(() => { setTab('view'); setReprint(false); }, [order?.id]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const tillSale = order?.clientOrderId && refundOrder?.id === order.id ? refundOrder : null;
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
+  const receipt = reprint && order ? buildReceiptDataFromStoreOrder(order, { storeName: settings?.storeName ?? '',
+    storeAddress: settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: tillSale, refunds,
     tenders: tillSale ? storeOrderTenders(tillSale) : undefined, resetKey: order?.id, roundingUnknown });
@@ -50,17 +56,19 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
       <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
-        <TabsList className="flex-1 flex-row">
+        {!reprint && <TabsList className="flex-1 flex-row">
           <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
           <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
-        </TabsList>
+        </TabsList>}
         <DialogClose asChild>
           <IconButton variant="ghost" size="sm" testID="store-order-dismiss" accessibilityLabel="Close panel">
             <XIcon size={16} />
           </IconButton>
         </DialogClose>
       </View>
-      <TabsContent value="view" className="mt-0 flex-1">
+      {receipt ? <ReceiptReprintView testID="store-order-receipt-view" receipt={{ ...receipt, header: { ...receipt.header, orderNumber: `#${order.reference}` } }}
+        onBack={() => setReprint(false)} />
+        : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
         {...storeOrderDetailFigures(order)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
@@ -87,14 +95,15 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
         footerSlot={order.customer || (billing && billing !== '—') || note ? <OrderCustomerBlock testID="store-order-detail"
           name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={note} /> : undefined}
         onRefund={onRefund}
-        onClose={onClose} />
+        onClose={onClose}
+        onReceipt={() => setReprint(true)} />
       </TabsContent>
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
           <Text className="text-lg font-bold text-foreground">{`Order #${order.reference}`}</Text>
           <RecordJsonView record={order} testID="store-order-json" />
         </ScrollView>
-      </TabsContent>
+      </TabsContent></>}
       </Tabs>
     </DialogContent> : null}
   </Dialog>
