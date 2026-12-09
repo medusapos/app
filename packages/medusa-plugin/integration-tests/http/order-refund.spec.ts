@@ -2251,8 +2251,8 @@ medusaIntegrationTestRunner({
         const unit = (payload: Record<string, unknown> = {}) => refund(sale as never, { totalMinor: sale.unitMinor, ...payload })
         return { sale, workflow, unit, stock: await stockA() }
       }
-      // B, a second unit, is refused before anything is written; then A finishes once.
-      async function refusedThenFinished(order: Awaited<ReturnType<typeof fulfilledOrder>>, a: { id: string }, finish: () => Promise<unknown>) {
+      // B, a second unit, is refused before anything is written.
+      async function refused(order: Awaited<ReturnType<typeof fulfilledOrder>>, a: { id: string }) {
         const { sale, unit, stock } = order
         const before = await returns(sale.orderId)
         const b = unit()
@@ -2261,6 +2261,11 @@ medusaIntegrationTestRunner({
         expect(await returns(sale.orderId)).toEqual(before)
         expect(await stockA()).toBe(stock)
         expect(await medusaRefunds(sale.orderId)).toEqual([])
+      }
+      // B is refused; then A finishes once.
+      async function refusedThenFinished(order: Awaited<ReturnType<typeof fulfilledOrder>>, a: { id: string }, finish: () => Promise<unknown>) {
+        const { sale, stock } = order
+        await refused(order, a)
         await finish()
         expect(await commandRow(a.id)).toMatchObject({ status: 'applied' })
         expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received',
@@ -2342,6 +2347,52 @@ medusaIntegrationTestRunner({
         await applied([unit()])
         expect(await medusaRefunds(sale.orderId)).toHaveLength(2)
         expect(await stockA()).toBe(stock + 2)
+      })
+
+      // A parked at the receive with its return requested in Medusa (the second N1d test's shape).
+      async function parkedRequested(order: Awaited<ReturnType<typeof fulfilledOrder>>) {
+        jest.spyOn(order.workflow, 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
+        const a = order.unit()
+        expect((await post([a])).data).toEqual(parkedRefund(a.id, 'admin_check'))
+        const [requested] = await returns(order.sale.orderId)
+        expect(requested).toMatchObject({ status: 'requested', items: [expect.objectContaining({ quantity: 1 })] })
+        return { a, returnId: requested.id as string }
+      }
+
+      it('N1f: 1 of 2 fulfilled, A parked with its return requested, then the return canceled in Admin: B is refused; resume of A parks again', async () => {
+        const order = await fulfilledOrder(2, 1), { sale, stock } = order
+        const { a, returnId } = await parkedRequested(order)
+        expect((await api.post(`/admin/returns/${returnId}/cancel`, {}, { headers })).status).toBe(200)
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'canceled' })])
+        await refused(order, a)
+        await resolve(a.id, 'resume')
+        expect(await commandRow(a.id)).toMatchObject({ status: 'needs_admin' })
+        expect(await knexOf()('tally_refund').where({ command_id: a.id }).first())
+          .toMatchObject({ status: 'needs_admin', received_at: null, money_started_at: null, medusa_refund_id: null })
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'canceled' })])
+        expect(await stockA()).toBe(stock)
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('N1g: 2 of 2 fulfilled, an earlier return received in Medusa whose row missed received_at is not counted twice: B refunds', async () => {
+        const { sale, unit, stock } = await fulfilledOrder(2, 2)
+        const [a] = await applied([unit()])
+        await knexOf()('tally_refund').where({ command_id: a.id }).update({ received_at: null })
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received' })])
+        await applied([unit()])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received' }), expect.objectContaining({ status: 'received' })])
+        expect(await medusaRefunds(sale.orderId)).toHaveLength(2)
+        expect(await stockA()).toBe(stock + 2)
+      })
+
+      it("N1h: 1 of 2 fulfilled, A's return requested but its request change unconfirmed and the quantity not bumped: B is refused", async () => {
+        const order = await fulfilledOrder(2, 1), knex = knexOf()
+        const { a, returnId } = await parkedRequested(order)
+        // The crash shape inside Medusa's confirm: the return's status written, the change and its quantities not.
+        await knex('order_change').where({ return_id: returnId, change_type: 'return_request' }).update({ status: 'requested', confirmed_at: null })
+        await knex('order_item').where({ item_id: order.sale.lineId })
+          .update({ return_requested_quantity: 0, raw_return_requested_quantity: { value: '0', precision: 20 } })
+        await refused(order, a)
       })
     })
 

@@ -45,8 +45,8 @@ const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await tak
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
-// A web order's units the customer has not received. Once one unit is returned, Medusa accepts a return beyond the
-// fulfilled units, so the plugin's not_fulfilled check is the guard.
+// A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
+// one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
 const sessionClosedMessage = (id: string) =>
   `session_closed: refund ${id} did not finish before its register session closed; this run moved no money and no stock. Check the order's refunds in Medusa Admin and finish it there.`
@@ -187,6 +187,10 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       const earlier = await trx('tally_refund').where({ order_id: order.id }).whereIn('status', COUNTED_REFUND_STATUSES)
         .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor',
           'return_id', 'received_at') as RefundRow[]
+      // Earlier rows' units not yet in Medusa's returned quantity (no return, or its request change not confirmed) are not
+      // free either. Read before the order: a request confirmed between the two reads over-refuses, never under-counts.
+      const requested = order.tillId ? new Map<string, Map<string, number>>() : await requestedReturnUnits(container,
+        earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
       const current = await loadRefundOrder(container, order.id) ?? order
       const roundingMinor = payload.cashRoundingMinor ?? 0
       const refusal = refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
@@ -228,9 +232,6 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
           ? { ...data, expectedMinor: Number(data!.expectedMinor) + roundingMinor, serverMinor: Number(data!.serverMinor) + roundingMinor } : data), keepClaim: false }
       }
       // After the capture check and pricing, so their sentences win. A till sale is fulfilled at create.
-      // Earlier rows' units not yet in Medusa's returned quantity (no return, or one not requested) are not free either.
-      const requested = current.tillId ? new Map<string, Map<string, number>>() : await requestedReturnUnits(container,
-        earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
       const unreflected = (lineId: string) => earlier.filter(entry => !entry.received_at).reduce((sum, entry) => sum + Math.max(0,
         (entry.lines ?? []).filter(line => line.orderLineId === lineId).reduce((units, line) => units + line.quantity, 0)
           - (entry.return_id ? requested.get(entry.return_id)?.get(lineId) ?? 0 : 0)), 0)
