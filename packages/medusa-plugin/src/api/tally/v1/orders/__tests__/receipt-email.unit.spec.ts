@@ -66,6 +66,7 @@ it("builds the email notification from the order and the till's figures", () => 
           { title: 'Service fee', variantTitle: null, sku: null, quantity: 1, unitPriceMinor: 100, totalMinor: 100 },
         ],
         subtotalMinor: 840, taxTotalMinor: 160, discountTotalMinor: 0, shippingTotalMinor: 0, totalMinor: 1000,
+        customerTaxIds: [],
       },
       posTotals: order.metadata!.tally_pos_totals,
     },
@@ -83,4 +84,29 @@ it("uses the currency's own exponent", () => {
   const notification = buildReceiptNotification({ ...order, currency_code: 'jpy', raw_total: { value: '1000' } }, 'buyer@example.com')
   expect(notification.data.order.exponent).toBe(0)
   expect(notification.data.order.totalMinor).toBe(1000)
+})
+
+const withTaxIds = (taxIds: unknown) =>
+  buildReceiptNotification({ ...order, metadata: { tally_client_id: 'client-1', tally_customer_tax_ids: taxIds } }, 'buyer@example.com')
+
+it("carries the sale's customer Tax IDs as stored, in order", () => {
+  const stored = [{ type: 'eu_vat', value: 'DE123456789', country: 'DE' }, { type: 'other', value: ' abc-1 ' }]
+  const notification = withTaxIds(stored)
+  expect(notification.data.order.customerTaxIds).toEqual([
+    { type: 'eu_vat', value: 'DE123456789', country: 'DE' }, { type: 'other', value: ' abc-1 ' },
+  ])
+  expect(Object.keys(notification.data.order.customerTaxIds[1])).toEqual(['type', 'value'])
+  expect(notification.data.order.customerTaxIds).not.toBe(stored)
+  expect(notification.data.order.customerTaxIds[0]).not.toBe(stored[0])
+})
+
+it.each([
+  ['a non-array', { type: 'eu_vat', value: 'DE1' }, []],
+  ['null', null, []],
+  ['an empty value', [{ type: 'eu_vat', value: '' }, { type: 'other', value: 'X1' }], [{ type: 'other', value: 'X1' }]],
+  ['a non-string type', [{ type: 7, value: 'DE1' }, { type: 'other', value: 'X1' }], [{ type: 'other', value: 'X1' }]],
+  ['a non-object entry', ['DE1', null, ['eu_vat', 'DE1'], { type: 'other', value: 'X1' }], [{ type: 'other', value: 'X1' }]],
+  ['a non-string country', [{ type: 'eu_vat', value: 'DE1', country: 49 }], [{ type: 'eu_vat', value: 'DE1' }]],
+] as const)('drops %s', (_label, stored, expected) => {
+  expect(withTaxIds(stored).data.order.customerTaxIds).toStrictEqual(expected)
 })

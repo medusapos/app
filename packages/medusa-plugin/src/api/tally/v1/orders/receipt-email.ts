@@ -41,8 +41,22 @@ export function isTillOrder(order: { is_draft_order?: boolean | null; metadata?:
 export type ReceiptEmailData = {
   order: { id: string; displayId: string; clientOrderId: string; createdAt: string; currencyCode: string; exponent: number
     items: Array<{ title: string; variantTitle: string | null; sku: string | null; quantity: number; unitPriceMinor: number; totalMinor: number }>
-    subtotalMinor: number; taxTotalMinor: number; discountTotalMinor: number; shippingTotalMinor: number; totalMinor: number }
+    subtotalMinor: number; taxTotalMinor: number; discountTotalMinor: number; shippingTotalMinor: number; totalMinor: number
+    customerTaxIds: ReceiptTaxId[] }
   posTotals: Record<string, unknown> | null
+}
+
+export type ReceiptTaxId = { type: string; value: string; country?: string }
+
+// The stored values as they are; labels are the template's job, from WCPOS_TAX_ID_LABELS in @tallyui/pos.
+function receiptTaxIds(stored: unknown): ReceiptTaxId[] {
+  if (!Array.isArray(stored)) return []
+  return stored.flatMap((entry): ReceiptTaxId[] => {
+    if (typeof entry !== 'object' || entry === null || ![Object.prototype, null].includes(Object.getPrototypeOf(entry))) return []
+    const { type, value, country } = entry as Record<string, unknown>
+    if (typeof type !== 'string' || !type || typeof value !== 'string' || !value) return []
+    return [typeof country === 'string' ? { type, value, country } : { type, value }]
+  })
 }
 
 export function buildReceiptNotification(order: ReceiptOrder, to: string): CreateNotificationDTO & { data: ReceiptEmailData } {
@@ -66,6 +80,7 @@ export function buildReceiptNotification(order: ReceiptOrder, to: string): Creat
         subtotalMinor: majorToMinor(order.raw_subtotal.value, exponent), taxTotalMinor: majorToMinor(order.raw_tax_total.value, exponent),
         discountTotalMinor: majorToMinor(order.raw_discount_total.value, exponent),
         shippingTotalMinor: majorToMinor(order.raw_shipping_total.value, exponent), totalMinor: majorToMinor(order.raw_total.value, exponent),
+        customerTaxIds: receiptTaxIds(metadata.tally_customer_tax_ids),
       },
       posTotals: typeof totals === 'object' && totals !== null && !Array.isArray(totals)
         ? structuredClone(totals) as Record<string, unknown> : null,
