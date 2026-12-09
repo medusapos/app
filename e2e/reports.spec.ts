@@ -200,6 +200,7 @@ test.describe('at 1280 × 800', () => {
     await expect(printSheet.getByTestId('print-sheet-template')).toContainText('Report');
     await expect(printSheet.getByTestId('print-sheet-printer')).toContainText('Browser print dialog');
     await expect(page.frameLocator('[data-testid="report-print-preview"]').locator('h1')).toHaveText('Top products');
+    await expect(printSheet.getByTestId('receipt-print-button')).toHaveText('Print report');
     await printSheet.getByTestId('receipt-print-button').click();
     await expect(page.frameLocator('#closure-print-frame').locator('h1')).toHaveText('Top products');
     await expect(page.getByTestId('report-print-error')).toHaveCount(0);
