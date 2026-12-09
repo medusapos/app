@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+// at1 (desk ruling 2026-12-09, A2): an iOS till prints to and kicks the drawer of a LAN network printer, and nothing else;
+// an Android till says network printers are not available yet and sends nothing.
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Platform } from 'react-native';
+import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
+import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
+import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
+import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StoreSettings as PricingSettings } from '@tallyui/core';
+import { addPrinterProfileCollection, useStoreSettings, type PosOrder, type PrinterProfile } from '@tallyui/pos';
+import { PortalHost } from '@tallyui/primitives';
+import ProductsScreen from '../app/index';
+import { PrintersGroup } from '../components/printers-group';
+import { useOutboxContext, useOutboxOrders } from '../lib/outbox-context';
+import { BUILT_IN_PRINTER } from '../lib/printers';
+import { saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
+import { useRegister } from '../lib/register-context';
+import { useSession } from '../lib/session-context';
+import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
+import { drawerPrinter, offersReceiptPickers, openCashDrawer } from '../lib/thermal-printing';
+import { capabilities } from './pos-connector-mock';
+import { openRegisterFixture } from './register-fixture';
+import { sessionFixture } from './session-fixture';
+import { pickMethod, take } from './tender-pane';
+import { setWindowWidth } from './window-width';
+
+vi.mock('../lib/pos-connector', async (importOriginal) => (await import('./pos-connector-mock')).mockPosConnector(importOriginal));
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { replace: vi.fn() }, Stack: { Screen: () => null } }));
+vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
+vi.mock('../lib/session-context', () => ({ useSession: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: vi.fn() }));
+vi.mock('../lib/register-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
+}));
+const shelf = vi.hoisted(() => ({ products: [] as unknown[] }));
+vi.mock('../lib/use-replicated-products', () => ({
+  useReplicatedProducts: () => ({ products: shelf.products, state: 'synced', error: null, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() }),
+}));
+vi.mock('@tallyui/pos', async (importOriginal) => ({ ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn() }));
+vi.mock('../lib/store-settings', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
+}));
+
+addRxPlugin(RxDBDevModePlugin);
+const session = { baseUrl: 'https://store.test', email: 'cashier@store.test', token: 'token' };
+const settings: StoreSettings = { storeName: 'Test shop', currency: 'EUR', location: { id: 'loc', name: 'Main', addressLine: '1 High Street', countryCode: 'dk' } };
+const pricing: PricingSettings = { currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 } };
+const shirt = { id: 'shirt', title: 'Shirt', status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12.5, currency_code: 'eur' }] }] };
+const counter: PrinterProfile = {
+  id: 'counter', name: 'Counter', connectionType: 'network', vendor: 'epson', address: '192.168.1.50', port: 9100, language: 'esc-pos',
+  autoOpenDrawer: true, drawerConnector: 'pin2', isDefault: true,
+};
+const LAN_URL = 'http://192.168.1.50:8008/cgi-bin/epos/service.cgi?devid=local_printer&timeout=10000';
+
+const requests = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, status: 200, text: async () => '<response success="true"/>' }));
+const eposCalls = () => requests.mock.calls.filter(([url]) => String(url).includes('/epos/'));
+let db: RxDatabase;
+let orders: RxCollection<PosOrder>;
+let warn: ReturnType<typeof vi.spyOn>;
+const original = Platform.OS;
+
+async function withPrinters(...profiles: PrinterProfile[]) {
+  await (await addPrinterProfileCollection(db)).bulkInsert([BUILT_IN_PRINTER, ...profiles]);
+}
+
+beforeEach(async () => {
+  db = await createRxDatabase({ name: `native${randomToken(8)}`, storage: wrappedValidateAjvStorage({ storage: getRxStorageMemory() }) });
+  orders = { database: db } as unknown as RxCollection<PosOrder>;
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  });
+  vi.stubGlobal('fetch', requests);
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.mocked(useOutboxOrders).mockReturnValue(orders);
+  vi.mocked(useOutboxContext).mockReturnValue({ orders, record: vi.fn(), state: { pending: 0, sending: false }, recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false) });
+  vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
+  vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: pricing, refresh: () => {} });
+  vi.mocked(useSession).mockReturnValue(sessionFixture(session));
+  vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
+  capabilities.mockResolvedValue(undefined);
+});
+afterEach(async () => {
+  Platform.OS = original;
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  warn.mockRestore();
+  shelf.products = [];
+  await db.close();
+});
+
+const printersGroup = async () => {
+  await act(async () => { render(<><PrintersGroup session={session} /><PortalHost /></>); });
+  return within(await screen.findByTestId('settings-printers'));
+};
+
+describe('on an iOS till', () => {
+  beforeEach(() => { Platform.OS = 'ios'; });
+
+  it('Settings › Printers offers Add printer, and Test print and the menu on a network row; the print dialog stays unavailable', async () => {
+    await withPrinters(counter);
+    const group = await printersGroup();
+    expect(await group.findByRole('button', { name: 'Test print Counter' })).toBeTruthy();
+    expect(group.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
+    expect(group.getByRole('button', { name: 'Add printer' })).toBeTruthy();
+    expect(group.getByTestId('settings-printer-system-status').textContent).toBe('Not available on this device');
+    expect(group.queryByTestId('settings-printers-android-note')).toBeNull();
+  });
+
+  it('kicks the drawer of a LAN printer once, at its ePOS address', async () => {
+    await withPrinters(counter);
+    await openCashDrawer(orders);
+    expect(requests.mock.calls.map(([url]) => url)).toEqual([LAN_URL]);
+  });
+
+  it('sends nothing to a drawer printer on a public address, and only warns', async () => {
+    await withPrinters({ ...counter, address: '8.8.8.8' });
+    await expect(openCashDrawer(orders)).resolves.toBeUndefined();
+    expect(requests).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('Could not open the cash drawer:', expect.anything());
+  });
+
+  it('offers the receipt pickers only with a network printer', () => {
+    expect(offersReceiptPickers([BUILT_IN_PRINTER])).toBe(false);
+    expect(offersReceiptPickers([BUILT_IN_PRINTER, counter])).toBe(true);
+  });
+
+  it("the paid screen prints a thermal receipt through the LAN printer's network sink", async () => {
+    await withPrinters(counter);
+    setWindowWidth(1280, 800);
+    shelf.products = [shirt];
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    saveReceiptTemplate(localStorage, session.baseUrl, 'thermal-80mm');
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+    await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod('external');
+    take();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    expect((await screen.findByTestId('receipt-printer-select')).textContent).toBe('Counter');
+    expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    expect(eposCalls().map(([url]) => url)).toEqual([LAN_URL]);
+    expect(Buffer.from(String(eposCalls()[0]![1]?.body).match(/<command>([0-9a-f]+)<\/command>/)![1]!, 'hex').toString('latin1')).toContain('Shirt');
+  });
+});
+
+describe('on an Android till', () => {
+  beforeEach(() => { Platform.OS = 'android'; });
+
+  it('Settings › Printers says network printers are not available yet, with no Add printer', async () => {
+    await withPrinters(counter);
+    const group = await printersGroup();
+    expect((await group.findByTestId('settings-printer-counter-status')).textContent).toBe('Not available on Android yet');
+    expect(group.getByTestId('settings-printers-android-note').textContent).toBe('Network printers are not available on Android yet.');
+    expect(group.queryByRole('button', { name: 'Add printer' })).toBeNull();
+    expect(group.queryByRole('button', { name: 'Test print Counter' })).toBeNull();
+  });
+
+  it('never kicks the drawer', async () => {
+    await withPrinters(counter);
+    expect(drawerPrinter([counter])).toBeUndefined();
+    await openCashDrawer(orders);
+    expect(requests).not.toHaveBeenCalled();
+  });
+});

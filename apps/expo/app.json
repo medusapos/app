@@ -4,6 +4,12 @@
     "slug": "medusapos",
     "version": "0.2.0",
     "scheme": "medusapos",
+    "ios": {
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "MedusaPOS connects to receipt printers and cash drawers on your local network.",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    },
     "android": {
       "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"]
     },

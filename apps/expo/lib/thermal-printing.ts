@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import type { RxCollection } from 'rxdb';
 import {
   canOpenDrawer, createEscPosTransport, createPrintQueue, networkSinkFor, openDrawerJob, PrintError, templateColumns,
   type EscPosSink, type PosOrder, type PrinterProfile, type PrintJob, type PrintTransport, type ReceiptData, type ReceiptPaper, type useSale,
 } from '@tallyui/pos';
+import { lanPrinterFetch } from './lan-printer-fetch';
 import { printerProfilesOf } from './printers';
 import { sampleReceipt } from './receipt-templates';
 
@@ -18,9 +20,13 @@ const queue = createPrintQueue({
 });
 let jobCount = 0;
 
-/** Sends `job` to a network Epson or Star printer, over ePOS-Print or WebPRNT unless a test passes its own `sink`. */
+/**
+ * Sends `job` to a network Epson or Star printer, over ePOS-Print or WebPRNT unless a test passes its own `sink`. A native
+ * till sends only to a printer on this network (lanPrinterFetch); Android sends nothing yet (desk ruling 2026-12-09, A2).
+ */
 export function printToNetwork(profile: PrinterProfile, job: PrintJob, sink?: EscPosSink | null): Promise<void> {
-  const target = sink ?? networkSinkFor(profile);
+  if (!sink && Platform.OS === 'android') return Promise.reject(new PrintError('unsupported', 'Network printers are not available on Android yet'));
+  const target = sink ?? (Platform.OS === 'web' ? networkSinkFor(profile) : networkSinkFor(profile, { fetch: lanPrinterFetch }));
   if (!target) return Promise.reject(new PrintError('unsupported', `${profile.name} is not an Epson or Star network printer`));
   jobTransports.set(job.id, createEscPosTransport({ sink: target, profile }));
   return queue.print(profile.id, job).finally(() => jobTransports.delete(job.id));
@@ -31,8 +37,9 @@ export function printReceiptToNetwork(profile: PrinterProfile, receipt: ReceiptD
   return printToNetwork({ ...profile, autoOpenDrawer: false, columns: profile.columns ?? templateColumns(paper)[0] }, { id: `receipt-${++jobCount}`, kind: 'receipt', receipt }, sink);
 }
 
-/** The printer that kicks the drawer: switch on, ESC/POS and reachable from a browser; the default one first. */
+/** The printer that kicks the drawer: switch on, ESC/POS and reachable over the network; the default one first. None on Android yet. */
 export function drawerPrinter(profiles: readonly PrinterProfile[]): PrinterProfile | undefined {
+  if (Platform.OS === 'android') return undefined;
   const able = profiles.filter((profile) => profile.autoOpenDrawer === true && canOpenDrawer(profile) && networkSinkFor(profile) !== null);
   return able.find((profile) => profile.isDefault) ?? able[0];
 }
@@ -59,6 +66,10 @@ export function openCashDrawer(orders: RxCollection<PosOrder> | null): Promise<v
 export function printTestReceipt(profile: PrinterProfile, store: { name: string; address?: string; currency: string }): Promise<void> {
   return printToNetwork({ ...profile, autoOpenDrawer: false }, { id: `test-${++jobCount}`, kind: 'test', receipt: sampleReceipt(store) });
 }
+
+/** The receipt Template and Printer pickers: in a browser, and on an iOS till with a network printer to print to. */
+export const offersReceiptPickers = (printers: readonly PrinterProfile[]) => Platform.OS === 'web' ||
+  (Platform.OS === 'ios' && printers.some((profile) => !profile.isBuiltIn && profile.connectionType === 'network'));
 
 type SaleStage = ReturnType<typeof useSale>['stage'];
 
