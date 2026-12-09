@@ -32,6 +32,17 @@ vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: nu
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('@tallyui/pos', async (importOriginal) => ({ ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn() }));
+/** Every print, run for real and recorded: "Close & print" prints after the close has written, so the print (and the
+ *  count's busy flag after it) is still running when the closure sheet shows (#1092). */
+const prints: Promise<unknown>[] = [];
+vi.mock('../lib/closure-print', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/closure-print')>();
+  return { ...actual, printHtml: (...args: Parameters<typeof actual.printHtml>) => {
+    const print = actual.printHtml(...args);
+    prints.push(print.catch(() => {}));
+    return print;
+  } };
+});
 vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
@@ -123,8 +134,12 @@ async function closeCounting(cash: string) {
   await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
   const count = within(await screen.findByTestId('register-count'));
   fireEvent.change(count.getByTestId('count-amount'), { target: { value: cash } });
+  prints.length = 0;
   await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
   await screen.findByTestId('closure-sheet');
+  // The close's print settles inside the test, then the count's busy flag lands: never after the file's jsdom is gone.
+  await waitFor(() => expect(prints).toHaveLength(1));
+  await act(async () => { await prints[0]; await new Promise((resolve) => setTimeout(resolve, 0)); });
   return onlyClosure();
 }
 const closures = async () => (await registerCollections(store.orders).closures.find().exec()).map((doc) => doc.toJSON());
