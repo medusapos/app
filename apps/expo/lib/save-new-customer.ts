@@ -13,15 +13,18 @@ export async function saveNewCustomer(
   onSaved?: (customer: Customer) => void,
 ): Promise<Customer> {
   const patch: CustomerPatch = {};
+  const company = (values.company ?? '').trim();
   if (created.current) {
     for (const field of ['firstName', 'lastName', 'email', 'phone'] as const) {
       if (values[field].trim() !== (created.current[field] ?? '')) patch[field] = values[field].trim();
     }
+    if (company !== (created.current.company ?? '')) patch.company = company;
   }
   const input = { email: values.email.trim(),
     ...(values.firstName.trim() ? { firstName: values.firstName.trim() } : {}),
     ...(values.lastName.trim() ? { lastName: values.lastName.trim() } : {}),
-    ...(values.phone.trim() ? { phone: values.phone.trim() } : {}) };
+    ...(values.phone.trim() ? { phone: values.phone.trim() } : {}),
+    ...(company ? { company } : {}) };
   const customer = created.current ?? await connector.create(input);
   created.current = customer;
   onSaved?.(customer);
