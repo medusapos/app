@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import {
-  createPrintQueue, createSystemPrintTransport, RECEIPT_SCHEMA_VERSION, renderReceiptHtml, SYSTEM_PRINTER_ID,
-  type PrintTransport, type ReceiptData, type ReceiptPaper,
+  createPrintQueue, createSystemPrintTransport, DEFAULT_RECEIPT_HTML_TEMPLATE, RECEIPT_SCHEMA_VERSION, receiptTemplateData,
+  renderLogiclessTemplate, renderReceiptHtml, SYSTEM_PRINTER_ID, type PrintTransport, type ReceiptData, type ReceiptPaper,
 } from '@tallyui/pos';
+import { formatReceiptDate } from './format-date';
 import { nativePrintHtml } from './native-print';
 import type { SessionStorage } from './session';
 
@@ -94,6 +95,19 @@ export function sampleReceipt(store: { name: string; address?: string; currency:
 export function receiptTemplatePage(paper: ReceiptPaper, receipt: ReceiptData): string {
   return '<!doctype html><html><head><meta charset="utf-8"><title>Receipt</title><style>body { margin: 0 }</style></head>'
     + `<body>${renderReceiptHtml(receipt, { paper })}</body></html>`;
+}
+
+// The Standard receipt as a whole page for the OS print dialog on a native till: TallyUI's logicless HTML template, with
+// the dates the on-screen Receipt prints.
+export function standardReceiptPage(receipt: ReceiptData): string {
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Receipt</title></head><body>'
+    + `${renderLogiclessTemplate(DEFAULT_RECEIPT_HTML_TEMPLATE, receiptTemplateData(receipt, { formatDate: formatReceiptDate }))}</body></html>`;
+}
+
+// The page a native till prints for the chosen template: its thermal page for a paper template, else the Standard page.
+export function receiptPrintPage(templateId: ReceiptTemplateId, receipt: ReceiptData): string {
+  const paper = RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper;
+  return paper ? receiptTemplatePage(paper, receipt) : standardReceiptPage(receipt);
 }
 
 // One queue for the print dialog, as v2 keeps one per printer. A job's own transport (a test's fake) is looked up by

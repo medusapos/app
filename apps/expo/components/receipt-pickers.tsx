@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { orderReference, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text } from '@tallyui/components';
 import type { PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, networkSinkFor, type PosOrder, type PrinterProfile, type ReceiptData, type ReceiptPaper, type SentOrder } from '@tallyui/pos';
@@ -49,7 +49,8 @@ export function receiptPrintersFor(templateId: ReceiptTemplateId, printers: Prin
   const system = printers.filter((profile) => profile.connectionType === 'system');
   if (!system.length) system.push(BUILT_IN_PRINTER);
   return RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper
-    ? system.concat(printers.filter((profile) => profile.connectionType === 'network' && networkSinkFor(profile) !== null)) : system;
+    // Android sends to no network printer yet (at1), so it lists none.
+    ? system.concat(printers.filter((profile) => Platform.OS !== 'android' && profile.connectionType === 'network' && networkSinkFor(profile) !== null)) : system;
 }
 
 export function chosenNetworkPrinter(templateId: ReceiptTemplateId, printers: PrinterProfile[], printerId: string): PrinterProfile | undefined {

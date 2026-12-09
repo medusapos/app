@@ -84,7 +84,8 @@ import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
 import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, sameSort, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
-import { printSalePage, RECEIPT_TEMPLATES, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { nativePrintHtml } from '../lib/native-print';
+import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
 import { useScannerSettings } from '../lib/scanner-settings';
@@ -776,7 +777,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const wide = width >= ROW_BREAKPOINT;
   const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0 ||
     (paidPosOrder ?? sale.stage.posOrder).payments.some(leg => (leg.paidBackMinor ?? 0) > 0));
-  // The paid screen's pickers (and a thermal choice with them): in a browser, and on an iOS till with a network printer.
+  // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
   const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
@@ -816,7 +817,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The thermal page shows in an HTML frame, so on the web alone; an iOS till shows the receipt and prints the template.
   const thermalPage = thermalArgs && Platform.OS === 'web' ? thermalPaidPage(thermalArgs) : undefined;
   const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
+  // A native till sends the chosen template's page to the OS print dialog (at2b), while it shows the Standard receipt.
+  const nativeArgs = nativePrintHtml && sale.stage.kind === 'receipt' ? { order: sale.stage.order, posOrder: paidPosOrder,
+    paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
+    : nativeArgs ? () => printSalePage(receiptPrintPage(receiptTemplateId, paidReceiptData(nativeArgs)))
     : thermalPage !== undefined ? () => printSalePage(thermalPage) : printWindow;
   // v2's auto-print: the paid screen prints each finished sale's receipt once, never a reprint from Orders.
   // v2's "Automatically show receipt after checkout" off skips the paid screen; an auto-print still prints from it first.

@@ -6,6 +6,7 @@ import {
   type EscPosSink, type PosOrder, type PrinterProfile, type PrintJob, type PrintTransport, type ReceiptData, type ReceiptPaper, type useSale,
 } from '@tallyui/pos';
 import { lanPrinterFetch } from './lan-printer-fetch';
+import { nativePrintHtml } from './native-print';
 import { printerProfilesOf } from './printers';
 import { sampleReceipt } from './receipt-templates';
 
@@ -67,8 +68,8 @@ export function printTestReceipt(profile: PrinterProfile, store: { name: string;
   return printToNetwork({ ...profile, autoOpenDrawer: false }, { id: `test-${++jobCount}`, kind: 'test', receipt: sampleReceipt(store) });
 }
 
-/** The receipt Template and Printer pickers: in a browser, and on an iOS till with a network printer to print to. */
-export const offersReceiptPickers = (printers: readonly PrinterProfile[]) => Platform.OS === 'web' ||
+/** The receipt Template and Printer pickers: in a browser, on a till with the OS print dialog, and on an iOS till with a network printer. */
+export const offersReceiptPickers = (printers: readonly PrinterProfile[]) => Platform.OS === 'web' || nativePrintHtml !== undefined ||
   (Platform.OS === 'ios' && printers.some((profile) => !profile.isBuiltIn && profile.connectionType === 'network'));
 
 type SaleStage = ReturnType<typeof useSale>['stage'];

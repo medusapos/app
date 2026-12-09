@@ -9,7 +9,8 @@ import { usePrinterProfiles } from '../lib/printers';
 import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
-import { printSalePage, RECEIPT_TEMPLATES, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { nativePrintHtml } from '../lib/native-print';
+import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
@@ -45,10 +46,12 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
-  // The thermal page shows in an HTML frame, so on the web alone; an iOS till shows the receipt and prints the template.
+  // The thermal page shows in an HTML frame, so on the web alone; a native till shows the receipt and prints the template.
   const page = paper && Platform.OS === 'web' ? receiptTemplatePage(paper, receipt) : null;
   const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
   const printNetwork = paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : undefined;
+  // A native till sends the chosen template's page to the OS print dialog (at2b).
+  const printNative = nativePrintHtml ? () => printSalePage(receiptPrintPage(templateId, receipt)) : undefined;
   // The paid screen's Download PDF (web): a thermal page, or Standard's card column (the Receipt's last child).
   const receiptRef = useRef<View>(null);
   const downloadPdf = Platform.OS === 'web' ? (() => {
@@ -65,7 +68,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
     </> : <><ReceiptZoom><View ref={receiptRef}>
       <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
     </View></ReceiptZoom>
-      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} print={printNetwork ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
+      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} print={printNetwork ?? printNative ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
     </>}
   </ScrollView>;
 }
