@@ -109,11 +109,15 @@ test('a picked unit by card and the rest in cash reach Medusa once at the till\'
 });
 
 // Phone Pay by item: on a phone the pane itself offers Pick items (TallyUI's pickList), swapping its keypad for the bill.
+// The page starts at phone width (as parked-sales.spec.ts does): resizing after sign-in swapped the till's layout while
+// the scans arrived, and one of the two E2E-1 adds was dropped now and then.
+test.describe('at 390 × 844', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
 test('on a phone, a unit picked through Pick items by card and the rest in cash reach Medusa once at the till\'s total', async ({ page }) => {
   const token = await adminToken();
   const commands = captureCommands<Sale>(page);
   await signIn(page);
-  await page.setViewportSize({ width: 390, height: 844 });
   await addE2E1(page);
   await addE2E1(page);
   await cartTab(page).click();
@@ -160,4 +164,5 @@ test('on a phone, a unit picked through Pick items by card and the rest in cash 
   expect(Math.round(orders[0].total * 100)).toBe(totalMinor);
   expect(orders[0].payment_status).toBe('captured');
   expect((orders[0].metadata as { tally_payments: unknown[] }).tally_payments).toHaveLength(2);
+});
 });
