@@ -40,14 +40,19 @@ export async function findOwnOpenReturn(container: MedusaContainer, input: { ord
 }
 
 /**
- * Read-only: the units each return has requested, by return id and order line. Only a return whose request Medusa confirmed
- * (status past open, not canceled) counts, since only then do its units show in the line's returned quantity.
+ * Read-only: the units each return has requested, by return id and order line. Only a return whose return_request change
+ * Medusa confirmed, and that is not canceled, counts: Medusa confirms that change and adds its units to the line's returned
+ * quantity in one transaction (OrderModuleService.confirmOrderChange_), while the return's status is written apart.
  */
 export async function requestedReturnUnits(container: MedusaContainer, returnIds: string[]): Promise<Map<string, Map<string, number>>> {
   if (!returnIds.length) return new Map()
-  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'return',
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({ entity: 'return',
     fields: ['id', 'status', 'items.item_id', 'items.quantity'], filters: { id: returnIds } })
-  return new Map(data.map(found => [found.id, (found.status === 'open' || found.status === 'canceled' ? [] : found.items ?? [])
+  const { data: changes } = await query.graph({ entity: 'order_change', fields: ['return_id'],
+    filters: { return_id: returnIds, change_type: 'return_request', status: 'confirmed' } })
+  const confirmed = new Set(changes.map(change => change.return_id))
+  return new Map(data.map(found => [found.id, (!confirmed.has(found.id) || found.status === 'canceled' ? [] : found.items ?? [])
     .reduce((units, item) => item ? units.set(item.item_id, (units.get(item.item_id) ?? 0) + Number(item.quantity)) : units,
       new Map<string, number>())]))
 }
