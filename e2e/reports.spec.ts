@@ -194,7 +194,18 @@ test.describe('at 1280 × 800', () => {
     await expect(sheet.getByTestId('report-sheet-export')).toBeVisible();
     await expect(sheet.getByTestId('report-sheet-print')).toBeVisible();
     await sheet.getByTestId('report-sheet-print').click();
+    // v2's print sheet: Template and Printer above a preview of the page it prints.
+    const printSheet = page.getByTestId('receipt-dialog');
+    await expect(printSheet).toBeVisible();
+    await expect(printSheet.getByTestId('print-sheet-template')).toContainText('Report');
+    await expect(printSheet.getByTestId('print-sheet-printer')).toContainText('Browser print dialog');
+    await expect(page.frameLocator('[data-testid="report-print-preview"]').locator('h1')).toHaveText('Top products');
+    await expect(printSheet.getByTestId('receipt-print-button')).toHaveText('Print report');
+    await printSheet.getByTestId('receipt-print-button').click();
     await expect(page.frameLocator('#closure-print-frame').locator('h1')).toHaveText('Top products');
+    await expect(page.getByTestId('report-print-error')).toHaveCount(0);
+    await printSheet.getByTestId('receipt-close-button').click();
+    await expect(printSheet).toHaveCount(0);
     await sheet.getByTestId('report-sheet-close').click();
     await expect(page.getByTestId('report-sheet')).toHaveCount(0);
   });
