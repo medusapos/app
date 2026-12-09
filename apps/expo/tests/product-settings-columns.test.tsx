@@ -16,14 +16,14 @@ function open(phone: boolean, save = vi.fn()) {
 }
 const checked = (testID: string) => screen.getByTestId(testID).getAttribute('aria-checked');
 
-it("draws v2's Columns after Tile Fields: Product Name's four lines, then four columns, checked per v2's defaults", () => {
+it("draws v2's Columns after Tile Fields: Product Name's four lines, then five columns (TallyUI 6.20.0 adds Category), checked per v2's defaults", () => {
   open(false);
   const section = screen.getByTestId('product-settings-columns');
   const texts = within(section).getAllByText(/./).map((node) => node.textContent);
-  expect(texts).toEqual(['Columns', 'Product Name', 'Stock', 'SKU', 'Barcode', 'Categories', 'SKU', 'Barcode', 'Type', 'Stock']);
+  expect(texts).toEqual(['Columns', 'Product Name', 'Stock', 'SKU', 'Barcode', 'Categories', 'SKU', 'Barcode', 'Type', 'Stock', 'Category']);
   expect(screen.getByTestId('product-settings-tile-field-stock').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(['stock', 'sku', 'barcode', 'categories'].map((id) => checked(`product-settings-under-name-${id}`))).toEqual(['true', 'false', 'false', 'true']);
-  expect(['sku', 'barcode', 'type', 'stock'].map((id) => checked(`product-settings-column-${id}`))).toEqual(['false', 'false', 'false', 'false']);
+  expect(['sku', 'barcode', 'type', 'stock', 'category'].map((id) => checked(`product-settings-column-${id}`))).toEqual(['false', 'false', 'false', 'false', 'false']);
   for (const id of ['under-name-stock', 'under-name-categories', 'column-sku', 'column-type']) {
     const control = screen.getByTestId(`product-settings-${id}`);
     expect(control.parentElement?.firstElementChild).toBe(control);
