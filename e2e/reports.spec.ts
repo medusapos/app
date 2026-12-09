@@ -194,7 +194,7 @@ test.describe('at 1280 × 800', () => {
     await expect(sheet.getByTestId('report-sheet-export')).toBeVisible();
     await expect(sheet.getByTestId('report-sheet-print')).toBeVisible();
     await sheet.getByTestId('report-sheet-print').click();
-    await expect(page.frameLocator('#closure-print-frame').locator('h2')).toHaveText('Top products');
+    await expect(page.frameLocator('#closure-print-frame').locator('h1')).toHaveText('Top products');
     await sheet.getByTestId('report-sheet-close').click();
     await expect(page.getByTestId('report-sheet')).toHaveCount(0);
   });
