@@ -2241,6 +2241,108 @@ medusaIntegrationTestRunner({
         expect(await stockA()).toBe(stock + 1)
         expect(await medusaRefunds(sale.orderId)).toHaveLength(1)
       })
+
+      // N1: units an earlier counted refund holds, but that Medusa's returned quantity does not show yet, are not free.
+      async function fulfilledOrder(quantity: number, fulfilled: number) {
+        const sale = await storeOrder(quantity)
+        expect((await api.post(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: data.berlinId,
+          items: [{ id: sale.lineId, quantity: fulfilled }] }, { headers })).status).toBe(200)
+        const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+        const unit = (payload: Record<string, unknown> = {}) => refund(sale as never, { totalMinor: sale.unitMinor, ...payload })
+        return { sale, workflow, unit, stock: await stockA() }
+      }
+      // B, a second unit, is refused before anything is written; then A finishes once.
+      async function refusedThenFinished(order: Awaited<ReturnType<typeof fulfilledOrder>>, a: { id: string }, finish: () => Promise<unknown>) {
+        const { sale, unit, stock } = order
+        const before = await returns(sale.orderId)
+        const b = unit()
+        expect((await post([b])).data.results).toEqual([notFulfilled(b.id)])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId }).pluck('command_id')).toEqual([a.id])
+        expect(await returns(sale.orderId)).toEqual(before)
+        expect(await stockA()).toBe(stock)
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        await finish()
+        expect(await commandRow(a.id)).toMatchObject({ status: 'applied' })
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received',
+          items: [expect.objectContaining({ quantity: 1, received_quantity: 1 })] })])
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: sale.unitMinor / 100 }])
+        expect(await stockA()).toBe(stock + 1)
+      }
+      async function parkedBeforeReturn(order: Awaited<ReturnType<typeof fulfilledOrder>>) {
+        jest.spyOn(order.workflow, 'findOwnOpenReturn').mockRejectedValueOnce(new Error('lookup probe'))
+        const a = order.unit()
+        expect((await post([a])).data).toEqual(parkedRefund(a.id, 'admin_check'))
+        expect(await commandRow(a.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'return' } })
+        expect(await knexOf()('tally_refund').where({ command_id: a.id }).first()).toMatchObject({ status: 'needs_admin', return_id: null })
+        expect(await returns(order.sale.orderId)).toEqual([])
+        return a
+      }
+
+      it('N1a: 1 of 2 fulfilled, A parked at the return step with no return: B is refused not_fulfilled; resume of A applies once', async () => {
+        const order = await fulfilledOrder(2, 1)
+        const a = await parkedBeforeReturn(order)
+        await refusedThenFinished(order, a, () => resolve(a.id, 'resume'))
+      })
+
+      it('N1b: 1 of 2 fulfilled, A died between its row and its return: B is refused not_fulfilled; A resent completes once', async () => {
+        const order = await fulfilledOrder(2, 1)
+        const a = await parkedBeforeReturn(order)
+        const knex = knexOf()
+        await knex('tally_refund').where({ command_id: a.id }).update({ status: 'in_progress' })
+        await knex('tally_command').where({ id: a.id }).update({ status: 'in_progress', needs_admin_reason: null,
+          updated_at: knex.raw("now() - interval '1 hour'") })
+        await refusedThenFinished(order, a, async () =>
+          expect((await post([a])).data.results).toEqual([expect.objectContaining({ id: a.id, status: 'applied' })]))
+      })
+
+      it('N1c: 1 of 2 fulfilled, A parked with its return begun but nothing requested: B is refused not_fulfilled; resume of A applies once', async () => {
+        const order = await fulfilledOrder(2, 1)
+        jest.spyOn(order.workflow, 'requestReturn').mockRejectedValueOnce(new Error('request probe'))
+        jest.spyOn(order.workflow, 'cancelReturn').mockRejectedValueOnce(new Error('cancel probe'))
+        const a = order.unit()
+        expect((await post([a])).data).toEqual(parkedRefund(a.id, 'admin_check'))
+        const [begun] = await returns(order.sale.orderId)
+        expect(begun).toMatchObject({ status: 'open', items: [] })
+        expect(await knexOf()('tally_refund').where({ command_id: a.id }).first()).toMatchObject({ status: 'needs_admin', return_id: begun.id })
+        await refusedThenFinished(order, a, () => resolve(a.id, 'resume'))
+      })
+
+      it('N1d: 2 of 2 fulfilled, a received earlier refund is not counted twice: both units refund', async () => {
+        const { sale, unit, stock } = await fulfilledOrder(2, 2)
+        await applied([unit()])
+        await applied([unit()])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received' }), expect.objectContaining({ status: 'received' })])
+        expect(await medusaRefunds(sale.orderId)).toHaveLength(2)
+        expect(await stockA()).toBe(stock + 2)
+      })
+
+      it('N1d: 2 of 2 fulfilled, an earlier refund parked with its return requested is not counted twice: B refunds, then A resumes', async () => {
+        const { sale, workflow, unit, stock } = await fulfilledOrder(2, 2)
+        jest.spyOn(workflow, 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
+        const a = unit()
+        expect((await post([a])).data).toEqual(parkedRefund(a.id, 'admin_check'))
+        expect(await knexOf()('tally_refund').where({ command_id: a.id }).first()).toMatchObject({ status: 'needs_admin', received_at: null })
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'requested', items: [expect.objectContaining({ quantity: 1 })] })])
+        await applied([unit()])
+        await resolve(a.id, 'resume')
+        expect(await commandRow(a.id)).toMatchObject({ status: 'applied' })
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received' }), expect.objectContaining({ status: 'received' })])
+        expect(await medusaRefunds(sale.orderId)).toHaveLength(2)
+        expect(await stockA()).toBe(stock + 2)
+      })
+
+      it('N1e: an earlier refund with no lines, parked or in progress, holds no units: later unit refunds apply', async () => {
+        const { sale, workflow, unit, stock } = await fulfilledOrder(3, 3)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const a = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
+        expect((await post([a])).data).toEqual(parkedRefund(a.id, 'money_unconfirmed'))
+        expect(await knexOf()('tally_refund').where({ command_id: a.id }).first()).toMatchObject({ status: 'needs_admin', lines: [] })
+        await applied([unit()])
+        await knexOf()('tally_refund').where({ command_id: a.id }).update({ status: 'in_progress' })
+        await applied([unit()])
+        expect(await medusaRefunds(sale.orderId)).toHaveLength(2)
+        expect(await stockA()).toBe(stock + 2)
+      })
     })
 
     it('I8: a closure after a cash refund counts it: periodRefundsTotalMinor and expected cash', async () => {

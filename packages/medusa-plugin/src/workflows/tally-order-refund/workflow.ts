@@ -40,6 +40,19 @@ export async function findOwnOpenReturn(container: MedusaContainer, input: { ord
 }
 
 /**
+ * Read-only: the units each return has requested, by return id and order line. Only a return whose request Medusa confirmed
+ * (status past open, not canceled) counts, since only then do its units show in the line's returned quantity.
+ */
+export async function requestedReturnUnits(container: MedusaContainer, returnIds: string[]): Promise<Map<string, Map<string, number>>> {
+  if (!returnIds.length) return new Map()
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'return',
+    fields: ['id', 'status', 'items.item_id', 'items.quantity'], filters: { id: returnIds } })
+  return new Map(data.map(found => [found.id, (found.status === 'open' || found.status === 'canceled' ? [] : found.items ?? [])
+    .reduce((units, item) => item ? units.set(item.item_id, (units.get(item.item_id) ?? 0) + Number(item.quantity)) : units,
+      new Map<string, number>())]))
+}
+
+/**
  * This row's orphans: open returns it tagged with no items and no active order change, left by a run that died inside the
  * begin. findOwnOpenReturn cannot reuse them, so a retry cancels them before it begins its own; any other shape is not ours.
  */
