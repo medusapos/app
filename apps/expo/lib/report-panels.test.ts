@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import type { GroupRow, Margin, PosOrder, SalesFigures } from '@tallyui/pos';
+import { createClosureContext, formatClosureDate, type GroupRow, type Margin, type PosOrder, type SalesFigures } from '@tallyui/pos';
 import { includedRows, isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS } from './report-panels';
 import { closureDayLabel } from './reports';
 
 const today = '2026-11-18';
 const ctx = { formatMoney: (value: string) => `€${value}`, exponent: 2, locale: 'en-GB' };
 const htmlInput = {
-  ctx: { ...ctx, store: { name: 'Test shop' }, timezone: 'device' as const, printedAt: '2026-11-18T10:00:00Z' },
+  ctx: createClosureContext({ currency: 'EUR', store: { name: 'Test shop' }, locale: 'en-GB', timezone: 'device', printedAt: '2026-11-18T10:00:00Z' }),
   covers: 'Today · All registers',
 };
 const page = (html: string) => new DOMParser().parseFromString(html, 'text/html');
@@ -158,12 +158,14 @@ describe('reportPanel', () => {
     expect(result.rows).toHaveLength(60);
     const listedIds = orders.slice(0, 60).map((order) => order.id);
     expect(result.rowIds).toEqual(listedIds);
+    expect(result.table.rows.map((tableRow) => tableRow.key)).toEqual(listedIds);
+    expect(result.table.keys).toEqual(['order', 'time', 'paid_by', 'total']);
     expect(includedRows(result)).toBe(result.rows);
     expect(includedRows({ ...result, leftOut: new Set() })).toBe(result.rows);
     expect(result.more).toBe(1);
     expect(result.status).toBe('2 orders · €12.00 · 1 more');
     expect(result.leftOutCount ?? 0).toBe(0);
-    expect(page(reportPanelHtml(result, htmlInput)).querySelector('p.status')?.textContent).toBe(result.status);
+    expect(page(reportPanelHtml(result, htmlInput)).querySelector('p[role="alert"]')?.textContent).toBe('Lists the 60 newest of 61 orders.');
     expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card', '€1.00']);
     expect(result.rows[1][2]).toBe('—');
     expect(result.rows[59][0]).toBe('00000059');
@@ -186,16 +188,55 @@ describe('reportPanel', () => {
     expect(renderedIds).not.toContain('00000001');
     expect(renderedIds).toContain('00000000');
     expect(renderedIds).toContain('00000002');
-    expect(html.querySelector('p.status')?.textContent).toBe('2 orders · €12.00 · 1 more · 1 left out');
+    expect(Array.from(html.querySelectorAll('tfoot td'), (td) => td.textContent)).toEqual(['Counted', '', '', '€12.00']);
 
     const none = reportPanel('orders', { ...input, leftOut: new Set(listedIds) });
     expect(reportPanelCsv(none)).toBe('"Order","Time","Payment","Total"');
-    expect(reportPanelHtml(none, htmlInput)).toContain('<tbody></tbody>');
+    expect(page(reportPanelHtml(none, htmlInput)).querySelectorAll('tbody tr')).toHaveLength(0);
     const products = reportPanel('products', input);
     expect(products).not.toHaveProperty('rowIds');
     expect(products).not.toHaveProperty('leftOut');
     expect(products).not.toHaveProperty('leftOutCount');
     expect(products.status).not.toContain('left out');
+  });
+
+  it('gives the report table decimal major units for money and \'\' for an unknown cell, never minor units', () => {
+    const payments = panel('payments', figures({ payments: { takenMinor: 1234, rows: [{ method: 'cash', label: 'Cash', amountMinor: 1234, orders: 1 }] } }));
+    expect(payments.table).toMatchObject({ keys: ['method', 'orders', 'amount'], types: ['text', 'number', 'money'],
+      align: ['left', 'right', 'right'], total: ['Total', '2', '€12.00'], totalRaw: ['Total', 2, 12] });
+    expect(payments.table.rows[0]).toEqual({ key: 0, cells: ['Cash', '1', '€12.34'], raw: ['Cash', 1, 12.34] });
+    const cashiers = panel('cashiers', figures({ cashiers: [{ key: '', amountMinor: 0, orders: 0, share: 0 }] }));
+    expect(cashiers.table.rows[0].raw).toEqual(['Unknown', 0, '', 0]);
+    expect(cashiers.table.total).toEqual(['Total', '2', '€6.00', '€12.00']);
+    const channel = [{ key: 'store', amountMinor: 1500, orders: 3, share: 0.75 }, { key: 'online', amountMinor: 500, orders: 1, share: 0.25 }];
+    const sold = panel('where-sold', figures({ whereSold: { channel } }));
+    expect(sold.table).toMatchObject({ total: ['Total', '4', '€20.00', '100.0%'], totalRaw: ['Total', 4, 20, 100] });
+    expect(sold.table.rows[0].raw).toEqual(['In store', 3, 15, 75]);
+    const none = figures({ whereSold: { channel } });
+    none.totals = { ...none.totals, grossMinor: 0 };
+    expect(panel('where-sold', none).table.total[3]).toBe('');
+    expect(panel('refunds', figures()).table).toMatchObject({ total: ['', '', ''], totalRaw: ['', '', ''] });
+  });
+
+  it('adds a Rounding row to the taxes table but not to the panel, so each column adds up to its total', () => {
+    const rounded = figures({ taxes: [{ key: 'a', ratePpm: 230000, label: 'VAT 23%', taxMinor: 230, netMinor: 1000 }] });
+    rounded.totals = { ...rounded.totals, netMinor: 1000, taxMinor: 230, grossMinor: 1231, roundingMinor: 1 };
+    const taxes = panel('taxes', rounded);
+    expect(taxes.rows).toEqual([['VAT 23%', '€10.00', '€2.30', '€12.30']]);
+    expect(taxes.table.rows.map((row) => row.cells)).toEqual([...taxes.rows, ['Rounding', '', '', '€0.01']]);
+    expect(taxes.table.rows[1].raw).toEqual(['Rounding', '', '', 0.01]);
+    expect(taxes.table.total).toEqual(['Total', '€10.00', '€2.30', '€12.31']);
+    expect(panel('taxes', { ...rounded, totals: { ...rounded.totals, roundingMinor: 0 } }).table.rows).toHaveLength(1);
+  });
+
+  it('totals Top products as All products, with cost cells only when the panel has cost columns', () => {
+    const costed: Margin = { costedNetMinor: 800, costMinor: 500, profitMinor: 300, marginPct: 0.375, missingLines: 0, missingQuantity: 0 };
+    const withCosts = panel('products', figures({ products: [row('shirt', 'Shirt', 2, 800, costed), row('hat', 'Hat', 3, 400)] }, costed));
+    expect(withCosts.table.total).toEqual(['All products', '5', '€12.00', '€5.00', '€3.00', '37.5%']);
+    expect(withCosts.table.totalRaw).toEqual(['All products', 5, 12, 5, 3, 37.5]);
+    expect(withCosts.table.keys).toEqual(['product', 'qty', 'amount', 'cost', 'profit', 'margin']);
+    expect(withCosts.table.rows[1].raw).toEqual(['Hat', 3, 4, '', '', '']);
+    expect(panel('products', figures({ products: [row('hat', 'Hat', 1, 400)] })).table.total).toEqual(['All products', '1', '€4.00']);
   });
 });
 
@@ -207,33 +248,39 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     expect(lines[0]).toBe('"Product","Qty","Amount"');
     expect(lines).toContain('"<b>x</b>","1","€4.00"');
   });
-  it('only adds the escaped category line after the covers when filtered', () => {
-    const html = reportPanelHtml(products, htmlInput);
-    const covers = `<p class="covers">${htmlInput.covers}</p>`;
-    expect(html).toContain(`${covers}\n  <table`);
-    expect(reportPanelHtml({ ...products, filter: '<Food & Drink>' }, htmlInput)).toBe(html.replace(covers,
-      `${covers}\n  <p class="filter">Category: &lt;Food &amp; Drink&gt;</p>`));
+  it('only prints the escaped category as the subtitle when filtered', () => {
+    expect(page(reportPanelHtml(products, htmlInput)).querySelector('h2')).toBeNull();
+    const html = reportPanelHtml({ ...products, filter: '<Food & Drink>' }, htmlInput);
+    expect(page(html).querySelector('h2')?.textContent).toBe('Category: <Food & Drink>');
+    expect(html).toContain('Category: &lt;Food &amp; Drink&gt;');
+    expect(html).not.toContain('<Food');
   });
   it('prints the title, what it covers and one table row per report row, escaped', () => {
-    const html = reportPanelHtml(products, {
-      ctx: { ...ctx, store: { name: 'Test shop' }, timezone: 'device', printedAt: '2026-11-18T10:00:00Z' },
-      covers: 'Today · All registers',
-    });
+    const html = reportPanelHtml(products, htmlInput);
     expect(html.startsWith('<!doctype html>')).toBe(true);
-    expect(html).toContain('<h2>Top products</h2>');
-    expect(html).toContain('Today · All registers');
-    const body = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
-    expect(body.match(/<tr>/g)).toHaveLength(2);
+    expect(page(html).querySelector('h1')?.textContent).toBe('Top products');
+    expect(html).toContain('Test shop · Today · All registers');
+    expect(page(html).querySelectorAll('tbody tr')).toHaveLength(2);
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
     expect(html).not.toContain('<b>x</b>');
-    expect(html).toContain('Printed ');
+    expect(html).toContain(formatClosureDate(htmlInput.ctx.printedAt, htmlInput.ctx).datetime);
+  });
+  it('prints a payments panel as v2\'s report table, with its totals row', () => {
+    const payments = panel('payments', figures({ payments: { takenMinor: 800, rows: [
+      { method: 'cash', label: 'Cash', amountMinor: 800, orders: 1 }, { method: 'unpaid', label: '', amountMinor: 400, orders: 1 },
+    ] } }));
+    const doc = page(reportPanelHtml(payments, htmlInput));
+    const texts = (cells: ArrayLike<Element>) => Array.from(cells, (cell) => cell.textContent);
+    expect(texts(doc.querySelectorAll('table thead th'))).toEqual(['Method', 'Orders', 'Amount']);
+    expect(Array.from(doc.querySelectorAll('tbody tr'), (tr) => texts(tr.querySelectorAll('td')))).toEqual(payments.rows);
+    expect(texts(doc.querySelectorAll('tfoot td'))).toEqual(['Total', '2', '€12.00']);
   });
 
   it('an unread Refunds panel prints and exports the couldn\'t-be-read note, not an empty table', () => {
     const unread = reportPanel('refunds', { figures: figures(), orders: [], ctx, today, refundsState: 'failed' });
     const html = reportPanelHtml(unread, htmlInput);
-    expect(page(html).querySelector('p.warning')?.textContent).toBe("Refunds couldn't be read from the store.");
-    expect(html).toContain('Refunds couldn&#39;t be read from the store.');
+    expect(page(html).querySelector('p[role="alert"]')?.textContent).toBe("Refunds couldn't be read from the store.");
+    expect(html).toContain('<p role="alert"><strong>Refunds couldn\'t be read from the store.</strong></p>');
     expect(Array.from(page(html).querySelectorAll('thead th')).map((th) => th.textContent)).toEqual(['Refunds', 'Orders', 'Amount']);
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(reportPanelCsv(unread).split('\r\n')).toEqual(['"Refunds","Orders","Amount"', '"Refunds couldn\'t be read from the store."']);
@@ -241,7 +288,7 @@ describe('reportPanelCsv and reportPanelHtml', () => {
   it('a Refunds panel still being read prints and exports the reading note, not an empty table', () => {
     const reading = reportPanel('refunds', { figures: figures(), orders: [], ctx, today, refundsState: 'reading' });
     const html = reportPanelHtml(reading, htmlInput);
-    expect(page(html).querySelector('p.warning')?.textContent).toBe('Refunds are still being read from the store.');
+    expect(page(html).querySelector('p[role="alert"]')?.textContent).toBe('Refunds are still being read from the store.');
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(reportPanelCsv(reading).split('\r\n')).toEqual(['"Refunds","Orders","Amount"', '"Refunds are still being read from the store."']);
   });
@@ -249,8 +296,8 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     const none = panel('refunds', figures());
     expect(none.empty).toBeUndefined();
     const html = reportPanelHtml(none, htmlInput);
-    expect(html).toContain('<tbody></tbody>');
-    expect(page(html).querySelector('p.warning')).toBeNull();
+    expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
+    expect(page(html).querySelector('p[role="alert"]')).toBeNull();
     expect(reportPanelCsv(none)).toBe('"Refunds","Orders","Amount"');
     // A note never replaces rows that are there.
     const listed = { ...products, empty: 'None read' };
