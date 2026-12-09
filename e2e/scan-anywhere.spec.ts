@@ -119,10 +119,14 @@ test('wedgeScan stamps each key gapMs apart even when the sends are slow', async
 });
 
 // CI run 47158119691 made deterministic: slow sends, hardware-stamped keys, nothing focused on the Sale screen.
+// The keys arrive slower than their 10 ms stamps, but within two real-time limits (#1080): each key must land under
+// WEDGE_END_OF_SCAN_MS (150, TU wedge-detector.ts) after the last, as the settle timer runs on real time, and the
+// whole scan plus the helper's 100 ms back-date must stay inside keyTimeMs's 1000 ms event-age window. A 20 ms pause
+// after each keyDown and keyUp keeps keys ~40-50 ms apart and the 6-key scan near 300 ms.
 test('a wedge scan sent with slow sends still reaches the cart', async ({ page }) => {
   await signIn(page);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await wedgeScan(page, 'E2E-2', { enter: true, sendPauseMs: 60 });
+  await wedgeScan(page, 'E2E-2', { enter: true, sendPauseMs: 20 });
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
   await expect(cartLine(page, 'E2E product 2')).toHaveCount(1);
 });
