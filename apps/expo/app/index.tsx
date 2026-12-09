@@ -13,7 +13,7 @@ import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMo
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
-  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder,
+  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
 
@@ -58,7 +58,7 @@ import {
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
-import { loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
+import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { tillPaymentMethods } from '../lib/card-payments';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
@@ -83,7 +83,7 @@ import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
-import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
+import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, sameSort, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
 import { printSalePage, RECEIPT_TEMPLATES, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { useRegister } from '../lib/register-context';
@@ -606,9 +606,22 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const known = useMemo(() => knownPicks(sorted, catalogueTraits, collectionIds), [sorted, catalogueTraits, collectionIds]);
   const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
   const matchNames = (filters: SavedFilters) => matchingProducts(sorted, filters, catalogueTraits, pricing.currency).map((doc) => catalogueTraits.getName(doc));
-  const onApply = (next: SavedFilters) => {
+  // A quick filter's Order by (as24): turning it on remembers the sort before it; turning it off, or applying a
+  // button with no Order by, puts that back unless the cashier has changed the sort since.
+  const quickSort = useRef<{ before: ProductSort; applied: ProductSort } | null>(null);
+  const onApply = (next: SavedFilters, sort?: ProductSort | null) => {
     changeSaleFilters({ onSale: next.onSale, tag: next.tag, collection: next.collection });
-    if (next.categoryId !== viewState.categoryId) onViewStateChange({ ...viewState, categoryId: next.categoryId });
+    let nextSort = viewState.sort;
+    if (sort) {
+      quickSort.current = { before: quickSort.current?.before ?? viewState.sort ?? DEFAULT_CATALOGUE_SORT, applied: sort };
+      nextSort = sort;
+    } else if (quickSort.current) {
+      if (sameSort(viewState.sort, quickSort.current.applied)) nextSort = quickSort.current.before;
+      quickSort.current = null;
+    }
+    if (next.categoryId !== viewState.categoryId || !sameSort(nextSort, viewState.sort)) {
+      onViewStateChange({ ...viewState, categoryId: next.categoryId, sort: nextSort });
+    }
   };
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
@@ -657,8 +670,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
       }} termPills={['tag', 'collection']} termPicks={termPicks}
       filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
-        picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)}
-        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} />}
+        picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
+        labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
+        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update} />}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}

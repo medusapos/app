@@ -4,22 +4,24 @@ import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
 import { NO_SAVED_FILTERS, type SavedFilterButton, type SavedFilters } from '../lib/saved-filter-buttons';
+import type { ProductSort } from '@tallyui/pos';
 
 const current = { ...NO_SAVED_FILTERS, categoryId: 'drinks', onSale: true };
 const button = { id: 'one', name: 'Sale drinks', filters: current };
-const onAdd = vi.fn(), onApply = vi.fn(), onRemove = vi.fn();
+const onAdd = vi.fn(), onApply = vi.fn(), onRemove = vi.fn(), onUpdate = vi.fn();
 const get = (id: string) => screen.getByTestId(id);
 const click = (id: string) => fireEvent.click(get(id));
 const typeName = (value: string) => fireEvent.change(get('save-as-name'), { target: { value } });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-function mount(picks: SavedFilters = current, buttons: SavedFilterButton[] = [],
-  options: { picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters } = {}) {
-  render(<><SavedFilterBar buttons={buttons} current={picks} {...options} labels={{ category: 'Drinks', tag: null, collection: null }}
+type Options = { picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null };
+const bar = (picks: SavedFilters = current, buttons: SavedFilterButton[] = [], options: Options = {}) => <>
+  <SavedFilterBar buttons={buttons} current={picks} {...options} labels={{ category: 'Drinks', tag: null, collection: null }}
+    labelsOf={(filters) => ({ category: filters.categoryId && 'Drinks', tag: filters.tag && 'Red', collection: null })}
     matchNames={(filters) => filters.onSale ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']}
-    onAdd={onAdd} onApply={onApply} onRemove={onRemove} /><PortalHost /></>);
-}
+    onAdd={onAdd} onApply={onApply} onRemove={onRemove} onUpdate={onUpdate} /><PortalHost /></>;
+const mount = (...args: Parameters<typeof bar>) => render(bar(...args));
 
 async function longPress(element: HTMLElement) {
   fireEvent.mouseDown(element, { button: 0, buttons: 1 });
@@ -88,7 +90,7 @@ it('clears all four filters when the button is lit', () => {
 it('long press opens Remove from bar without applying the filters', async () => {
   mount(NO_SAVED_FILTERS, [button]);
   await longPress(get('saved-filter-0'));
-  expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+  expect(screen.getAllByRole('menuitem')).toHaveLength(2);
   expect(get('saved-filter-remove').textContent).toBe('Remove from bar');
   click('saved-filter-remove');
   expect(onRemove).toHaveBeenCalledWith(button.id);
@@ -126,4 +128,96 @@ it('lights and clears a stored On Sale pick that is not in effect', () => {
   expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
   click('saved-filter-0');
   expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS);
+});
+
+const sorted: SavedFilterButton = { ...button, sort: { field: 'price', dir: 'desc' } };
+async function openEditor(edit: SavedFilterButton = button) {
+  const view = mount(NO_SAVED_FILTERS, [edit]);
+  await longPress(get('saved-filter-0'));
+  click('saved-filter-edit');
+  return view;
+}
+
+it('long press lists Edit before Remove from bar and opens no sheet', async () => {
+  mount(NO_SAVED_FILTERS, [button]);
+  await longPress(get('saved-filter-0'));
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit', 'Remove from bar']);
+  expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
+  expect(onApply).not.toHaveBeenCalled();
+});
+
+it('Edit opens the editor on the button\'s name, its conditions ticked and the usual order, without applying', async () => {
+  await openEditor();
+  expect(get('edit-quick-filter-sheet')).toBeTruthy();
+  expect(screen.getByText('Edit “Sale drinks”')).toBeTruthy();
+  expect((get('edit-quick-filter-name') as HTMLInputElement).value).toBe('Sale drinks');
+  expect(screen.getByRole('checkbox', { name: 'In category: Drinks' }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('checkbox', { name: 'On Sale' }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  expect(get('edit-quick-filter-matches').textContent).toBe('1 product match on this device');
+  expect(get('edit-quick-filter-order').textContent).toBe('The grid\'s usual order');
+  click('edit-quick-filter-done');
+  expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
+  expect(onApply).not.toHaveBeenCalled();
+  expect(onUpdate).not.toHaveBeenCalled();
+});
+
+it('saves each trimmed name as it is typed and nothing for an empty field', async () => {
+  await openEditor();
+  fireEvent.change(get('edit-quick-filter-name'), { target: { value: '  Wine deals ' } });
+  expect(onUpdate).toHaveBeenCalledWith('one', { name: 'Wine deals' });
+  onUpdate.mockClear();
+  fireEvent.change(get('edit-quick-filter-name'), { target: { value: '   ' } });
+  expect(onUpdate).not.toHaveBeenCalled();
+  click('edit-quick-filter-close');
+  expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
+});
+
+it('saves an unticked condition, puts it back when ticked again, and keeps the last one ticked', async () => {
+  const view = await openEditor();
+  click('edit-quick-filter-row-onSale');
+  const categoryOnly = { ...current, onSale: false };
+  expect(onUpdate).toHaveBeenLastCalledWith('one', { filters: categoryOnly });
+  view.rerender(bar(NO_SAVED_FILTERS, [{ ...button, filters: categoryOnly }]));
+  expect(get('edit-quick-filter-row-onSale').getAttribute('aria-checked')).toBe('false');
+  expect(get('edit-quick-filter-row-category').getAttribute('aria-disabled')).toBe('true');
+  expect(get('edit-quick-filter-matches').textContent).toBe('6 products match on this device');
+  click('edit-quick-filter-row-onSale');
+  expect(onUpdate).toHaveBeenLastCalledWith('one', { filters: current });
+});
+
+it('saves the picked Order by, and the usual order as no sort', async () => {
+  await openEditor();
+  click('edit-quick-filter-order'); click('edit-quick-filter-order-price-asc');
+  expect(onUpdate).toHaveBeenLastCalledWith('one', { sort: { field: 'price', dir: 'asc' } });
+  cleanup();
+  await openEditor(sorted);
+  expect(get('edit-quick-filter-order').textContent).toBe('Price, high to low');
+  click('edit-quick-filter-order'); click('edit-quick-filter-order-default');
+  expect(onUpdate).toHaveBeenLastCalledWith('one', { sort: null });
+});
+
+it('lights a button with an Order by only once the grid\'s sort matches it', () => {
+  const view = mount(current, [sorted], { sort: { field: 'name', dir: 'asc' } });
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+  view.rerender(bar(current, [sorted], { sort: { field: 'price', dir: 'desc' } }));
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+});
+
+it('applies a button\'s Order by when it turns on and no sort when it turns off', () => {
+  const view = mount(NO_SAVED_FILTERS, [sorted]);
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenLastCalledWith(current, { field: 'price', dir: 'desc' });
+  view.rerender(bar(current, [sorted], { sort: { field: 'price', dir: 'desc' } }));
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenLastCalledWith(NO_SAVED_FILTERS);
+  expect(onApply.mock.lastCall).toHaveLength(1);
+});
+
+it('turns on a button whose filters match but whose Order by is not in force, with its sort', () => {
+  mount(current, [sorted], { sort: { field: 'name', dir: 'desc' } });
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenCalledWith(current, { field: 'price', dir: 'desc' });
+  expect(onApply).not.toHaveBeenCalledWith(NO_SAVED_FILTERS);
 });
