@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Button, Text } from '@tallyui/components';
 import type { PrinterProfile } from '@tallyui/pos';
+import { nativePrintHtml } from '../lib/native-print';
 import { printerLabel } from './receipt-pickers';
 
 type PrintStatus = 'idle' | 'printing' | 'failed' | 'done';
@@ -10,7 +11,8 @@ const autoPrintJobs = new WeakMap<Promise<void>, PrintJob>();
 
 export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os: string): string | undefined {
   if (networkPrinter) return `Printed to ${printerLabel(networkPrinter)}`;
-  return os === 'web' ? 'Sent to the print dialog' : undefined;
+  // A native till with the system printer prints through the OS print dialog (at2b).
+  return os === 'web' || nativePrintHtml !== undefined ? 'Sent to the print dialog' : undefined;
 }
 
 /**

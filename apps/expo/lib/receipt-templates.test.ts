@@ -2,7 +2,8 @@
 import { formatMoney } from '@tallyui/core';
 import { renderReceiptHtml, SYSTEM_PRINT_TIMING, type PrintJob, type PrintTransport } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { printReceiptPage, RECEIPT_TEMPLATES, receiptTemplatePage, sampleReceipt } from './receipt-templates';
+import { formatReceiptDate } from './format-date';
+import { printReceiptPage, RECEIPT_TEMPLATES, receiptTemplatePage, sampleReceipt, standardReceiptPage } from './receipt-templates';
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const store = { name: 'Test shop', address: '1 High Street', currency: 'EUR' };
@@ -38,6 +39,20 @@ describe('receiptTemplatePage', () => {
     expect(narrow).not.toBe(wide);
     expect(parse(narrow).body.firstElementChild?.getAttribute('style')).toContain('width: 32ch');
     expect(parse(wide).body.firstElementChild?.getAttribute('style')).toContain('width: 48ch');
+  });
+});
+
+describe('standardReceiptPage', () => {
+  it("is a whole page of TallyUI's Standard receipt, with no script, dated as the on-screen Receipt", () => {
+    const now = new Date('2026-12-09T10:30:00Z');
+    const page = parse(standardReceiptPage(sampleReceipt(store, now)));
+    expect(page.querySelector('script')).toBeNull();
+    expect(page.title).toBe('Receipt');
+    const text = page.body.textContent ?? '';
+    for (const expected of ['Test shop', 'Sample', 'Sample item', 'Another item', formatReceiptDate(now.toISOString())]) {
+      expect(text).toContain(expected);
+    }
+    expect(text).toContain(formatMoney({ amount: 1750, currency: 'EUR' }));
   });
 });
 

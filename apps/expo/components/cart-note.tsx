@@ -10,10 +10,14 @@ import {
 import { ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/core';
 import type { SentOrder } from '@tallyui/pos';
 import { formatReceiptDate } from '../lib/format-date';
+import { nativePrintHtml } from '../lib/native-print';
 import { receiptTaxLabel } from '../lib/order-detail';
+import { printSalePage, standardReceiptPage } from '../lib/receipt-templates';
 import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
 import { injectReceiptPrintStyle } from './order-detail-sheet';
+import { PaidFooter, paidPrintedLabel } from './paid-footer';
+import { paidReceiptData } from './receipt-pickers';
 import { RecordJsonView } from './record-json-view';
 
 const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} y2={19} /><Line x1={5} y1={12} x2={19} y2={12} /></>);
@@ -35,7 +39,7 @@ export function CartNoteRow({ note, onPress }: { note: string; onPress: () => vo
 
 /**
  * v2's Order details side sheet (DEMO-PARITY row 04c.3). Form holds the order note: each change goes to the sale as typed,
- * so emptying the field removes the note. JSON shows the open sale read-only. Print (web only) swaps in the sale's draft
+ * so emptying the field removes the note. JSON shows the open sale read-only. Print (web, or a till with the OS print dialog) swaps in the sale's draft
  * receipt, Close and ✕ close, and Void (lines and no payments) closes the sheet and asks first, as the ⋮ menu's Void does.
  * As in v2 it opens over the products, away from the cart. Form also holds Custom fields on stores that accept order.create 12.
  * Sync order, Currency and Tax exempt are not offered here.
@@ -64,8 +68,8 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   // Each opening starts on Form, not the receipt or JSON.
   useEffect(() => { if (!open) { setTab('form'); setReceipt(false); setDraft(null); setDraftError(null); } }, [open]);
   useEffect(() => { if (receipt) injectReceiptPrintStyle(); }, [receipt]);
-  // The same rule as Receipt's own Print receipt button.
-  const canPrint = Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function';
+  // The same rule as Receipt's own Print receipt button, or a native till's OS print dialog (at2b).
+  const canPrint = (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function') || nativePrintHtml !== undefined;
   const formLayout = { layout: phone ? 'stacked' : 'columns' };
   const formRowClass = phone ? 'flex-col gap-2' : 'flex-row items-start gap-2';
   const printButton = canPrint && !receipt ? <Button variant="outline" testID="cart-note-print" className={phone ? 'w-full flex-row gap-2' : 'flex-row gap-2'} onPress={() => setReceipt(true)}>
@@ -82,8 +86,13 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
         </IconButton>
       </View>
       {receipt ? <ScrollView testID="cart-note-receipt-view" dataSet={{ print: 'receipt' }} className="flex-1">
-        <Receipt order={order} store={store} cashier={cashier} registerId={registerId} taxLabel={receiptTaxLabel}
-          formatDate={formatReceiptDate} doneLabel="Back" newSale={() => setReceipt(false)} />
+        {/* A native till prints the Standard page through the OS print dialog; the web keeps TallyUI's own Print receipt. */}
+        {nativePrintHtml ? <Receipt order={order} store={store} cashier={cashier} registerId={registerId} taxLabel={receiptTaxLabel}
+          formatDate={formatReceiptDate} actions={<PaidFooter doneLabel="Back" newSale={() => setReceipt(false)}
+            printedLabel={paidPrintedLabel(undefined, Platform.OS)}
+            print={() => printSalePage(standardReceiptPage(paidReceiptData({ order, store, cashier, registerId })))} />} />
+        : <Receipt order={order} store={store} cashier={cashier} registerId={registerId} taxLabel={receiptTaxLabel}
+          formatDate={formatReceiptDate} doneLabel="Back" newSale={() => setReceipt(false)} />}
       </ScrollView> : <Tabs value={tab} onValueChange={setTab}>
         <View className="flex-1 gap-2">
           {/* TallyUI's TabsList has inline-flex but no flex-row, so a View stacks its triggers in a column. */}
