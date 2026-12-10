@@ -303,6 +303,39 @@ it('records both picked customer addresses without changing the sale totals or t
   expect(record.mock.calls[0][0].customer?.shipping).toEqual(shipping);
 });
 
+it.each(['address edit', 'new customer'])('keeps the saved %s when the Grace refresh settles', async (form) => {
+  saveDefaultCustomer(localStorage, baseUrl, saved);
+  let release!: () => void;
+  vi.mocked(loadCustomerAddresses).mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve(fresh);
+  }));
+  await start();
+  expect(observed.sale!.order.customer).toStrictEqual(saved);
+  let finishSave!: (result: Customer) => void;
+  const saving = new Promise<Customer>((resolve) => { finishSave = resolve; });
+  const edited = { ...saved, firstName: 'Amazing', name: 'Amazing Hopper' };
+  if (form === 'address edit') {
+    getCustomer.mockResolvedValue({ ...saved, firstName: 'Grace', lastName: 'Hopper', email: 'grace@example.com' });
+    updateCustomer.mockReturnValueOnce(saving);
+    fireEvent.click(button('Edit Customer Address'));
+    fireEvent.change(await screen.findByPlaceholderText('First name'), { target: { value: edited.firstName } });
+  } else {
+    createCustomer.mockReturnValueOnce(saving);
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add new customer' }));
+    fireEvent.change(screen.getByPlaceholderText('email@example.com'), { target: { value: customer.email } });
+    fireEvent.change(screen.getByPlaceholderText('First name'), { target: { value: 'Ada' } });
+  }
+  fireEvent.click(screen.getByTestId('customer-save'));
+  expect(form === 'address edit' ? updateCustomer : createCustomer).toHaveBeenCalledOnce();
+  await act(async () => {
+    finishSave(form === 'address edit' ? edited : customer);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    release();
+  });
+  expect(observed.sale!.order.customer).toStrictEqual(form === 'address edit' ? { ...saved, name: edited.name } : summary);
+});
+
 it('puts the billing address returned by the address dialog save on the sale', async () => {
   const updatedBilling = { ...billing, city: 'Odense' };
   vi.mocked(loadCustomerAddresses).mockResolvedValue({ billing });
