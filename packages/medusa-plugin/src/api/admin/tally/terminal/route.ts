@@ -46,7 +46,7 @@ async function terminalSettings(req: MedusaRequest, res: MedusaResponse) {
   return res.status(200).json({ configured: true, options, readers,
     ...(readers === null && { readersProblem: 'Stripe did not list the readers.' }),
     ...(effective.ok ? { source: effective.source, settings: fields(effective.settings) }
-      : { source: 'store', settings: options, problem: effective.problem }),
+      : { source: 'store', settings: null, problem: effective.problem }),
   })
 }
 

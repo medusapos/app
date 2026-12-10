@@ -25,7 +25,7 @@ describe('reader settings', () => {
     ['non-object', 'text'], ['array', []], ['unknown key', { readers: [] }], ['empty list', { readerIds: [] }],
     ['51 ids', { readerIds: Array.from({ length: 51 }, (_, index) => String(index)) }],
     ['duplicate', { readerIds: ['a', 'a'] }], ['empty id', { readerIds: [''] }], ['long id', { readerIds: ['a'.repeat(256)] }],
-    ['unlisted default', { readerIds: ['a'], defaultReaderId: 'b' }], ['non-boolean lock', { lockToDefault: 'no' }],
+    ['unlisted default', { readerIds: ['a'], defaultReaderId: 'b' }], ['non-boolean lock', { lockToDefault: 'no', defaultReaderId: 'a' }],
     ['lock without default', { lockToDefault: true }],
   ])('U2 refuses %s', (_, value) => {
     expect(parseReaderSettings(value)).toMatchObject({ ok: false })

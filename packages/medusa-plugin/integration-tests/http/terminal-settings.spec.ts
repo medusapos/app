@@ -115,7 +115,7 @@ medusaIntegrationTestRunner({
       await stores().updateStores(existing.id, { metadata: { ...existing.metadata, tally_terminal: { readerIds: [] } } })
       const response = await api.get(url, { headers })
       expect(response.status).toBe(200)
-      expect(response.data).toMatchObject({ source: 'store', settings: defaults, problem: expect.stringContaining('readerIds is empty') })
+      expect(response.data).toMatchObject({ source: 'store', settings: null, problem: expect.stringContaining('readerIds is empty') })
       expect((await api.get(till, { headers })).data).toMatchObject({ ok: false, code: 'store_configuration' })
     })
 
@@ -128,6 +128,16 @@ medusaIntegrationTestRunner({
       expect((await api.put(url, locked, cashier)).status).toBe(403)
       expect((await api.delete(url, cashier)).status).toBe(403)
       expect((await api.put(url, locked, { headers })).status).toBe(200)
+    })
+
+    it('I8 invalid stored settings refuse a new card leg', async () => {
+      await createRegionsWorkflow(container).run({ input: { regions: [{ name: 'Euro till', currency_code: 'eur' }] } })
+      const existing = await store()
+      await stores().updateStores(existing.id, { metadata: { ...existing.metadata, tally_terminal: { readerIds: [] } } })
+      const body = { clientPaymentId: randomUUID(), amountMinor: 1234, currency: 'eur', readerId: 'tmr_A' }
+      const response = await api.post('/tally/v1/terminal/collect', body, { headers })
+      expect(response.data).toMatchObject({ ok: false, code: 'store_configuration' })
+      expect(fakeStripe.intents()).toEqual([])
     })
   },
 })
