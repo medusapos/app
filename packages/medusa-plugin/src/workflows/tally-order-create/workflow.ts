@@ -15,6 +15,7 @@ import { fulfillmentGroups, type OrderCreatePlan } from './plan'
 import { currencyDecimals, minorToMajor } from './money'
 import type { CouponWrite } from '../tally-coupons/order-coupons'
 import { CouponUsageError } from '../tally-coupons/coupon-usage-error'
+import { linkTerminalCollections, recordTerminalLegs, unlinkTerminalCollections, unrecordTerminalLegs } from './terminal-legs'
 
 export type TallyOrderCreateInput = {
   ledger: { commandId: string; claimToken: string } | null
@@ -25,6 +26,8 @@ export type TallyOrderCreateInput = {
   shippingOptionId: string
   stockTopUps: Array<{ inventoryItemId: string; shortfall: number }>
   missingLevels: string[]
+  // The order's card legs on a Stripe smart reader, authorized before the workflow (ADR 0027 section 4).
+  terminalLegs?: Array<{ rowId: string; paymentCollectionId: string }>
 }
 
 type RecordStockTopUps = {
@@ -186,6 +189,18 @@ const couponUsageStep = createStep('tally-register-coupon-usage', async ({ order
   }
   return new StepResponse(undefined, data)
 }, undoCouponUsage)
+type TerminalLegsInput = { orderId: string; legs?: TallyOrderCreateInput['terminalLegs'] }
+// Neither step nor its compensation cancels a payment or a PaymentIntent: a failed order keeps the hold (ADR 0027 A2).
+const linkTerminalCollectionsStep = createStep('tally-link-terminal-collections', async ({ orderId, legs }: TerminalLegsInput, { container }) =>
+  new StepResponse(undefined, { orderId, created: await linkTerminalCollections(container, orderId, (legs ?? []).map(leg => leg.paymentCollectionId)) }),
+async (data, { container }) => {
+  if (data) await unlinkTerminalCollections(container, data.orderId, data.created)
+})
+const recordTerminalLegsStep = createStep('tally-record-terminal-legs', async ({ orderId, legs }: TerminalLegsInput, { container }) =>
+  new StepResponse(undefined, await recordTerminalLegs(container, orderId, (legs ?? []).map(leg => leg.rowId))),
+async (changed, { container }) => {
+  if (changed) await unrecordTerminalLegs(container, changed)
+})
 export const takeBackStockWorkflow = createWorkflow('tally-take-back-stock', function (input: { orderId: string }) {
   takeBackStockStep(input.orderId)
   return new WorkflowResponse(undefined)
@@ -232,6 +247,7 @@ export const tallyOrderCreateWorkflow = createWorkflow('tally-order-create', fun
   promotionAdjustmentsStep(draft.id)
   couponUsageStep({ orderId: draft.id, onLimit: 'refuse' })
   convertDraftOrderWorkflow.runAsStep({ input: { id: draft.id } })
+  linkTerminalCollectionsStep({ orderId: draft.id, legs: input.terminalLegs })
   // Medusa cannot capture 0, so a sale discounted to 0 (ADR-062) completes without a payment collection.
   when('has-payment', { input }, ({ input }) => input.paymentAmount > 0).then(() => {
     const collections = createOrderPaymentCollectionWorkflow.runAsStep({
@@ -264,6 +280,7 @@ export const tallyOrderCreateWorkflow = createWorkflow('tally-order-create', fun
   when('has-stock-to-take-back', { input }, ({ input }) => ((input.draftOrder.metadata.tally_stock_topups as StockTopUp[] | undefined) ?? []).length > 0).then(() => {
     takeBackStockStep(draft.id)
   })
+  recordTerminalLegsStep({ orderId: draft.id, legs: input.terminalLegs })
   completeOrderWorkflow.runAsStep({ input: { orderIds: [draft.id] } })
   return new WorkflowResponse({ orderId: draft.id })
 })

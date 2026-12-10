@@ -147,10 +147,10 @@ medusaIntegrationTestRunner({
       expect(response.data).toEqual(level(10))
     })
 
-    it('S12: /info says pluginContract 20', async () => {
+    it('S12: /info says pluginContract 21', async () => {
       const response = await api.get('/tally/v1/info', { headers: manager })
       expect(response.status).toBe(200)
-      expect(response.data.pluginContract).toBe(20)
+      expect(response.data.pluginContract).toBe(21)
     })
 
     it('S10: two locations and no configured location are refused', async () => {

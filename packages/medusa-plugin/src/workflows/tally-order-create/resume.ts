@@ -7,12 +7,14 @@ import {
 import { NeedsAdminError } from './needs-admin-error'
 import { fulfillmentGroups } from './plan'
 import { couponResumeWorkflow, takeBackStockWorkflow } from './workflow'
+import { linkTerminalCollections, recordTerminalLegs, type PreparedLegs } from './terminal-legs'
 
 // The provider markPaymentCollectionAsPaid uses (core-flows systemPaymentProviderId).
 export const SYSTEM_PROVIDER_ID = 'pp_system_default'
 
 export async function resumeOrderCreate(container: MedusaContainer, orderId: string,
-  paymentAmount: number, locationId: string, shippingOptionId: string) {
+  paymentAmount: number, locationId: string, shippingOptionId: string,
+  terminal: { providerId?: string; legs: PreparedLegs['legs'] } = { legs: [] }) {
   const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: 'order', filters: { id: orderId }, fields: ['id', 'status', 'is_draft_order', 'metadata',
       'payment_collections.id', 'payment_collections.status', 'fulfillments.id', 'fulfillments.canceled_at',
@@ -22,8 +24,12 @@ export async function resumeOrderCreate(container: MedusaContainer, orderId: str
       'items.id', 'items.quantity', 'items.requires_shipping', 'items.detail.quantity', 'items.detail.fulfilled_quantity'],
   })
   if (order.status === 'completed') return
+  // A card leg's collection (ADR 0027) is ours, but its capture is left to the capture phase (run.ts).
+  const isTerminal = (collection: (typeof order.payment_collections)[number]) => terminal.providerId !== undefined &&
+    [...collection.payment_sessions, ...collection.payments].some(item => item.provider_id === terminal.providerId)
   // Resume only drives states the recipe itself creates; an admin's refund, provider or cancel needs an admin.
   for (const collection of order.payment_collections) {
+    if (isTerminal(collection)) continue
     if (['not_paid', 'completed', 'canceled', 'failed'].includes(collection.status)) continue
     if (collection.status !== 'authorized' && collection.status !== 'awaiting') {
       throw new NeedsAdminError(orderId, `payment collection ${collection.id} is ${collection.status}`)
@@ -41,7 +47,7 @@ export async function resumeOrderCreate(container: MedusaContainer, orderId: str
     await convertDraftOrderWorkflow(container).run({ input: { id: orderId } })
   }
   // ADR 0003 amendment, #22 review: skip dead collections; the sale was paid at the till.
-  let collections = order.payment_collections.filter(collection => collection.status !== 'canceled' && collection.status !== 'failed')
+  let collections = order.payment_collections.filter(collection => collection.status !== 'canceled' && collection.status !== 'failed' && !isTerminal(collection))
   // A sale discounted to 0 (ADR-062) has no collection: Medusa cannot capture 0.
   if (!collections.length && paymentAmount > 0) {
     const { result } = await createOrderPaymentCollectionWorkflow(container).run({ input: { order_id: orderId, amount: paymentAmount } })
@@ -74,5 +80,7 @@ export async function resumeOrderCreate(container: MedusaContainer, orderId: str
   if (order.metadata?.tally_stock_topups && !order.metadata.tally_stock_topups_reversed) {
     await takeBackStockWorkflow(container).run({ input: { orderId } })
   }
+  await linkTerminalCollections(container, orderId, terminal.legs.map(leg => leg.paymentCollectionId))
+  await recordTerminalLegs(container, orderId, terminal.legs.map(leg => leg.rowId))
   await completeOrderWorkflow(container).run({ input: { orderIds: [orderId] } })
 }

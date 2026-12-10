@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
+import { TALLY_DISPLAY_MODULE } from '../../../../modules/tally-display'
+import { TALLY_LEDGER_MODULE } from '../../../../modules/tally-ledger'
 import { approvalThresholdMinor, DEFAULT_APPROVAL_THRESHOLD_MINOR, LINE_TAX, MEDUSA_VERSION, PLUGIN_CONTRACT, PLUGIN_VERSION, registerVersionAccepted,
   SUPPORTED_ORDER_CREATE_VERSIONS, SUPPORTED_ORDER_REFUND_VERSIONS, SUPPORTED_REGISTER_VERSIONS, TAX_ROUNDING } from '../versions'
 import { GET } from '../info/route'
@@ -43,12 +46,45 @@ it("MEDUSA_VERSION is the store's @medusajs/medusa version", () => {
 })
 
 // The connector gates allChannels=true on plugin contract 4 or later; the app gates Refund on 5 (ADR 0026).
-it('V1: advertises plugin contract 20 and order.refund [1, 2] on /info', async () => {
-  expect(PLUGIN_CONTRACT).toBe(20)
+it('V1: advertises plugin contract 21 and order.refund [1, 2] on /info', async () => {
+  expect(PLUGIN_CONTRACT).toBe(21)
   expect(SUPPORTED_ORDER_REFUND_VERSIONS).toEqual([1, 2])
   const req = { scope: { resolve: () => ({ getPluginOptions: () => ({}), customerDisplay: () => undefined }) } }
   const res = { json: jest.fn() }
   await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
-  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 20, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pluginContract: 21, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION, cashRounding: true, chargeTaxMode: true,
     contracts: { 'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS, 'order.refund': [1, 2] } }))
+})
+
+// ADR 0027: /info names a set-up reader's provider and currencies, never its key, location or readers.
+describe('/info terminal', () => {
+  const terminal = { providerId: 'pp_stripe_terminal', locationId: 'tml_secret_location', readerIds: ['tmr_secret_reader'] }
+  const stripe = (options: Record<string, unknown>) => ({ modules: { [Modules.PAYMENT]: { options: { providers: [
+    { resolve: '@medusajs/medusa/payment-stripe', id: 'terminal', options } ] } } } })
+  async function info(pluginOptions: Record<string, unknown>, config = stripe({ apiKey: 'sk_test_secret', capture: false })) {
+    const listRegions = jest.fn(async () => [{ currency_code: 'EUR' }, { currency_code: 'usd' }, { currency_code: 'eur' }])
+    const services: Record<string, unknown> = {
+      [TALLY_LEDGER_MODULE]: { getPluginOptions: () => pluginOptions },
+      [TALLY_DISPLAY_MODULE]: { customerDisplay: () => undefined },
+      [ContainerRegistrationKeys.CONFIG_MODULE]: config,
+      [Modules.REGION]: { listRegions },
+    }
+    const req = { scope: { resolve: (key: string) => services[key] } }
+    const res = { json: jest.fn() }
+    await GET(req as unknown as Parameters<typeof GET>[0], res as unknown as Parameters<typeof GET>[1])
+    return res.json.mock.calls[0][0] as Record<string, unknown>
+  }
+
+  it('no terminal option: info silent', async () => {
+    expect(await info({})).not.toHaveProperty('terminal')
+    expect(await info({ terminal }, stripe({ apiKey: 'sk_test_secret', capture: true }))).not.toHaveProperty('terminal')
+    expect(await info({ terminal }, stripe({ capture: false }))).not.toHaveProperty('terminal')
+    expect(await info({ terminal: { ...terminal, providerId: 'pp_stripe_other' } })).not.toHaveProperty('terminal')
+  })
+
+  it('info advertises terminal', async () => {
+    const body = await info({ terminal })
+    expect(body.terminal).toEqual({ provider: 'stripe', currency: ['eur', 'usd'] })
+    expect(JSON.stringify(body)).not.toMatch(/sk_test|tml_|tmr_|apiKey|locationId|readerIds/)
+  })
 })

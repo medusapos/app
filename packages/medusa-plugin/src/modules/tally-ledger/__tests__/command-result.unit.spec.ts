@@ -192,3 +192,30 @@ describe('order.refund applied result (ADR-080)', () => {
     expect(() => parseCommandResult({ id: 'c', status: 'applied', refund: value })).toThrow(message)
   })
 })
+
+describe('capture warnings', () => {
+  const ids = { clientPaymentId: 'c'.repeat(64), paymentIntentId: 'p'.repeat(255) }
+  const failed = { code: 'payment_capture_failed', ...ids, holdReleased: false }
+  const uncertain = { code: 'payment_capture_uncertain', ...ids }
+  const refused = (warning: unknown, key: string) => expect(() => parseCommandResult({ ...applied, warnings: [warning] })).toThrow(
+    expect.objectContaining({ type: MedusaError.Types.INVALID_DATA, message: `Invalid warnings[0].${key}` }))
+
+  it('keeps payment_capture_uncertain and payment_capture_failed with only their named fields', () => {
+    expect(parseCommandResult({ ...applied, warnings: [{ ...uncertain, holdReleased: true, extra: 1 }, { ...failed, extra: 1 }] }))
+      .toStrictEqual({ ...applied, warnings: [uncertain, failed] })
+    const released = { ...failed, holdReleased: true }
+    expect(parseCommandResult({ ...applied, warnings: [released] })).toStrictEqual({ ...applied, warnings: [released] })
+  })
+
+  it.each([
+    ['clientPaymentId', undefined], ['clientPaymentId', ''], ['clientPaymentId', 'c'.repeat(65)], ['clientPaymentId', 7],
+    ['paymentIntentId', undefined], ['paymentIntentId', ''], ['paymentIntentId', 'p'.repeat(256)], ['paymentIntentId', 7],
+  ])('refuses either warning with %s %j', (key, value) => {
+    refused({ ...uncertain, [key]: value }, key)
+    refused({ ...failed, [key]: value }, key)
+  })
+
+  it.each([undefined, 'true', 1, null])('refuses payment_capture_failed with holdReleased %j', holdReleased => {
+    refused({ ...failed, holdReleased }, 'holdReleased')
+  })
+})

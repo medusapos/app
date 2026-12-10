@@ -14,6 +14,8 @@ import { isStoreConfigurationError } from './store-configuration-error'
 import { checkCollision } from './collision'
 import type { CouponWrite } from '../tally-coupons/order-coupons'
 import { isCouponUsageError } from '../tally-coupons/coupon-usage-error'
+import { TerminalLegBusyError, withTerminalLegLocks } from '../../modules/tally-terminal/leg-lock'
+import { terminalRowsFor } from './terminal-legs'
 
 export type ExecuteOutcome =
   | { kind: 'result'; result: CommandResult }
@@ -98,12 +100,16 @@ export async function executeOrderCreate(
         }
         if (collision.kind === 'transient') throw new Error(collision.message)
         if (collision.kind === 'busy') return { kind: 'in_progress', id }
+        // Lock order: tally_order → the card legs' locks (ADR 0027 A1) → tally_customer:<email> → stock locks.
+        const legIds = (await terminalRowsFor(container, command.payload)).map(row => row.client_payment_id)
+        const run = () => runOrderCreate(container, command, options, {
+          claimToken: claim.claimToken, carriedTopUps: (claim.command.stock_topups_applied ?? []) as unknown as StockTopUp[],
+        }, coupons)
         let result: CommandResult
         try {
-          result = await runOrderCreate(container, command, options, {
-            claimToken: claim.claimToken, carriedTopUps: (claim.command.stock_topups_applied ?? []) as unknown as StockTopUp[],
-          }, coupons)
+          result = legIds.length ? await withTerminalLegLocks(container, legIds, run) : await run()
         } catch (error) {
+          if (error instanceof TerminalLegBusyError) return { kind: 'in_progress', id }
           if (isNeedsAdminError(error)) {
             const parked = await ledger.markNeedsAdmin(id, claim.claimToken, {
               orderId: error.orderId, clientOrderId: command.payload.clientOrderId, detail: error.detail,
