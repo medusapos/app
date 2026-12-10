@@ -122,7 +122,7 @@ The app wires TallyUI's `createServerTerminalDriver` last, behind a plugin contr
 
 Authorize, capture, cancel and refund go through `authorizePaymentSession`, `capturePaymentWorkflow`, `cancelPayment` / `deletePaymentSession` and `refundPaymentWorkflow`. Admin then shows each card leg as a real Stripe payment on the order, and Medusa's own capture and refund rules apply.
 
-**The plugin-private Stripe client.** It is `src/modules/tally-terminal/stripe-terminal.ts`, using the `stripe` SDK as a peer dependency (the version the provider pins, `^15.5.0`). It makes only these calls:
+**The plugin-private Stripe client.** It is `src/modules/tally-terminal/stripe-terminal.ts`, calling Stripe's REST API with `fetch`, with no `stripe` SDK dependency. The SDK is not a safe dependency here: the provider nests `stripe@15.12` while `@medusajs/payment` hoists `stripe@19.1`, so the plugin would get whichever copy the store's package manager hoists (R5). It makes only these calls:
 - `terminal.readers.list({location})`
 - `terminal.readers.retrieve`
 - `terminal.readers.processPaymentIntent`
@@ -285,7 +285,7 @@ The rulings still hold:
 
 ### 6. Tests without hardware
 
-- **Required CI needs no Stripe key.** The Stripe Terminal client is a small interface in `stripe-terminal.ts`. The integration specs replace the `stripe` SDK at its module boundary (`jest.mock('stripe')`) with an in-memory fake. The fake holds PIs and readers, follows the PI states above, and has a `present(readerId, card)` that plays `present_payment_method`, with the decline numbers from Stripe's testing page.
+- **Required CI needs no Stripe key.** The Stripe Terminal client is a small interface in `stripe-terminal.ts`. The integration specs map every `require('stripe')` to an in-memory fake through jest's `moduleNameMapper`. That covers the provider's nested copy, which a `jest.mock('stripe')` in a spec would miss. The plugin's `fetch` client is pointed at the same fake. The fake holds PIs and readers, follows the PI states above, and has a `present(readerId, card)` that plays `present_payment_method`, with the decline numbers from Stripe's testing page.
 - **The fake must reject what Stripe rejects** (~/Projects/CLAUDE.md, the fake-lock lesson):
   - `process_payment_intent` on a PI that is not `requires_payment_method` → `intent_invalid_state`
   - `cancel_action` while authorizing → `terminal_reader_busy`
@@ -352,7 +352,7 @@ The plugin acceptance commands are:
 
 0. **This ADR** as `docs/adr/0027-server-terminal-stripe.md`, plus an amendment block in 0026. Docs only.
 1. **Plugin: the record and the routes.**
-   - Contents: module `tally-terminal` (model, migration), `stripe-terminal.ts`, the `terminal` option and its `store_configuration` checks, the collect, status, cancel and readers routes, `stripe` as a peer dependency, the fake Stripe, the `plugin-app` registration.
+   - Contents: module `tally-terminal` (model, migration), `stripe-terminal.ts`, the `terminal` option and its `store_configuration` checks, the collect, status, cancel and readers routes, the fake Stripe, the `plugin-app` registration.
    - `/info` does **not** advertise yet, and the contract does not move.
    - Specs: `terminal-routes.spec.ts`, `terminal-readers.spec.ts`. Rows 5, 9-14, 17-19, 25 (the route side) and 28.
 2. **Plugin: order.create records and captures.**
@@ -425,7 +425,7 @@ Each amendment is a named test before its PR goes READY.
 - **R2. The two-day authorization.** An order.create that sits offline for two days loses its hold. Capture then fails, and the order is recorded unpaid with `payment_capture_failed`. The till already shows this warning (#1741). The server-driven flow itself needs the network (Stripe: no offline payments).
 - **R3. `automaticPaymentMethods` on the registration** would break `card_present` PIs. The dedicated registration and the `store_configuration` check guard it. Stripe's exact error for both parameters is to be confirmed in L.
 - **R4. An asynchronous refund failure is invisible.** Medusa ignores `refund.failed`. Follow-up issue: the plugin subscribes to the provider's webhook event or polls the refund, and parks a `needs_admin` note.
-- **R5. A Stripe SDK major version mismatch.** The provider pins `stripe ^15.5.0`. The plugin peers on the same range so the two never disagree on API version.
+- **R5. A Stripe SDK version mismatch.** The provider pins `stripe ^15.5.0`, and `@medusajs/payment` brings `stripe@19`. The plugin takes no SDK: its `fetch` client pins the `Stripe-Version` header to `2024-04-10`, the API version of the provider's SDK (`stripe@15.12` `cjs/apiVersion.js:5`), so both send the same API version.
 - **R6. A contract race with other lanes.** The contract numbers are taken at merge time, and every bump also updates the sibling literal asserts.
 
 ## Consequences
