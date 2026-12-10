@@ -50,6 +50,8 @@ const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>
 
 export default defineMiddlewares({
   routes: [
+    { matcher: '/admin/tally/terminal', methods: ['GET'], policies: [{ resource: 'store', operation: 'read' }] },
+    { matcher: '/admin/tally/terminal', methods: ['PUT', 'DELETE'], policies: [{ resource: 'store', operation: 'update' }] },
     { matcher: '/hooks/payment/:provider', methods: ['POST'], middlewares: [terminalWebhookGuard] },
     { matcher: '/tally/v1/commands', middlewares: [tallyCors('POST')] },
     {
