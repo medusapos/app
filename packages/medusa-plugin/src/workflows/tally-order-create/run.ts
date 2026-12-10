@@ -26,6 +26,11 @@ export type TallyPluginOptions = {
   minRegisterContract?: number
   // Payment provider ids that are card terminals (Settings › Card readers); none by default.
   terminalProviders?: string[]
+  // A Stripe smart reader for the till (ADR 0027): the payment-stripe registration, its Terminal location and the
+  // readers tills may use. Unset, every terminal route answers store_configuration.
+  terminal?: {
+    providerId: string; locationId: string; readerIds?: string[]; defaultReaderId?: string; lockToDefault?: boolean
+  }
 }
 
 export async function liveOrderFor(container: MedusaContainer, clientOrderId: string) {
