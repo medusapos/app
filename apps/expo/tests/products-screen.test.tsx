@@ -7,7 +7,7 @@ import { formatStockSyncTime, SyncStatus, type ToggleGroupProps } from '@tallyui
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
-import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
@@ -128,10 +128,12 @@ vi.mock('../lib/session', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/session')>(), login: vi.fn(), refreshSession: vi.fn(),
 }));
 // store-settings-flow.test.tsx covers the settings states; here the store settings are ready.
-vi.mock('@tallyui/pos', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn(), useOrderOutbox: vi.fn(),
-  watchFresh: vi.fn(() => ({ subscribe: () => ({ unsubscribe: vi.fn() }) })),
-}));
+vi.mock('@tallyui/pos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/pos')>();
+  return { ...actual, useSale: vi.fn(actual.useSale), useStoreSettings: vi.fn(), useOrderOutbox: vi.fn(),
+    watchFresh: vi.fn(() => ({ subscribe: () => ({ unsubscribe: vi.fn() }) })),
+  };
+});
 vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
@@ -2516,6 +2518,22 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
   beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
   const signedOut = () => localStorage.getItem('medusapos.session') === null;
+
+  it.each([[false, 'Opening the other sale. Wait a moment.'], [true, SALE_SAVING]] as const)(
+    'locks Sign out and hand-over while switching (saving: %s)', async (saving, message) => {
+      const { useSale: realUseSale } = await vi.importActual<typeof import('@tallyui/pos')>('@tallyui/pos');
+      vi.mocked(useSale).mockImplementation((...args) => ({ ...realUseSale(...args), saving, switching: true }));
+      try {
+        await mountFramed();
+        const signOut = signOutButton(message);
+        expect(signOut.getAttribute('aria-disabled')).toBe('true');
+        expect(screen.getByTestId('cashier-sheet-another-account').getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(signOut);
+        expect(signedOut()).toBe(false);
+      } finally {
+        vi.mocked(useSale).mockImplementation(realUseSale);
+      }
+    });
 
   it.each(['stored', 'continue'] as const)('is disabled with the lock message during a held save and does nothing, then works once the save settles (%s)', async (settles) => {
     let save!: () => void;
