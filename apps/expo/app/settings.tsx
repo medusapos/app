@@ -402,16 +402,20 @@ function DisplayPageAddress({ url }: { url: string }) {
 
 // ADR 0027 §6, as v2's Card readers: the store's readers, and the one this till takes card on. The row reading Selected is
 // the reader the shared read resolves for this till.
-function StoreReadersGroup({ store, choice, onChoose }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void }) {
+function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void; methodName?: string }) {
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
-  return <SettingsGroup title="Card readers" testID="settings-card-readers" description="Pick the reader this till takes card payments on. Each till keeps its own reader.">
+  return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="Pick the reader this till takes card payments on. Each till keeps its own reader.">
+    {hardware?.readers.length === 0 ? <View className="px-4 pb-4">
+      <Text testID="settings-card-readers-empty" className="text-sm text-muted-foreground">No card readers are set up for this store. Add them in Medusa Admin.</Text>
+    </View> : null}
     {hardware ? hardware.readers.map((reader, index) => {
       const state = hardware.lockToDefault
         ? (reader.id === hardware.defaultReader ? 'Set by the store' : null)
         : (reader.id === resolved?.id ? 'Selected' : undefined);
       return <SettingsRow key={reader.id} label={reader.label} testID={`settings-card-reader-${reader.id}`} divider={index > 0} actionAlign="end" action={
         <View className="flex-row items-center gap-3">
+          {methodName !== undefined ? <Text testID={`settings-card-reader-${reader.id}-method`} className="text-sm text-muted-foreground">{methodName}</Text> : null}
           <Text testID={`settings-card-reader-${reader.id}-status`} className="text-sm text-muted-foreground">{reader.status === 'online' ? 'Online' : 'Offline'}</Text>
           {state === undefined
             ? <Button variant="outline" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => onChoose(reader.id)}>
@@ -442,14 +446,14 @@ function CardReadersSection({ session }: { session: Session }) {
   // Only a plugin on contract 6 marks its terminal providers and answers for the till's region.
   const current = read.contract !== null && read.contract >= CARD_READERS_PLUGIN_CONTRACT;
   const readers = current ? (read.providers ?? []).filter((provider) => provider.terminal) : [];
-  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
+  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} methodName={mode?.method} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
   return <><SettingsGroup title="Card readers" testID="settings-card-readers" description="Readers this till can take card payments with.">
     {readers.map((reader, index) => <SettingsRow key={reader.id} label={reader.name} testID={`settings-card-reader-${reader.id}`} divider={index > 0} action={
       <Text testID={`settings-card-reader-${reader.id}-state`} className="max-w-40 text-right text-sm text-muted-foreground">Not paired</Text>
     } />)}
     {mode ? <View className={`gap-2 px-4 pb-4${readers.length ? ' pt-2' : ''}`}>
       <Text testID="settings-card-readers-how" className="text-sm text-muted-foreground">{readers.length
-        ? 'Pairing a reader with this till isn\'t available yet. Take the payment on the reader, then type its receipt number in Terminal reference at checkout.'
+        ? 'These readers take payments from the till once the store turns on card readers. Until then, take the payment on the reader, then type its receipt number in Terminal reference at checkout.'
         : `No card readers are set up for this store. At checkout, pick ${mode.method}, take the payment on the card terminal, then type its receipt number in Terminal reference.`}</Text>
       {read.contract !== null && !current ? <Text testID="settings-card-readers-update" className="text-sm text-muted-foreground">Update the MedusaPOS plugin on the store to list its card readers here.</Text> : null}
     </View> : <View className="px-4 pb-4">
