@@ -174,7 +174,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           if (!closure) return;
           const storeId = storeIdOf(closure);
           // Open the store's panel for store-held closures so the detail includes corrections.
-          if (recount && storeId !== null) openStorePanel(closure, storeId);
+          if (recount && online && storeId !== null) openStorePanel(closure, storeId);
           else setOpened({ closure, frozen: true });
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}

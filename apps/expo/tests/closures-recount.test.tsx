@@ -101,7 +101,14 @@ it('opens the same stored row in the local sheet on contract 15 and the printabl
   expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local' }), 'EUR', { name: 'Shop', address: undefined });
 });
 
-it('uses the store panel for a held row but the local sheet for a pending close command', async () => {
+it("offline, a held row opens the till's own sheet", async () => {
+  await mount(16, false);
+  fireEvent.click(screen.getByTestId('closure-row-local-open'));
+  expect(await screen.findByTestId('closure-sheet')).toBeTruthy();
+  expect(screen.queryByTestId('closure-panel')).toBeNull();
+});
+
+it('uses the store panel for a held row but the local sheet for the row whose close command is still pending (fixture id applied)', async () => {
   await mount(16, true, 'pending');
   fireEvent.click(screen.getByTestId('closure-row-local-open'));
   await screen.findByTestId('closure-panel');
