@@ -27,9 +27,36 @@ describe('buildReopenCart', () => {
   it("builds the order's lines with their quantities and its customer, from the catalogue", () => {
     const placed = order([line('Red hat', 3, 'red'), line('Blue shirt', 1, 'blue')],
       { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' });
-    expect(buildReopenCart(placed, lookup)).toEqual({
+    const expected = {
       lines: [{ entry: catalogue.get('red'), quantity: 3 }, { entry: catalogue.get('blue'), quantity: 1 }],
       customer: { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' },
+    };
+    expect(buildReopenCart(placed, lookup)).toStrictEqual(expected);
+    const billingAddress = { city: 'Copenhagen', postcode: '1050' };
+    expect(buildReopenCart({ ...placed, billingAddress }, lookup)).toStrictEqual({
+      ...expected, customer: { ...expected.customer, billing: billingAddress },
+    });
+  });
+
+  it('keeps a shipping-only address without adding a billing key', () => {
+    const customer = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' };
+    const shippingAddress = { city: 'Aarhus', postcode: '8000' };
+    const placed = order([line('Red hat', 1, 'red')], customer);
+    expect(buildReopenCart({ ...placed, shippingAddress }, lookup)).toStrictEqual({
+      lines: [{ entry: catalogue.get('red'), quantity: 1 }], customer: { ...customer, shipping: shippingAddress },
+    });
+  });
+
+  it('keeps both order addresses only when the customer has an id', () => {
+    const guest = { name: 'Ada Lovelace', email: 'ada@example.test' };
+    const customer = { ...guest, id: 'ada' };
+    const billingAddress = { city: 'Copenhagen', postcode: '1050' };
+    const shippingAddress = { city: 'Aarhus', postcode: '8000' };
+    const placed = { ...order([line('Red hat', 1, 'red')], guest), billingAddress, shippingAddress };
+    const lines = [{ entry: catalogue.get('red'), quantity: 1 }];
+    expect(buildReopenCart(placed, lookup)).toStrictEqual({ lines, customer: null });
+    expect(buildReopenCart({ ...placed, customer }, lookup)).toStrictEqual({
+      lines, customer: { ...customer, billing: billingAddress, shipping: shippingAddress },
     });
   });
 

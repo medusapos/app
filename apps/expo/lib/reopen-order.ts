@@ -1,16 +1,18 @@
 import { useSyncExternalStore } from 'react';
 import type { StoreOrder } from '@tallyui/core';
+import type { CustomerSummary } from '@tallyui/pos';
 
-/** The cart a reopened store order starts: its lines' catalogue entries and quantities, in order, and its customer. */
+/** The reopened cart keeps the order's lines in order and its customer with the order's addresses for tax location. */
 export type ReopenCart<Entry> = {
   lines: { entry: Entry; quantity: number }[];
-  customer: { id: string; name: string; email?: string } | null;
+  customer: CustomerSummary | null;
 };
 
 /**
  * Orders' Reopen, Medusa's way: a new sale carrying the store order's lines and customer, priced from the till's
  * catalogue as any added product is; the placed order is never edited. A line without a variant (a custom line), or
  * whose variant the catalogue no longer sells, refuses the whole order, naming the first such line.
+ * The reopened customer keeps the order's addresses for the sale's tax location.
  */
 export function buildReopenCart<Entry>(order: StoreOrder, lookup: (variantId: string) => Entry | undefined): ReopenCart<Entry> | string {
   const lines: ReopenCart<Entry>['lines'] = [];
@@ -21,7 +23,11 @@ export function buildReopenCart<Entry>(order: StoreOrder, lookup: (variantId: st
   }
   const { id, name, email } = order.customer ?? {};
   // A customer the store gave no id is a guest here: setCustomer names a store customer by its id.
-  const customer = id ? { id, name: name || email || '', ...(email ? { email } : {}) } : null;
+  const customer = id ? {
+    id, name: name || email || '', ...(email ? { email } : {}),
+    ...(order.billingAddress ? { billing: order.billingAddress } : {}),
+    ...(order.shippingAddress ? { shipping: order.shippingAddress } : {}),
+  } : null;
   return { lines, customer };
 }
 
