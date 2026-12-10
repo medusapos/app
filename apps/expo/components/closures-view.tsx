@@ -43,9 +43,9 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   const { recount } = useClosureRecount(connector, context);
   const online = useNetworkOnline();
-  const [recountTarget, setRecountTarget] = useState<{ id: string; scope: string } | null>(null);
+  const [panelTarget, setPanelTarget] = useState<{ id: string; scope: string; closure?: Closure } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const state = useStoreClosure(connector, context, recountTarget ? { id: recountTarget.id } : null);
+  const state = useStoreClosure(connector, context, panelTarget ? { id: panelTarget.id } : null);
   const [correctionCounts, setCorrectionCounts] = useState<Record<string, number>>({});
   const mergeCorrections = useCallback((counts: Record<string, number>) => {
     setCorrectionCounts((current) => {
@@ -98,6 +98,9 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const scope = closureScopeFor({ today, boundRegisterId, storeKey: session.baseUrl });
   const rows = selectClosureRows(closures, scope, 'device');
   const registerNames = Object.fromEntries(registers.map((r) => [r.id, r.name]));
+  function openStorePanel(row: Closure, id: string) {
+    setPanelTarget({ id, closure: row, scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}` });
+  }
   const { range, cashierId } = closureFilters;
   const chosenRegister = closureFilters.registerId ?? boundRegisterId ?? registers[0]?.id ?? null;
   const ownRegister = !!boundRegisterId && chosenRegister === boundRegisterId;
@@ -159,8 +162,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           const row = shownRows.find((entry) => entry.id === id);
           if (!row) return;
           const storeId = storeIdOf(row);
-          if (storeId !== null) setRecountTarget({ id: storeId,
-            scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}` });
+          if (storeId !== null) openStorePanel(row, storeId);
         } : undefined}
         rows={shownRows.map((row) => {
           const tableRow = closureTableRow(row, registerNames);
@@ -169,7 +171,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           return tableRow;
         })} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);
-          if (closure) setOpened({ closure, frozen: true });
+          if (!closure) return;
+          const storeId = storeIdOf(closure);
+          // Open the store's panel for store-held closures so the detail includes corrections.
+          if (recount && online && storeId !== null) openStorePanel(closure, storeId);
+          else setOpened({ closure, frozen: true });
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
@@ -178,7 +184,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onCorrections={mergeCorrections} correctionCounts={correctionCounts}
       onRecount={recount ? (id, row) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
-        setRecountTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
+        setPanelTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
       } : undefined}
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
   </>;
@@ -187,8 +193,10 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     {header}
     {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} /> : null}
     {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
-    {recountTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={recountTarget.scope}
-      onRecount={recount ? () => setSheetOpen(true) : undefined} onClose={() => { setRecountTarget(null); setSheetOpen(false); }} /> : null}
+    {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
+      onPrint={Platform.OS === 'web' && panelTarget.closure
+        ? () => printClosure(panelTarget.closure!, currency, { name: storeName, address: storeAddress }) : undefined}
+      onRecount={recount ? () => setSheetOpen(true) : undefined} onClose={() => { setPanelTarget(null); setSheetOpen(false); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
       cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={() => state.refetch()}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
