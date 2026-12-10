@@ -3,6 +3,7 @@
 Status: Accepted (front desk rulings A–F, 2026-11-22; approved by the front desk 2026-11-22 at 0204c3d7)
 Date: 2026-11-22
 Supersedes: none. It implements TallyUI ADR-080 (order.refund v1) for Medusa.
+Amended by: ADR 0027 (2026-12-10). A till card leg on a Stripe smart reader is its own Medusa payment, so an order may carry more than one payment. Refunds then run one `refundPaymentWorkflow` per payment the split touches, with per-payment refund rows. The provider guard is lifted only for payments a `tally_terminal_payment` row owns. A cash refund of the card part is refused (ruling D1). The details are in ADR 0027 section 5, and they land in its PR 3.
 
 ## Context
 
