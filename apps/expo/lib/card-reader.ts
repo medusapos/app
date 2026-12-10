@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { createPaymentDriverRegistry, createServerTerminalDriver, type PaymentDriver, type PaymentDriverRegistry } from '@tallyui/pos';
+import { readPluginTerminal, terminalOn, type PluginTerminal } from './plugin-contract';
+import type { Session, SessionStorage } from './session';
+import { createTerminalClient, fetchTerminalReaders, type TerminalReaders } from './terminal-client';
+
+const PREFIX = 'medusapos.card-reader.';
+
+/** The store reader this till takes card on at `baseUrl` (a reader id), or `null` when the cashier picked none. */
+export function loadCardReader(storage: SessionStorage | null, baseUrl: string): string | null {
+  try {
+    return storage?.getItem(PREFIX + baseUrl)?.trim() || null;
+  } catch { return null; }
+}
+
+/** `null` clears the choice (back to the store's default). */
+export function saveCardReader(storage: SessionStorage | null, baseUrl: string, readerId: string | null): void {
+  if (readerId) storage?.setItem(PREFIX + baseUrl, readerId);
+  else storage?.removeItem(PREFIX + baseUrl);
+}
+
+// As till-name.ts: a save in Settings notifies the till, which connects its driver to the new reader.
+const listeners = new Set<() => void>();
+
+/** This till's reader choice, live: a `save` from any mounted caller updates every other one. */
+export function useCardReaderChoice(storage: SessionStorage | null, baseUrl: string):
+  { choice: string | null; save: (readerId: string | null) => void } {
+  const [choice, setChoice] = useState(() => loadCardReader(storage, baseUrl));
+  useEffect(() => {
+    const reload = () => setChoice(loadCardReader(storage, baseUrl));
+    reload(); listeners.add(reload);
+    return () => { listeners.delete(reload); };
+  }, [storage, baseUrl]);
+  const save = useCallback((readerId: string | null) => {
+    saveCardReader(storage, baseUrl, readerId); listeners.forEach((listener) => listener());
+  }, [storage, baseUrl]);
+  return { choice, save };
+}
+
+/**
+ * The reader this till collects on (ADR 0027 §3, as v2): the till's own choice while it is online, then the store's
+ * `defaultReader` while online, then the only reader when the store has just one; else none. A store that sets
+ * `lockToDefault` always gets its `defaultReader`, and the till's choice is ignored.
+ */
+export function resolveReader(hardware: TerminalReaders, choice: string | null): TerminalReaders['readers'][number] | null {
+  const byId = (id: string | null) => (id === null ? undefined : hardware.readers.find((reader) => reader.id === id));
+  if (hardware.lockToDefault) return byId(hardware.defaultReader) ?? null;
+  const online = (id: string | null) => {
+    const reader = byId(id);
+    return reader?.status === 'online' ? reader : undefined;
+  };
+  return online(choice) ?? online(hardware.defaultReader) ?? (hardware.readers.length === 1 ? hardware.readers[0] : null);
+}
+
+/** Points TallyUI's server driver at the resolved reader, or leaves it with none: a Send then fails before any collect. */
+export async function connectReader(driver: Pick<PaymentDriver, 'connect' | 'disconnect'>,
+  reader: TerminalReaders['readers'][number] | null): Promise<void> {
+  if (reader) await driver.connect?.({ id: reader.id, label: reader.label, transport: 'network' }, null);
+  else await driver.disconnect?.();
+}
+
+/** One read of the store's terminal: the flag's inputs, whether the flag is on, and the readers (null when not read or failed). */
+export type StoreTerminalRead = { contract: number | null; terminal: PluginTerminal | null; on: boolean; readers: TerminalReaders | null };
+
+const reads = new Map<string, StoreTerminalRead>();
+const activeReads = new Map<string, { token: string; currency: string; choice: string | null; users: number }>();
+const readListeners = new Set<() => void>();
+function subscribeRead(listener: () => void) {
+  readListeners.add(listener);
+  return () => { readListeners.delete(listener); };
+}
+
+type TerminalDrivers = { drivers: PaymentDriverRegistry; driver: PaymentDriver };
+const storeDrivers = new Map<string, TerminalDrivers & { source: { getToken: () => string } }>();
+export function terminalDriversFor(baseUrl: string, getToken: () => string): TerminalDrivers {
+  let entry = storeDrivers.get(baseUrl);
+  if (!entry) {
+    const source = { getToken };
+    const client = createTerminalClient({ baseUrl, get token() { return source.getToken(); } });
+    entry = { source, drivers: createPaymentDriverRegistry(), driver: createServerTerminalDriver({ provider: 'stripe', client }) };
+    storeDrivers.set(baseUrl, entry);
+  } else entry.source.getToken = getToken;
+  return entry;
+}
+
+export function resetCardReaderStoreForTests() {
+  reads.clear(); activeReads.clear(); storeDrivers.clear();
+}
+
+/**
+ * Reads /info's terminal flag and, only with the flag on, the store's readers: once per store and session, and again when
+ * this till's reader choice changes. `null` until the first read answers. The till and Settings › Card readers both read it,
+ * so they never disagree on the flag.
+ */
+export function useStoreTerminal(session: Pick<Session, 'baseUrl' | 'token'>, currency: string | null, choice: string | null):
+  StoreTerminalRead | null {
+  const { baseUrl, token } = session;
+  const snapshot = () => reads.get(baseUrl) ?? null;
+  const read = useSyncExternalStore(subscribeRead, snapshot, snapshot);
+  useEffect(() => {
+    if (currency === null) return;
+    const active = activeReads.get(baseUrl);
+    const request = active?.token === token && active.currency === currency && active.choice === choice
+      ? active : { token, currency, choice, users: 0 };
+    activeReads.set(baseUrl, request);
+    if (++request.users === 1) void readPluginTerminal(session).then(async ({ contract, terminal }) => {
+      const on = terminalOn({ contract, terminal, currency });
+      const readers = on ? await fetchTerminalReaders(session) : null;
+      const prev = reads.get(baseUrl);
+      if (activeReads.get(baseUrl) !== request || (prev && contract === null) || (prev?.on && !on)) return;
+      reads.set(baseUrl, { contract, terminal, on, readers: on ? readers ?? prev?.readers ?? null : null });
+      readListeners.forEach((listener) => listener());
+    });
+    return () => { if (--request.users === 0 && activeReads.get(baseUrl) === request) activeReads.delete(baseUrl); };
+  }, [baseUrl, token, currency, choice]);
+  return read;
+}

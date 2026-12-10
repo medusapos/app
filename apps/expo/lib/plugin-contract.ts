@@ -34,6 +34,10 @@ export const CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT = 18;
 export const STOCK_EDIT_PLUGIN_CONTRACT = 19;
 // order.refund refunds a same-channel web order to its own payment only, reported as ownPaymentMinor (ae13, #1033).
 export const OWN_PAYMENT_REFUND_PLUGIN_CONTRACT = 20;
+// The card method collects on the store's Stripe reader through /tally/v1/terminal/{collect,status,cancel,readers}, when
+// /info also advertises `terminal` (ADR 0027). 22, not 21: refunds of those card legs (PR 3) arrived at 22, and a till
+// never takes a card it cannot refund.
+export const TERMINAL_PLUGIN_CONTRACT = 22;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -41,8 +45,21 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   REFUND_LINES_PLUGIN_CONTRACT, PARTIAL_REFUND_PLUGIN_CONTRACT, COUPON_LIST_PLUGIN_CONTRACT,
   CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT,
   CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT,
-  STOCK_EDIT_PLUGIN_CONTRACT, OWN_PAYMENT_REFUND_PLUGIN_CONTRACT,
+  STOCK_EDIT_PLUGIN_CONTRACT, OWN_PAYMENT_REFUND_PLUGIN_CONTRACT, TERMINAL_PLUGIN_CONTRACT,
 );
+
+/** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */
+export type PluginTerminal = { provider: string; currency: string[] };
+
+/**
+ * The one flag for card on the store's reader (ADR 0027), read by the till and by Settings › Card readers alike: the plugin
+ * is new enough, /info advertises a Stripe terminal, and it takes the till's currency.
+ */
+export function terminalOn({ contract, terminal, currency }:
+  { contract: number | null; terminal: PluginTerminal | null; currency: string }): boolean {
+  return contract !== null && contract >= TERMINAL_PLUGIN_CONTRACT && terminal?.provider === 'stripe'
+    && terminal.currency.includes(currency.toLowerCase());
+}
 
 /** `unknown`: the read was inconclusive (offline, a timeout, a non-2xx, not an info body) and never latches. */
 export type PluginContractStatus = 'ok' | 'too_old' | 'unknown';
@@ -84,6 +101,21 @@ export async function readPluginInfoSummary(session: Pick<Session, 'baseUrl' | '
     version: typeof body.pluginVersion === 'string' ? body.pluginVersion.trim() || null : null,
     medusaVersion: typeof body.medusaVersion === 'string' ? body.medusaVersion.trim() || null : null,
   };
+}
+
+/**
+ * One read of the store's /info for the terminal flag, never throws: the contract as readPluginContractVersion gives it,
+ * and `terminal` (null when absent or malformed; a plugin advertises it only once the store set the terminal up).
+ */
+export async function readPluginTerminal(session: Pick<Session, 'baseUrl' | 'token'>, fetchImpl = globalThis.fetch,
+  timeoutMs = 5000): Promise<{ contract: number | null; terminal: PluginTerminal | null }> {
+  const body = await readInfo(session, fetchImpl, timeoutMs);
+  if (!isRecord(body) || !isRecord(body.contracts)) return { contract: null, terminal: null };
+  const contract = typeof body.pluginContract === 'number' && Number.isSafeInteger(body.pluginContract) ? body.pluginContract : 0;
+  const terminal = body.terminal;
+  if (!isRecord(terminal) || typeof terminal.provider !== 'string' || !Array.isArray(terminal.currency)) return { contract, terminal: null };
+  const currency = terminal.currency.filter((code): code is string => typeof code === 'string').map((code) => code.toLowerCase());
+  return { contract, terminal: { provider: terminal.provider, currency } };
 }
 
 // The /info body of a 2xx answer, or undefined when the read failed or timed out.

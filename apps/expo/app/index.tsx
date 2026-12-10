@@ -59,7 +59,8 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
-import { tillPaymentMethods } from '../lib/card-payments';
+import { storePaymentMethods } from '../lib/card-payments';
+import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
 import { changeDueMinor } from '../lib/change-due';
@@ -151,7 +152,22 @@ function CatalogueFooterCleanup({ onUnmount }: { onUnmount: () => void }) {
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
-  const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
+  // ADR 0027: with the store's terminal flag on, the card method collects on the reader this till resolves (Settings › Card readers).
+  const { choice: readerChoice } = useCardReaderChoice(defaultStorage(), session.baseUrl);
+  const storeRead = useStoreTerminal(session, pricing.currency, readerChoice);
+  // Flag off, the methods keep today's memo inputs, so a store without the terminal never sees them change.
+  const storeTerminal = storeRead?.on ? storeRead : null;
+  const methods = useMemo(() => storePaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency), {
+    contract: storeTerminal?.contract ?? null, terminal: storeTerminal?.terminal ?? null, currency: pricing.currency, readers: storeTerminal?.readers ?? null,
+  }), [session.capabilities?.cashRounding, increment, pricing.currency, storeTerminal]);
+  const tokenRef = useRef(session.token);
+  tokenRef.current = session.token;
+  const { drivers, driver: terminalDriver } = terminalDriversFor(session.baseUrl, () => tokenRef.current);
+  const terminalFlag = storeTerminal?.on ?? false;
+  useEffect(() => { if (terminalFlag && !drivers.has(terminalDriver.provider)) drivers.register(terminalDriver); }, [drivers, terminalDriver, terminalFlag]);
+  const tillReader = storeTerminal?.readers ? resolveReader(storeTerminal.readers, readerChoice) : null;
+  useEffect(() => { void connectReader(terminalDriver, tillReader); }, [terminalDriver, tillReader?.id, tillReader?.label]);
+  const openReaderSettings = useCallback(() => router.push({ pathname: '/settings', params: { section: 'card-readers' } }), []);
   const traits = connector.traits.product;
   const { setSaleHold } = useSession();
   const {
@@ -285,16 +301,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     && sale.order.customer?.id === savedId ? savedId : undefined;
   const orderId = sale.order.id;
   const lastRefresh = useRef<{ orderId: string; id: string } | null>(null);
+  const reopenGeneration = useRef(0);
   useEffect(() => {
     if (!refreshId) { lastRefresh.current = null; return; }
     if (lastRefresh.current?.orderId === orderId && lastRefresh.current.id === refreshId) return;
     lastRefresh.current = { orderId, id: refreshId };
+    const generation = reopenGeneration.current;
     const startingCustomer = sale.order.customer;
     void loadCustomerAddresses(syncContext, refreshId).then((addresses) => {
       if (!refreshDefaultCustomerAddresses(defaultStorage(), session.baseUrl, refreshId, addresses)) return;
       const current = liveSale.current;
       if (current?.order.id !== orderId || current.stage.kind !== 'cart' || current.order.customer?.id !== refreshId) return;
-      if (current.order.customer !== startingCustomer) return;
+      if (current.order.customer !== startingCustomer || generation !== reopenGeneration.current) return;
       const { billing, shipping, ...customer } = current.order.customer;
       current.setCustomer({ ...customer, ...addresses });
     }).catch((error: unknown) => {
@@ -428,6 +446,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         const total = (quantities.get(added.lineId) ?? 0) + quantity; quantities.set(added.lineId, total);
         if (total > 1) sale.setQuantity(added.lineId, total);
       }
+      reopenGeneration.current++;
       sale.setCustomer(cart.customer);
       if (phone) setCartOpen(true);
     });
@@ -551,6 +570,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+        drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} beforeTake={online ? undefined : confirmOfflineTake}
@@ -919,7 +939,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
       <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
-        tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
+        tenderLedger={{ methods, drivers, confirmVoid: true, readOnlyLines: true,
           legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
     </View>}
   </View>;
