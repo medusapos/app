@@ -1439,6 +1439,20 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
   } },
+  { id: '15c.5', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved with Printer Language StarPRNT; it shows in Printers', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    const form = page.getByTestId('printer-form');
+    await form.getByTestId('printer-form-name').fill('Bar');
+    await form.getByTestId('printer-form-vendor-star').click();
+    await form.getByTestId('printer-form-address').fill('192.168.1.60');
+    await form.getByTestId('printer-form-language-star-prnt').click();
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByTestId('printer-dialog')).toBeHidden();
+    const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
+      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+    await expect(row).toBeVisible();
+  } },
   { id: '15d', title: 'Settings, card readers', state: 'Settings › Card readers, a Stripe reader Not paired', reach: async (page, size) => {
     const undo = await stripeReader(page);
     try {

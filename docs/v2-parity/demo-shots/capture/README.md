@@ -80,6 +80,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 15a | Settings, general | Settings › General | [desktop](15a-desktop.jpg) | [tablet](15a-tablet.jpg) | [phone](15a-phone.jpg) |
 | 15b | Settings, tax | — | skipped: N/A: Medusa sets tax per region in Medusa Admin | — | — |
 | 15c | Settings, printing | Settings › Printing | [desktop](15c-desktop.jpg) | [tablet](15c-tablet.jpg) | [phone](15c-phone.jpg) |
+| 15c.5 | Settings, printing: a Star printer in StarPRNT | A Star network printer saved with Printer Language StarPRNT; it shows in Printers | [desktop](15c.5-desktop.jpg) | — | [phone](15c.5-phone.jpg) |
 | 15d | Settings, card readers | Settings › Card readers | [desktop](15d-desktop.jpg) | [tablet](15d-tablet.jpg) | [phone](15d-phone.jpg) |
 | 15e | Settings, customer display | — | skipped: gap, no section: no customer-facing display | — | — |
 | 15f | Settings, barcode scanning | Settings › Barcode Scanning | [desktop](15f-desktop.jpg) | [tablet](15f-tablet.jpg) | [phone](15f-phone.jpg) |

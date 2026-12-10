@@ -59,11 +59,12 @@ export function printTestPage(profile: PrinterProfile, html: string, transport?:
   return Promise.reject(new PrintError('unsupported', `No transport for ${profile.connectionType} printers yet`));
 }
 
-// v2's printer form, kept to what a browser till can reach: an Epson or Star network printer speaking ESC/POS.
+// Epson network printers speak ESC/POS; Star network printers speak ESC/POS, StarPRNT or Star Line Mode.
 export const PRINTER_REFUSALS = {
   system: 'The built-in Print dialog already prints through this browser. Choose Network.',
   vendor: 'A browser can reach Epson and Star printers only. Choose Epson or Star.',
-  language: 'This till prints ESC/POS. Choose ESC/POS as the printer language.',
+  language: 'Epson printers speak ESC/POS. Choose ESC/POS as the printer language.',
+  starDrawer: 'This till opens the cash drawer only through an ESC/POS printer. Turn off Open cash drawer, or choose ESC/POS.',
   name: 'Another printer has this name.',
   builtIn: 'The built-in printer cannot be changed.',
   failed: 'The printer was not saved. Try again.',
@@ -79,7 +80,10 @@ const isBuiltInId = (id: string | undefined, docs: PrinterProfile[]) =>
 export async function savePrinter(collection: PrinterProfileCollection, draft: PrinterFormDraft, id?: string): Promise<string | null> {
   if (draft.connectionType === 'system') return PRINTER_REFUSALS.system;
   if (draft.vendor !== 'epson' && draft.vendor !== 'star') return PRINTER_REFUSALS.vendor;
-  if ((draft.language ?? 'esc-pos') !== 'esc-pos') return PRINTER_REFUSALS.language;
+  if (draft.language !== undefined && draft.language !== 'esc-pos') {
+    if (draft.vendor !== 'star' || (draft.language !== 'star-prnt' && draft.language !== 'star-line')) return PRINTER_REFUSALS.language;
+    if (draft.autoOpenDrawer === true) return PRINTER_REFUSALS.starDrawer;
+  }
   try {
     const docs = (await collection.find().exec()).map((doc) => doc.toJSON() as PrinterProfile);
     if (draft.isBuiltIn || isBuiltInId(id, docs)) return PRINTER_REFUSALS.builtIn;
