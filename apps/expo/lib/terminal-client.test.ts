@@ -41,6 +41,17 @@ async function connectedDriver(fetchImpl: typeof fetch): Promise<PaymentDriver> 
 }
 
 describe('createTerminalClient', () => {
+  it('a collect refused by auth or protocol (401/403/426) is a no-hold refusal; status and cancel still throw', async () => {
+    const ref = { clientPaymentId: 'c1', paymentIntentId: 'pi_1' };
+    for (const status of [401, 403, 426]) {
+      const client = createTerminalClient(session, fakeStore(() => new Response(null, { status })).fetchImpl);
+      await expect(client.collect({ clientPaymentId: 'c1', amountMinor: 500, currency: 'eur', readerId: 'tmr_1' }))
+        .resolves.toEqual({ ok: false, code: `http_${status}`, retryable: false });
+      await expect(client.status(ref)).rejects.toThrow(`HTTP ${status}`);
+      await expect(client.cancel(ref)).rejects.toThrow(`HTTP ${status}`);
+    }
+  });
+
   it('sends collect and cancel as JSON posts and status as a query, with the session token and the protocol header', async () => {
     const { calls, fetchImpl } = fakeStore(() => json({ ok: true, paymentIntentId: 'pi_1', state: 'pending' }));
     const client = createTerminalClient(session, fetchImpl);

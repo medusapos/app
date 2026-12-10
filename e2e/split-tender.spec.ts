@@ -195,7 +195,7 @@ test('flag on: a split cash and card sale collects only the card part on the rea
   await page.getByTestId('tender-take').click();
   await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.50');
   await page.getByTestId('tender-method-external').click();
-  await expect(page.getByTestId('reader-connection-status')).toHaveText(/connected/i);
+  await expect(page.getByTestId('reader-connection-status')).toHaveText(/^Connected/);
   await page.getByTestId('tender-take').click();
   const applied = appliedResponse(page);
   await page.getByTestId('tender-complete').click();

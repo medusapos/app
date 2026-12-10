@@ -24,14 +24,16 @@ function headers(token: string, json: boolean): Record<string, string> {
 }
 
 /**
- * The till's ServerTerminalClient over the plugin's /tally/v1/terminal routes. Every answer is a 200 with the contract's
- * body, refusals included, so a network error, a non-2xx or a body that is not an answer throws: TallyUI's server driver
- * retries a throw and, past its retries, holds the leg as unknown.
+ * A collect refused by auth or protocol made no hold. For other non-2xx responses, network errors or malformed answers,
+ * the client throws: TallyUI's server driver retries a throw and, past its retries, holds the leg as unknown.
  */
 export function createTerminalClient(session: Pick<Session, 'baseUrl' | 'token'>,
   fetchImpl: typeof fetch = globalThis.fetch): ServerTerminalClient {
   const call = async (path: string, init: RequestInit): Promise<ServerTerminalAnswer> => {
     const response = await fetchImpl(`${session.baseUrl}/tally/v1/terminal/${path}`, init);
+    if (path === 'collect' && [401, 403, 426].includes(response.status)) {
+      return { ok: false, code: `http_${response.status}`, retryable: false };
+    }
     if (!response.ok) throw new Error(`The store's terminal ${path.split('?')[0]} answered HTTP ${response.status}.`);
     const body: unknown = await response.json();
     if (!isRecord(body) || typeof body.ok !== 'boolean') throw new Error(`The store's terminal ${path.split('?')[0]} answered no terminal answer.`);

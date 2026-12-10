@@ -15,7 +15,6 @@ import {
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
-  createPaymentDriverRegistry, createServerTerminalDriver,
 } from '@tallyui/pos';
 
 import { AccountButton } from '../components/account-button';
@@ -61,8 +60,7 @@ import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/ti
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { storePaymentMethods } from '../lib/card-payments';
-import { connectReader, resolveReader, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
-import { createTerminalClient } from '../lib/terminal-client';
+import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
 import { changeDueMinor } from '../lib/change-due';
@@ -162,16 +160,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const methods = useMemo(() => storePaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency), {
     contract: storeTerminal?.contract ?? null, terminal: storeTerminal?.terminal ?? null, currency: pricing.currency, readers: storeTerminal?.readers ?? null,
   }), [session.capabilities?.cashRounding, increment, pricing.currency, storeTerminal]);
-  // One driver registry per store session; TallyUI's server driver joins it once the flag is on, and is never removed (with
-  // the flag off no method is captured on the server, so no method ever reaches it). The client reads the live token.
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
-  const drivers = useMemo(() => createPaymentDriverRegistry(), [session.baseUrl]);
-  const terminalDriver = useMemo(() => createServerTerminalDriver({ provider: 'stripe', client: createTerminalClient({
-    baseUrl: session.baseUrl, get token() { return sessionRef.current.token; },
-  }) }), [session.baseUrl]);
+  const tokenRef = useRef(session.token);
+  tokenRef.current = session.token;
+  const { drivers, driver: terminalDriver } = terminalDriversFor(session.baseUrl, () => tokenRef.current);
   const terminalFlag = storeTerminal?.on ?? false;
-  useEffect(() => { if (terminalFlag) drivers.register(terminalDriver); }, [drivers, terminalDriver, terminalFlag]);
+  useEffect(() => { if (terminalFlag && !drivers.has(terminalDriver.provider)) drivers.register(terminalDriver); }, [drivers, terminalDriver, terminalFlag]);
   const tillReader = storeTerminal?.readers ? resolveReader(storeTerminal.readers, readerChoice) : null;
   useEffect(() => { void connectReader(terminalDriver, tillReader); }, [terminalDriver, tillReader?.id, tillReader?.label]);
   const openReaderSettings = useCallback(() => router.push({ pathname: '/settings', params: { section: 'card-readers' } }), []);

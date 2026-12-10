@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { PaymentDriver } from '@tallyui/pos';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { createPaymentDriverRegistry, createServerTerminalDriver, type PaymentDriver, type PaymentDriverRegistry } from '@tallyui/pos';
 import { readPluginTerminal, terminalOn, type PluginTerminal } from './plugin-contract';
 import type { Session, SessionStorage } from './session';
-import { fetchTerminalReaders, type TerminalReaders } from './terminal-client';
+import { createTerminalClient, fetchTerminalReaders, type TerminalReaders } from './terminal-client';
 
 const PREFIX = 'medusapos.card-reader.';
 
@@ -62,6 +62,31 @@ export async function connectReader(driver: Pick<PaymentDriver, 'connect' | 'dis
 /** One read of the store's terminal: the flag's inputs, whether the flag is on, and the readers (null when not read or failed). */
 export type StoreTerminalRead = { contract: number | null; terminal: PluginTerminal | null; on: boolean; readers: TerminalReaders | null };
 
+const reads = new Map<string, StoreTerminalRead>();
+const activeReads = new Map<string, { token: string; currency: string; choice: string | null; users: number }>();
+const readListeners = new Set<() => void>();
+function subscribeRead(listener: () => void) {
+  readListeners.add(listener);
+  return () => { readListeners.delete(listener); };
+}
+
+type TerminalDrivers = { drivers: PaymentDriverRegistry; driver: PaymentDriver };
+const storeDrivers = new Map<string, TerminalDrivers & { source: { getToken: () => string } }>();
+export function terminalDriversFor(baseUrl: string, getToken: () => string): TerminalDrivers {
+  let entry = storeDrivers.get(baseUrl);
+  if (!entry) {
+    const source = { getToken };
+    const client = createTerminalClient({ baseUrl, get token() { return source.getToken(); } });
+    entry = { source, drivers: createPaymentDriverRegistry(), driver: createServerTerminalDriver({ provider: 'stripe', client }) };
+    storeDrivers.set(baseUrl, entry);
+  } else entry.source.getToken = getToken;
+  return entry;
+}
+
+export function resetCardReaderStoreForTests() {
+  reads.clear(); activeReads.clear(); storeDrivers.clear();
+}
+
 /**
  * Reads /info's terminal flag and, only with the flag on, the store's readers: once per store and session, and again when
  * this till's reader choice changes. `null` until the first read answers. The till and Settings › Card readers both read it,
@@ -69,16 +94,24 @@ export type StoreTerminalRead = { contract: number | null; terminal: PluginTermi
  */
 export function useStoreTerminal(session: Pick<Session, 'baseUrl' | 'token'>, currency: string | null, choice: string | null):
   StoreTerminalRead | null {
-  const [read, setRead] = useState<StoreTerminalRead | null>(null);
+  const { baseUrl, token } = session;
+  const snapshot = () => reads.get(baseUrl) ?? null;
+  const read = useSyncExternalStore(subscribeRead, snapshot, snapshot);
   useEffect(() => {
-    let mounted = true;
-    void readPluginTerminal(session).then(async ({ contract, terminal }) => {
-      const on = currency !== null && terminalOn({ contract, terminal, currency });
+    if (currency === null) return;
+    const active = activeReads.get(baseUrl);
+    const request = active?.token === token && active.currency === currency && active.choice === choice
+      ? active : { token, currency, choice, users: 0 };
+    activeReads.set(baseUrl, request);
+    if (++request.users === 1) void readPluginTerminal(session).then(async ({ contract, terminal }) => {
+      const on = terminalOn({ contract, terminal, currency });
       const readers = on ? await fetchTerminalReaders(session) : null;
-      // An inconclusive re-read (offline, a timeout) keeps the last answer, so a held card leg never loses its method mid-sale.
-      if (mounted) setRead((previous) => (contract === null && previous ? previous : { contract, terminal, on, readers }));
+      const prev = reads.get(baseUrl);
+      if (activeReads.get(baseUrl) !== request || (prev && contract === null) || (prev?.on && !on)) return;
+      reads.set(baseUrl, { contract, terminal, on, readers: on ? readers ?? prev?.readers ?? null : null });
+      readListeners.forEach((listener) => listener());
     });
-    return () => { mounted = false; };
-  }, [session.baseUrl, session.token, currency, choice]);
+    return () => { if (--request.users === 0 && activeReads.get(baseUrl) === request) activeReads.delete(baseUrl); };
+  }, [baseUrl, token, currency, choice]);
   return read;
 }

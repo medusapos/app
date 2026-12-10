@@ -53,6 +53,7 @@ beforeEach(() => {
   });
   saveCachedPricing(localStorage, baseUrl, { currency: 'EUR', pricesIncludeTax: true, taxRatesPpm: { default: 250000 },
     pricingContext: { region_id: regionId, currency_code: 'eur' } });
+  return import('../lib/card-reader').then(({ resetCardReaderStoreForTests }) => resetCardReaderStoreForTests());
 });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); act(() => setWindowWidth(0)); delete params.section; });

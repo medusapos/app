@@ -401,7 +401,7 @@ function DisplayPageAddress({ url }: { url: string }) {
 }
 
 // ADR 0027 §6, as v2's Card readers: the store's readers, and the one this till takes card on. The row reading Selected is
-// the reader the till resolves (resolveReader), so it always names the reader the till will collect on.
+// the reader the shared read resolves for this till.
 function StoreReadersGroup({ store, choice, onChoose }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void }) {
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
