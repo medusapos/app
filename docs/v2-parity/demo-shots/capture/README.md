@@ -67,6 +67,7 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 | 12.26 | Products, stock count edit | Products area searched for E2E-1: on the tablet its Stock cell is open for edit with the store's count read; on a phone the rows stay read-only | — | [tablet](12.26-tablet.jpg) | [phone](12.26-phone.jpg) |
 | 13 | Reports | Reports after a sale | [desktop](13-desktop.jpg) | [tablet](13-tablet.jpg) | [phone](13-phone.jpg) |
 | 13b | Closure history | Closures view after a close | [desktop](13b-desktop.jpg) | [tablet](13b-tablet.jpg) | [phone](13b-phone.jpg) |
+| 13b.9 | Closure history: closure detail | Closures view after a close: the newest closure open in the store's panel with Print closure | [desktop](13b.9-desktop.jpg) | [tablet](13b.9-tablet.jpg) | [phone](13b.9-phone.jpg) |
 | 14a | Navigation (rail / header) | The Sale shell (a phone: its header) | [desktop](14a-desktop.jpg) | [tablet](14a-tablet.jpg) | [phone](14a-phone.jpg) |
 | 14b | User menu | User sheet open | [desktop](14b-desktop.jpg) | [tablet](14b-tablet.jpg) | [phone](14b-phone.jpg) |
 | 14b.offline | User menu, offline | User sheet open while offline | [desktop](14b.offline-desktop.jpg) | [tablet](14b.offline-tablet.jpg) | [phone](14b.offline-phone.jpg) |
