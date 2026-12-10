@@ -136,15 +136,45 @@ it('SC-6: the wide row updates after confirming and forgetting a display', async
   fireEvent.click(screen.getByTestId('pairing-start'));
   await vi.waitFor(() => expect(screen.getByTestId('pairing-code')).toBeTruthy());
   const code = screen.getByTestId('pairing-code').textContent!;
-  await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
+  const { checkCode } = await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
   await act(() => vi.advanceTimersByTimeAsync(2000));
   await vi.waitFor(() => expect(screen.getByText('Confirm')).toBeTruthy());
+  fireEvent.change(screen.getByTestId(/^check-input-/), { target: { value: checkCode } });
   fireEvent.click(screen.getByText('Confirm'));
   await vi.waitFor(() => expect(detail.textContent).toBe('Paired'));
   await vi.waitFor(() => expect(screen.getByText('Forget')).toBeTruthy());
   fireEvent.click(screen.getByText('Forget'));
   fireEvent.click(screen.getByTestId(/^forget-confirm-/));
   await vi.waitFor(() => expect(detail.textContent).toBe('Not paired'));
+});
+
+it('SC-7: a wrong check code declines the claim and does not pair', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel() { return { readyState: 'connecting', close() {} }; }
+    createOffer() { return new Promise<never>(() => {}); }
+    close() {}
+  });
+  const confirm = vi.spyOn(memory.signalling, 'confirm');
+  const decline = vi.spyOn(memory.signalling, 'decline');
+  await mount(true);
+  const detail = screen.getByTestId('settings-nav-customer-display-detail');
+  fireEvent.click(screen.getByTestId('settings-nav-customer-display'));
+  fireEvent.click(screen.getByTestId('pairing-start'));
+  await vi.waitFor(() => expect(screen.getByTestId('pairing-code')).toBeTruthy());
+  const code = screen.getByTestId('pairing-code').textContent!;
+  const { checkCode } = await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  const input = screen.getByTestId<HTMLInputElement>(/^check-input-/);
+  const claimId = input.getAttribute('data-testid')!.slice('check-input-'.length);
+  fireEvent.change(input, { target: { value: checkCode === '0000' ? '1111' : '0000' } });
+  fireEvent.click(screen.getByText('Confirm'));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(decline).toHaveBeenCalledOnce();
+  expect(decline.mock.calls[0][2]).toBe(claimId);
+  expect(screen.queryByTestId(/^check-input-/)).toBeNull();
+  expect(detail.textContent).toBe('Not paired');
 });
 
 it.each(['SX-1: live code', 'SX-2: expired code'])('%s stops polling after leaving the section and receiving an empty list', async (scenario) => {
@@ -196,11 +226,12 @@ it('SX-3: leaving while confirming preserves the paired hint and polling', async
     await Promise.all([mint.mock.results[0].value, list.mock.results[0].value]);
   });
   const code = screen.getByTestId('pairing-code').textContent!;
-  await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
+  const { checkCode } = await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2000);
     await pending.mock.results[0].value;
   });
+  fireEvent.change(screen.getByTestId(/^check-input-/), { target: { value: checkCode } });
   fireEvent.click(screen.getByText('Confirm'));
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   fireEvent.click(screen.getByTestId('settings-nav-store'));
@@ -243,11 +274,12 @@ it('SX-4: leaving after a lost confirm response preserves the paired hint and po
     await Promise.all([mint.mock.results[0].value, list.mock.results[0].value]);
   });
   const code = screen.getByTestId('pairing-code').textContent!;
-  await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
+  const { checkCode } = await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2000);
     await pending.mock.results[0].value;
   });
+  fireEvent.change(screen.getByTestId(/^check-input-/), { target: { value: checkCode } });
   fireEvent.click(screen.getByText('Confirm'));
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   await act(async () => {
@@ -306,9 +338,10 @@ it('SX-6: an expired code from before an advertisement change does not reappear 
   fireEvent.click(screen.getByTestId('pairing-start'));
   await vi.waitFor(() => expect(screen.getByTestId('pairing-code')).toBeTruthy());
   const { code } = await mint.mock.results[0].value;
-  await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
+  const { checkCode } = await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
   await act(() => vi.advanceTimersByTimeAsync(2000));
   await vi.waitFor(() => expect(screen.getByText('Confirm')).toBeTruthy());
+  fireEvent.change(screen.getByTestId(/^check-input-/), { target: { value: checkCode } });
   fireEvent.click(screen.getByText('Confirm'));
   await vi.waitFor(() => expect(screen.getByText('Counter')).toBeTruthy());
 
