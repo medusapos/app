@@ -178,3 +178,64 @@ describe('Settings › Card readers', () => {
     expect(how).toContain('Terminal reference');
   });
 });
+
+// ADR 0027: on contract 22 with `terminal` on /info for the till's currency, the group lists the store's Stripe readers.
+const front = { id: 'tmr_front', label: 'Front counter', status: 'online', default: true };
+const back = { id: 'tmr_back', label: 'Back counter', status: 'online', default: false };
+const patio = { id: 'tmr_patio', label: 'Patio', status: 'offline', default: false };
+const terminalStore = (readers: unknown, terminal: unknown = { provider: 'stripe', currency: ['eur'] }) => vi.fn(async (url: string) =>
+  url.includes('/tally/v1/terminal/readers') ? (readers === null ? new Response(null, { status: 503 }) : ok(readers))
+    : url.includes('/tally/v1/info') ? ok({ contracts: {}, pluginContract: 22, terminal })
+      : url.includes('/tally/v1/payment-providers') ? ok({ providers: [manual, stripe] }) : new Response(null, { status: 404 }));
+
+async function openCardReaders() {
+  setWindowWidth(1280, 800);
+  await mount();
+  fireEvent.click(screen.getByTestId('settings-nav-card-readers'));
+}
+
+describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () => {
+  it('lists each reader with Online/Offline; the chosen row reads Selected and Use this reader moves it', async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [front, back, patio], defaultReader: 'tmr_front', lockToDefault: false }));
+    await openCardReaders();
+    expect((await screen.findByTestId('settings-card-reader-tmr_front')).textContent).toContain('Front counter');
+    expect(screen.getByTestId('settings-card-readers').textContent)
+      .toContain('Pick the reader this till takes card payments on. Each till keeps its own reader.');
+    expect(screen.getByTestId('settings-card-reader-tmr_front-status').textContent).toBe('Online');
+    expect(screen.getByTestId('settings-card-reader-tmr_patio-status').textContent).toBe('Offline');
+    expect(screen.getByTestId('settings-card-reader-tmr_front-state').textContent).toBe('Selected');
+    expect(screen.queryByTestId('settings-card-reader-tmr_front-use')).toBeNull();
+    expect(screen.getByTestId('settings-card-reader-tmr_back-use').textContent).toBe('Use this reader');
+    expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();
+    expect(screen.getByTestId('settings-payment-providers')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('settings-card-reader-tmr_back-use'));
+    expect(localStorage.getItem(`medusapos.card-reader.${baseUrl}`)).toBe('tmr_back');
+    await waitFor(() => expect(screen.getByTestId('settings-card-reader-tmr_back-state').textContent).toBe('Selected'));
+    expect(screen.getByTestId('settings-card-reader-tmr_front-use').textContent).toBe('Use this reader');
+  });
+
+  it('with lockToDefault the default row reads Set by the store and no row has a button', async () => {
+    localStorage.setItem(`medusapos.card-reader.${baseUrl}`, 'tmr_back');
+    vi.stubGlobal('fetch', terminalStore({ readers: [front, back], defaultReader: 'tmr_front', lockToDefault: true }));
+    await openCardReaders();
+    expect((await screen.findByTestId('settings-card-reader-tmr_front-state')).textContent).toBe('Set by the store');
+    expect(screen.queryByTestId('settings-card-reader-tmr_back-state')).toBeNull();
+    expect(screen.queryByTestId(/^settings-card-reader-.*-use$/)).toBeNull();
+  });
+
+  it("says so when the readers read fails", async () => {
+    vi.stubGlobal('fetch', terminalStore(null));
+    await openCardReaders();
+    expect((await screen.findByTestId('settings-card-readers-failed')).textContent).toBe("Couldn't load the store's card readers.");
+    expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();
+  });
+
+  it("flag off for the till's currency: today's group, and the readers route is never called", async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [front], defaultReader: 'tmr_front', lockToDefault: false }, { provider: 'stripe', currency: ['gbp'] }));
+    await openCardReaders();
+    expect((await screen.findByTestId('settings-card-reader-pp_stripe_stripe-state')).textContent).toBe('Not paired');
+    expect(screen.getByTestId('settings-card-readers-how')).toBeTruthy();
+    expect(screen.queryByTestId('settings-card-reader-tmr_front')).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/terminal/'))).toBe(false);
+  });
+});

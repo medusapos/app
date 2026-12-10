@@ -15,6 +15,7 @@ import {
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
+  createPaymentDriverRegistry, createServerTerminalDriver,
 } from '@tallyui/pos';
 
 import { AccountButton } from '../components/account-button';
@@ -59,7 +60,9 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
-import { tillPaymentMethods } from '../lib/card-payments';
+import { storePaymentMethods } from '../lib/card-payments';
+import { connectReader, resolveReader, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
+import { createTerminalClient } from '../lib/terminal-client';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
 import { changeDueMinor } from '../lib/change-due';
@@ -151,7 +154,27 @@ function CatalogueFooterCleanup({ onUnmount }: { onUnmount: () => void }) {
 
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
-  const methods = useMemo(() => tillPaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency)), [session.capabilities?.cashRounding, increment, pricing.currency]);
+  // ADR 0027: with the store's terminal flag on, the card method collects on the reader this till resolves (Settings › Card readers).
+  const { choice: readerChoice } = useCardReaderChoice(defaultStorage(), session.baseUrl);
+  const storeRead = useStoreTerminal(session, pricing.currency, readerChoice);
+  // Flag off, the methods keep today's memo inputs, so a store without the terminal never sees them change.
+  const storeTerminal = storeRead?.on ? storeRead : null;
+  const methods = useMemo(() => storePaymentMethods(tillCashRounding(session.capabilities, increment, pricing.currency), {
+    contract: storeTerminal?.contract ?? null, terminal: storeTerminal?.terminal ?? null, currency: pricing.currency, readers: storeTerminal?.readers ?? null,
+  }), [session.capabilities?.cashRounding, increment, pricing.currency, storeTerminal]);
+  // One driver registry per store session; TallyUI's server driver joins it once the flag is on, and is never removed (with
+  // the flag off no method is captured on the server, so no method ever reaches it). The client reads the live token.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const drivers = useMemo(() => createPaymentDriverRegistry(), [session.baseUrl]);
+  const terminalDriver = useMemo(() => createServerTerminalDriver({ provider: 'stripe', client: createTerminalClient({
+    baseUrl: session.baseUrl, get token() { return sessionRef.current.token; },
+  }) }), [session.baseUrl]);
+  const terminalFlag = storeTerminal?.on ?? false;
+  useEffect(() => { if (terminalFlag) drivers.register(terminalDriver); }, [drivers, terminalDriver, terminalFlag]);
+  const tillReader = storeTerminal?.readers ? resolveReader(storeTerminal.readers, readerChoice) : null;
+  useEffect(() => { void connectReader(terminalDriver, tillReader); }, [terminalDriver, tillReader?.id, tillReader?.label]);
+  const openReaderSettings = useCallback(() => router.push({ pathname: '/settings', params: { section: 'card-readers' } }), []);
   const traits = connector.traits.product;
   const { setSaleHold } = useSession();
   const {
@@ -551,6 +574,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+        drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} beforeTake={online ? undefined : confirmOfflineTake}
@@ -919,7 +943,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
       <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
-        tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
+        tenderLedger={{ methods, drivers, confirmVoid: true, readOnlyLines: true,
           legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
     </View>}
   </View>;

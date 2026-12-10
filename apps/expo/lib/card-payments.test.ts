@@ -1,6 +1,6 @@
 import { defaultPaymentMethods, paymentMethodOf, type PaymentMethodDescriptor } from '@tallyui/core';
 import { describe, expect, it } from 'vitest';
-import { cardPaymentMode, tillPaymentMethods, TILL_PAYMENT_METHODS } from './card-payments';
+import { cardPaymentMode, storePaymentMethods, tillPaymentMethods, TILL_PAYMENT_METHODS } from './card-payments';
 
 it('applies rounding only to the checkout cash method without changing the defaults', () => {
   const [cash, card] = defaultPaymentMethods();
@@ -33,5 +33,41 @@ describe('cardPaymentMode', () => {
 
   it("is TallyUI's default payment methods", () => {
     expect(TILL_PAYMENT_METHODS).toEqual(defaultPaymentMethods());
+  });
+});
+
+describe('storePaymentMethods (ADR 0027)', () => {
+  const rounding = { incrementMinor: 5, mode: 'nearest' } as const;
+  const readers = {
+    readers: [{ id: 'tmr_1', label: 'Front counter', status: 'online' as const, default: true }], defaultReader: 'tmr_1', lockToDefault: false,
+  };
+  const on = { contract: 22, terminal: { provider: 'stripe', currency: ['eur', 'usd'] }, currency: 'EUR', readers };
+
+  it.each([
+    ['the plugin is below contract 22', { ...on, contract: 21 }],
+    ['the plugin is unreachable', { ...on, contract: null }],
+    ['/info has no terminal', { ...on, terminal: null }],
+    ['the terminal is not Stripe', { ...on, terminal: { provider: 'adyen', currency: ['eur'] } }],
+    ["the till's currency is not in terminal.currency", { ...on, currency: 'GBP' }],
+  ])('flag off keeps the external card: %s', (_name, store) => {
+    expect(storePaymentMethods(rounding, store)).toEqual(tillPaymentMethods(rounding));
+  });
+
+  it("flag on: the card method is captured on the store's Stripe reader, keeping its id, title and kind", () => {
+    const [cash, card] = tillPaymentMethods(rounding);
+    const methods = storePaymentMethods(rounding, on);
+    expect(methods).toEqual([cash, {
+      ...card,
+      capture: { mode: 'server', provider: 'stripe', hardware: { discovery: 'server', ...readers } },
+    }]);
+    expect(methods).toHaveLength(2);
+    expect(cardPaymentMode(methods)).toEqual({
+      method: 'Card terminal', capture: 'Through stripe', readers: 'Managed by the payment provider', manual: false,
+    });
+  });
+
+  it('flag on with a failed readers read still offers the server card, with no readers', () => {
+    const card = storePaymentMethods(null, { ...on, readers: null })[1];
+    expect(card.capture).toEqual({ mode: 'server', provider: 'stripe', hardware: { discovery: 'server', readers: [], defaultReader: null, lockToDefault: false } });
   });
 });

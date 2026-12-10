@@ -166,3 +166,44 @@ test('on a phone, a unit picked through Pick items by card and the rest in cash 
   expect((orders[0].metadata as { tally_payments: unknown[] }).tally_payments).toHaveLength(2);
 });
 });
+
+// ADR 0027 row 2: with the store's Stripe reader on (/info `terminal`, contract 22; the terminal routes answered here, as in
+// card-reader.spec.ts), a cash leg stays manual and the card leg collects only the rest on the reader.
+test('flag on: a split cash and card sale collects only the card part on the reader', async ({ page }) => {
+  const collects: { clientPaymentId: string; amountMinor: number; readerId: string }[] = [];
+  await page.route((url) => url.pathname.endsWith('/tally/v1/info'), async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
+  });
+  await page.route((url) => url.pathname.includes('/tally/v1/terminal/'), async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/tally/v1/terminal/')[1];
+    if (path === 'readers') return route.fulfill({ json: { readers: [{ id: 'tmr_front', label: 'Front counter', status: 'online', default: true }], defaultReader: 'tmr_front', lockToDefault: false } });
+    if (path === 'collect') collects.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, paymentIntentId: 'pi_e2e_split', state: path === 'collect' ? 'pending' : 'authorized' } });
+  });
+  const commands = captureCommands<Sale & { payments: { clientPaymentId?: string; reference?: string }[] }>(page);
+  await signIn(page);
+  await addE2E1(page);
+  await addE2E1(page);
+  await addE2E1(page);
+  await expect(page.getByTestId('cart-checkout')).toHaveText(/Checkout\D*7\.50$/);
+  await page.getByTestId('cart-checkout').click();
+  const keypad = page.getByTestId('tender-keypad');
+  await page.getByTestId('tender-method-cash').click();
+  await keypad.getByRole('button', { name: 'Clear', exact: true }).click();
+  for (const digit of '400') await keypad.getByRole('button', { name: digit, exact: true }).click();
+  await page.getByTestId('tender-take').click();
+  await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.50');
+  await page.getByTestId('tender-method-external').click();
+  await expect(page.getByTestId('reader-connection-status')).toHaveText(/connected/i);
+  await page.getByTestId('tender-take').click();
+  const applied = appliedResponse(page);
+  await page.getByTestId('tender-complete').click();
+  await applied;
+  expect(collects).toEqual([expect.objectContaining({ amountMinor: 350, readerId: 'tmr_front' })]);
+  await expect.poll(() => commands.length).toBe(1);
+  expect(commands[0].payload.payments).toEqual([
+    expect.objectContaining({ method: 'cash', amountMinor: 400 }),
+    expect.objectContaining({ method: 'external', amountMinor: 350, clientPaymentId: collects[0].clientPaymentId, reference: 'pi_e2e_split' }),
+  ]);
+});

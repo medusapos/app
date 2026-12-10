@@ -197,6 +197,21 @@ async function stripeReader(page: Page): Promise<() => Promise<void>> {
   return () => page.unroute(providers);
 }
 
+// Row 15d.1: /info advertises the terminal (contract 22) and the store has two readers, so Settings lists them.
+async function storeReaders(page: Page): Promise<() => Promise<void>> {
+  const info = (url: URL) => url.pathname.endsWith('/tally/v1/info');
+  const terminal = (url: URL) => url.pathname.includes('/tally/v1/terminal/');
+  await page.route(info, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
+  });
+  await page.route(terminal, (route) => route.fulfill(new URL(route.request().url()).pathname.endsWith('/readers')
+    ? { json: { readers: [{ id: 'tmr_front', label: 'Front counter', status: 'online', default: true },
+      { id: 'tmr_back', label: 'Back counter', status: 'offline', default: false }], defaultReader: 'tmr_front', lockToDefault: false } }
+    : { json: { ok: false, code: 'reader_offline' } }));
+  return async () => { await page.unroute(info); await page.unroute(terminal); };
+}
+
 async function customer(email: string) {
   return createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
 }
@@ -1430,6 +1445,18 @@ export const rows: CaptureRow[] = [
       await settings(page, size, 'card-readers');
       await expect(page.getByTestId('settings-card-reader-pp_stripe_stripe-state')).toHaveText('Not paired');
       await expect(page.getByTestId('settings-payment-provider-pp_system_default')).toBeVisible();
+    } finally {
+      await undo();
+    }
+  } },
+  // ADR 0027: the store's Stripe readers (/info `terminal` and the readers route answered as in e2e/card-reader.spec.ts).
+  // 15d.1, not 15e: 15e is the customer display row, and rows.find takes the first id.
+  { id: '15d.1', title: 'Settings, card readers (store reader)', state: 'Settings › Card readers, one store reader Selected and one Use this reader', reach: async (page, size) => {
+    const undo = await storeReaders(page);
+    try {
+      await settings(page, size, 'card-readers');
+      await expect(page.getByTestId('settings-card-reader-tmr_front-state')).toHaveText('Selected');
+      await expect(page.getByTestId('settings-card-reader-tmr_back-use')).toBeVisible();
     } finally {
       await undo();
     }

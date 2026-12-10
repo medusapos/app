@@ -42,6 +42,7 @@ import { playScanFeedback } from '../lib/scan-feedback';
 import { currencyFormat, separatorLabel } from '../lib/currency-format';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
+import { resolveReader, useCardReaderChoice, useStoreTerminal, type StoreTerminalRead } from '../lib/card-reader';
 import { fetchPaymentProviders, type PaymentProvider } from '../lib/payment-providers';
 import { CARD_READERS_PLUGIN_CONTRACT, readPluginContractVersion } from '../lib/plugin-contract';
 
@@ -394,7 +395,36 @@ function DisplayPageAddress({ url }: { url: string }) {
   </View>;
 }
 
+// ADR 0027 §6, as v2's Card readers: the store's readers, and the one this till takes card on. The row reading Selected is
+// the reader the till resolves (resolveReader), so it always names the reader the till will collect on.
+function StoreReadersGroup({ store, choice, onChoose }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void }) {
+  const hardware = store.readers;
+  const resolved = hardware ? resolveReader(hardware, choice) : null;
+  return <SettingsGroup title="Card readers" testID="settings-card-readers" description="Pick the reader this till takes card payments on. Each till keeps its own reader.">
+    {hardware ? hardware.readers.map((reader, index) => {
+      const state = hardware.lockToDefault
+        ? (reader.id === hardware.defaultReader ? 'Set by the store' : null)
+        : (reader.id === resolved?.id ? 'Selected' : undefined);
+      return <SettingsRow key={reader.id} label={reader.label} testID={`settings-card-reader-${reader.id}`} divider={index > 0} actionAlign="end" action={
+        <View className="flex-row items-center gap-3">
+          <Text testID={`settings-card-reader-${reader.id}-status`} className="text-sm text-muted-foreground">{reader.status === 'online' ? 'Online' : 'Offline'}</Text>
+          {state === undefined
+            ? <Button variant="outline" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => onChoose(reader.id)}>
+              <TallyText>Use this reader</TallyText>
+            </Button>
+            : state === null ? null
+              : <Text testID={`settings-card-reader-${reader.id}-state`} className="text-sm text-foreground">{state}</Text>}
+        </View>
+      } />;
+    }) : <View className="px-4 pb-4">
+      <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
+    </View>}
+  </SettingsGroup>;
+}
+
 function CardReadersSection({ session }: { session: Session }) {
+  const { choice, save } = useCardReaderChoice(defaultStorage(), session.baseUrl);
+  const store = useStoreTerminal(session, loadCachedPricing(defaultStorage(), session.baseUrl)?.currency ?? null, choice);
   const mode = cardPaymentMode(TILL_PAYMENT_METHODS);
   const [read, setRead] = useState<{ providers: PaymentProvider[] | null; contract: number | null }>({ providers: null, contract: null });
   useEffect(() => {
@@ -407,6 +437,7 @@ function CardReadersSection({ session }: { session: Session }) {
   // Only a plugin on contract 6 marks its terminal providers and answers for the till's region.
   const current = read.contract !== null && read.contract >= CARD_READERS_PLUGIN_CONTRACT;
   const readers = current ? (read.providers ?? []).filter((provider) => provider.terminal) : [];
+  if (store?.on) return <><StoreReadersGroup store={store} choice={choice} onChoose={save} /><PaymentProvidersGroup providers={read.providers ?? []} /></>;
   return <><SettingsGroup title="Card readers" testID="settings-card-readers" description="Readers this till can take card payments with.">
     {readers.map((reader, index) => <SettingsRow key={reader.id} label={reader.name} testID={`settings-card-reader-${reader.id}`} divider={index > 0} action={
       <Text testID={`settings-card-reader-${reader.id}-state`} className="max-w-40 text-right text-sm text-muted-foreground">Not paired</Text>
