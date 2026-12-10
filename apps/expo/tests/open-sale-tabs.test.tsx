@@ -41,6 +41,7 @@ vi.mock('../lib/store-settings', async (original) => ({
 }));
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
+let infoBaseUrl: string;
 const readInfo = vi.fn<() => Promise<Response>>();
 const record = vi.fn(async (_order: PosOrder) => {});
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -84,8 +85,9 @@ beforeEach(async () => {
   const session = { baseUrl: `https://open-tabs-${crypto.randomUUID()}.test`, email: 'admin@store.test', token: 'jwt',
     capabilities: { orderCreate: 4, taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const } } };
   const fetchOther = globalThis.fetch;
+  infoBaseUrl = session.baseUrl;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-    (input instanceof Request ? input.url : String(input)) === `${session.baseUrl}/tally/v1/info` ? readInfo() : fetchOther(input, init));
+    (input instanceof Request ? input.url : String(input)) === `${infoBaseUrl}/tally/v1/info` ? readInfo() : fetchOther(input, init));
   vi.mocked(useSession).mockReturnValue(sessionFixture(session));
   capabilities.mockResolvedValue(session.capabilities);
   storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
@@ -501,6 +503,72 @@ it.each(['before reopen', 'while parking', 'as parking completes', 'after reopen
   expect(within(selected()).getByTestId(/-who$/).textContent).toBe('Guest · Shirt');
   expect(reopened).not.toBe(original);
   expect(selected().getAttribute('data-testid')).toBe(reopened);
+});
+
+it.each(['reopen', 'new sale'].flatMap((next) => ['200', 'reject', 'pending'].map((answer) => ({ next, answer }))))(
+  'keeps both sales after reopen then $next with /info $answer', async ({ next, answer }) => {
+  let release!: () => void;
+  readInfo.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => new Promise<Response>((resolve, reject) => {
+    release = () => answer === 'reject' ? reject(new Error('offline')) : resolve(Response.json({ pluginContract: 22, contracts: {} }));
+  }));
+  saveDefaultCustomer(defaultStorage(), useSession().session!.baseUrl, { id: 'grace', name: 'Grace Hopper' });
+  await mount();
+  expect(readInfo).toHaveBeenCalledTimes(2);
+  const ada = storeOrder([['Shirt', 'blue', 2]]);
+  await act(async () => { reopen(ada); });
+  const selected = () => saleTabs().getByRole('tab', { selected: true });
+  const adaId = selected().getAttribute('data-testid')!;
+  expect(within(selected()).getByTestId(/-who$/).textContent).toBe('Ada Lovelace');
+  if (next === 'reopen') {
+    await act(async () => { reopen({ ...storeOrder([['Shirt', 'blue', 1]]), id: 'order_8', reference: '1008', customer: null }); });
+  } else {
+    await newSale(); add();
+  }
+  const nextId = selected().getAttribute('data-testid');
+  if (answer !== 'pending') await act(async () => { release(); });
+  expect(saleTabs().getAllByRole('tab')).toHaveLength(2);
+  expect(nextId).not.toBe(adaId);
+  expect(selected().getAttribute('data-testid')).toBe(nextId);
+  expect(within(selected()).getByTestId(/-who$/).textContent).toBe(next === 'reopen' ? 'Guest · Shirt' : 'Grace Hopper');
+  expect(within(screen.getByTestId(adaId)).getByTestId(/-who$/).textContent).toBe('Ada Lovelace');
+  const [parked] = await drafts().find().exec();
+  expect(`open-sale-tab-${parked.id}`).toBe(adaId);
+  expect(JSON.parse(parked.data).customer).toStrictEqual(ada.customer);
+  if (answer === 'pending') await act(async () => { release(); });
+});
+
+it.each(['200', 'reject'])('ignores the previous mount’s /info ($0) after a guest reopen', async (answer) => {
+  let release!: () => void;
+  readInfo.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => new Promise<Response>((resolve, reject) => {
+    release = () => answer === 'reject' ? reject(new Error('offline')) : resolve(Response.json({ pluginContract: 22, contracts: {} }));
+  }));
+  await mount();
+  expect(readInfo).toHaveBeenCalledTimes(2);
+  cleanup();
+  resetCardReaderStoreForTests();
+  await store.close();
+  const session = { ...useSession().session!, baseUrl: `https://open-tabs-${crypto.randomUUID()}.test` };
+  infoBaseUrl = session.baseUrl;
+  vi.mocked(useSession).mockReturnValue(sessionFixture(session));
+  store = await openOrderStore(session.baseUrl);
+  vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), orders: store.orders });
+  saveDefaultCustomer(defaultStorage(), session.baseUrl, { id: 'grace', name: 'Grace Hopper' });
+  await mount(); add();
+  expect(readInfo).toHaveBeenCalledTimes(4);
+  expect(within(saleTabs().getByRole('tab')).getByTestId(/-who$/).textContent).toBe('Grace Hopper');
+  await act(async () => { reopen({ ...storeOrder([['Shirt', 'blue', 1]]), customer: null }); });
+  const selected = () => saleTabs().getByRole('tab', { selected: true });
+  const guestId = selected().getAttribute('data-testid');
+  expect(within(selected()).getByTestId(/-who$/).textContent).toBe('Guest · Shirt');
+  const renders = vi.mocked(useReplicatedProducts).mock.calls.length;
+  const errors = vi.spyOn(console, 'error');
+  try {
+    await act(async () => { release(); });
+    expect(useReplicatedProducts).toHaveBeenCalledTimes(renders);
+    expect(errors).not.toHaveBeenCalled();
+    expect(selected().getAttribute('data-testid')).toBe(guestId);
+    expect(within(selected()).getByTestId(/-who$/).textContent).toBe('Guest · Shirt');
+  } finally { errors.mockRestore(); }
 });
 
 it("Alt+V's void shortcut is unavailable while the Open orders list is open", async () => {

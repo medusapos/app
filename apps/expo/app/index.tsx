@@ -301,16 +301,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     && sale.order.customer?.id === savedId ? savedId : undefined;
   const orderId = sale.order.id;
   const lastRefresh = useRef<{ orderId: string; id: string } | null>(null);
+  const reopenGeneration = useRef(0);
   useEffect(() => {
     if (!refreshId) { lastRefresh.current = null; return; }
     if (lastRefresh.current?.orderId === orderId && lastRefresh.current.id === refreshId) return;
     lastRefresh.current = { orderId, id: refreshId };
+    const generation = reopenGeneration.current;
     const startingCustomer = sale.order.customer;
     void loadCustomerAddresses(syncContext, refreshId).then((addresses) => {
       if (!refreshDefaultCustomerAddresses(defaultStorage(), session.baseUrl, refreshId, addresses)) return;
       const current = liveSale.current;
       if (current?.order.id !== orderId || current.stage.kind !== 'cart' || current.order.customer?.id !== refreshId) return;
-      if (current.order.customer !== startingCustomer) return;
+      if (current.order.customer !== startingCustomer || generation !== reopenGeneration.current) return;
       const { billing, shipping, ...customer } = current.order.customer;
       current.setCustomer({ ...customer, ...addresses });
     }).catch((error: unknown) => {
@@ -444,6 +446,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         const total = (quantities.get(added.lineId) ?? 0) + quantity; quantities.set(added.lineId, total);
         if (total > 1) sale.setQuantity(added.lineId, total);
       }
+      reopenGeneration.current++;
       sale.setCustomer(cart.customer);
       if (phone) setCartOpen(true);
     });
