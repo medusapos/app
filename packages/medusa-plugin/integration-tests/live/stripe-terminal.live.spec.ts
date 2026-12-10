@@ -185,7 +185,15 @@ medusaIntegrationTestRunner({
     it('L23 refund_fail: Stripe fails the refund later, Medusa still shows it refunded (gap #1108)', async () => {
       const leg = await tap('4000000000005126'), sold = await sale(leg)
       expect(await refund(sold, 1, 1000)).toMatchObject(applied)
-      await until('failed Stripe refund', async () => (await refunds(leg.pi)).find((part: any) => part.status === 'failed'), 120_000)
+      let seen: any[] = []
+      const failed = await until('failed Stripe refund', async () => {
+        seen = await refunds(leg.pi)
+        return seen.find(refund => refund.status === 'failed')
+      }, 300_000).catch(() => {
+        const list = seen.map(refund => `${refund.id} ${refund.status} ${refund.failure_reason ?? '-'} ${refund.amount}`).join(', ')
+        throw new Error(`timed out waiting for failed Stripe refund; refunds seen: ${list || 'none'}`)
+      })
+      expect(failed).toMatchObject({ status: 'failed', failure_reason: 'expired_or_canceled_card', amount: 1000 })
       // ADR 0027 R4 gap: Medusa ignores refund.failed; medusapos/app#1108 surfaces it.
       expect(await amounts(sold)).toEqual([[sold.cardPaymentId, 10]])
     })
