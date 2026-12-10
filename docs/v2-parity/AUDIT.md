@@ -83,9 +83,8 @@ The first list (U1 to U7) has landed: U1 Z and X print (#270, #276), U2 Reports 
 
 ## Needs from shared TallyUI packages
 
-Delivered since the first read: scale, font and theme presets (`@tallyui/theme`, `ScaleProvider`, `FontProvider`); `useSale` multi-order with cart tabs; `connector-medusa` `listOrders`, `emailReceipt`, `updateCustomer`; the refund model and `submitOrderRefund`; the tender pane redraw; `ReportsScreen` sales cards; the customer display channel; camera scanning; 6.20.0 (TallyUI#1923) adopted (ae13). Still needed, as named in the Gap column:
+Delivered since the first read: scale, font and theme presets (`@tallyui/theme`, `ScaleProvider`, `FontProvider`); `useSale` multi-order with cart tabs; `connector-medusa` `listOrders`, `emailReceipt`, `updateCustomer`; the refund model and `submitOrderRefund`; the tender pane redraw; `ReportsScreen` sales cards; the customer display channel; camera scanning; 6.20.0 (TallyUI#1923) adopted (ae13); TU's requeue verdict for `tender_mismatch` / `overpaid` refusals (TallyUI#1925, `isRequeueableOrder`, adopted in af1, which replaced the app's stopgap from #1038). Still needed, as named in the Gap column:
 
-- TallyUI#1925: NOT_REQUEUEABLE carrying `tender_mismatch` / `overpaid`, to replace the app's stopgap (#1038).
 - Card readers (row 23): the TU interface exists (core `ServerTerminalClient`); the gap is the **plugin** terminal routes.
 - `@tallyui/components`: `Catalogue` tile layout (row 3, TallyUI#1222); `OpenSaleTabs` age and overflow chip (row 4); `ClosureSheet` look (row 15); `SalesHero` polish (row 17).
 - Printing: renderer templates, ePOS, raster, StarPRNT (rows 13, 21); USB and Bluetooth in `PrinterForm` (row 22). Native network printing and the drawer kick are **app** (at1, app#1073), and the native print dialog is **app** (at2).
