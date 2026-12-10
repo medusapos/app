@@ -136,6 +136,7 @@ vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
 
+const productTileId = /^product-tile-(?!.*-(?:stack(?:-far|-near)?|face|fallback|words)$)/;
 type Replicated = ReturnType<typeof useReplicatedProducts>;
 const reconcileStock = vi.fn(async () => {});
 const replicated = (over: Partial<Replicated>): Replicated => ({ products: [], state: 'synced', error: null,
@@ -222,6 +223,16 @@ describe('Sale sync line (syncStatusQuiet)', () => {
 });
 
 describe('ProductsScreen catalogue', () => {
+  it("draws v2's poster tile on the Sale grid (AUDIT 3)", async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{
+      id: 'shirt', title: 'Shirt', status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE',
+        prices: [{ amount: 12, currency_code: 'eur' }] }],
+    }] }));
+    await mount();
+    expect(screen.getByTestId('product-tile-Shirt-face')).toBeTruthy();
+    expect(screen.getByTestId('product-tile-Shirt-fallback')).toBeTruthy();
+  });
+
   it('starts the cart on the saved default customer', async () => {
     saveDefaultCustomer(localStorage, 'https://store.test', { id: 'ada', name: 'Ada Lovelace' });
     try {
@@ -853,7 +864,7 @@ describe('Product settings sheet', () => {
   const viewKey = 'medusapos.catalogue.https://store.test';
   const settingsKey = 'medusapos.product-settings.https://store.test';
   const click = (id: string) => fireEvent.click(screen.getByTestId(`product-settings-${id}`));
-  const tiles = () => screen.queryAllByTestId(/^product-tile-/).map((tile) => tile.dataset.testid);
+  const tiles = () => screen.queryAllByTestId(productTileId).map((tile) => tile.dataset.testid);
   const nameAsc = { field: 'name', dir: 'asc' };
   const sortText = () => screen.getByTestId('product-settings-sort-field').textContent;
   const selectedSorts = () => [sortText(), ...screen.getAllByTestId(/^product-settings-sort-(asc|desc)$/)
@@ -3754,7 +3765,7 @@ describe('ProductsScreen sale filter pills', () => {
     doc('date', 'Date', 'DAT-1', { tags: [organic] }),
     doc('elder', 'Elder', 'ELD-1', { collection_id: 'pcol_featured' }),
   ];
-  const tiles = () => screen.queryAllByTestId(/^product-tile-/).map((tile) => tile.dataset.testid!.slice('product-tile-'.length));
+  const tiles = () => screen.queryAllByTestId(productTileId).map((tile) => tile.dataset.testid!.slice('product-tile-'.length));
   const all = ['Apple', 'Banana', 'Cherry', 'Date', 'Elder'];
   const pills = () => Array.from(screen.getByTestId('catalogue-area').querySelectorAll('[data-testid^="filter-chip-"]'))
     .map((el) => (el as HTMLElement).dataset.testid).filter((id) => !/-(remove|menu|search)$/.test(id!));
