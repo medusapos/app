@@ -8,7 +8,7 @@ import type { PrinterFormDraft } from '@tallyui/components';
 import { addPrinterProfileCollection, PrintError, type PosOrder, type PrinterProfile, type PrinterProfileCollection, type PrintTransport } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
+  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
 } from './printers';
 
 addRxPlugin(RxDBDevModePlugin);
@@ -113,6 +113,10 @@ describe('savePrinter and deletePrinter', () => {
     const { printers } = await database();
     expect(await savePrinter(printers, draft(extra))).toBe(refusal);
     expect(await printers.count().exec()).toBe(0);
+  });
+
+  it.each([[true, PRINTER_REFUSALS.starDrawer], [false, null]] as const)('checks a Star Line draft with autoOpenDrawer=%s', (autoOpenDrawer, refusal) => {
+    expect(printerDraftRefusal(draft({ vendor: 'star', language: 'star-line', autoOpenDrawer }))).toBe(refusal);
   });
 
   it.each(['star-prnt', 'star-line'] as const)('saves a Star printer in %s', async (language) => {

@@ -64,7 +64,7 @@ export const PRINTER_REFUSALS = {
   system: 'The built-in Print dialog already prints through this browser. Choose Network.',
   vendor: 'A browser can reach Epson and Star printers only. Choose Epson or Star.',
   language: 'Epson printers speak ESC/POS. Choose ESC/POS as the printer language.',
-  starDrawer: 'This till opens the cash drawer only through an ESC/POS printer. Turn off Open cash drawer, or choose ESC/POS.',
+  starDrawer: 'This till opens the cash drawer only through an ESC/POS printer. Turn off Open Cash Drawer, or choose ESC/POS.',
   name: 'Another printer has this name.',
   builtIn: 'The built-in printer cannot be changed.',
   failed: 'The printer was not saved. Try again.',
@@ -73,17 +73,23 @@ export const PRINTER_REFUSALS = {
 const isBuiltInId = (id: string | undefined, docs: PrinterProfile[]) =>
   id === SYSTEM_PRINTER_ID || docs.some((doc) => doc.id === id && doc.isBuiltIn);
 
-/**
- * Adds a printer, or replaces printer `id` whole (a key the form dropped leaves no stale value). Returns the refusal
- * the form shows, or null once saved. Set as default clears it on the others; the built-in keeps its own flag.
- */
-export async function savePrinter(collection: PrinterProfileCollection, draft: PrinterFormDraft, id?: string): Promise<string | null> {
+export function printerDraftRefusal(draft: PrinterFormDraft): string | null {
   if (draft.connectionType === 'system') return PRINTER_REFUSALS.system;
   if (draft.vendor !== 'epson' && draft.vendor !== 'star') return PRINTER_REFUSALS.vendor;
   if (draft.language !== undefined && draft.language !== 'esc-pos') {
     if (draft.vendor !== 'star' || (draft.language !== 'star-prnt' && draft.language !== 'star-line')) return PRINTER_REFUSALS.language;
     if (draft.autoOpenDrawer === true) return PRINTER_REFUSALS.starDrawer;
   }
+  return null;
+}
+
+/**
+ * Adds a printer, or replaces printer `id` whole (a key the form dropped leaves no stale value). Returns the refusal
+ * the form shows, or null once saved. Set as default clears it on the others; the built-in keeps its own flag.
+ */
+export async function savePrinter(collection: PrinterProfileCollection, draft: PrinterFormDraft, id?: string): Promise<string | null> {
+  const refusal = printerDraftRefusal(draft);
+  if (refusal) return refusal;
   try {
     const docs = (await collection.find().exec()).map((doc) => doc.toJSON() as PrinterProfile);
     if (draft.isBuiltIn || isBuiltInId(id, docs)) return PRINTER_REFUSALS.builtIn;
