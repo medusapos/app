@@ -11,6 +11,14 @@ async function main() {
     console.error((error as Error).message)
     return 2
   }
+  // The live app loads .medusa/server, not src.
+  const build = spawnSync('npm', ['run', 'build'], {
+    cwd: path.resolve(__dirname, '..'), stdio: 'inherit', env: process.env,
+  })
+  if (build.status !== 0) {
+    console.error(`plugin build failed (exit ${build.status}); the live suite tests .medusa/server, so it will not run on a stale build`)
+    return 1
+  }
   const { locationId, readerId } = await ensureLiveTerminal(key)
   console.log(`live suite: location ${locationId}, reader ${readerId}`)
   const printed = spawnSync('stripe', ['listen', '--print-secret', '--skip-update'], {
