@@ -26,6 +26,8 @@ if (process.env.TEST_TYPE === "integration:modules") {
   module.exports.globalSetup = "<rootDir>/integration-tests/port-global-setup.js";
   // Every require('stripe'), including the payment-stripe provider's nested copy, gets the in-memory fake (ADR 0027).
   module.exports.moduleNameMapper = { "^stripe$": "<rootDir>/integration-tests/fake-stripe.ts" };
+} else if (process.env.TEST_TYPE === "integration:live") {
+  module.exports.testMatch = ["**/integration-tests/live/*.spec.[jt]s"];
 } else if (process.env.TEST_TYPE === "unit") {
   module.exports.testMatch = ["**/src/**/__tests__/**/*.unit.spec.[jt]s"];
 }
