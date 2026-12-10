@@ -6,7 +6,7 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, SyncStatus, syncStatusQuiet, Tender, Text as UiText, useTender, XIcon,
+  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, ResizableSplit, SyncStatus, syncStatusQuiet, Tender, Text as UiText, useTender, XIcon,
   DEFAULT_PRODUCT_FILTERS, posProductColumns, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
@@ -94,6 +94,7 @@ import { playScanFeedback } from '../lib/scan-feedback';
 import { forgetDeletedDefaultCustomer, refreshDefaultCustomerAddresses, useDefaultCustomer } from '../lib/default-customer';
 import { forgetDeletedCashierCustomer, useCashierCustomer } from '../lib/cashier-customer';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
+import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
@@ -126,6 +127,8 @@ const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 const PHONE_BREAKPOINT = 600;
 // ADR 0009: from 600 px, products and cart stack in a column below 900 px and sit in a row from 900 px.
 const ROW_BREAKPOINT = 900;
+// Smallest width of each wide pane: both keep their search row and totals readable at the 900 px breakpoint.
+const MIN_PANE_WIDTH = 320;
 
 // The rate arrives in parts per million (10 000 ppm = 1%).
 const taxLabel = receiptTaxLabel;
@@ -796,6 +799,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const awaiting = useAwaitingStore(paidLive, online, outboxState);
   usePaidPrintStyle(sale.stage.kind === 'receipt' && pathname === '/');
   const wide = width >= ROW_BREAKPOINT;
+  // v2's divider: the products' (or tender's) share of a wide till, kept per store on this device (au3).
+  const [splitRatio, setSplitRatio] = useState(() => loadSplitRatio(defaultStorage(), session.baseUrl) ?? 0.5);
+  const changeSplitRatio = (next: number) => { setSplitRatio(next); saveSplitRatio(defaultStorage(), session.baseUrl, next); };
   const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0 ||
     (paidPosOrder ?? sale.stage.posOrder).payments.some(leg => (leg.paidBackMinor ?? 0) > 0));
   // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
@@ -900,6 +906,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const scanToastShown = scanToast.toast !== null && sale.stage.kind === 'cart';
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
+  // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
+  const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
+  const tillEnd = <View className="flex-1 border-t border-border bg-card">
+    {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
+      <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
+        orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
+        tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
+          legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
+    </View>}
+  </View>;
   return (
     <ConnectorProvider connector={connector} traitContext={traitContext}>
       <Stack.Screen options={{
@@ -969,19 +985,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             <Text className="min-w-0 flex-1 font-semibold">{settingsStatus}</Text>
           </View> : null}
           {/* v2's Panel position; the column and phone layouts ignore it. */}
-          {!phone ? <View testID="till-panels" className="flex-1"
-            style={{ flexDirection: width >= ROW_BREAKPOINT ? (cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row') : 'column' }}>
-            {/* v2: tender takes the products' side, the order summary stays beside it; phone unchanged. */}
-            {sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue}
-            <View className="flex-1 border-t border-border bg-card">
-              {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
-                <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
-                  orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
-                  tenderLedger={{ methods, confirmVoid: true, readOnlyLines: true,
-                    legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
-              </View>}
-            </View>
-          </View> : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
+          {!phone ? wide ? <ResizableSplit testID="till-panels" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
+            start={tillStart} end={tillEnd} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />
+            : <View testID="till-panels" className="flex-1" style={{ flexDirection: 'column' }}>{tillStart}{tillEnd}</View>
+          : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
             {/* Phone: Pay by item is TallyUI's Pick items toggle in the pane (pickList), with no bill beside it. */}
             {tenderPane}</View>
             : <>{cartOpen ? <View className="flex-1 bg-card">

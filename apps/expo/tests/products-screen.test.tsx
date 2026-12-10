@@ -32,6 +32,7 @@ import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { fetchStoreSettings, saveCachedPricing, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
 import { loadSaleFilters } from '../lib/sale-filters';
 import { loadProductSettings } from '../lib/product-settings';
+import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { runShortcut, useAvailableShortcuts, type ShortcutId } from '../lib/shortcuts';
 import ProductsScreen from '../app/index';
 import { AppFrame } from '../components/app-frame';
@@ -1449,6 +1450,49 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('cart-settings-restore'));
     expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row');
     act(() => setWindowWidth(1280));
+  });
+
+  // v2's Divider (au3, AUDIT 2): drag to give the products or the cart more room, remembered on this device.
+  describe('divider between products and cart', () => {
+    const handle = () => screen.getByTestId('till-panels-handle');
+    afterEach(() => { act(() => setWindowWidth(1280)); });
+
+    it('shows the handle at an even split when nothing is stored', async () => {
+      setWindowWidth(1024);
+      await mount();
+      expect(handle().getAttribute('aria-valuenow')).toBe('50');
+    });
+
+    it('saves a key step per store and opens at it again', async () => {
+      setWindowWidth(1024);
+      const view = await mount();
+      fireEvent.keyDown(handle(), { key: 'ArrowRight' });
+      expect(handle().getAttribute('aria-valuenow')).toBe('55');
+      expect(loadSplitRatio(localStorage, 'https://store.test')).toBeCloseTo(0.55);
+      view.unmount();
+      await mount();
+      expect(handle().getAttribute('aria-valuenow')).toBe('55');
+    });
+
+    it('starts at the stored ratio and keeps it on the tender stage', async () => {
+      saveSplitRatio(localStorage, 'https://store.test', 0.7);
+      setWindowWidth(1024);
+      await mount();
+      expect(handle().getAttribute('aria-valuenow')).toBe('70');
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      await checkout();
+      const panels = screen.getByTestId('till-panels');
+      expect(within(panels).getByTestId('tender-slot')).toBeTruthy();
+      expect(within(panels).getByTestId('tender-order-summary')).toBeTruthy();
+      expect(handle().getAttribute('aria-valuenow')).toBe('70');
+    });
+
+    it('stacks the panes in a column with no handle below the row breakpoint', async () => {
+      setWindowWidth(768);
+      await mount();
+      expect(screen.queryByTestId('till-panels-handle')).toBeNull();
+      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('column');
+    });
   });
 
   it('moves open orders from below checkout to above the cart header', async () => {
