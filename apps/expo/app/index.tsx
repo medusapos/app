@@ -79,7 +79,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/printing-settings';
 import { usePrinterProfiles } from '../lib/printers';
 import { isStoredOpensDrawer, offersReceiptPickers, printReceiptToNetwork, useCashDrawerOnSale } from '../lib/thermal-printing';
-import { useProductSettings } from '../lib/product-settings';
+import { FILTER_BAR_IDS, useProductSettings, type FilterBarId } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
@@ -629,12 +629,27 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onViewStateChange({ ...viewState, categoryId: next.categoryId, sort: nextSort });
     }
   };
+  // v2's filter chip menu (AUDIT 3): Hide from bar takes a filter off the bar on this device and puts it back to how
+  // the panel starts; Customise filter bar opens Product settings on its Filter bar switches.
+  const [productSettingsOpen, setProductSettingsOpen] = useState(false);
+  const hidden = productSettings.filterBar.hidden;
+  const hideFilter = (id: FilterBarId) => {
+    saveProductSettings({ ...productSettings, filterBar: { hidden: [...hidden.filter((item) => item !== id), id] } });
+    // In Stock keeps its state: here it is the stored "Show out-of-stock products" setting, already how the panel starts.
+    if (id === 'onSale') changeSaleFilters({ onSale: false });
+    else if (id !== 'inStock') changeSaleFilters({ [id]: null });
+  };
+  const barMenu = (id: string) => (FILTER_BAR_IDS as readonly string[]).includes(id) ? [
+    { key: 'hide', label: 'Hide from bar', onSelect: () => hideFilter(id as FilterBarId) },
+    { key: 'customise', label: 'Customise filter bar', onSelect: () => setProductSettingsOpen(true) },
+  ] : [];
   const termPicks: Record<string, string> = {};
   if (saleFilters.tag !== null) termPicks.tag = saleFilters.tag;
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
   const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
-    settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone} />;
+    settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone}
+    open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter} />;
   // Product settings end the search row; the sync arrow follows the footer text.
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
@@ -673,14 +688,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}
-      showFilterBar filterChips={anyOnSale ? ['inStock', 'onSale'] : ['inStock']} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
+      showFilterBar filterChips={(['inStock', 'onSale'] as const).filter((chip) => (chip === 'inStock' || anyOnSale) && !hidden.includes(chip))}
+      filterChipMenu={barMenu} filterGroupMenu={barMenu} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
-      }} termPills={['tag', 'collection']} termPicks={termPicks}
+      }} termPills={(['tag', 'collection'] as const).filter((id) => !hidden.includes(id))} termPicks={termPicks}
       filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
         picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
         labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
-        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update} />}
+        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
+        onCustomise={() => setProductSettingsOpen(true)} />}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}

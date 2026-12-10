@@ -8,7 +8,7 @@ import type { ProductSort } from '@tallyui/pos';
 
 const current = { ...NO_SAVED_FILTERS, categoryId: 'drinks', onSale: true };
 const button = { id: 'one', name: 'Sale drinks', filters: current };
-const onAdd = vi.fn(), onApply = vi.fn(), onRemove = vi.fn(), onUpdate = vi.fn();
+const onAdd = vi.fn(), onApply = vi.fn(), onRemove = vi.fn(), onUpdate = vi.fn(), onCustomise = vi.fn();
 const get = (id: string) => screen.getByTestId(id);
 const click = (id: string) => fireEvent.click(get(id));
 const typeName = (value: string) => fireEvent.change(get('save-as-name'), { target: { value } });
@@ -20,7 +20,7 @@ const bar = (picks: SavedFilters = current, buttons: SavedFilterButton[] = [], o
   <SavedFilterBar buttons={buttons} current={picks} {...options} labels={{ category: 'Drinks', tag: null, collection: null }}
     labelsOf={(filters) => ({ category: filters.categoryId && 'Drinks', tag: filters.tag && 'Red', collection: null })}
     matchNames={(filters) => filters.onSale ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']}
-    onAdd={onAdd} onApply={onApply} onRemove={onRemove} onUpdate={onUpdate} /><PortalHost /></>;
+    onAdd={onAdd} onApply={onApply} onRemove={onRemove} onUpdate={onUpdate} onCustomise={onCustomise} /><PortalHost /></>;
 const mount = (...args: Parameters<typeof bar>) => render(bar(...args));
 
 async function longPress(element: HTMLElement) {
@@ -90,7 +90,7 @@ it('clears all four filters when the button is lit', () => {
 it('long press opens Remove from bar without applying the filters', async () => {
   mount(NO_SAVED_FILTERS, [button]);
   await longPress(get('saved-filter-0'));
-  expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+  expect(screen.getAllByRole('menuitem')).toHaveLength(3);
   expect(get('saved-filter-remove').textContent).toBe('Remove from bar');
   click('saved-filter-remove');
   expect(onRemove).toHaveBeenCalledWith(button.id);
@@ -141,9 +141,18 @@ async function openEditor(edit: SavedFilterButton = button) {
 it('long press lists Edit before Remove from bar and opens no sheet', async () => {
   mount(NO_SAVED_FILTERS, [button]);
   await longPress(get('saved-filter-0'));
-  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit', 'Remove from bar']);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Edit "Sale drinks"', 'Customise filter bar', 'Remove from bar']);
   expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
   expect(onApply).not.toHaveBeenCalled();
+});
+
+it('Customise filter bar asks the app for its filter bar settings once, without applying', async () => {
+  mount(NO_SAVED_FILTERS, [button]);
+  await longPress(get('saved-filter-0'));
+  click('saved-filter-customise');
+  expect(onCustomise).toHaveBeenCalledTimes(1);
+  expect(onApply).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('edit-quick-filter-sheet')).toBeNull();
 });
 
 it('Edit opens the editor on the button\'s name, its conditions ticked and the usual order, without applying', async () => {

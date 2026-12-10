@@ -5,7 +5,7 @@ import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, I
 import {
   DEFAULT_CATALOGUE_VIEW_STATE, PRODUCT_SORT_FIELDS, TABLE_COLUMN_CHOICES, TILE_FIELDS, UNDER_NAME_LINES, type CatalogueViewState, type TileField,
 } from '@tallyui/pos';
-import type { useProductSettings } from '../lib/product-settings';
+import { FILTER_BAR_IDS, type FilterBarId, type useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
@@ -15,6 +15,8 @@ const TILE_FIELD_LABELS: Record<TileField, string> = {
 };
 // v2's words for Columns (columns-form.tsx): the lines under Product Name, then the optional columns.
 const COLUMN_LABELS = { stock: 'Stock', sku: 'SKU', barcode: 'Barcode', categories: 'Categories', type: 'Type', category: 'Category' } as const;
+// v2's words for the Filter bar switches.
+const FILTER_BAR_LABELS: Record<FilterBarId, string> = { inStock: 'In Stock', onSale: 'On Sale', tag: 'Tag', collection: 'Collection' };
 const SORT_LABELS: Record<string, string> = { name: 'Name', sku: 'SKU', barcode: 'Barcode', price: 'Price', stock: 'Stock', category: 'Category' };
 
 // Auto is the slider's first stop.
@@ -28,11 +30,17 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 </>);
 
 export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfStock, onShowOutOfStockChange,
-  settings, save, reset, phone, categoryCount }: ReturnType<typeof useProductSettings> & {
+  settings, save, reset, phone, categoryCount, open: openProp, onOpenChange, hideFilter }: ReturnType<typeof useProductSettings> & {
   viewState: CatalogueViewState; onViewStateChange: (state: CatalogueViewState) => void;
   showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; phone: boolean; categoryCount: number;
+  // open/onOpenChange: the Sale's Customise filter bar opens this sheet. hideFilter: the Sale's Hide from bar, so a filter
+  // switched off here is put back to how the panel starts; without it the switch only takes the filter off the bar.
+  open?: boolean; onOpenChange?: (open: boolean) => void; hideFilter?: (id: FilterBarId) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
+  const hidden = settings.filterBar.hidden;
   const sortField = viewState.sort?.field ?? 'name';
   return <>
     <IconButton testID="product-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
@@ -82,6 +90,19 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
             <Switch testID="product-settings-out-of-stock" className="flex-row" aria-labelledby="product-settings-out-of-stock-label"
               checked={showOutOfStock} onCheckedChange={onShowOutOfStockChange} />
             <Label nativeID="product-settings-out-of-stock-label">Show out-of-stock products</Label>
+          </View>
+          {/* v2's Filter bar, beside the stock switch so Customise filter bar lands on it. On Sale shows even with nothing on sale. */}
+          <View testID="product-settings-filter-bar" className="gap-4">
+            <Text>Filter bar</Text>
+            {FILTER_BAR_IDS.map((id) => <View key={id} className="flex-row items-center gap-3">
+              <Switch testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
+                checked={!hidden.includes(id)} onCheckedChange={(on) => {
+                  if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
+                  else if (hideFilter) hideFilter(id);
+                  else save({ ...settings, filterBar: { hidden: [...hidden, id] } });
+                }} />
+              <Label nativeID={`product-settings-filter-bar-${id}-label`}>{FILTER_BAR_LABELS[id]}</Label>
+            </View>)}
           </View>
           {/* v2 puts Sort Direction beside Sort By; on a narrow sheet it wraps under it. */}
           <View testID="product-settings-sort-row" className="flex-row flex-wrap gap-4">

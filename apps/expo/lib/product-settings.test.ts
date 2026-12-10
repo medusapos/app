@@ -19,23 +19,23 @@ describe('product-settings', () => {
   it('round-trips settings under a separate key per store', () => {
     const storage = fakeStorage();
     const tileFields = { ...DEFAULT_TILE_FIELDS, price: false, sku: true };
-    saveProductSettings(storage, 'https://a.test', { variations: 'popover', tileFields, browse: 'chips', tableColumns });
-    expect(JSON.parse(storage.getItem('medusapos.product-settings.https://a.test')!)).toEqual({ variations: 'popover', tileFields, browse: 'chips', tableColumns });
-    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'chips', tableColumns });
+    saveProductSettings(storage, 'https://a.test', { variations: 'popover', tileFields, browse: 'chips', tableColumns, filterBar: { hidden: [] } });
+    expect(JSON.parse(storage.getItem('medusapos.product-settings.https://a.test')!)).toEqual({ variations: 'popover', tileFields, browse: 'chips', tableColumns, filterBar: { hidden: [] } });
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'chips', tableColumns, filterBar: { hidden: [] } });
     expect(loadProductSettings(storage, 'https://b.test')).toEqual(DEFAULT_PRODUCT_SETTINGS);
   });
 
   it('loads a value saved before Tile Fields with its variations and the default tile fields', () => {
     const storage = fakeStorage();
     storage.setItem('medusapos.product-settings.https://a.test', '{"variations":"popover"}');
-    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns });
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns, filterBar: { hidden: [] } });
   });
 
   it('loads a value saved before Browse by with its variations and tile fields, on product tiles', () => {
     const storage = fakeStorage();
     const tileFields = { ...DEFAULT_TILE_FIELDS, price: false };
     storage.setItem('medusapos.product-settings.https://a.test', JSON.stringify({ variations: 'popover', tileFields }));
-    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'chips', tableColumns });
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'chips', tableColumns, filterBar: { hidden: [] } });
   });
 
   it('round-trips Browse by Categories per store', () => {
@@ -52,7 +52,7 @@ describe('product-settings', () => {
     const storage = fakeStorage();
     const tileFields = { ...DEFAULT_TILE_FIELDS, price: false };
     storage.setItem('medusapos.product-settings.https://a.test', JSON.stringify({ variations: 'popover', tileFields, browse: 'tiles' }));
-    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     expect(DEFAULT_CATALOGUE_TABLE_COLUMNS).toEqual({
       show: { sku: false, barcode: false, type: false, stock: false, category: false },
       underName: { stock: true, sku: false, barcode: false, categories: true },
@@ -73,7 +73,23 @@ describe('product-settings', () => {
   it('fills a partial tileFields from the defaults', () => {
     const storage = fakeStorage();
     storage.setItem('medusapos.product-settings.https://a.test', '{"tileFields":{"price":false}}');
-    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'list', tileFields: { ...DEFAULT_TILE_FIELDS, price: false }, browse: 'chips', tableColumns });
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'list', tileFields: { ...DEFAULT_TILE_FIELDS, price: false }, browse: 'chips', tableColumns, filterBar: { hidden: [] } });
+  });
+
+  it('keeps only known filter bar ids, each once', () => {
+    const storage = fakeStorage();
+    storage.setItem('medusapos.product-settings.https://a.test', JSON.stringify({ browse: 'tiles', filterBar: { hidden: ['onSale', 'bogus', 'onSale'] } }));
+    expect(loadProductSettings(storage, 'https://a.test').filterBar.hidden).toEqual(['onSale']);
+    expect(loadProductSettings(storage, 'https://a.test').browse).toBe('tiles');
+  });
+
+  it('loads a value saved before the filter bar with nothing hidden and its other fields kept', () => {
+    const storage = fakeStorage();
+    const tileFields = { ...DEFAULT_TILE_FIELDS, price: false };
+    storage.setItem('medusapos.product-settings.https://a.test', JSON.stringify({ variations: 'popover', tileFields, browse: 'tiles', tableColumns }));
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ variations: 'popover', tileFields, browse: 'tiles', tableColumns, filterBar: { hidden: [] } });
+    storage.setItem('medusapos.product-settings.https://a.test', JSON.stringify({ browse: 'tiles', filterBar: 'x' }));
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ ...DEFAULT_PRODUCT_SETTINGS, browse: 'tiles' });
   });
 
   it.each([null, 'not json', '{}', 'null', '[]', '"popover"', '{"variations":"unknown"}', '{"tileFields":[]}', '{"tileFields":"x"}', '{"browse":"x"}', '{"browse":true}', '{"tableColumns":[]}', '{"tableColumns":"x"}'])('defaults on missing, corrupt or unknown data: %s', (raw) => {
@@ -87,8 +103,8 @@ describe('product-settings', () => {
     const storage = fakeStorage();
     const first = renderHook(() => useProductSettings(storage, 'https://a.test'));
     const second = renderHook(() => useProductSettings(storage, 'https://a.test'));
-    act(() => first.result.current.save({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns }));
-    expect(second.result.current.settings).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns });
+    act(() => first.result.current.save({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns, filterBar: { hidden: [] } }));
+    expect(second.result.current.settings).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns, filterBar: { hidden: [] } });
     act(() => second.result.current.reset());
     expect(first.result.current.settings).toEqual(DEFAULT_PRODUCT_SETTINGS);
     expect(second.result.current.settings).toEqual(DEFAULT_PRODUCT_SETTINGS);

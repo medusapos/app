@@ -31,6 +31,7 @@ import { watchStorageHealth } from '../lib/storage-health';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { fetchStoreSettings, saveCachedPricing, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
 import { loadSaleFilters } from '../lib/sale-filters';
+import { loadProductSettings } from '../lib/product-settings';
 import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { runShortcut, useAvailableShortcuts, type ShortcutId } from '../lib/shortcuts';
 import ProductsScreen from '../app/index';
@@ -975,7 +976,7 @@ describe('Product settings sheet', () => {
     fireEvent.click(screen.getByTestId('category-nav-fruit'));
     click('button');
     click('variations-popover');
-    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     const thumb = screen.getByRole('slider');
     for (let press = 0; press < 3; press++) fireEvent.keyDown(thumb, { key: 'ArrowRight' });
@@ -987,7 +988,7 @@ describe('Product settings sheet', () => {
     click('out-of-stock');
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', sort: nameAsc });
-    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
     expect(thumb.getAttribute('aria-valuenow')).toBe('1');
@@ -1190,7 +1191,7 @@ describe('Product settings sheet', () => {
       expect(apple().getByText('Apple')).toBeTruthy();
       expect(apple().getByText('SKU APL-1')).toBeTruthy();
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list',
-        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     });
 
     it('keeps the tile fields when Variations changes to Popover', async () => {
@@ -1203,7 +1204,7 @@ describe('Product settings sheet', () => {
       expect(apple().queryByText(/€/)).toBeNull();
       expect(apple().getByText('SKU APL-1')).toBeTruthy();
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover',
-        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+        tileFields: { ...DEFAULT_TILE_FIELDS, price: false, sku: true }, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     });
 
     it("keeps the choice across a remount for the same store, and never takes another store's", async () => {
@@ -1232,7 +1233,7 @@ describe('Product settings sheet', () => {
       for (const [name, on] of Object.entries(DEFAULT_TILE_FIELDS)) {
         expect(field(name).getAttribute('aria-checked')).toBe(String(on));
       }
-      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     });
   });
 
@@ -1292,7 +1293,7 @@ describe('Product settings sheet', () => {
       click('variations-popover');
       click('browse-tiles');
       expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'popover',
-        tileFields: { ...DEFAULT_TILE_FIELDS, price: false }, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+        tileFields: { ...DEFAULT_TILE_FIELDS, price: false }, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
       expect(screen.getByTestId('product-settings-tile-field-price').getAttribute('aria-checked')).toBe('false');
     });
 
@@ -1306,7 +1307,7 @@ describe('Product settings sheet', () => {
       expect(screen.queryByTestId('category-tile-all')).toBeNull();
       expect(screen.getByTestId('category-nav-fruit')).toBeTruthy();
       expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
-      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS });
+      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     });
   });
 
@@ -4097,6 +4098,78 @@ describe('ProductsScreen sale filter pills', () => {
     expect(tiles()).toEqual(all);
     expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByTestId('filter-chip-group-tag').textContent).toBe('Tag');
+  });
+
+  // v2's filter chip menu (AUDIT 3): a right-click on web, a long press on a device.
+  describe('the filter chip menu', () => {
+    const menu = (id: string) => fireEvent.contextMenu(screen.getByTestId(`filter-chip-${id}`));
+    const choose = (id: string, item: string) => fireEvent.click(screen.getByTestId(`chip-menu-${id}-${item}`));
+    const hidden = () => loadProductSettings(localStorage, 'https://store.test').filterBar.hidden;
+    const inStockTiles = ['Apple', 'Cherry', 'Date', 'Elder'];
+
+    it('offers exactly Hide from bar and Customise filter bar on On Sale', async () => {
+      await mount();
+      menu('onSale');
+      expect(within(screen.getByTestId('chip-menu-onSale')).getAllByRole('menuitem').map((item) => item.textContent))
+        .toEqual(['Hide from bar', 'Customise filter bar']);
+    });
+
+    it('Hide from bar takes On Sale off the bar on this device and turns its filter off', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('filter-chip-onSale'));
+      expect(tiles()).toEqual(['Apple']);
+      menu('onSale');
+      choose('onSale', 'hide');
+      expect(screen.queryByTestId('filter-chip-onSale')).toBeNull();
+      expect(tiles()).toEqual(all);
+      expect(stored().onSale).toBe(false);
+      expect(hidden()).toEqual(['onSale']);
+      cleanup();
+      await mount();
+      expect(screen.queryByTestId('filter-chip-onSale')).toBeNull();
+      expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-group-tag']);
+    });
+
+    it('Customise filter bar opens Product settings, where switching On Sale back on returns it to the bar', async () => {
+      await mount();
+      menu('onSale');
+      choose('onSale', 'hide');
+      menu('inStock');
+      choose('inStock', 'customise');
+      const sheet = within(screen.getByTestId('product-settings-sheet'));
+      expect(sheet.getByTestId('product-settings-filter-bar')).toBeTruthy();
+      const onSaleSwitch = sheet.getByTestId('product-settings-filter-bar-onSale');
+      expect(onSaleSwitch.getAttribute('aria-checked')).toBe('false');
+      expect(sheet.getByTestId('product-settings-filter-bar-inStock').getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(onSaleSwitch);
+      expect(hidden()).toEqual([]);
+      fireEvent.click(screen.getByTestId('product-settings-close'));
+      expect(screen.queryByTestId('product-settings-sheet')).toBeNull();
+      expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('Hide from bar on the Tag group takes the pill off and clears its pick', async () => {
+      await mount();
+      pick('filter-chip-group-tag', 'ptag_organic');
+      expect(tiles()).toEqual(['Apple', 'Banana', 'Date']);
+      menu('group-tag');
+      choose('group-tag', 'hide');
+      expect(screen.queryByTestId('filter-chip-group-tag')).toBeNull();
+      expect(tiles()).toEqual(all);
+      expect(stored().tag).toBeNull();
+      expect(hidden()).toEqual(['tag']);
+    });
+
+    it('Hide from bar on In Stock takes the pill off and keeps out-of-stock products hidden', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('filter-chip-inStock'));
+      expect(tiles()).toEqual(inStockTiles);
+      menu('inStock');
+      choose('inStock', 'hide');
+      expect(screen.queryByTestId('filter-chip-inStock')).toBeNull();
+      expect(tiles()).toEqual(inStockTiles);
+      expect(hidden()).toEqual(['inStock']);
+    });
   });
 });
 
