@@ -43,6 +43,7 @@
     "prepublishOnly": "medusa plugin:build",
     "db:generate": "medusa plugin:db:generate",
     "typecheck": "tsc --noEmit",
+    "test:live:terminal": "ts-node --transpile-only scripts/stripe-terminal-live.ts",
     "test:unit": "TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --silent --forceExit",
     "test:integration:modules": "TEST_TYPE=integration:modules NODE_OPTIONS=--experimental-vm-modules jest --silent=false --forceExit",
     "test:integration:http": "TEST_TYPE=integration:http NODE_OPTIONS=--experimental-vm-modules jest --silent=false --forceExit"
