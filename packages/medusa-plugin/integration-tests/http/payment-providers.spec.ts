@@ -46,6 +46,12 @@ medusaIntegrationTestRunner({
       expect(response.data.providers).toEqual([
         { id: 'pp_system_default', name: 'Manual payment', tillCanTake: true, terminal: false },
         { id: 'pp_acme-pay_acme', name: 'Acme Pay', tillCanTake: false, terminal: false },
+        // The plugin-app's Stripe registration for the terminal routes (ADR 0027) brings the stock provider's methods.
+        ...['bancontact', 'blik', 'giropay', 'ideal', 'oxxo', 'promptpay', 'przelewy24'].map(method => ({
+          id: `pp_stripe-${method}_terminal`, name: `Stripe ${method.charAt(0).toUpperCase()}${method.slice(1)}`,
+          tillCanTake: false, terminal: false,
+        })),
+        { id: 'pp_stripe_terminal', name: 'Stripe', tillCanTake: false, terminal: false },
       ])
     })
 
