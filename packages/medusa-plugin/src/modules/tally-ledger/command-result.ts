@@ -100,6 +100,19 @@ export function parseCommandResult(value: unknown): CommandResult {
         }
         return { code: item.code, variantId: item.variantId, quantity: item.quantity as number }
       }
+      // ADR 0027 capture warnings, as TU core's knownWarnings: ids of 1-64 / 1-255 characters, a boolean holdReleased.
+      if (item.code === 'payment_capture_failed' || item.code === 'payment_capture_uncertain') {
+        for (const [key, max] of [['clientPaymentId', 64], ['paymentIntentId', 255]] as const) {
+          const id = item[key]
+          if (typeof id !== 'string' || id.length < 1 || id.length > max) {
+            throw new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid ${field}.${key}`)
+          }
+        }
+        const ids = { clientPaymentId: item.clientPaymentId as string, paymentIntentId: item.paymentIntentId as string }
+        if (item.code === 'payment_capture_uncertain') return { code: item.code, ...ids }
+        if (typeof item.holdReleased !== 'boolean') throw new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid ${field}.holdReleased`)
+        return { code: item.code, ...ids, holdReleased: item.holdReleased }
+      }
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `Invalid ${field}.code`)
     }) as CommandResult['warnings']
   }

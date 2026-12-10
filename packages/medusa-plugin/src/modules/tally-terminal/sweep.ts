@@ -1,0 +1,65 @@
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+import { cancelLeg } from '../../api/tally/v1/terminal/terminal-service'
+import { captureTerminalLegs } from '../../workflows/tally-order-create/terminal-legs'
+import { TALLY_TERMINAL_MODULE } from '.'
+import { TALLY_LEDGER_MODULE } from '../tally-ledger'
+import type TallyLedgerModuleService from '../tally-ledger/service'
+import { TerminalLegBusyError, withTerminalLegLocks } from './leg-lock'
+import type TallyTerminalModuleService from './service'
+import type { TallyTerminalPaymentRecord } from './service'
+import { StripeTerminalError, StripeUnavailableError } from './stripe-terminal'
+
+// The capture sweeper (ADR 0027 section 4, amendments A1 and A4, ruling D2).
+
+// A4: a till sends a leg to the reader and polls it within seconds; a row still pending after 15 minutes belongs to a
+// till that died or gave up, so its reader and PaymentIntent are released.
+export const PENDING_WINDOW_MS = 15 * 60 * 1000
+// D2: 36 h leaves 12 h before Stripe's two-day authorization expiry. A cancelled hold whose order arrives late is a
+// lost sale with the goods gone, while a hold kept a few hours longer costs the customer nothing permanent.
+export const AUTHORIZED_WINDOW_MS = 36 * 60 * 60 * 1000
+
+type SweepRow = Pick<TallyTerminalPaymentRecord, 'state' | 'capture_state' | 'order_id' | 'created_at'>
+
+/** What the sweeper does with a row, from the row alone. A recorded row is only ever captured, never cancelled. */
+export function sweepAction(row: SweepRow, now: Date): 'capture' | 'cancel' | null {
+  const age = now.getTime() - new Date(row.created_at).getTime()
+  if (row.state === 'recorded') return row.capture_state === 'none' || row.capture_state === 'uncertain' ? 'capture' : null
+  if (row.state === 'pending') return age > PENDING_WINDOW_MS ? 'cancel' : null
+  if (row.state === 'authorized' && !row.order_id) return age > AUTHORIZED_WINDOW_MS ? 'cancel' : null
+  return null
+}
+
+/**
+ * One sweep: captures recorded legs not yet captured, under their leg lock (captureTerminalLegs re-reads the row), and
+ * cancels stale pending and authorized legs through the cancel route's own path, which takes the lock, re-reads and
+ * refuses a recorded row. A busy leg is skipped until the next sweep; one row's failure never stops the others.
+ */
+export async function sweepTerminalLegs(container: MedusaContainer, now = new Date()): Promise<void> {
+  if (!container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions().terminal) return
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const rows = await container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE).listTallyTerminalPayments(
+    { state: ['recorded', 'pending', 'authorized'] }, { take: null })
+  for (const row of rows) {
+    const action = sweepAction(row, now)
+    if (!action) continue
+    try {
+      if (action === 'capture') {
+        const warnings = await withTerminalLegLocks(container, [row.client_payment_id],
+          () => captureTerminalLegs(container, row.order_id!, [row.id]))
+        for (const warning of warnings) logger.warn(`tally terminal sweep: ${row.client_payment_id}: ${warning.code}`)
+        continue
+      }
+      // cancelLeg addresses a leg by its PaymentIntent: a row without one has none on record (a collect retry resumes it).
+      if (!row.payment_intent_id) continue
+      const answer = await cancelLeg(container, { clientPaymentId: row.client_payment_id, paymentIntentId: row.payment_intent_id })
+      if (!answer.ok) logger.info(`tally terminal sweep: cancel of ${row.client_payment_id} skipped: ${answer.code}`)
+    } catch (error) {
+      // Stripe's messages name reader paths, so only its code reaches the log.
+      const reason = error instanceof TerminalLegBusyError ? 'the leg is busy'
+        : error instanceof StripeTerminalError ? `Stripe refused (${error.code})`
+          : error instanceof StripeUnavailableError ? 'Stripe did not answer' : (error as Error).message
+      logger.warn(`tally terminal sweep: ${action} of ${row.client_payment_id} skipped: ${reason}`)
+    }
+  }
+}

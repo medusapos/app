@@ -220,7 +220,7 @@ export async function runOrderCreate(
     }
   }
   // The capture phase also runs on a resend of a completed order, so a crash before it captures once (ADR 0027).
-  const captureWarnings = await captureTerminalLegs(container, orderId!, legs)
+  const captureWarnings = await captureTerminalLegs(container, orderId!, legs.map(leg => leg.row.id))
   const { data: [order] } = await query.graph({
     entity: 'order', fields: ['id', 'display_id', 'total', 'raw_total', 'raw_tax_total', 'raw_discount_subtotal', 'metadata', 'customer_id',
       ...(command.version >= 5 ? ['items.metadata', 'items.raw_subtotal', 'shipping_methods.raw_subtotal'] : [])], filters: { id: orderId },

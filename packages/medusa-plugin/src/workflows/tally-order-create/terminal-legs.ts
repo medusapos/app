@@ -165,11 +165,11 @@ export async function unrecordTerminalLegs(container: MedusaContainer, rowIds: s
 /**
  * The capture phase (ADR 0027 section 4): captures each of the order's legs not yet captured, once, through
  * core-flows (idempotent on a captured payment). A failed capture never fails the order; it answers a warning.
+ * `rowIds` are the legs' tally_terminal_payment ids; each row is re-read, so the caller holds the legs' locks.
  */
-export async function captureTerminalLegs(container: MedusaContainer, orderId: string, legs: TerminalLeg[]): Promise<Warning[]> {
-  const ids = legs.map(leg => leg.row.id)
-  if (!ids.length) return []
-  const rows = (await records(container).listTallyTerminalPayments({ id: ids })).filter(row =>
+export async function captureTerminalLegs(container: MedusaContainer, orderId: string, rowIds: string[]): Promise<Warning[]> {
+  if (!rowIds.length) return []
+  const rows = (await records(container).listTallyTerminalPayments({ id: rowIds })).filter(row =>
     row.state === 'recorded' && row.order_id === orderId && (row.capture_state === 'none' || row.capture_state === 'uncertain'))
   const payment = container.resolve<IPaymentModuleService>(Modules.PAYMENT)
   const warnings: Warning[] = []
