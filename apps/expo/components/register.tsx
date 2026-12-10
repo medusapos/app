@@ -272,10 +272,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {showOpenCard ? <OpenRegisterCard register={opening} currency={currency} /> : null}
     {lastClosureValue !== null ? <>
       <Pressable testID="open-register-last-closure" accessibilityRole="button" accessibilityLabel="Open the last closure"
-        onPress={() => setLastClosureOpen(true)} className="mx-4 mt-3 flex-row items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
+        onPress={() => setLastClosureOpen(true)} className="mx-4 mt-3 mb-3 flex-row items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
         <Text className="text-sm text-muted-foreground">Last closure</Text>
-        <Text testID="open-register-last-closure-value" className="text-sm text-foreground">{lastClosureValue}</Text>
-        <Text className="text-muted-foreground">›</Text>
+        <View className="flex-row items-center gap-2">
+          <Text testID="open-register-last-closure-value" className="text-sm text-foreground">{lastClosureValue}</Text>
+          <Text className="text-muted-foreground">›</Text>
+        </View>
       </Pressable>
       <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} />
     </> : null}
