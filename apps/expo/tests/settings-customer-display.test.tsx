@@ -165,6 +165,7 @@ it('SC-7: a wrong check code declines the claim and does not pair', async () => 
   const code = screen.getByTestId('pairing-code').textContent!;
   const { checkCode } = await memory.signalling.claim(memory.harness.display('counter'), { code, displayName: 'Counter' });
   await act(() => vi.advanceTimersByTimeAsync(2000));
+  await vi.waitFor(() => expect(screen.getByText('Confirm')).toBeTruthy());
   const input = screen.getByTestId<HTMLInputElement>(/^check-input-/);
   const claimId = input.getAttribute('data-testid')!.slice('check-input-'.length);
   fireEvent.change(input, { target: { value: checkCode === '0000' ? '1111' : '0000' } });
