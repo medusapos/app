@@ -17,7 +17,7 @@ export function tillWebhookTarget(body: unknown): { intentId: string | null; ses
 }
 
 export function isStripeFamily(provider: unknown): boolean {
-  return typeof provider === 'string' && /^stripe(-[a-z0-9]+)?_/.test(provider)
+  return typeof provider === 'string' && /^stripe(-[a-z0-9]+)?(?:_[\s\S]+)?$/.test(provider)
 }
 
 export async function isTillWebhook(container: MedusaContainer, body: unknown): Promise<boolean> {
