@@ -422,6 +422,11 @@ Each amendment is a named test before its PR goes READY.
     - order.create re-reads the session and authorizes only when `authorized_at` is null, seconds or minutes after the webhook normally landed.
     - The plan phase reads the PI again after a failed authorize. A cancelled PI is refused `payment_not_authorized`, so no unpaid order is written and the hold is already released.
   - What remains: a rare refused sale that the cashier collects again.
+  - The reverse side (found in the PR 2 re-derive, medusapos/app#1104):
+    - Medusa returns early once a session is authorized (`payment-module.js:233-235`), so the race needs both calls inside `authorizePaymentSession` before either commits.
+    - When order.create wins and the webhook loses, the webhook's `authorizePaymentSession` cancels the PI after order.create's checks passed. The order is completed, its capture fails on the cancelled PI, and order.create answers `payment_capture_failed {holdReleased: true}`.
+    - The till shows that warning on the sale at once (#1741, as R2), so the cashier collects again. The sale is recorded unpaid, never paid without money.
+    - Closing it needs the web webhook to leave Terminal sessions alone. Medusa writes `session_id` into every PI's metadata (`payment-module.js:157`, `stripe-base.js:147`), so this is a separate design change, not part of this ADR.
 - **R2. The two-day authorization.** An order.create that sits offline for two days loses its hold. Capture then fails, and the order is recorded unpaid with `payment_capture_failed`. The till already shows this warning (#1741). The server-driven flow itself needs the network (Stripe: no offline payments).
 - **R3. `automaticPaymentMethods` on the registration** would break `card_present` PIs. The dedicated registration and the `store_configuration` check guard it. Stripe's exact error for both parameters is to be confirmed in L.
 - **R4. An asynchronous refund failure is invisible.** Medusa ignores `refund.failed`. Follow-up issue: the plugin subscribes to the provider's webhook event or polls the refund, and parks a `needs_admin` note.
