@@ -90,7 +90,7 @@ it('clears all four filters when the button is lit', () => {
 it('long press opens Remove from bar without applying the filters', async () => {
   mount(NO_SAVED_FILTERS, [button]);
   await longPress(get('saved-filter-0'));
-  expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+  expect(screen.getAllByRole('menuitem')).toHaveLength(3);
   expect(get('saved-filter-remove').textContent).toBe('Remove from bar');
   click('saved-filter-remove');
   expect(onRemove).toHaveBeenCalledWith(button.id);
