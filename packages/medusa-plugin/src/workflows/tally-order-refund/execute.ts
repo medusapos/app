@@ -23,11 +23,13 @@ import { splitRefund, type SplitEntry, type TillTender } from './split'
 import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findOwnOpenReturn, moneyStep, receiveStep,
   requestedReturnUnits, requestReturn } from './workflow'
 import { moveOrderRefund } from './admin'
+import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
+import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 
 type Raw = { value: string }
 type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
   status: 'in_progress' | 'applied' | 'needs_admin'; lines: PricedLine[]; shipping_minor: string | number
-  cash_rounding_minor: string | number
+  cash_rounding_minor: string | number; medusa_refunds: MoneyEntry[]
   total_minor: string | number; reason: string; by_method: Record<string, number>; refunds: SplitEntry[]
   return_id: string | null; received_at: Date | null; medusa_refund_id: string | null; money_started_at: Date | null }
 type Run = { outcome: ExecuteOutcome; keepClaim: boolean }
@@ -45,6 +47,7 @@ const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await tak
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
+const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. Do this before the register session closes."
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
@@ -56,7 +59,8 @@ export interface RefundOrder {
   salesChannelId?: string
   cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
-  lines: (RefundableLine & { fulfilledQuantity: number })[]; linesMoneyMinor: number | null; shippingMinor: number; payment: { id: string; providerId: string; amountMinor: number; capturedMinor: number; refundedMinor: number } | null
+  lines: (RefundableLine & { fulfilledQuantity: number })[]; linesMoneyMinor: number | null; shippingMinor: number; payment: RefundPayment | null
+  payments: RefundPayment[]; terminalTenderIds: string[]
 }
 
 const rejected = (id: string, code: string, message: string, data?: Record<string, unknown>): ExecuteOutcome =>
@@ -67,35 +71,43 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     'id', 'sales_channel_id', 'status', 'is_draft_order', 'currency_code', 'metadata', 'total', 'items.id', 'items.quantity', 'items.raw_total',
     'items.raw_tax_total', 'items.metadata', 'shipping_methods.raw_total', 'fulfillments.location_id', 'fulfillments.canceled_at',
     'payment_collections.payments.id', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount', 'payment_collections.payments.canceled_at',
-    'payment_collections.payments.captures.raw_amount', 'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
+    'payment_collections.payments.payment_session_id', 'payment_collections.payments.captures.raw_amount', 'payment_collections.payments.refunds.raw_amount', 'items.detail.return_requested_quantity',
     'items.detail.return_received_quantity', 'items.detail.return_dismissed_quantity', 'items.detail.fulfilled_quantity', 'items.raw_unit_price',
     'items.is_tax_inclusive', 'items.tax_lines.rate', 'items.adjustments.raw_amount', 'items.adjustments.is_tax_inclusive',
   ], filters: { id: orderId } })
   if (!order) return null
   const decimals = currencyDecimals(order.currency_code)
   const metadata = (order.metadata ?? {}) as Record<string, unknown>
-  const payment = (order.payment_collections ?? []).flatMap(collection => collection?.payments ?? [])
-    .find(candidate => candidate && candidate.canceled_at == null)
   const fulfillment = (order.fulfillments ?? []).find(candidate => candidate && candidate.canceled_at == null)
   const tillId = typeof metadata.tally_client_id === 'string' && metadata.tally_client_id.length ? metadata.tally_client_id : undefined
   const tenders = tillId && Array.isArray(metadata.tally_payments) ? metadata.tally_payments as Record<string, unknown>[] : []
+  const rows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
+    .where({ order_id: orderId, state: 'recorded' }).whereNull('deleted_at').select('client_payment_id', 'payment_session_id') : []
+  const live = (order.payment_collections ?? []).flatMap(collection => collection?.payments ?? []).filter((payment): payment is NonNullable<typeof payment> => !!payment && payment.canceled_at == null)
+  const payments: RefundPayment[] = live.map(payment => ({
+    id: payment.id, providerId: payment.provider_id, terminalClientPaymentId: rows.find(row => row.payment_session_id && row.payment_session_id === payment.payment_session_id)?.client_payment_id,
+    amountMinor: medusaSumMinor(decimals, [(payment.raw_amount as unknown as Raw).value]),
+    capturedMinor: medusaSumMinor(decimals, (payment.captures ?? []).map(capture => (capture?.raw_amount as unknown as Raw).value)),
+    refundedMinor: medusaSumMinor(decimals, (payment.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)),
+  }))
+  const payment = (tillId ? payments.find(candidate => candidate.providerId === SYSTEM_PROVIDER_ID) : payments[0]) ?? null
   return {
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings: tillId ? storedCashRoundings(metadata) : [],
     state: order.is_draft_order ? 'draft' : order.status === 'draft' || order.status === 'canceled' ? order.status : undefined,
     locationId: fulfillment?.location_id ?? undefined,
     // The till's own payment id is clientPaymentId (order.create's payload).
-    tenders: tenders.map(tender => ({ ...tender, id: tender.clientPaymentId ?? tender.id }) as TillTender),
+    tenders: tenders.map(tender => {
+      const id = tender.clientPaymentId ?? tender.id, card = payments.find(candidate => candidate.terminalClientPaymentId && candidate.terminalClientPaymentId === id)
+      return { ...tender, id, ...(card ? { capMinor: card.capturedMinor - card.refundedMinor } : {}) } as TillTender
+    }),
     lines: (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => ({ id: item.id, quantity: Number(item.quantity),
       returnedQuantity: returnedQuantity(item), fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0),
       ...asSoldSplit(item as unknown as SoldItem, decimals) })),
-    ...refundMoneyMinor(decimals, payment ? (payment.raw_amount as unknown as Raw).value : null,
+    ...refundMoneyMinor(decimals, payments.length ? minorToMajor(tillId ? payments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       (order.shipping_methods ?? []).map(method => (method?.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
-    payment: payment ? { id: payment.id, providerId: payment.provider_id, amountMinor: medusaSumMinor(decimals, [(payment.raw_amount as unknown as Raw).value]),
-      // Medusa's system provider only authorises; capture rows record what was actually paid.
-      capturedMinor: medusaSumMinor(decimals, (payment.captures ?? []).map(capture => (capture?.raw_amount as unknown as Raw).value)),
-      refundedMinor: medusaSumMinor(decimals, (payment.refunds ?? []).map(refund => (refund?.raw_amount as unknown as Raw).value)) } : null,
+    payment, payments, terminalTenderIds: rows.map(row => row.client_payment_id),
   }
 }
 
@@ -110,11 +122,12 @@ export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_mino
 
 /** Medusa refunds the plugin records (rows with their refund, live baselines): one figure for the up-front refusal and the parks (#547). */
 export async function recordedRefundsMinor(db: Knex, order: Pick<RefundOrder, 'id' | 'decimals'>, paymentId: string): Promise<number> {
-  const [{ sum }] = await db('tally_refund').where({ order_id: order.id }).whereNotNull('medusa_refund_id').sum({ sum: 'total_minor' })
+  const entries = db('tally_refund').crossJoin(db.raw('jsonb_array_elements(medusa_refunds) as entry')).where({ order_id: order.id }).whereRaw("entry->>'refundId' is not null")
+  const [{ sum }] = await entries.clone().whereRaw("entry->>'paymentId' = ?", [paymentId]).select(db.raw("sum((entry->>'totalMinor')::bigint) as sum"))
   const { metadata } = await db('order').where({ id: order.id }).first('metadata')
   const baselines = await db('refund').where({ payment_id: paymentId }).whereNull('deleted_at')
     .whereIn('id', (metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId))
-    .whereNotIn('id', db('tally_refund').whereNotNull('medusa_refund_id').select('medusa_refund_id')).select('raw_amount')
+    .whereNotIn('id', entries.select(db.raw("entry->>'refundId'"))).select('raw_amount')
   return Number(sum ?? 0) + medusaSumMinor(order.decimals, baselines.map(refund => refund.raw_amount.value))
 }
 
@@ -186,9 +199,10 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       // order is read again under the lock, so its refunded money includes a refund that finished while this one waited.
       const earlier = await trx('tally_refund').where({ order_id: order.id }).whereIn('status', COUNTED_REFUND_STATUSES)
         .select('command_id', 'lines', 'shipping_minor', 'refunds', 'total_minor', 'medusa_refund_id', 'money_started_at', 'cash_rounding_minor',
-          'return_id', 'received_at') as RefundRow[]
+          'return_id', 'received_at', 'medusa_refunds') as RefundRow[]
       // Earlier rows' units not yet in Medusa's returned quantity (no return, or its request change not confirmed) are not
-      // free either. Read before the order: a request confirmed between the two reads over-refuses, never under-counts.
+      // free either. A request confirmed between reads over-refuses. An Admin cancel or failed-confirm undo can under-count;
+      // no money moves then because a cancelled row never finishes.
       const requested = order.tillId ? new Map<string, Map<string, number>>() : await requestedReturnUnits(container,
         earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
       const current = await loadRefundOrder(container, order.id) ?? order
@@ -213,17 +227,19 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         if (baselines.length) await knex('order').where({ id: order.id }).update({ metadata: knex.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb),
           '{tally_refund_baselines}', coalesce(metadata->'tally_refund_baselines', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify(baselines)]) })
       }
-      const recorded = current.payment ? await recordedRefundsMinor(trx, order, current.payment.id) : 0
+      const funding = current.tillId ? current.payments : current.payments.slice(0, 1)
+      const base = funding.reduce((sum, part) => sum + (current.tillId && part.providerId === SYSTEM_PROVIDER_ID ? part.amountMinor : part.capturedMinor), 0)
+      const pending = earlier.flatMap(entry => rowPlan(entry, current)).filter(entry => !entry.refundId)
+      let outsideRefundsMinor = 0
+      for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id))
       const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
         earlier: earlier.map(entry => ({ lines: entry.lines, shippingMinor: Number(entry.shipping_minor), medusaRefundId: entry.medusa_refund_id,
           totalMinor: Number(entry.total_minor) })),
-        paidMinor: current.payment?.amountMinor ?? null,
-        outsideRefundsMinor: current.payment ? Math.max(0, current.payment.refundedMinor - recorded) : 0,
-        unrecorded: earlier.filter(entry => entry.medusa_refund_id === null && entry.money_started_at !== null && Number(entry.total_minor) > 0)
-          .map(entry => ({ commandId: entry.command_id, totalMinor: Number(entry.total_minor) })),
+        paidMinor: current.tillId && funding.length ? base : current.payment?.amountMinor ?? null, outsideRefundsMinor,
+        unrecorded: earlier.flatMap(entry => rowPlan(entry, current).filter(part => part.startedAt && !part.refundId)
+          .map(part => ({ commandId: entry.command_id, totalMinor: part.totalMinor }))),
         // Medusa refuses refunds above the captured amount on the order's own payment.
-        refundableMoneyMinor: current.payment ? (current.tillId ? current.payment.amountMinor : current.payment.capturedMinor) - current.payment.refundedMinor
-          - earlier.filter(entry => entry.medusa_refund_id === null).reduce((sum, entry) => sum + Number(entry.total_minor), 0) : null,
+        refundableMoneyMinor: funding.length ? base - funding.reduce((sum, part) => sum + part.refundedMinor, 0) - pending.reduce((sum, part) => sum + part.totalMinor, 0) : null,
         request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
       if (price.ok === false) {
         const { code, message, data } = price.error
@@ -240,25 +256,32 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       if (!current.tillId && price.lines.some(unfulfilled)) {
         return { outcome: rejected(id, 'order_state', NOT_FULFILLED_MESSAGE, { reason: 'not_fulfilled' }), keepClaim: false }
       }
-      let refunds: SplitEntry[], byMethod: Record<string, number>
+      let refunds: SplitEntry[], byMethod: Record<string, number>, medusa_refunds: MoneyEntry[]
       if (current.tillId) {
-        const split = splitRefund({ orderId: order.id, tenders: order.tenders, earlier: earlier.flatMap(entry => entry.refunds),
+        const system = current.payment
+        if (payload.destination === 'cash' && current.payments.some(part => part.terminalClientPaymentId) && price.totalMinor > (system ? system.amountMinor - system.refundedMinor : 0)
+          - pending.reduce((sum, part) => sum + (part.paymentId === system?.id ? part.totalMinor : 0), 0)) return { outcome: rejected(id, 'order_state', 'Refund the card part to the card.', { reason: 'card_part_to_card' }), keepClaim: false }
+        const split = splitRefund({ orderId: order.id, tenders: current.tenders, earlier: earlier.flatMap(entry => entry.refunds),
           totalMinor: price.totalMinor, destination: payload.destination })
         const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor })
         if (placement.ok === false) return { outcome: rejected(id, placement.error.code, placement.error.message, placement.error.data), keepClaim: false }
+        if (!terminalEntriesUnchanged(split.refunds, placement.refunds, current.terminalTenderIds)) return { outcome: rejected(id, 'order_state', "The sale's cash rounding cannot come off this refund.", { reason: 'cash_rounding_unpayable' }), keepClaim: false }
+        try { medusa_refunds = planMoney({ ...current, split: split.refunds, systemPaymentId: system?.id ?? null, totalMinor: price.totalMinor }) }
+        catch (error) { return { outcome: rejected(id, 'order_state', error.message, { reason: 'card_payment_missing' }), keepClaim: false } }
         refunds = placement.refunds
         byMethod = placement.byMethod
       } else {
         refunds = price.totalMinor > 0 ? [{ paymentId: current.payment!.id, method: current.payment!.providerId, totalMinor: price.totalMinor }] : []
         byMethod = {}
+        medusa_refunds = refunds.map(({ paymentId, totalMinor }) => ({ paymentId, totalMinor, startedAt: null, refundId: null }))
       }
       const fields = { id: generateEntityId(undefined, 'tref'), client_refund_id: payload.clientRefundId, command_id: id,
         order_id: order.id, session_id: session.id, status: 'in_progress' as const, lines: price.lines,
         shipping_minor: payload.shippingMinor, adjustment_minor: payload.adjustmentMinor, total_minor: price.totalMinor,
-        cash_rounding_minor: roundingMinor, reason: payload.reason, by_method: byMethod, refunds }
+        cash_rounding_minor: roundingMinor, reason: payload.reason, by_method: byMethod, refunds, medusa_refunds }
       // Outside the transaction: the row must outlive a rollback once Medusa has been written to.
       await knex('tally_refund').insert({ ...fields, lines: JSON.stringify(fields.lines), by_method: JSON.stringify(fields.by_method),
-        refunds: JSON.stringify(fields.refunds) })
+        refunds: JSON.stringify(fields.refunds), medusa_refunds: JSON.stringify(medusa_refunds) })
       row = { ...fields, return_id: null, received_at: null, medusa_refund_id: null, money_started_at: null }
     }
     if (!row) throw new Error(`No refund row for command ${id}`)
@@ -280,9 +303,16 @@ async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: st
   return { outcome: { kind: 'in_progress', id }, keepClaim: true }
 }
 
+const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row.medusa_refunds.length || !Number(row.total_minor) ? row.medusa_refunds :
+  [{ paymentId: order.payment!.id, totalMinor: Number(row.total_minor), startedAt: row.money_started_at?.toISOString() ?? null, refundId: row.medusa_refund_id }]
+const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId)
+
 async function runSteps(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string; order: RefundOrder
   row: RefundRow; trx: Knex.Transaction }): Promise<Run> {
   const { id, claimToken, actorId, order, row } = ctx
+  const plan = rowPlan(row, order)
+  const unconfirmed = (entry: MoneyEntry) => order.payments.some(part => part.id === entry.paymentId && part.terminalClientPaymentId)
+    ? cardMoneyUnconfirmedMessage : moneyUnconfirmedMessage
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const write = (fields: Record<string, unknown>) => knex('tally_refund').where({ id: row.id }).update({ ...fields, updated_at: knex.fn.now() })
@@ -296,12 +326,11 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
   }
   // Never refund twice: Medusa must show no more refunded on the payment than the rows that recorded a refund. Checked before
   // the receive, so stock never moves when the money won't, and again before the money, for a resume past the receive.
-  const unrecorded = async (): Promise<{ paymentId: string; message: string | null }> => {
-    const fresh = await loadRefundOrder(container, order.id)
-    if (!fresh?.payment) throw new Error(`Order ${order.id} has no payment to refund`)
-    const recorded = await recordedRefundsMinor(knex, order, fresh.payment.id)
-    return { paymentId: fresh.payment.id, message: fresh.payment.refundedMinor > recorded
-      ? `refund_unrecorded: payment ${fresh.payment.id} shows ${fresh.payment.refundedMinor} refunded, tally_refund records ${recorded}` : null }
+  const unrecorded = async (paymentId: string) => {
+    const payment = (await loadRefundOrder(container, order.id))?.payments.find(part => part.id === paymentId)
+    if (!payment) throw new Error(`Order ${order.id} has no payment to refund`)
+    const recorded = await recordedRefundsMinor(knex, order, paymentId)
+    return payment.refundedMinor > recorded ? `refund_unrecorded: payment ${paymentId} shows ${payment.refundedMinor} refunded, tally_refund records ${recorded}` : null
   }
   let step = 'return'
   try {
@@ -356,32 +385,38 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
     }
     step = 'receive'
     if (lines.length && !row.received_at) {
-      const check = await unrecorded()
-      if (check.message) return await park(step, check.message, 'refund_unrecorded')
+      for (const entry of plan) {
+        const message = await unrecorded(entry.paymentId)
+        if (message) return await park(step, message, 'refund_unrecorded')
+      }
       await probe(ctx.trx, order.id)
       await receiveStep(container, { returnId: row.return_id!, lines, actorId })
       await write({ received_at: new Date() })
     }
     step = 'refund'
     // #546: a stock-only return moves no money.
-    if (!row.medusa_refund_id && Number(row.total_minor) > 0) {
-      const check = await unrecorded()
-      if (check.message) return await park(step, check.message, 'refund_unrecorded')
-      if (row.money_started_at) return await park(step, moneyUnconfirmedMessage, 'money_unconfirmed')
+    for (const entry of plan) {
+      if (entry.refundId) continue
+      const message = await unrecorded(entry.paymentId)
+      if (message) return await park(step, message, 'refund_unrecorded')
+      if (entry.startedAt) return await park(step, unconfirmed(entry), 'money_unconfirmed')
       await probe(ctx.trx, order.id)
-      await write({ money_started_at: row.money_started_at = new Date() })
+      entry.startedAt = new Date().toISOString()
+      await write({ medusa_refunds: JSON.stringify(plan), money_started_at: row.money_started_at ??= new Date(entry.startedAt) })
       // Lock lost after the probe above: a retry read the marker still null, so paying here would pay twice.
       await probe(ctx.trx, order.id)
-      const medusaRefundId = await moneyStep(container, { paymentId: check.paymentId,
-        amount: minorToMajor(Number(row.total_minor), order.decimals), note: row.reason, actorId })
-      await write({ medusa_refund_id: row.medusa_refund_id = medusaRefundId })
+      const refundId = await moneyStep(container, { paymentId: entry.paymentId, amount: minorToMajor(entry.totalMinor, order.decimals), note: row.reason, actorId })
+      if (plan.length > 1) await probe(ctx.trx, order.id)
+      await write({ medusa_refunds: JSON.stringify(plan.map(part => part === entry ? { ...part, refundId } : part)), ...(plan.length === 1 && { medusa_refund_id: refundId }) })
+      entry.refundId = refundId
     }
     await probe(ctx.trx, order.id)
-    await write({ status: 'applied' })
+    await write({ status: 'applied', medusa_refund_id: plan.at(-1)?.refundId ?? null })
   } catch (error) {
     if (error instanceof LockLost) throw error
     // A moneyStep throw leaves the intent set: money_unconfirmed, never a guess that it failed.
-    if (row.money_started_at && !row.medusa_refund_id) return park(step, `${error.message}. ${moneyUnconfirmedMessage}`, 'money_unconfirmed')
+    const intent = plan.find(part => part.startedAt && !part.refundId)
+    if (intent) return park(step, `${error.message}. ${unconfirmed(intent)}`, 'money_unconfirmed')
     return park(step, error.message)
   }
   const result = refundResult(id, row)
@@ -409,7 +444,8 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
       }
     }
     if (order.state) return rejected(id, 'order_state', `This order is ${order.state}.`, { state: order.state })
-    if (order.payment && order.payment.providerId !== SYSTEM_PROVIDER_ID) return rejected(id, 'order_state', `This sale was paid through ${order.payment.providerId}, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.`, { paymentProvider: order.payment.providerId })
+    const refused = refusedPayment(order)
+    if (refused) return rejected(id, 'order_state', `This sale was paid through ${refused.providerId}, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.`, { paymentProvider: refused.providerId })
     if (!order.tillId && payload.destination !== 'original_method') return rejected(id, 'order_state',
       'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', { reason: 'own_payment_only' })
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
@@ -460,14 +496,13 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   if (!order) throw new Error(`Order ${row.order_id} of refund ${row.id} is missing`)
   if (action === 'apply') {
     if (row.lines.length && row.received_at === null) throw new Error(`Refund ${row.id} has not been received; use resume`)
-    if (!medusaRefundId || !order.payment) throw new Error('Usage: apply <medusaRefundId> (a refund on the order\'s payment)')
+    if (!medusaRefundId || !order.payments.length) throw new Error('Usage: apply <medusaRefundId> (a refund on the order\'s payment)')
     if (row.medusa_refund_id && row.medusa_refund_id !== medusaRefundId) {
       throw new Error(`Refund ${row.id} already records Medusa refund ${row.medusa_refund_id}; use resume; nothing written`)
     }
-    const refund = await knex('refund').where({ id: medusaRefundId, payment_id: order.payment.id }).whereNull('deleted_at').first('id', 'raw_amount')
+    const refund = await knex('refund').where({ id: medusaRefundId }).whereIn('payment_id', rowPlan(row, order).map(part => part.paymentId)).whereNull('deleted_at').first('payment_id', 'raw_amount')
     if (!refund) throw new Error(`Refund ${medusaRefundId} is not a refund of order ${order.id}'s payment; nothing written`)
     const minor = medusaSumMinor(order.decimals, [refund.raw_amount.value])
-    if (minor !== Number(row.total_minor)) throw new Error(`Refund ${medusaRefundId} is ${minor}, refund ${row.id} is ${row.total_minor}; nothing written`)
     const result = refundResult(commandId, row)
     const sessionClosed = await knex.transaction(async trx => {
       const { rows: [{ locked }] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [order.id])
@@ -475,8 +510,13 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
       const { rows: [session] } = await trx.raw(`select id, register_id, status from tally_register_session where id = coalesce(
         (select id from tally_register_session where id = ?), (select session_id from tally_register_session_alias where id = ?)) for update`,
       [row.session_id, row.session_id])
-      const other = await trx('tally_refund').where({ medusa_refund_id: medusaRefundId }).whereNot({ id: row.id }).first('id')
+      const other = await trx('tally_refund').whereRaw('(medusa_refund_id = ? or medusa_refunds @> ?::jsonb)', [medusaRefundId, JSON.stringify([{ refundId: medusaRefundId }])]).whereNot({ id: row.id }).first('id')
       if (other) throw new Error(`Refund ${medusaRefundId} is already recorded by refund ${other.id}; nothing written`)
+      const fresh = await trx('tally_refund').where({ id: row.id, status: 'needs_admin' }).first()
+      if (!fresh) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
+      const plan = rowPlan(fresh, order), entry = plan.find(part => part.paymentId === refund.payment_id)!
+      if (entry.refundId && entry.refundId !== medusaRefundId) throw new Error(`Refund ${row.id} already records Medusa refund ${entry.refundId}; use resume; nothing written`)
+      if (minor !== entry.totalMinor) throw new Error(`Refund ${medusaRefundId} is ${minor}, refund ${row.id} is ${entry.totalMinor}; nothing written`)
       if (!await sessionTakesMoney(session, async (sql, params) => (await trx.raw(sql, params)).rows)) {
         await trx('tally_command').where({ id: commandId, status: 'needs_admin' }).update({ needs_admin_reason: JSON.stringify({
           orderId: row.order_id, clientRefundId: row.client_refund_id, refundId: row.id,
@@ -484,17 +524,22 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
         }), updated_at: trx.fn.now() })
         return true
       }
-      const rows = await trx('tally_refund').where({ id: row.id, status: 'needs_admin' })
-        .update({ status: 'applied', medusa_refund_id: medusaRefundId, updated_at: trx.fn.now() })
+      entry.refundId = medusaRefundId
+      const partial = plan.some(part => !part.refundId)
+      const rows = await trx('tally_refund').where({ id: row.id, status: 'needs_admin' }).update({ medusa_refunds: JSON.stringify(plan), updated_at: trx.fn.now(),
+        ...(partial ? {} : { status: 'applied', medusa_refund_id: plan[plan.length - 1].refundId }) })
+      if (partial) return 'partial'
       const commands = await trx('tally_command').where({ id: commandId, status: 'needs_admin' }).update({ status: 'applied',
         result: JSON.stringify(parseCommandResult(result)), needs_admin_reason: null, updated_at: trx.fn.now() })
       if (rows !== 1 || commands !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
     })
+    if (sessionClosed === 'partial') throw new Error(`Recorded ${medusaRefundId} on payment ${refund.payment_id}; run tally-ledger-resolve resume to finish the rest`)
     if (sessionClosed) throw new Error(`Refund ${row.id}'s register session is closed; moved no money and no stock; it stays parked (session_closed)`)
     return { kind: 'result', result }
   }
-  if (order.payment && order.payment.providerId !== SYSTEM_PROVIDER_ID) {
-    const message = providerResumeMessage(order.payment.providerId)
+  const refused = refusedPayment(order)
+  if (refused) {
+    const message = providerResumeMessage(refused.providerId)
     await knex('tally_command').where({ id: commandId, status: 'needs_admin' }).update({ needs_admin_reason: JSON.stringify({ orderId: row.order_id,
       clientRefundId: row.client_refund_id, refundId: row.id, step: 'payment', reason: 'payment_provider', message }), updated_at: knex.fn.now() })
     throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
@@ -504,11 +549,13 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   }
   if (moneyNotSent) await knex.transaction(async trx => {
     if (!await takeOrderLock(trx, order.id)) throw new Error(`A refund of order ${order.id} is in progress; try again`)
-    const payment = (await loadRefundOrder(container, order.id))?.payment
-    if (payment && payment.refundedMinor > await recordedRefundsMinor(trx, order, payment.id)) {
+    const plan = rowPlan(await trx('tally_refund').where({ id: row.id }).first(), order), entry = plan.find(part => part.startedAt && !part.refundId)
+    const payment = (await loadRefundOrder(container, order.id))?.payments.find(part => part.id === entry?.paymentId)
+    if (!entry || !payment || payment.refundedMinor > await recordedRefundsMinor(trx, order, payment.id)) {
       throw new Error(`Refund ${row.id}: Medusa shows a refund this row has not recorded; check it and use tally-ledger-resolve apply <medusaRefundId>; nothing written`)
     }
-    await trx('tally_refund').where({ id: row.id }).update({ money_started_at: null, updated_at: trx.fn.now() })
+    entry.startedAt = null
+    await trx('tally_refund').where({ id: row.id }).update({ medusa_refunds: JSON.stringify(plan), ...(!plan.some(part => part.refundId) && { money_started_at: null }), updated_at: trx.fn.now() })
   })
   const claimToken = randomUUID()
   const taken = await knex('tally_command').where({ id: commandId, status: 'needs_admin' })

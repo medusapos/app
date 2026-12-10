@@ -44,8 +44,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 19 adds GET and POST /tally/v1/stock-levels, the till's stock count at its one location (AUDIT 30)
 // Contract 20 adds order.refund on a same-channel web order, to its own payment only, reported as ownPaymentMinor (ae12/ae13, #1033)
 // Contract 21 adds terminal card legs on order.create and terminal on /info, the store's Stripe reader (ADR 0027)
+// Contract 22 adds order.refund to a terminal card leg's own Stripe payment, card first; cash refunds capped at the cash part (ADR 0027 PR 3)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 21
+export const PLUGIN_CONTRACT = 22
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

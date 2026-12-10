@@ -19,6 +19,7 @@ export const TallyRefund = model.define('tally_refund', {
   return_id: model.text().nullable(),
   received_at: model.dateTime().nullable(),
   medusa_refund_id: model.text().nullable(),
+  medusa_refunds: model.json<unknown[]>().default([]),
   money_started_at: model.dateTime().nullable(),
   cash_rounding_minor: model.number().default(0),
 }).indexes([

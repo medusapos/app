@@ -477,6 +477,22 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "medusa_refunds": {
+          "name": "medusa_refunds",
+          "type": "jsonb",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "'[]'",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "json"
+        },
         "medusa_refund_id": {
           "name": "medusa_refund_id",
           "type": "text",
