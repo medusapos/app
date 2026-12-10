@@ -8,6 +8,7 @@ import {
 import { FILTER_BAR_IDS, type FilterBarId, type useProductSettings } from '../lib/product-settings';
 import { DEFAULT_CATALOGUE_SORT } from '../lib/catalogue-view';
 import { RestoreDefaultsButton } from './restore-defaults-button';
+import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 
 // v2's words for the Tile Fields switches.
 const TILE_FIELD_LABELS: Record<TileField, string> = {
@@ -30,17 +31,22 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 </>);
 
 export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfStock, onShowOutOfStockChange,
-  settings, save, reset, phone, categoryCount, open: openProp, onOpenChange, hideFilter }: ReturnType<typeof useProductSettings> & {
+  settings, save, reset, phone, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder }: ReturnType<typeof useProductSettings> & {
   viewState: CatalogueViewState; onViewStateChange: (state: CatalogueViewState) => void;
   showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; phone: boolean; categoryCount: number;
   // open/onOpenChange: the Sale's Customise filter bar opens this sheet. hideFilter: the Sale's Hide from bar, so a filter
   // switched off here is put back to how the panel starts; without it the switch only takes the filter off the bar.
   open?: boolean; onOpenChange?: (open: boolean) => void; hideFilter?: (id: FilterBarId) => void;
+  // filterBarOrder/saveFilterBarOrder: v2's drag handles on the Filter bar rows; without them the rows keep the bar's default order.
+  filterBarOrder?: FilterBarId[]; saveFilterBarOrder?: (next: FilterBarId[]) => void;
 }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
   const hidden = settings.filterBar.hidden;
+  const draggable = filterBarOrder !== undefined && saveFilterBarOrder !== undefined;
+  const rows = draggable ? filterBarOrder : [...FILTER_BAR_IDS];
+  const { boxes, drag, startDrag } = useColumnDrag(open, rows, saveFilterBarOrder ?? (() => {}));
   const sortField = viewState.sort?.field ?? 'name';
   return <>
     <IconButton testID="product-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
@@ -94,7 +100,17 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
           {/* v2's Filter bar, beside the stock switch so Customise filter bar lands on it. On Sale shows even with nothing on sale. */}
           <View testID="product-settings-filter-bar" className="gap-4">
             <Text>Filter bar</Text>
-            {FILTER_BAR_IDS.map((id) => <View key={id} className="flex-row items-center gap-3">
+            {rows.map((id) => {
+              const moving = drag?.id === id;
+              return <View key={id} className={`flex-row items-center gap-3${moving ? ' bg-card' : ''}`}
+                style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
+                onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
+              {/* touch-none: a touch drag on the grip moves the row, not the sheet. */}
+              {draggable && <View testID={`product-settings-filter-bar-drag-${id}`} accessibilityLabel={`Drag to move ${FILTER_BAR_LABELS[id]}`}
+                className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
+                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                <GripVerticalIcon size={16} />
+              </View>}
               <Switch testID={`product-settings-filter-bar-${id}`} className="flex-row" aria-labelledby={`product-settings-filter-bar-${id}-label`}
                 checked={!hidden.includes(id)} onCheckedChange={(on) => {
                   if (on) save({ ...settings, filterBar: { hidden: hidden.filter((item) => item !== id) } });
@@ -102,7 +118,8 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
                   else save({ ...settings, filterBar: { hidden: [...hidden, id] } });
                 }} />
               <Label nativeID={`product-settings-filter-bar-${id}-label`}>{FILTER_BAR_LABELS[id]}</Label>
-            </View>)}
+            </View>;
+            })}
           </View>
           {/* v2 puts Sort Direction beside Sort By; on a narrow sheet it wraps under it. */}
           <View testID="product-settings-sort-row" className="flex-row flex-wrap gap-4">
