@@ -8,9 +8,9 @@ export async function expectSalesSynced(page: Page, options?: { timeout?: number
     .toBeAttached(options);
 }
 
-// Drill mode adds decorative stack layers with the same test ID prefix as product tiles.
+// The drill's stack layers and the poster tile's parts share the product tile test ID prefix.
 export function productTiles(page: Page): Locator {
-  return page.getByTestId(/^product-tile-(?!.*-stack(?:-far|-near)?$)/);
+  return page.getByTestId(/^product-tile-(?!.*-(?:stack(?:-far|-near)?|face|fallback|words)$)/);
 }
 
 // The e2e Medusa store this run talks to (per-checkout port, e2e/ports.ts).

@@ -338,11 +338,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     actions: [{ label: 'Order details', onPress: () => setNoteOpen(true) },
       ...voidOffered ? [{ label: 'Void', destructive: true, onPress: () => setVoidOpen(true) }] : []],
   };
+  // The cashier sheet's lock message while the active sale changes.
+  const SALE_SWITCHING = 'Opening the other sale. Wait a moment.';
   // Sign out unmounts this screen and closes the outbox, so it waits while `saving`: from complete()'s entry until the
   // save lands, or, after a failed one, until Retry stores it or Continue starts the next sale (the #150 review). It also
   // waits while an earlier sale's save is in flight after Continue: RxDB's close would wait on its write (#85 review).
-  const signOutLocked = sale.saving || savesInFlight > 0;
-  const lockMessage = sale.saving ? SALE_SAVING : EARLIER_SALE_SAVING;
+  // Sign out and hand-over also wait for park, resume or switchSale to finish before unmounting the sale.
+  const signOutLocked = sale.saving || sale.switching || savesInFlight > 0;
+  const lockMessage = sale.saving ? SALE_SAVING : sale.switching ? SALE_SWITCHING : EARLIER_SALE_SAVING;
   // The session's sale hold (ADR 0015): every sign-out waits while saving; automatic ones (a 401, a failed refresh)
   // also wait for the receipt to clear. Released on unmount without running a pending sign-out: whichever release
   // next leaves both holds clear runs it, if the token is unchanged — the next sale screen's, or OutboxProvider's
@@ -700,6 +703,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* The bar ends with v2's saved buttons and Save as button, kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
+    {/* tileLayout: v2's poster tile, the picture or its initial with the words over its foot (AUDIT 3). */}
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
@@ -727,6 +731,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         onCustomise={() => setProductSettingsOpen(true)} />}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
+      tileLayout="poster"
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
