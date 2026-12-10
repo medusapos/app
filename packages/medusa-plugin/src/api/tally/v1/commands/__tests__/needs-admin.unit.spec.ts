@@ -46,9 +46,13 @@ const uncertain = { reason: 'money_unconfirmed', message: messages.money_unconfi
 function proofContainer(row: unknown, refunded: string | null, recorded: number, readRefund = () => row) {
   const knex = (table: string) => ({
     where() { return this }, whereNotNull() { return this }, whereNull() { return this },
-    whereIn() { return this }, whereNotIn() { return this }, select: () => [], sum: () => [{ sum: recorded }],
+    whereIn() { return this }, whereNotIn() { return this },
+    crossJoin() { return this }, whereRaw() { return this }, clone() { return this },
+    select: (column: string | { raw: string }) => typeof column !== 'string' && column.raw.startsWith('sum(') ? [{ sum: recorded }] : [],
+    sum: () => [{ sum: recorded }],
     first: () => table === 'order' ? { metadata: {} } : readRefund(),
   })
+  knex.raw = (sql: string) => ({ raw: sql })
   const services = {
     [TALLY_LEDGER_MODULE]: { listTallyCommands: () => [command] },
     [ContainerRegistrationKeys.LOGGER]: { warn: jest.fn() },

@@ -1,6 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { sessionTakesMoney } from '../../modules/tally-register/session-open'
+import { SYSTEM_PROVIDER_ID } from '../tally-order-create/resume'
 import { loadRefundOrder, resolveOrderRefund } from './execute'
 import { medusaSumMinor } from './price'
 
@@ -27,7 +28,8 @@ export async function moveOrderRefund(container: MedusaContainer, commandId: str
     if (command?.type !== 'order.refund' || command.status !== 'needs_admin' || row?.status !== 'needs_admin') {
       throw new Error(`Command ${commandId} is not an order.refund parked needs_admin; nothing written`)
     }
-    if (row.medusa_refund_id) throw new Error(`Refund ${row.id} already records ${row.medusa_refund_id}; its money has moved; nothing written`)
+    const recorded = row.medusa_refund_id ?? row.medusa_refunds.find(entry => entry.refundId)?.refundId
+    if (recorded) throw new Error(`Refund ${row.id} already records ${recorded}; its money has moved; nothing written`)
     const query = async (sql: string, params: string[]) => (await trx.raw(sql, params)).rows
     if (await sessionTakesMoney(sessions.find(session => session.id === current.id), query)) {
       throw new Error(`Refund ${row.id}'s current session still takes money; use resume; nothing written`)
@@ -55,17 +57,19 @@ export async function baselineOrderRefund(container: MedusaContainer, orderId: s
     const { rows: [{ locked }] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
     if (!locked) throw new Error(`A refund of order ${orderId} is in progress; try again`)
     const order = await loadRefundOrder(container, orderId)
-    if (!order?.payment) throw new Error(`Order ${orderId} is missing or has no payment; nothing written`)
-    const refund = await trx('refund').where({ id: medusaRefundId, payment_id: order.payment.id }).whereNull('deleted_at').first('raw_amount')
+    if (!order?.payments.length) throw new Error(`Order ${orderId} is missing or has no payment; nothing written`)
+    const ids = order.payments.filter(part => (part.providerId === SYSTEM_PROVIDER_ID && part.id === order.payment?.id) || part.terminalClientPaymentId).map(part => part.id)
+    const refund = await trx('refund').where({ id: medusaRefundId }).whereIn('payment_id', ids).whereNull('deleted_at').first('payment_id', 'raw_amount')
     if (!refund) throw new Error(`Refund ${medusaRefundId} is not a non-deleted refund of order ${orderId}'s payment; nothing written`)
-    const recorded = await trx('tally_refund').where({ medusa_refund_id: medusaRefundId }).first('id')
+    const recorded = await trx('tally_refund').whereRaw('medusa_refund_id = ? or medusa_refunds @> ?::jsonb', [medusaRefundId, JSON.stringify([{ refundId: medusaRefundId }])]).first('id')
     if (recorded) throw new Error(`Refund ${medusaRefundId} is till refund ${recorded.id}'s own money; nothing written`)
     const service = container.resolve(Modules.ORDER)
     const { metadata } = await service.retrieveOrder(orderId)
     const baselines = (metadata?.tally_refund_baselines ?? []) as { refundId: string }[]
     if (baselines.some(entry => entry.refundId === medusaRefundId)) throw new Error(`Refund ${medusaRefundId} is already baselined; nothing written`)
     const amount = medusaSumMinor(order.decimals, [refund.raw_amount.value])
-    const pending = await trx('tally_refund').where({ order_id: orderId, total_minor: amount }).whereNull('medusa_refund_id')
+    const pending = await trx('tally_refund').where({ order_id: orderId }).whereNull('medusa_refund_id')
+      .whereRaw("(medusa_refunds @> ?::jsonb or (medusa_refunds = '[]' and total_minor = ? and ?))", [JSON.stringify([{ paymentId: refund.payment_id, refundId: null, totalMinor: amount }]), amount, refund.payment_id === order.payment?.id])
       .whereIn('status', ['in_progress', 'needs_admin']).first('id', 'command_id')
     if (pending && !handMade) {
       throw new Error(`Refund ${medusaRefundId} may be refund ${pending.id}'s own money (command ${pending.command_id}); use tally-ledger-resolve.js ${pending.command_id} apply ${medusaRefundId} if it is that refund's, or hand-made if an admin made it; nothing written`)

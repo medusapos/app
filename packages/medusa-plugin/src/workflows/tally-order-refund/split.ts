@@ -1,5 +1,5 @@
 /** A till tender as order.create stores it in order.metadata.tally_payments (tally-order-create/plan.ts). */
-export interface TillTender { id?: unknown; method: string; amountMinor: number; tenderedMinor?: number; changeMinor?: number }
+export interface TillTender { id?: unknown; method: string; amountMinor: number; tenderedMinor?: number; changeMinor?: number; capMinor?: number }
 export interface SplitEntry { paymentId: string; method: string; totalMinor: number }
 
 /**
@@ -12,7 +12,7 @@ export function splitRefund(input: { orderId: string; tenders: TillTender[]; ear
   const tenders = input.tenders.map((tender, index) => {
     const paymentId = typeof tender.id === 'string' && tender.id.length ? tender.id : `${input.orderId}:${index}`
     const given = input.earlier.filter(entry => entry.paymentId === paymentId).reduce((sum, entry) => sum + entry.totalMinor, 0)
-    return { paymentId, method: tender.method, left: Math.max(0, tender.amountMinor - given) }
+    return { paymentId, method: tender.method, left: Math.max(0, Math.min(tender.amountMinor - given, tender.capMinor ?? Infinity)) }
   })
   const cash = tenders.filter(tender => tender.method === 'cash')
   const order = input.destination === 'cash' ? cash : [...tenders.filter(tender => tender.method !== 'cash'), ...cash]

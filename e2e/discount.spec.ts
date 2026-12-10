@@ -19,10 +19,11 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // The plugin's contract 5 (#540) adds order.refund v1; order.refund v2 (cashRoundingMinor, #766) makes the parsed max 2.
   // Contract 6 adds region_id and terminal on GET /tally/v1/payment-providers.
   // Contract 11 adds cashRoundingMinor on each GET /tally/v1/orders refund (#765).
+  // Contract 22 adds order.refund to a terminal card leg's own Stripe payment (ADR 0027 PR 3).
   // The session keeps the parsed advertisement (item 8a); the plugin advertises it at /info with its default STUN servers (PR #538).
   expect((await (await info).json()).customerDisplay).toEqual({ v: 1,
     iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 });
-  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 4, pluginContract: 21, orderRefund: 2,
+  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 4, pluginContract: 22, orderRefund: 2,
     customerDisplay: { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: true },
     coupons: true, cashRounding: true, chargeTaxMode: true,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, lineTax: { none: false, classes: false },
