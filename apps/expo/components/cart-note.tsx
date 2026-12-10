@@ -1,10 +1,11 @@
 // Custom fields ported from @tallyui/components/src/sale/order-note-sheet.tsx:87–111.
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
-import { Line, Path } from 'react-native-svg';
+import { Path } from 'react-native-svg';
 import {
   Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Receipt, Tabs, TabsContent, TabsList,
   TabsTrigger, Text, Textarea, XIcon,
+  PlusIcon, PrinterIcon,
   Input, type OrderNoteSheetProps,
 } from '@tallyui/components';
 import { ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/core';
@@ -20,13 +21,9 @@ import { PaidFooter, paidPrintedLabel } from './paid-footer';
 import { paidReceiptData } from './receipt-pickers';
 import { RecordJsonView } from './record-json-view';
 
-const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} y2={19} /><Line x1={5} y1={12} x2={19} y2={12} /></>);
 // A sticky note outline, as v2's cart note row shows.
 const NoteIcon = createSvgIcon('NoteIcon', () => <><Path d="M13 20l7-7" />
   <Path d="M13 20v-6a1 1 0 0 1 1-1h6V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" /></>);
-// A printer outline, as v2's Print button shows.
-const PrinterIcon = createSvgIcon('PrinterIcon', () => <><Path d="M6 9V3h12v6" />
-  <Path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><Path d="M6 14h12v7H6z" /></>);
 
 /** v2's cart note row (testID cart-note-row): the note's icon and text on one line; pressing it opens the note sheet. */
 export function CartNoteRow({ note, onPress }: { note: string; onPress: () => void }) {

@@ -1,8 +1,7 @@
 // v2's amber "Device went offline" toast on the Sale screen (DEMO-PARITY row 19).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
-import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, Text, Toast, ToastClose, ToastDescription, ToastTitle } from '@tallyui/components';
+import { AlertTriangleIcon, Button, Text, Toast, ToastClose, ToastDescription, ToastTitle } from '@tallyui/components';
 import type { SyncState } from '../lib/use-replicated-products';
 import { CheckCircleIcon } from './customer-saved-toast';
 
@@ -59,10 +58,7 @@ export function useOfflineToast(networkOnline: boolean, pullState: SyncState): {
   return { kind: outage && settled && !closed ? now : null, close, restored: phase === 'recovered' && restored };
 }
 
-export const WarningIcon = createSvgIcon('WarningIcon', () => <>
-  <Path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-  <Path d="M12 9v4M12 17h.01" />
-</>);
+export const WarningIcon = AlertTriangleIcon;
 
 // As medusa-admin.ts opens a URL: a new browser tab on web, the system browser on native (expo-linking on demand).
 function openHelp(): void {

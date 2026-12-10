@@ -2,8 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
-import { Path } from 'react-native-svg';
-import { createSvgIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
+import { PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -25,13 +24,6 @@ import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCateg
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
-
-// v2's outline printer on the Print summary, Print X report and Print closure buttons: paper tray, body, output sheet.
-const PrinterIcon = createSvgIcon('PrinterIcon', () => <>
-  <Path d="M6 9V2h12v7" />
-  <Path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-  <Path d="M6 14h12v8H6z" />
-</>);
 
 // What a printed summary says when the store's refunds were not read in full: its Refunded row may be short or missing.
 const REFUNDS_FAILED_NOTE = "Refunds couldn't be read from the store, so the Refunded figure may be short.";

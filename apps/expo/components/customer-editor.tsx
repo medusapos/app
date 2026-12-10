@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
-import { Path } from 'react-native-svg';
-import { Button, createSvgIcon, CustomerForm, InputField, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
+import { Button, CustomerForm, InputField, PlusIcon, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
 import { STANDALONE_FIELD } from './standalone-field';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerAddress } from '@tallyui/core';
 import { billingAddress, billingChanged, billingCountryValid, billingFields, hasBilling, BillingNotSavedError,
@@ -19,8 +18,6 @@ const openBlocks = ({ billing, shipping }: Addresses) => {
   const billingOpen = hasBilling(billingFields(billing));
   return { billing: billingOpen, shipping: billingOpen || hasBilling(billingFields(shipping)) };
 };
-// v2's add-row glyph, tabler's `plus`.
-const PlusIcon = createSvgIcon('PlusIcon', () => <><Path d="M12 5l0 14" /><Path d="M5 12l14 0" /></>);
 
 export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, layout, saveLabel = 'Save customer',
   optionalDetails, taxIds }: {
