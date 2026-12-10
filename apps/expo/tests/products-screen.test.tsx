@@ -7,7 +7,7 @@ import { formatStockSyncTime, SyncStatus, type ToggleGroupProps } from '@tallyui
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
-import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useStoreSettings, type PosOrder } from '@tallyui/pos';
+import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useSale, useStoreSettings, type PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
@@ -128,14 +128,17 @@ vi.mock('../lib/session', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/session')>(), login: vi.fn(), refreshSession: vi.fn(),
 }));
 // store-settings-flow.test.tsx covers the settings states; here the store settings are ready.
-vi.mock('@tallyui/pos', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn(), useOrderOutbox: vi.fn(),
-  watchFresh: vi.fn(() => ({ subscribe: () => ({ unsubscribe: vi.fn() }) })),
-}));
+vi.mock('@tallyui/pos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/pos')>();
+  return { ...actual, useSale: vi.fn(actual.useSale), useStoreSettings: vi.fn(), useOrderOutbox: vi.fn(),
+    watchFresh: vi.fn(() => ({ subscribe: () => ({ unsubscribe: vi.fn() }) })),
+  };
+});
 vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
 
+const productTileId = /^product-tile-(?!.*-(?:stack(?:-far|-near)?|face|fallback|words)$)/;
 type Replicated = ReturnType<typeof useReplicatedProducts>;
 const reconcileStock = vi.fn(async () => {});
 const replicated = (over: Partial<Replicated>): Replicated => ({ products: [], state: 'synced', error: null,
@@ -222,6 +225,16 @@ describe('Sale sync line (syncStatusQuiet)', () => {
 });
 
 describe('ProductsScreen catalogue', () => {
+  it("draws v2's poster tile on the Sale grid (AUDIT 3)", async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{
+      id: 'shirt', title: 'Shirt', status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE',
+        prices: [{ amount: 12, currency_code: 'eur' }] }],
+    }] }));
+    await mount();
+    expect(screen.getByTestId('product-tile-Shirt-face')).toBeTruthy();
+    expect(screen.getByTestId('product-tile-Shirt-fallback')).toBeTruthy();
+  });
+
   it('starts the cart on the saved default customer', async () => {
     saveDefaultCustomer(localStorage, 'https://store.test', { id: 'ada', name: 'Ada Lovelace' });
     try {
@@ -853,7 +866,7 @@ describe('Product settings sheet', () => {
   const viewKey = 'medusapos.catalogue.https://store.test';
   const settingsKey = 'medusapos.product-settings.https://store.test';
   const click = (id: string) => fireEvent.click(screen.getByTestId(`product-settings-${id}`));
-  const tiles = () => screen.queryAllByTestId(/^product-tile-/).map((tile) => tile.dataset.testid);
+  const tiles = () => screen.queryAllByTestId(productTileId).map((tile) => tile.dataset.testid);
   const nameAsc = { field: 'name', dir: 'asc' };
   const sortText = () => screen.getByTestId('product-settings-sort-field').textContent;
   const selectedSorts = () => [sortText(), ...screen.getAllByTestId(/^product-settings-sort-(asc|desc)$/)
@@ -2517,6 +2530,22 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
   const signedOut = () => localStorage.getItem('medusapos.session') === null;
 
+  it.each([[false, 'Opening the other sale. Wait a moment.'], [true, SALE_SAVING]] as const)(
+    'locks Sign out and hand-over while switching (saving: %s)', async (saving, message) => {
+      const { useSale: realUseSale } = await vi.importActual<typeof import('@tallyui/pos')>('@tallyui/pos');
+      vi.mocked(useSale).mockImplementation((...args) => ({ ...realUseSale(...args), saving, switching: true }));
+      try {
+        await mountFramed();
+        const signOut = signOutButton(message);
+        expect(signOut.getAttribute('aria-disabled')).toBe('true');
+        expect(screen.getByTestId('cashier-sheet-another-account').getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(signOut);
+        expect(signedOut()).toBe(false);
+      } finally {
+        vi.mocked(useSale).mockImplementation(realUseSale);
+      }
+    });
+
   it.each(['stored', 'continue'] as const)('is disabled with the lock message during a held save and does nothing, then works once the save settles (%s)', async (settles) => {
     let save!: () => void;
     let fail!: (error: Error) => void;
@@ -3754,7 +3783,7 @@ describe('ProductsScreen sale filter pills', () => {
     doc('date', 'Date', 'DAT-1', { tags: [organic] }),
     doc('elder', 'Elder', 'ELD-1', { collection_id: 'pcol_featured' }),
   ];
-  const tiles = () => screen.queryAllByTestId(/^product-tile-/).map((tile) => tile.dataset.testid!.slice('product-tile-'.length));
+  const tiles = () => screen.queryAllByTestId(productTileId).map((tile) => tile.dataset.testid!.slice('product-tile-'.length));
   const all = ['Apple', 'Banana', 'Cherry', 'Date', 'Elder'];
   const pills = () => Array.from(screen.getByTestId('catalogue-area').querySelectorAll('[data-testid^="filter-chip-"]'))
     .map((el) => (el as HTMLElement).dataset.testid).filter((id) => !/-(remove|menu|search)$/.test(id!));
