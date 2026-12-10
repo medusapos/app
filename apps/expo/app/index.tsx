@@ -229,7 +229,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
   // app's own guard, or a sale parked mid-close is in neither the close's drafts read nor its live-sale read.
-  const switchSale = async (id: string | null) => register.closing ? REGISTER_CLOSING : sale.switchSale(id);
+  const switchSale = async (id: string | null) => { if (register.closing) return REGISTER_CLOSING; customerGeneration.current++; return sale.switchSale(id); };
   const switchTo = (id: string | null) => void switchSale(id).then(setSwitchRefusal);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [addressCustomerId, setAddressCustomerId] = useState<string | null>(null);
@@ -301,18 +301,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     && sale.order.customer?.id === savedId ? savedId : undefined;
   const orderId = sale.order.id;
   const lastRefresh = useRef<{ orderId: string; id: string } | null>(null);
-  const reopenGeneration = useRef(0);
+  const customerGeneration = useRef(0); // bumped by every write that replaces the sale or its customer while a default-customer address refresh may be in flight
   useEffect(() => {
     if (!refreshId) { lastRefresh.current = null; return; }
     if (lastRefresh.current?.orderId === orderId && lastRefresh.current.id === refreshId) return;
     lastRefresh.current = { orderId, id: refreshId };
-    const generation = reopenGeneration.current;
+    const generation = customerGeneration.current;
     const startingCustomer = sale.order.customer;
     void loadCustomerAddresses(syncContext, refreshId).then((addresses) => {
       if (!refreshDefaultCustomerAddresses(defaultStorage(), session.baseUrl, refreshId, addresses)) return;
       const current = liveSale.current;
       if (current?.order.id !== orderId || current.stage.kind !== 'cart' || current.order.customer?.id !== refreshId) return;
-      if (current.order.customer !== startingCustomer || generation !== reopenGeneration.current) return;
+      if (current.order.customer !== startingCustomer || generation !== customerGeneration.current) return;
       const { billing, shipping, ...customer } = current.order.customer;
       current.setCustomer({ ...customer, ...addresses });
     }).catch((error: unknown) => {
@@ -446,7 +446,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         const total = (quantities.get(added.lineId) ?? 0) + quantity; quantities.set(added.lineId, total);
         if (total > 1) sale.setQuantity(added.lineId, total);
       }
-      reopenGeneration.current++;
+      customerGeneration.current++;
       sale.setCustomer(cart.customer);
       if (phone) setCartOpen(true);
     });
@@ -978,7 +978,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {connector.createCustomer && <NewCustomerDialog open={newCustomerOpen && sale.stage.kind === 'cart'} onOpenChange={setNewCustomerOpen}
         create={(input) => connector.createCustomer!(syncContext, input)}
         update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(syncContext, id, patch))}
-        onSaved={(c) => sale.setCustomer(saleCustomer(c))}
+        onSaved={(c) => { customerGeneration.current++; sale.setCustomer(saleCustomer(c)); }}
         onAdded={(c) => customerSaved.show(c.name)} onUnauthorized={onUnauthorized} />}
       {connector.getCustomer && connector.updateCustomer && <CustomerAddressDialog customerId={sale.stage.kind === 'cart' ? addressCustomerId : null}
         onClose={() => setAddressCustomerId(null)} getCustomer={(id) => connector.getCustomer!(syncContext, id)}
@@ -987,7 +987,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         taxIds={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {
           value: sale.order.customer?.taxIds ?? [], onChange: (next) => sale.setTaxIds(next), types: MEDUSA_TAX_ID_TYPES,
         } : undefined}
-        onSaved={(c) => sale.setCustomer(withSaleTaxIds(saleCustomer(c), currentCustomer.current))}
+        onSaved={(c) => { customerGeneration.current++; sale.setCustomer(withSaleTaxIds(saleCustomer(c), currentCustomer.current)); }}
         onUnauthorized={onUnauthorized} cartSide={cartSettings.settings.cartSide} phone={phone} />}
       <CartNoteSheet open={noteOpen && sale.stage.kind === 'cart'} onOpenChange={(open) => { setMetaRefused(false); setNoteOpen(open); }} value={sale.order.note ?? ''}
         customFields={(sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION ? {

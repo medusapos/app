@@ -19,6 +19,7 @@ import { setWindowWidth } from './window-width';
 import { cartLineCells } from './tender-pane';
 import type { StoreOrder } from '@tallyui/core';
 import { requestReopen } from '../lib/reopen-order';
+import { resumeTillSale } from '../lib/till-reopen';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { saveDefaultCustomer } from '../lib/default-customer';
 import { defaultStorage } from '../lib/session';
@@ -108,6 +109,7 @@ afterEach(async () => {
   fitTabs();
   await store.close();
   vi.unstubAllGlobals();
+  readInfo.mockReset();
   vi.clearAllMocks();
 });
 async function mount() {
@@ -505,6 +507,37 @@ it.each(['before reopen', 'while parking', 'as parking completes', 'after reopen
   expect(selected().getAttribute('data-testid')).toBe(reopened);
 });
 
+it.each(['tab strip', 'Orders resume'])('keeps Ada when the Grace refresh settles during %s', async (route) => {
+  const grace = { id: 'grace', name: 'Grace Hopper' };
+  const ada = { id: 'ada', name: 'Ada Lovelace' };
+  saveDefaultCustomer(defaultStorage(), useSession().session!.baseUrl, grace);
+  await mount();
+  await act(async () => { reopen({ ...storeOrder([['Shirt', 'blue', 1]]), customer: ada }); });
+  let release!: () => void;
+  vi.mocked(loadCustomerAddresses).mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ billing: { city: 'Dublin' } });
+  }));
+  await newSale();
+  const [parked] = await drafts().find().exec();
+  expect(JSON.parse(parked.data).customer).toStrictEqual(ada);
+  expect(screen.getByTestId('cart-empty')).toBeTruthy();
+  const tabId = `open-sale-tab-${parked.id}`;
+  vi.mocked(loadCustomerAddresses).mockImplementationOnce(() => new Promise(() => {}));
+  await act(async () => {
+    if (route === 'tab strip') {
+      const resumed = new Promise<void>((resolve) => drafts().postRemove(() => { setTimeout(resolve, 0); }, false));
+      fireEvent.click(screen.getByTestId(tabId));
+      await resumed;
+    } else await resumeTillSale(parked.id);
+    release();
+  });
+  expect(screen.queryByTestId('open-sale-refusal')?.textContent).toBeUndefined();
+  expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
+  expect(saleTabs().getAllByTestId(/-who$/).map((label) => label.textContent)).toEqual([ada.name]);
+  await newSale();
+  expect(JSON.parse((await drafts().findOne(parked.id).exec(true)).data).customer).toStrictEqual(ada);
+});
+
 it.each(['reopen', 'new sale'].flatMap((next) => ['200', 'reject', 'pending'].map((answer) => ({ next, answer }))))(
   'keeps both sales after reopen then $next with /info $answer', async ({ next, answer }) => {
   let release!: () => void;
@@ -545,7 +578,6 @@ it.each(['200', 'reject'])('ignores the previous mount’s /info ($0) after a gu
   await mount();
   expect(readInfo).toHaveBeenCalledTimes(2);
   cleanup();
-  resetCardReaderStoreForTests();
   await store.close();
   const session = { ...useSession().session!, baseUrl: `https://open-tabs-${crypto.randomUUID()}.test` };
   infoBaseUrl = session.baseUrl;
