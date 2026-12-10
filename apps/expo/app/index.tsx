@@ -700,6 +700,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* The bar ends with v2's saved buttons and Save as button, kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}
+    {/* tileLayout: v2's poster tile, the picture or its initial with the words over its foot (AUDIT 3). */}
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
@@ -727,6 +728,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         onCustomise={() => setProductSettingsOpen(true)} />}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
+      tileLayout="poster"
       categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
