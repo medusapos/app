@@ -923,8 +923,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
   const headerTitle = phoneTender ? 'Checkout Order' : storeRegisterTitle(storeName, boundRegisterId, registerName);
+  const paidColumnHeader = wide && sale.stage.kind === 'receipt';
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
-  const headerControls = (<View dataSet={{ print: 'hide' }} className={phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
+  const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
     {!phone && <WideHeaderRegister online={online} salesToSend={outboxState.pending} onOpenPanel={openRegister} onGate={openGate} />}
     {headerRegisterState && <HeaderRegisterState label={headerRegisterState} salesToSend={outboxState.pending}
       onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
@@ -935,11 +936,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="text-foreground"><XIcon size={24} /></View>
     </IconButton>}
   </View>);
-  const paidColumnHeader = wide && sale.stage.kind === 'receipt';
   const paidSummaryColumn = paidColumnHeader && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
-    <View testID="paid-column-header" className="h-16 flex-row items-center gap-2 border-b border-border pl-4">
-      <FrameMenuButton />
-      <Text numberOfLines={1} className="min-w-0 flex-shrink text-base font-semibold text-foreground">{headerTitle}</Text>
+    <View testID="paid-column-header" className="flex-row flex-wrap items-center gap-x-2 border-b border-border pl-4 py-2 min-h-16">
+      <View className="min-w-0 max-w-full flex-row items-center"><FrameMenuButton />
+        <Text numberOfLines={1} className="min-w-0 flex-shrink text-base font-semibold text-foreground">{headerTitle}</Text>
+      </View>
       {headerControls}
     </View>
     {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
