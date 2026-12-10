@@ -18,6 +18,7 @@ import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-s
 import { PosSourceBadge } from './orders-table';
 import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
+import { SummaryPaymentRow } from './summary-payments';
 
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Sync: the till didn't ring
 // it up. Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
@@ -87,12 +88,17 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
-          {order.payments.map((payment, index) => <View key={payment.id ?? index} className="flex-row justify-between">
+          {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
+            currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
+            payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKind),
+              amountMinor: payment.amountMinor, status: 'captured' }} /> : <View key={payment.id ?? index} className="flex-row justify-between">
             <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKind)}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
           {tendered && order.clientOrderId && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
             className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
+          {order.clientOrderId && refundedMinor === null && order.payments.reduce((total, payment) => total + payment.amountMinor, 0) >= order.totalMinor
+            ? <Text testID="store-order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" />
