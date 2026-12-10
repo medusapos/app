@@ -62,7 +62,7 @@ async function cardReaders(page: Page) {
 async function sendCard(page: Page) {
   await page.getByTestId('cart-checkout').click();
   await page.getByTestId('tender-method-external').click();
-  await expect(page.getByTestId('reader-connection-status')).toHaveText(/^Connected/);
+  await expect(page.getByTestId('reader-connection-status')).toHaveText(/(?:^| · )Connected(?:$| · )/);
   await page.getByTestId('tender-take').click();
 }
 

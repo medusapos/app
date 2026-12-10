@@ -761,8 +761,8 @@ describe('closing the register', () => {
       expect(dialog.queryByTestId('approval-approve')).toBeNull();
       expect(dialog.queryByTestId('approval-password')).toBeNull();
       expect(dialog.getAllByRole('button').map((element) => element.textContent)).toEqual(['Cancel']);
-      // Only the gate's plugin-contract read at mount: no sign-in is tried.
-      if (why === 'the catalogue is offline') expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/tally/v1/info']);
+      // At mount, only the gate's plugin-contract read and the till's terminal read fetch /info; no sign-in is tried.
+      if (why === 'the catalogue is offline') expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/tally/v1/info', '/tally/v1/info']);
       await act(async () => { fireEvent.click(dialog.getByTestId('approval-cancel')); });
       expect(count.getByTestId('count-manager-line').textContent).toBe('Approval was not granted. The count is unchanged.');
       expect((count.getByTestId('count-amount') as HTMLInputElement).value).toBe('90.00');
