@@ -70,16 +70,13 @@ export default function SettingsScreen() {
   // A native till cannot pair a display, so an advertised store gets the row with a note to pair from the web (ar1, 2026-12-08).
   const nativeNote = Platform.OS !== 'web' && !!session?.capabilities?.customerDisplay;
   const { width } = useWindowDimensions();
-  const [chosenSection, setChosenSection] = useState('store');
   // A phone's section page is /settings?section=<id>, its own router entry, so browser and hardware back return to the list.
   const { section } = useLocalSearchParams<{ section?: string }>();
   // A phone keeps the header for the list's Menu or the section's back control.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
-  if (!session) return <Redirect href="/login" />;
-  if (section === 'health') return <Redirect href="/health" />;
-  const sections = [
+  const sections = !session ? [] : [
     { id: 'store', label: 'General', element: <StoreSection session={session} /> },
     { id: 'tax', label: 'Tax', element: <TaxSection session={session} /> },
     { id: 'printing', label: 'Printing', element: <PrintingSection session={session} /> },
@@ -90,6 +87,14 @@ export default function SettingsScreen() {
     { id: 'theme', label: 'Theme', element: <ThemeSection /> },
     { id: 'register', label: 'Register', element: <RegisterSection session={session} /> },
   ];
+  const requestedId = section && (RETIRED_SECTIONS[section] ?? section);
+  const wideSection = width >= SETTINGS_SPLIT_MIN_WIDTH ? sections.find(({ id }) => id === requestedId)?.id : undefined;
+  const [chosenSection, setChosenSection] = useState(wideSection ?? 'store');
+  useEffect(() => {
+    if (wideSection) setChosenSection(wideSection);
+  }, [section, wideSection]);
+  if (!session) return <Redirect href="/login" />;
+  if (section === 'health') return <Redirect href="/health" />;
   const chosen = sections.find(({ id }) => id === chosenSection) ?? sections[0];
   if (width >= SETTINGS_SPLIT_MIN_WIDTH) return <>
     <Stack.Screen options={{ title: 'Settings', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton /> }} />

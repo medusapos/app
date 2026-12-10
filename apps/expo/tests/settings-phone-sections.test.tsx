@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { Profiler, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import { useOutboxState } from '../lib/outbox-context';
@@ -189,15 +189,56 @@ describe('Settings on a phone: a list of sections, each on its own page', () => 
     expect(screen.getByTestId('header-left').dataset.title).toBe('Settings');
   });
 
-  it('a wide window ignores the section param and shows the split layout on General', async () => {
+  it('wide: ?section=tax opens Tax in the split layout', async () => {
     params.section = 'tax';
     await mountFramed(1024, 768);
     expect(screen.getByTestId('settings-nav')).toBeTruthy();
-    expect(screen.getByTestId('settings-nav-store').getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByTestId('settings-section-title').textContent).toBe('General');
-    expect(screen.queryByTestId('settings-tax')).toBeNull();
+    expect(screen.getByTestId('settings-nav-tax').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('settings-section-title').textContent).toBe('Tax');
+    expect(screen.getByTestId('settings-tax')).toBeTruthy();
     expect(screen.queryByTestId('settings-list')).toBeNull();
     expect(screen.queryByTestId('settings-back')).toBeNull();
+  });
+
+  it('wide: ?section=card-readers opens Card readers', async () => {
+    params.section = 'card-readers';
+    setWindowWidth(1024, 768);
+    const titles: (string | null)[] = [];
+    await act(async () => { render(<SessionProvider><AppFrame signedIn><Profiler id="settings"
+      onRender={() => titles.push(screen.getByTestId('settings-section-title').textContent)}>
+      <SettingsScreen /></Profiler></AppFrame></SessionProvider>); });
+    expect(titles[0]).toBe('Card readers');
+    expect(screen.getByTestId('settings-nav-card-readers').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('settings-card-readers')).toBeTruthy();
+  });
+
+  it('wide: an unknown section opens General', async () => {
+    params.section = 'nope';
+    await mountFramed(1024, 768);
+    expect(screen.getByTestId('settings-nav-store').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('settings-store')).toBeTruthy();
+  });
+
+  it('wide: a nav press after ?section= still chooses its own section', async () => {
+    params.section = 'tax';
+    await mountFramed(1024, 768);
+    fireEvent.click(screen.getByTestId('settings-nav-register'));
+    expect(screen.getByTestId('settings-nav-register').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('settings-register')).toBeTruthy();
+  });
+
+  it('wide: follows changed section params and keeps the choice for unknown or absent params', async () => {
+    params.section = 'tax';
+    setWindowWidth(1024, 768);
+    const view = render(<SettingsScreen />, { wrapper: SessionProvider });
+    for (const section of ['register', 'nope', undefined]) {
+      params.section = section;
+      view.rerender(<SettingsScreen />);
+      expect(screen.getByTestId('settings-nav-register').getAttribute('aria-selected')).toBe('true');
+    }
+    params.section = 'danger';
+    view.rerender(<SettingsScreen />);
+    expect(screen.getByTestId('settings-nav-store').getAttribute('aria-selected')).toBe('true');
   });
 });
 
