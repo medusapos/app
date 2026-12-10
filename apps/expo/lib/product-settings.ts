@@ -7,9 +7,14 @@ import type { SessionStorage } from './session';
 // browse: v2's "Browse by". 'tiles' opens the Sale on category tiles; 'chips' (product tiles under the category
 // chips) stays the default so a till keeps today's start until someone picks Categories.
 // tableColumns: v2's Product settings › Columns for the table view, fed to TallyUI's posProductColumns.
-export type ProductSettings = { variations: 'list' | 'popover'; tileFields: TileFields; browse: 'chips' | 'tiles'; tableColumns: CatalogueTableColumns };
+// filterBar: v2's Hide from bar (AUDIT 3): the Sale's bar filters taken off the bar on this device.
+export const FILTER_BAR_IDS = ['inStock', 'onSale', 'tag', 'collection'] as const;
+export type FilterBarId = typeof FILTER_BAR_IDS[number];
+export type ProductSettings = {
+  variations: 'list' | 'popover'; tileFields: TileFields; browse: 'chips' | 'tiles'; tableColumns: CatalogueTableColumns; filterBar: { hidden: FilterBarId[] };
+};
 export const DEFAULT_PRODUCT_SETTINGS: ProductSettings = {
-  variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS,
+  variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] },
 };
 const PREFIX = 'medusapos.product-settings.';
 
@@ -23,6 +28,8 @@ export function loadProductSettings(storage: SessionStorage | null, baseUrl: str
       tileFields: normalizeTileFields(value.tileFields) ?? DEFAULT_TILE_FIELDS,
       browse: value.browse === 'tiles' ? 'tiles' : 'chips',
       tableColumns: normalizeCatalogueTableColumns(value.tableColumns) ?? DEFAULT_CATALOGUE_TABLE_COLUMNS,
+      // Known ids only, each once, in the bar's order.
+      filterBar: { hidden: Array.isArray(value.filterBar?.hidden) ? FILTER_BAR_IDS.filter((id) => value.filterBar.hidden.includes(id)) : [] },
     };
   } catch { return DEFAULT_PRODUCT_SETTINGS; }
 }

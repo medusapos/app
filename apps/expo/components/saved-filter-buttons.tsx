@@ -16,8 +16,8 @@ type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
 const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
 
-function SavedButton({ button, index, lit, onApply, onEdit, onRemove }: {
-  button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onRemove: () => void;
+function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemove }: {
+  button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onCustomise?: () => void; onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<View & { open?: () => void }>(null);
@@ -37,7 +37,8 @@ function SavedButton({ button, index, lit, onApply, onEdit, onRemove }: {
       </Pressable>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      <DropdownMenuItem testID="saved-filter-edit" onPress={onEdit}><Text>Edit</Text></DropdownMenuItem>
+      <DropdownMenuItem testID="saved-filter-edit" onPress={onEdit}><Text>{`Edit "${button.name}"`}</Text></DropdownMenuItem>
+      <DropdownMenuItem testID="saved-filter-customise" onPress={onCustomise}><Text>Customise filter bar</Text></DropdownMenuItem>
       <DropdownMenuItem testID="saved-filter-remove" onPress={onRemove}><Text className="text-destructive">Remove from bar</Text></DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
@@ -106,13 +107,15 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClo
 }
 
 export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, sort, labels, labelsOf, matchNames,
-  onApply, onAdd, onRemove, onUpdate }: {
+  onApply, onAdd, onRemove, onUpdate, onCustomise }: {
   buttons: readonly SavedFilterButton[]; current: SavedFilters;
   picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null;
   labels: Labels; labelsOf: (filters: SavedFilters) => Labels;
   // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
   matchNames: (filters: SavedFilters) => string[]; onApply: (filters: SavedFilters, sort?: ProductSort | null) => void;
   onAdd: (name: string, filters: SavedFilters) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
+  // v2's Customise filter bar in each saved button's menu: the app opens its Product settings sheet.
+  onCustomise?: () => void;
 }) {
   const [editing, setEditing] = useState<SavedFilterButton | null>(null);
   const edited = editing && buttons.find((button) => button.id === editing.id);
@@ -135,7 +138,7 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
       const lit = savedButtonLit(picked, button, live, sort);
       return <SavedButton key={button.id} button={button} index={index} lit={lit}
         onApply={() => lit ? onApply(NO_SAVED_FILTERS) : button.sort ? onApply(live, button.sort) : onApply(live)}
-        onEdit={() => setEditing(button)} onRemove={() => onRemove(button.id)} />;
+        onEdit={() => setEditing(button)} onCustomise={onCustomise} onRemove={() => onRemove(button.id)} />;
     })}
     {anyFilter(active) && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
       setName(''); setUnchecked([]); setOpen(true);
