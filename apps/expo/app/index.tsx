@@ -647,6 +647,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const quiet = syncStatusQuiet({ state: outboxState, registerState: registerOutbox.state, pullNotice });
   const catalogue = settling ? <View testID="catalogue-settling" className="flex-1" /> : <View className="flex-1">
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
+    {/* codePrefix / codeSuffix: v2's scanner Prefix and Suffix come off before the Enter lookup (AUDIT 25). */}
     {/* onCodeMiss: text that names a product in TU's own search stays a search with no toast. */}
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
     {/* tableRow: v2's j12-5 puts the thumbnail first and "+" or "›" last; the thumbnail and "{count} variations" show variants in place. */}
@@ -660,6 +661,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
+      codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
       onCodeMiss={(code) => {
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
       }}

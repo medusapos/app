@@ -2876,6 +2876,55 @@ describe('ProductsScreen search code miss', () => {
   });
 });
 
+// Settings → Scanner's prefix and suffix come off before the search's Enter code lookup, as v2 (AUDIT 25).
+describe('ProductsScreen search scanner prefix and suffix', () => {
+  beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
+    status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
+
+  async function enter(settings: { prefix: string; suffix: string; minChars?: number }, text: string) {
+    saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, avgKeyMs: 100, minChars: 3, ...settings });
+    await mount();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: text } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    return search;
+  }
+
+  it('Enter on "#AB123!" with prefix "#" and suffix "!" adds the product and clears the box', async () => {
+    const search = await enter({ prefix: '#', suffix: '!' }, '#AB123!');
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    expect(search.value).toBe('');
+  });
+
+  it('Enter on "#NOPE1!" names the bare code in the Barcode not found toast and adds nothing', async () => {
+    await enter({ prefix: '#', suffix: '!' }, '#NOPE1!');
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.textContent).toContain('Barcode not found');
+    expect(toast.textContent).toContain('NOPE1 — not in this store');
+    expect(toast.textContent).not.toContain('#');
+    expect(toast.textContent).not.toContain('!');
+    expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+  });
+
+  it('Enter on "#AB123" with prefix "#" and no suffix adds the product', async () => {
+    await enter({ prefix: '#', suffix: '' }, '#AB123');
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+  });
+
+  it('Enter on "#AB123!" with no prefix or suffix (the default) adds nothing', async () => {
+    await enter({ prefix: '', suffix: '' }, '#AB123!');
+    expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+    expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+  });
+
+  it('minChars counts the stripped code: "#AB123!" is 5 characters after stripping, below 6, so no lookup', async () => {
+    await enter({ prefix: '#', suffix: '!', minChars: 6 }, '#AB123!');
+    expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+    expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    expect(screen.queryByTestId('scan-toast')).toBeNull();
+  });
+});
+
 // v2's camera scan (web): the Use camera setting (off by default) draws TU's camera button beside the search.
 // It needs a camera API and a BarcodeDetector (jsdom has neither, so a supported browser is stubbed), and it is drawn
 // only while the Sale's cart is in front, so the camera stops under an area.
