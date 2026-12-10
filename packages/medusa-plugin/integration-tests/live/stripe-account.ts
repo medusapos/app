@@ -40,10 +40,11 @@ export async function ensureLiveTerminal(key: string): Promise<{ locationId: str
     return body
   }
   const locations = await request('GET', '/v1/terminal/locations', { limit: '100' })
-  const location = locations.data.find((item: any) => item.metadata?.medusapos_live_suite === '1') ??
+  // The test account is a US account, and Stripe refuses card_present in EUR there.
+  const location = locations.data.find((item: any) => item.metadata?.medusapos_live_suite === '1' && item.address?.country === 'US') ??
     await request('POST', '/v1/terminal/locations', { display_name: 'MedusaPOS live suite',
-      'address[line1]': 'Alexanderplatz 1', 'address[city]': 'Berlin', 'address[postal_code]': '10178',
-      'address[country]': 'DE', 'metadata[medusapos_live_suite]': '1' })
+      'address[line1]': '510 Townsend St', 'address[city]': 'San Francisco', 'address[state]': 'CA',
+      'address[postal_code]': '94103', 'address[country]': 'US', 'metadata[medusapos_live_suite]': '1' })
   const readers = await request('GET', '/v1/terminal/readers', { location: location.id, device_type: 'simulated_wisepos_e', limit: '100' })
   const reader = readers.data[0] ?? await request('POST', '/v1/terminal/readers', {
     registration_code: 'simulated-wpe', location: location.id, label: 'MedusaPOS live suite reader',

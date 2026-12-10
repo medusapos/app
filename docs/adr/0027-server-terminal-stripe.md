@@ -372,7 +372,7 @@ The plugin acceptance commands are:
    - All of it is behind `TERMINAL_PLUGIN_CONTRACT` = PR 3's number. The flag-off test is row 25.
    - Acceptance: `apps/expo` typecheck, the named unit tests, and `npx playwright test e2e/card-reader.spec.ts e2e/split-tender.spec.ts e2e/settings.spec.ts --workers=2` (fresh worktree: `npm ci` in `dev/medusa-store` and `packages/medusa-plugin`, memory `e2e-fresh-worktree-store-install`).
    - Capture shots for DEMO-PARITY 15d.
-5. **The live suite (required by ruling D3)**, `scripts/stripe-terminal-live.ts`. It runs once by hand, with the test key the front desk provides, before PR 4 goes READY, and confirms R3's exact Stripe error. It is never in required CI.
+5. **The live suite (required by ruling D3)**, `scripts/stripe-terminal-live.ts`. It runs once by hand, with the test key the front desk provides, before PR 4 goes READY, and confirms R3's exact Stripe error. It is never in required CI. The test account is a US account, so the suite sells in USD from a US Terminal location (Stripe refuses `card_present` in EUR there).
 
 ## Amendments (front desk, 2026-12-10)
 
@@ -433,7 +433,7 @@ Each amendment is a named test before its PR goes READY.
       - T2 covers the window before the row has its PI id: the metadata `session_id` is only a pointer, and the decision is that session's `provider_id` in the database, equal to `terminal.providerId`.
     - A lookup error answers 503, so Stripe retries. Only order.create and the sweepers authorize Terminal sessions, so the reverse side now ends in a paid order (test "S1: till PI webhook…").
 - **R2. The two-day authorization.** An order.create that sits offline for two days loses its hold. Capture then fails, and the order is recorded unpaid with `payment_capture_failed`. The till already shows this warning (#1741). The server-driven flow itself needs the network (Stripe: no offline payments).
-- **R3. `automaticPaymentMethods` on the registration** would break `card_present` PIs. The dedicated registration and the `store_configuration` check guard it. Stripe's exact error for both parameters is to be confirmed in L.
+- **R3. `automaticPaymentMethods` on the registration** would break `card_present` PIs. The dedicated registration and the `store_configuration` check guard it. Stripe test mode, 10 Dec 2026: HTTP 400 with no `code`, message "You cannot enable `automatic_payment_methods` and specify `payment_method_types`."; the fake answers the same.
 - **R4. An asynchronous refund failure is invisible.** Medusa ignores `refund.failed`. Follow-up issue: the plugin subscribes to the provider's webhook event or polls the refund, and parks a `needs_admin` note.
 - **R5. A Stripe SDK version mismatch.** The provider pins `stripe ^15.5.0`, and `@medusajs/payment` brings `stripe@19`. The plugin takes no SDK: its `fetch` client pins the `Stripe-Version` header to `2024-04-10`, the API version of the provider's SDK (`stripe@15.12` `cjs/apiVersion.js:5`), so both send the same API version.
 - **R6. A contract race with other lanes.** The contract numbers are taken at merge time, and every bump also updates the sibling literal asserts.

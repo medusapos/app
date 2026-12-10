@@ -39,9 +39,9 @@ const state = {
 }
 
 export class FakeStripeError extends Error {
-  type: string; code: string; decline_code?: string; statusCode: number
+  type: string; code: string | undefined; decline_code?: string; statusCode: number
   raw: Record<string, unknown>; payment_intent?: FakePaymentIntent
-  constructor(code: string, message: string, statusCode = 400, paymentIntent?: FakePaymentIntent) {
+  constructor(code: string | undefined, message: string, statusCode = 400, paymentIntent?: FakePaymentIntent) {
     super(message)
     this.type = 'StripeInvalidRequestError'
     this.code = code
@@ -75,8 +75,8 @@ export default class Stripe {
       const key = options?.idempotencyKey
       if (key && state.idempotency.has(key)) return copy(intent(state.idempotency.get(key)!))
       if (params.automatic_payment_methods?.enabled && params.payment_method_types?.length) {
-        throw new FakeStripeError('parameter_unknown',
-          'You may only specify one of these parameters: automatic_payment_methods, payment_method_types.')
+        throw new FakeStripeError(undefined,
+          'You cannot enable `automatic_payment_methods` and specify `payment_method_types`.')
       }
       if (!Number.isSafeInteger(params.amount) || params.amount < 1) {
         throw new FakeStripeError('parameter_invalid_integer', 'Invalid amount')

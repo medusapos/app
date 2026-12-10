@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from '@medusajs/framework/utils'
+import { updateRegionsWorkflow, updateStoresWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { stripeTerminal, StripeTerminalError } from '../../src/modules/tally-terminal/stripe-terminal'
 import { seed } from '../http/seed'
@@ -34,6 +35,12 @@ medusaIntegrationTestRunner({
     beforeAll(async () => {
       container = getContainer()
       data = await seed(container)
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data: [store] } = await query.graph({ entity: 'store', fields: ['id'] })
+      await updateStoresWorkflow(container).run({ input: { selector: { id: store.id }, update: {
+        supported_currencies: [{ currency_code: 'usd', is_default: true }, { currency_code: 'eur' }],
+      } } })
+      await updateRegionsWorkflow(container).run({ input: { selector: { id: data.regionId }, update: { currency_code: 'usd' } } })
       const email = `live-${randomUUID()}@example.com`, password = 'integration-test-password'
       const user = await container.resolve(Modules.USER).createUsers({ email })
       const auth = container.resolve(Modules.AUTH)
@@ -83,7 +90,7 @@ medusaIntegrationTestRunner({
 
     async function tap(cardNumber: string) {
       const clientPaymentId = randomUUID()
-      const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor: 1000, currency: 'eur', readerId }, { headers })
+      const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId, amountMinor: 1000, currency: 'usd', readerId }, { headers })
       expect(collect).toMatchObject({ ok: true, state: 'pending' })
       await terminal.presentPaymentMethod(readerId, cardNumber)
       const query = new URLSearchParams({ clientPaymentId, paymentIntentId: collect.paymentIntentId })
@@ -100,10 +107,10 @@ medusaIntegrationTestRunner({
     async function orderCreate(leg: Leg) {
       expect(await result(command('register.session.open', { sessionId, registerId, openedAt, countedFloatMinor: 100 }))).toMatchObject({ status: 'applied' })
       const clientLineId = randomUUID(), subtotalMinor = 840, taxMinor = 160, totalMinor = 1000
-      return result(command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId,
+      return result(command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'USD', pricesIncludeTax: true, sessionId,
         lines: [{ clientLineId, variantId: data.variantA, quantity: 1, unitPriceMinor: 1000 }], subtotalMinor, taxMinor, totalMinor,
         payments: [{ clientPaymentId: leg.clientPaymentId, method: 'external', amountMinor: 1000, reference: leg.pi }],
-        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 1000, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
+        display: { currency: 'USD', exponent: 2, taxInclusive: true, subtotalMinor: 1000, discountMinor: 0, taxMinor, totalMinor, orderDiscountMinor: 0,
           lines: [{ clientLineId, amountMinor: 1000, discounts: [] }] }, taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: subtotalMinor, taxMinor, grossMinor: totalMinor }] }, 3))
     }
     async function sale(leg: Leg) {
@@ -183,17 +190,17 @@ medusaIntegrationTestRunner({
       expect(await amounts(sold)).toEqual([[sold.cardPaymentId, 10]])
     })
 
-    it('R3 Stripe refuses automatic_payment_methods with payment_method_types as the fake does', async () => {
-      const { status, body } = await stripe('POST', '/v1/payment_intents', { amount: '1000', currency: 'eur', 'payment_method_types[]': 'card_present',
+    it('R3 Stripe refuses automatic_payment_methods with payment_method_types; the fake matches', async () => {
+      const { status, body } = await stripe('POST', '/v1/payment_intents', { amount: '1000', currency: 'usd', 'payment_method_types[]': 'card_present',
         capture_method: 'manual', 'automatic_payment_methods[enabled]': 'true' })
-      console.log(`R3: Stripe answered ${status} ${body.error?.code}: ${body.error?.message}`.replaceAll(key, '[redacted]'))
+      console.log(`R3: Stripe answered ${status} ${body.error?.type} ${body.error?.code}: ${body.error?.message}`.replaceAll(key, '[redacted]'))
       expect(status).toBe(400)
-      expect(body.error.code).toBe('parameter_unknown')
-      expect(body.error.message).toBe('You may only specify one of these parameters: automatic_payment_methods, payment_method_types.')
+      expect(body.error.code).toBeUndefined()
+      expect(body.error.message).toBe('You cannot enable `automatic_payment_methods` and specify `payment_method_types`.')
     })
 
     it("webhook: a non-till PaymentIntent's event passes the guard to Medusa's bus", async () => {
-      const { status, body } = await stripe('POST', '/v1/payment_intents', { amount: '500', currency: 'eur', 'payment_method_types[]': 'card',
+      const { status, body } = await stripe('POST', '/v1/payment_intents', { amount: '500', currency: 'usd', 'payment_method_types[]': 'card',
         payment_method: 'pm_card_visa', confirm: 'true', 'metadata[medusapos_live_suite]': '1' })
       expect(status).toBe(200)
       expect(body.status).toBe('succeeded')
