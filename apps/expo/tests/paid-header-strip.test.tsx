@@ -104,19 +104,38 @@ async function payCash() {
 
 it('keeps the cart title, register and avatar outside the marked paid receipt', async () => {
   await mount();
-  const title = screen.getByTestId('header').dataset.title;
-  expect(title).toBe('Test shop · Register 1');
-  await payCash();
   const header = screen.getByTestId('header');
   expect(header.dataset.headerShown).toBe('true');
-  expect(header.dataset.title).toBe(title);
-  const avatar = within(header).getByTestId('user-menu');
-  expect(within(header).getByTestId('wide-header-register')).toBeTruthy();
+  expect(header.dataset.title).toBe('Test shop · Register 1');
+  await payCash();
+  expect(header.dataset.headerShown).toBe('false');
+  const columnHeader = screen.getByTestId('paid-column-header');
+  expect(within(columnHeader).getByText('Test shop · Register 1')).toBeTruthy();
+  const avatar = within(columnHeader).getByTestId('user-menu');
+  expect(within(columnHeader).getByTestId('wide-header-register')).toBeTruthy();
+  const column = columnHeader.closest('[data-print="hide"]');
+  expect(column).not.toBeNull();
+  expect(screen.getByTestId('paid-summary').parentElement!.closest('[data-print="hide"]')).toBe(column);
   expect(screen.getByTestId('paid-receipt').contains(avatar)).toBe(false);
   expect(screen.getByTestId('paid-pane').dataset.print).toBe(PAID_PANE_PRINT_MARK);
   expect(document.getElementById('paid-scroll-print-style')).not.toBeNull();
   await click('paid-new-sale');
+  expect(header.dataset.headerShown).toBe('true');
+  expect(screen.queryByTestId('paid-column-header')).toBeNull();
   expect(document.getElementById('paid-scroll-print-style')).toBeNull();
+});
+
+it.each([[900, true], [600, false]] as const)('puts the paid header over the summary column at %i px: %s', async (width, overSummary) => {
+  await mount(width);
+  await payCash();
+  const header = screen.getByTestId('header');
+  expect(header.dataset.headerShown).toBe(String(!overSummary));
+  if (overSummary) {
+    expect(within(screen.getByTestId('paid-column-header')).getByTestId('user-menu')).toBeTruthy();
+  } else {
+    expect(screen.queryByTestId('paid-column-header')).toBeNull();
+    expect(within(header).getByTestId('user-menu')).toBeTruthy();
+  }
 });
 
 it('downloads the same receipt column and file name before and after picking a zoom', async () => {

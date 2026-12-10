@@ -921,14 +921,33 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </IconButton>
     </View>
   </View> : null;
-  const paidSummaryColumn = wide && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
+  const phoneTender = phone && sale.stage.kind === 'tender';
+  const headerTitle = phoneTender ? 'Checkout Order' : storeRegisterTitle(storeName, boundRegisterId, registerName);
+  // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
+  const headerControls = (<View dataSet={{ print: 'hide' }} className={phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
+    {!phone && <WideHeaderRegister online={online} salesToSend={outboxState.pending} onOpenPanel={openRegister} onGate={openGate} />}
+    {headerRegisterState && <HeaderRegisterState label={headerRegisterState} salesToSend={outboxState.pending}
+      onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
+    {!phoneTender && <AccountButton testID="user-menu" displayName={displayName} initials={initials}
+      onPress={openUserSheet} />}
+    {phoneTender && <IconButton testID="tender-close" accessibilityLabel="Close" className="h-11 w-11"
+      disabled={sale.saving} onPress={requestTenderBack}>
+      <View className="text-foreground"><XIcon size={24} /></View>
+    </IconButton>}
+  </View>);
+  const paidColumnHeader = wide && sale.stage.kind === 'receipt';
+  const paidSummaryColumn = paidColumnHeader && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
+    <View testID="paid-column-header" className="h-16 flex-row items-center gap-2 border-b border-border pl-4">
+      <FrameMenuButton />
+      <Text numberOfLines={1} className="min-w-0 flex-shrink text-base font-semibold text-foreground">{headerTitle}</Text>
+      {headerControls}
+    </View>
     {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
       <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
         taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} methods={methods} />}
     {openOrdersRow}
   </View> : null;
-  const phoneTender = phone && sale.stage.kind === 'tender';
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const scanToastShown = scanToast.toast !== null && sale.stage.kind === 'cart';
@@ -948,24 +967,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
         // Products and Cart alike; the phone tender's header, as v2's, carries only "Checkout Order" and a close.
-        title: phoneTender ? 'Checkout Order' : storeRegisterTitle(storeName, boundRegisterId, registerName), headerShown: true,
+        title: headerTitle, headerShown: !paidColumnHeader,
         // React Navigation sizes the title for a 52 px right button; on a phone the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
         ...(phone ? { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } } : {}),
         // Orders, Reports and Settings are in the app frame (the rail, or on a phone the drawer this button opens).
         headerLeft: () => phoneTender ? null : <FrameMenuButton />, headerRight: () => (
-        // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
-        <View dataSet={{ print: 'hide' }} className={phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
-        {!phone && <WideHeaderRegister online={online} salesToSend={outboxState.pending} onOpenPanel={openRegister} onGate={openGate} />}
-        {headerRegisterState && <HeaderRegisterState label={headerRegisterState} salesToSend={outboxState.pending}
-          onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
-        {!phoneTender && <AccountButton testID="user-menu" displayName={displayName} initials={initials}
-          onPress={openUserSheet} />}
-        {phoneTender && <IconButton testID="tender-close" accessibilityLabel="Close" className="h-11 w-11"
-          disabled={sale.saving} onPress={requestTenderBack}>
-          <View className="text-foreground"><XIcon size={24} /></View>
-        </IconButton>}
-        </View>
+          headerControls
       ) }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
