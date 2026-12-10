@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
 import { ClosuresView } from '../components/closures-view';
-import { closureContext } from '../components/register-close';
+import { closureContext, printClosure } from '../components/register-close';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import type { RegisterContextValue } from '../lib/register-context';
@@ -16,6 +16,10 @@ vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' 
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, usePathname: () => '/reports' }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn() }));
+vi.mock('../components/register-close', async () => ({
+  ...await vi.importActual<typeof import('../components/register-close')>('../components/register-close'),
+  printClosure: vi.fn().mockResolvedValue(undefined),
+}));
 
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
 
@@ -80,12 +84,43 @@ it('V2: contract 16 offers recount only for closures held by the store', async (
   expect(screen.queryByTestId('closure-row-pending-recount')).toBeNull();
 });
 
-it('V3: an earlier row opens the store panel with its correction', async () => {
+it('opens the same stored row in the local sheet on contract 15 and the printable store panel on contract 16', async () => {
+  await mount(15);
+  fireEvent.click(screen.getByTestId('closure-row-local-open'));
+  expect(await screen.findByTestId('closure-sheet')).toBeTruthy();
+  expect(screen.queryByTestId('closure-panel')).toBeNull();
+  cleanup();
   await mount(16);
+  fireEvent.click(screen.getByTestId('closure-row-local-open'));
+  expect(await screen.findByTestId('closure-panel')).toBeTruthy();
+  expect(screen.queryByTestId('closure-sheet')).toBeNull();
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 2 · Till');
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(screen.getByTestId('closure-panel-print'));
+  expect(printClosure).toHaveBeenCalledTimes(1);
+  expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local' }), 'EUR', { name: 'Shop', address: undefined });
+});
+
+it('uses the store panel for a held row but the local sheet for a pending close command', async () => {
+  await mount(16, true, 'pending');
+  fireEvent.click(screen.getByTestId('closure-row-local-open'));
+  await screen.findByTestId('closure-panel');
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  fireEvent.click(await screen.findByTestId('closure-row-applied-open'));
+  expect(await screen.findByTestId('closure-sheet')).toBeTruthy();
+  expect(screen.queryByTestId('closure-panel')).toBeNull();
+});
+
+it('V3: Recount offers Print on today’s row but shows the earlier row’s correction without Print', async () => {
+  await mount(16);
+  fireEvent.click(screen.getByTestId('closure-row-local-recount'));
+  expect(await screen.findByTestId('closure-panel-print')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
   fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
   expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
   expect((await screen.findByTestId('closure-panel-correction-1')).textContent).toContain('First count');
+  expect(screen.queryByTestId('closure-panel-print')).toBeNull();
 });
 
 it('V4: the panel explains that recount needs a connection', async () => {
