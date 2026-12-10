@@ -1389,6 +1389,40 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet-hand-to-ana@example.com')).toBeVisible();
   } },
+  { id: '14b.hand.2', title: 'User menu, hand the till to, open carts', state: "A cart parked by the e2e cashier, then Ana signed in: Hand the till to counts the e2e cashier's open cart (A1)", reach: async (page, size) => {
+    const empty = page.getByTestId('cart-empty');
+    const again = page.getByText(/park it again/);
+    await add(page, 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('new-sale-tab').click();
+    await expect(empty.or(again).first()).toBeVisible();
+    if (await again.isVisible()) await page.getByTestId('new-sale-tab').click();
+    await expect(empty).toBeVisible();
+    // The draft is stamped with the e2e cashier's email; a demo-only switch of the session's email to Ana's shows it on
+    // the e2e cashier's Hand the till to row, as a second cashier signing in on this till would see it.
+    await page.evaluate(() => {
+      const session = JSON.parse(localStorage.getItem('medusapos.session')!);
+      const signIns = `medusapos.cashier-signins.${session.baseUrl}`;
+      const names = `medusapos.cashiers.${session.baseUrl}`;
+      const now = Date.now();
+      localStorage.setItem('capture.session-email', session.email);
+      localStorage.setItem(signIns, JSON.stringify([...JSON.parse(localStorage.getItem(signIns) ?? '[]'),
+        { email: session.email, at: new Date(now - 120_000).toISOString() },
+        { email: 'ben@example.com', at: new Date(now - 60_000).toISOString() }]));
+      localStorage.setItem(names, JSON.stringify({ ...JSON.parse(localStorage.getItem(names) ?? '{}'),
+        [session.email]: 'Sam Rivera', 'ben@example.com': 'Ben Okafor' }));
+      localStorage.setItem('medusapos.session', JSON.stringify({ ...session, email: 'ana@example.com' }));
+    });
+    await page.reload();
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId(/^cashier-sheet-open-carts-/)).toHaveText('1 open cart');
+  }, after: async (page) => {
+    await page.evaluate(() => {
+      const session = JSON.parse(localStorage.getItem('medusapos.session')!);
+      localStorage.setItem('medusapos.session', JSON.stringify({ ...session, email: localStorage.getItem('capture.session-email') }));
+      localStorage.removeItem('capture.session-email');
+    });
+  } },
   { id: '14b.signout', title: 'User menu, sign-out confirm', state: 'Sign out pressed with the register open: the confirm over the user sheet', reach: async (page) => {
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
