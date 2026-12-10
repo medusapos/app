@@ -72,10 +72,11 @@ export function checkTerminalLegs(payload: Pick<OrderCreatePayload, 'totalMinor'
 /**
  * What a failed capture means, from the PaymentIntent re-read after it (`null`: Stripe did not answer). The
  * provider hides Stripe's error class, so the PaymentIntent's state is the evidence. A hold that may still be captured
- * is never cancelled: `uncertain`. A cancelled one is released; any other state is cancelled through the module.
+ * is never cancelled: `uncertain`. `processing` is a capture Stripe may still finish, so it is uncertain too and the
+ * sweeper retries it. A cancelled one is released; any other state is cancelled through the module.
  */
 export function captureFailureDecision(piStatus: string | null): 'uncertain' | 'released' | 'cancel' {
-  if (piStatus === null || piStatus === 'requires_capture' || piStatus === 'succeeded') return 'uncertain'
+  if (piStatus === null || piStatus === 'requires_capture' || piStatus === 'succeeded' || piStatus === 'processing') return 'uncertain'
   return piStatus === 'canceled' ? 'released' : 'cancel'
 }
 

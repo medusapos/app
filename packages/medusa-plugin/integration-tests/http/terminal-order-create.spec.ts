@@ -6,7 +6,9 @@ import { createRegionsWorkflow, processPaymentWorkflow } from '@medusajs/medusa/
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import type { CommandEnvelope, OrderCreatePayload, OrderCreatePayment } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import tallyTerminalSweep from '../../src/jobs/tally-terminal-sweep'
+import { TALLY_TERMINAL_MODULE } from '../../src/modules/tally-terminal'
 import { withTerminalLegLocks } from '../../src/modules/tally-terminal/leg-lock'
+import type TallyTerminalModuleService from '../../src/modules/tally-terminal/service'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
@@ -215,14 +217,26 @@ medusaIntegrationTestRunner({
 
     it('cancel also fails: holdReleased false', async () => {
       const leg = await tapped()
-      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'processing' })
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+      fakeStripe.failNextIntentCancel()
       const result = await send(command({ payments: [card(leg)] }))
       expect(result.status).toBe('applied')
       expect(result.warnings).toEqual([{ code: 'payment_capture_failed', clientPaymentId: leg.clientPaymentId,
         paymentIntentId: leg.pi, holdReleased: false }])
       expect(await row(leg.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'failed' })
-      expect(fakeStripe.intent(leg.pi).status).toBe('processing')
+      expect(fakeStripe.intent(leg.pi).status).toBe('requires_payment_method')
       expect(fakeStripe.counters.intentCancels).toBe(0)
+    })
+
+    it('capture failure while processing: uncertain, hold kept', async () => {
+      const leg = await tapped()
+      fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'processing' })
+      const result = await send(command({ payments: [card(leg)] }))
+      expect(result.status).toBe('applied')
+      expect(result.warnings).toEqual([{ code: 'payment_capture_uncertain', clientPaymentId: leg.clientPaymentId, paymentIntentId: leg.pi }])
+      expect(await row(leg.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'uncertain' })
+      expect(fakeStripe.intent(leg.pi).status).toBe('processing')
+      expect(fakeStripe.counters).toMatchObject({ intentCancels: 0, captures: 0 })
     })
 
     it('capture timeout: uncertain, hold kept', async () => {
@@ -301,34 +315,21 @@ medusaIntegrationTestRunner({
     })
 
     it('cancel racing order.create never leaves a paid order without a hold', async () => {
-      // The cancel retries a busy lock answer as the till does.
-      const cancelSettled = async (leg: Leg) => {
-        for (;;) {
-          const answer = await cancel(leg)
-          if (answer.code !== 'store_unavailable') return answer
-        }
-      }
+      // order.create is paused inside its leg lock, between its PaymentIntent read and the capture (ADR 0027 A1).
       const leg = await tapped()
-      let release!: () => void
-      const gate = new Promise<void>(resolve => { release = resolve })
-      let holding!: Promise<void>
-      await new Promise<void>(held => { holding = withTerminalLegLocks(container, [leg.clientPaymentId], async () => { held(); await gate }) })
-      const envelope = command({ payments: [card(leg)] })
-      const ordering = send(envelope)
-      const cancelling = cancelSettled(leg)
-      await new Promise(resolve => setTimeout(resolve, 300))
-      release()
-      await holding
-      const [order, cancelled] = await Promise.all([ordering, cancelling])
-      if (order.status === 'applied') {
-        expect(cancelled).toMatchObject({ ok: false, code: 'payment_recorded' })
-        expect(fakeStripe.intent(leg.pi).status).toBe('succeeded')
-      } else {
-        expect(order).toMatchObject({ status: 'rejected', error: { code: 'payment_not_authorized' } })
-        expect(cancelled).toMatchObject({ ok: true, state: 'cancelled' })
-        expect(fakeStripe.intent(leg.pi).status).toBe('canceled')
-        expect(await liveOrders(envelope.payload.clientOrderId)).toHaveLength(0)
-      }
+      const read = fakeStripe.holdNextIntentRead(leg.pi)
+      const ordering = send(command({ payments: [card(leg)] }))
+      await read.reached
+      expect(await cancel(leg)).toMatchObject({ ok: false, code: 'store_unavailable', retryable: true })
+      expect(fakeStripe.intent(leg.pi).status).toBe('requires_capture')
+      expect(fakeStripe.counters).toMatchObject({ intentCancels: 0, cancelActionCalls: 0, captures: 0 })
+      expect(await row(leg.clientPaymentId)).toMatchObject({ state: 'authorized', order_id: null })
+      read.release()
+      expect((await ordering).status).toBe('applied')
+      expect(await cancel(leg)).toMatchObject({ ok: false, code: 'payment_recorded' })
+      expect(fakeStripe.intent(leg.pi).status).toBe('succeeded')
+      expect(fakeStripe.counters).toMatchObject({ captures: 1, intentCancels: 0 })
+      expect(await capturesOf(leg.clientPaymentId)).toHaveLength(1)
       // Both orders, run one after the other.
       const first = await tapped()
       expect((await send(command({ payments: [card(first)] }))).status).toBe('applied')
@@ -447,6 +448,44 @@ medusaIntegrationTestRunner({
         expect(await capturesOf(leg.clientPaymentId)).toHaveLength(1)
       })
 
+      it('processing capture swept to captured once', async () => {
+        const leg = await tapped()
+        fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'processing' })
+        expect((await send(command({ payments: [card(leg)] }))).warnings)
+          .toEqual([{ code: 'payment_capture_uncertain', clientPaymentId: leg.clientPaymentId, paymentIntentId: leg.pi }])
+        // Stripe finishes the capture it was processing.
+        fakeStripe.setIntentStatus(leg.pi, 'succeeded')
+        await sweep()
+        const record = await row(leg.clientPaymentId)
+        expect(record).toMatchObject({ state: 'recorded', capture_state: 'captured' })
+        expect(await paymentStatus(record.order_id)).toBe('captured')
+        expect(await capturesOf(leg.clientPaymentId)).toHaveLength(1)
+        expect(fakeStripe.counters).toMatchObject({ captures: 0, intentCancels: 0 })
+        const before = fakeStripe.counters
+        await sweep()
+        expect(await row(leg.clientPaymentId)).toEqual(record)
+        expect(await capturesOf(leg.clientPaymentId)).toHaveLength(1)
+        expect(fakeStripe.counters).toEqual(before)
+        expect(fakeStripe.intent(leg.pi).status).toBe('succeeded')
+      })
+
+      it('sweeper lists only rows it may act on', async () => {
+        const captured = await tapped()
+        expect((await send(command({ payments: [card(captured)] }))).status).toBe('applied')
+        const failed = await tapped()
+        fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'canceled' })
+        expect((await send(command({ payments: [card(failed)] }))).warnings).toMatchObject([{ code: 'payment_capture_failed' }])
+        expect(await row(captured.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'captured' })
+        expect(await row(failed.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'failed' })
+        const pending = await uncertain()
+        const list = jest.spyOn(container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE), 'listTallyTerminalPayments')
+        await sweep()
+        expect(list).toHaveBeenCalled()
+        const listed = (await Promise.all(list.mock.results.map(result => result.value))).flat()
+        expect(listed.filter(record => record.capture_state === 'captured' || record.capture_state === 'failed')).toEqual([])
+        expect(listed).toContainEqual(expect.objectContaining({ client_payment_id: pending.clientPaymentId, state: 'recorded', capture_state: 'uncertain' }))
+      })
+
       it('stale authorized row cancelled', async () => {
         const stale = await tapped()
         const fresh = await tapped()
@@ -479,8 +518,8 @@ medusaIntegrationTestRunner({
         const captured = await tapped()
         expect((await send(command({ payments: [card(captured)] }))).status).toBe('applied')
         const failed = await tapped()
-        fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'processing' })
-        expect((await send(command({ payments: [card(failed)] }))).warnings).toMatchObject([{ code: 'payment_capture_failed' }])
+        fakeStripe.failNextCapture({ kind: 'refused', intentStatus: 'requires_payment_method' })
+        expect((await send(command({ payments: [card(failed)] }))).warnings).toMatchObject([{ code: 'payment_capture_failed', holdReleased: true }])
         const none = await crashedBeforeCapture()
         for (const leg of [captured, failed, none]) await age(leg, 40 * 24 * 60 * MINUTE)
         const before = fakeStripe.counters
@@ -489,7 +528,7 @@ medusaIntegrationTestRunner({
         expect(await row(captured.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'captured' })
         expect(fakeStripe.intent(captured.pi).status).toBe('succeeded')
         expect(await row(failed.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'failed' })
-        expect(fakeStripe.intent(failed.pi).status).toBe('processing')
+        expect(fakeStripe.intent(failed.pi).status).toBe('canceled')
         expect(await row(none.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'captured' })
         expect(fakeStripe.intent(none.pi).status).toBe('succeeded')
         expect(await capturesOf(none.clientPaymentId)).toHaveLength(1)
