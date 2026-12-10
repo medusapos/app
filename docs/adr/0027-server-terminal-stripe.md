@@ -300,7 +300,7 @@ The rulings still hold:
   - the error-code table
   - the capture-sweeper selection
 - **App:** unit tests run TU's real `createServerTerminalDriver` against a fake `ServerTerminalClient`. A Playwright spec mocks the four plugin routes, as `e2e/settings.spec.ts:504-` mocks payment-providers, and proves the flag-on tender and the flag-off `external` tender in Chromium.
-- **Live Stripe test mode (opt-in, not a required check).** One script creates a PI through a running dev store, hands it to a **simulated reader** registered in a Stripe test account, calls `present_payment_method` (approve, `4000000000009995` insufficient funds, `4000000000005126` refund fail), runs order.create and a refund, and asserts the Medusa payment and refund rows.
+- **Live Stripe test mode (opt-in, not a required check).** One script starts the plugin's integration runner (a real Medusa app on Postgres, with `@medusajs/medusa/payment-stripe` registered; the dev store has no payment provider), creates a PI through it, hands it to a **simulated reader** registered in a Stripe test account, calls `present_payment_method` (approve, `4000000000009995` insufficient funds, `4000000000005126` refund fail), runs order.create and a refund, and asserts the Medusa payment and refund rows.
   - It needs a Stripe test account with Terminal and a test-mode restricted key. **CI has no such secret today** (`ci.yml:45`) and gets none (ruling D3).
 
 ### 7. Money combination table
@@ -372,7 +372,7 @@ The plugin acceptance commands are:
    - All of it is behind `TERMINAL_PLUGIN_CONTRACT` = PR 3's number. The flag-off test is row 25.
    - Acceptance: `apps/expo` typecheck, the named unit tests, and `npx playwright test e2e/card-reader.spec.ts e2e/split-tender.spec.ts e2e/settings.spec.ts --workers=2` (fresh worktree: `npm ci` in `dev/medusa-store` and `packages/medusa-plugin`, memory `e2e-fresh-worktree-store-install`).
    - Capture shots for DEMO-PARITY 15d.
-5. **The live suite (required by ruling D3)**, `scripts/stripe-terminal-live.ts`. It runs once by hand, with the test key the front desk provides, before PR 4 goes READY, and confirms R3's exact Stripe error. It is never in required CI. The test account is a US account, so the suite sells in USD from a US Terminal location (Stripe refuses `card_present` in EUR there).
+5. **The live suite (required by ruling D3)**, `scripts/stripe-terminal-live.ts`. It runs once by hand, with the test key the front desk provides, before PR 4 goes READY, and confirms R3's exact Stripe error. It is never in required CI. The test account is a US account, so the suite sells in USD from a US Terminal location (Stripe refuses `card_present` in EUR there). **Its green run is USD-only proof:** it says nothing about EUR `card_present`, which needs a European Stripe account and has not been run live. The EUR paths are covered only by the fake (§6); a EUR live run would need a European test account.
 
 ## Amendments (front desk, 2026-12-10)
 
