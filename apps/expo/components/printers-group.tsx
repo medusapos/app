@@ -1,10 +1,10 @@
 import { Fragment, useContext, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
-import { Circle, Line, Path, Rect } from 'react-native-svg';
+import { Circle, Line, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, PrinterForm, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -17,14 +17,11 @@ import { printTestReceipt } from '../lib/thermal-printing';
 
 type PrintStatus = 'printing' | 'sent' | 'failed';
 
-const PlusIcon = createSvgIcon('PlusIcon', () => <><Path d="M12 5l0 14" /><Path d="M5 12l14 0" /></>);
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
 const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
   <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
 </>);
-const PrinterIcon = createSvgIcon('PrinterIcon', () => <><Path d="M6 9V3h12v6" />
-  <Path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><Path d="M6 14h12v7H6z" /></>);
 const VENDORS: Record<string, string> = { epson: 'Epson', star: 'Star', generic: 'Generic' };
 const NETWORK_FAILED = "Couldn't print. Check the printer's address and that it is on.";
 

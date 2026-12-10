@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
-import { Path } from 'react-native-svg';
 import { summarizeOutboxHealth } from '@tallyui/pos';
-import { createSvgIcon } from '@tallyui/components';
+import { CheckIcon } from '@tallyui/components';
 import { AppText as Text } from './app-text';
 import { HealthCollections } from './health-collections';
 import { HealthLogs } from './health-logs';
@@ -18,7 +17,6 @@ import type { Session } from '../lib/session';
 import { SettingsGroup, SettingsRow } from '../lib/settings-layout';
 import { formatBytes, storageUsageBytes } from '../lib/storage-usage';
 
-const TickIcon = createSvgIcon('TickIcon', () => <Path d="M5 12l5 5l10 -10" />);
 const banner = {
   checking: { title: 'Checking the store…', strip: 'border-border bg-muted', text: 'text-muted-foreground' },
   ready: { title: 'Ready to sell', strip: 'border-success bg-success/15', text: 'text-success' },
@@ -63,7 +61,7 @@ function ReadinessBanner({ readiness }: Pick<Overview, 'readiness'>) {
     <View testID="settings-health-ready" accessibilityLiveRegion="polite" aria-live="polite"
       className={`gap-1 rounded-md border px-3 py-2 ${strip}`}>
       <View className="flex-row items-center gap-2">
-        {readiness.state === 'ready' && <TickIcon size={16} className="text-success" />}
+        {readiness.state === 'ready' && <CheckIcon size={16} className="text-success" />}
         {readiness.state === 'warning' && <WarningIcon size={16} />}
         <Text testID="settings-health-ready-title" className={`text-sm font-semibold ${text}`}>{title}</Text>
       </View>

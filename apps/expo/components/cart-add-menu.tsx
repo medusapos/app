@@ -7,22 +7,19 @@ import { Portal } from '@tallyui/primitives';
 import {
   ChargeForm, createSvgIcon, Dialog, DialogContent, DialogHeader, DialogTitle, DiscountForm, DropdownMenu,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Text,
+  PlusIcon, ReceiptIcon,
 } from '@tallyui/components';
 import { couponsEnabled } from './coupon-field';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import type { StoreCoupon } from '../lib/store-coupons';
 import { useShortcut } from '../lib/shortcuts';
 
-const PlusIcon = createSvgIcon('PlusIcon', () => <><Line x1={12} y1={5} x2={12} y2={19} /><Line x1={5} y1={12} x2={19} y2={12} /></>);
 // lucide user-plus
 const UserPlusIcon = createSvgIcon('UserPlusIcon', () => <><Path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><Circle cx={9} cy={7} r={4} />
   <Line x1={19} y1={8} x2={19} y2={14} /><Line x1={22} y1={11} x2={16} y2={11} /></>);
 // lucide box
 const BoxIcon = createSvgIcon('BoxIcon', () => <><Path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
   <Path d="m3.3 7 8.7 5 8.7-5" /><Path d="M12 22V12" /></>);
-// lucide receipt-text
-const ReceiptIcon = createSvgIcon('ReceiptIcon', () => <><Path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
-  <Path d="M14 8H8" /><Path d="M16 12H8" /><Path d="M13 16H8" /></>);
 // lucide tag
 const TagIcon = createSvgIcon('TagIcon', () => <><Path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
   <Circle cx={7.5} cy={7.5} r={0.5} fill="currentColor" /></>);

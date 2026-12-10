@@ -1,7 +1,6 @@
 import { useState, type JSX } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
-import { Path } from 'react-native-svg';
-import { createSvgIcon, TableCell, TableRow } from '@tallyui/components';
+import { PrinterIcon, TableCell, TableRow } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import { AppText as Text } from './app-text';
 import { X_PRINT_FAILED } from '../lib/closure-print';
@@ -9,13 +8,6 @@ import type { OpenSessionSummary } from '../lib/open-session';
 
 // The same breakpoint as closure-table.tsx (ADR 0009): below it the expected block and the button stack in one cell.
 const PHONE_BREAKPOINT = 600;
-
-// v2's outline printer, as on Reports' Print X report button: paper tray, body, output sheet.
-const PrinterIcon = createSvgIcon('PrinterIcon', () => <>
-  <Path d="M6 9V2h12v7" />
-  <Path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-  <Path d="M6 14h12v8H6z" />
-</>);
 
 /** v2's open session at the head of Today in Closures: "● Open · Register 1", since · cashier · sales, Expected, Print X-report. */
 export function OpenSessionRow({ summary, registerName, cashierName, ctx, print }: {
