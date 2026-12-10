@@ -17,6 +17,8 @@ export type FakeReader = {
   device_type: string; action: ReaderAction | null
 }
 
+type CaptureFailure = { kind: 'network' } | { kind: 'refused'; intentStatus: string }
+
 const state = {
   intents: new Map<string, FakePaymentIntent>(),
   readers: new Map<string, FakeReader>(),
@@ -26,6 +28,8 @@ const state = {
   failures: [] as Array<{ path: string; code: string }>,
   // Paths whose next request is applied and then answers with a network failure (the response is lost).
   lost: [] as string[],
+  // The SDK's next captures fail: `network` before applying, `refused` after the PaymentIntent moved to `intentStatus`.
+  captureFailures: [] as CaptureFailure[],
   counters: { paymentIntentsCreated: 0, processCalls: 0, cancelActionCalls: 0, intentCancels: 0, captures: 0, refunds: 0 },
   sequence: 0,
 }
@@ -95,7 +99,8 @@ export default class Stripe {
     },
     cancel: async (id: string) => {
       const found = intent(id)
-      if (found.status === 'canceled' || found.status === 'succeeded') {
+      // Stripe cancels a processing PaymentIntent only in rare cases; the fake always refuses it.
+      if (found.status === 'canceled' || found.status === 'succeeded' || found.status === 'processing') {
         throw new FakeStripeError('payment_intent_unexpected_state',
           `You cannot cancel this PaymentIntent because it has a status of ${found.status}.`, 400, copy(found))
       }
@@ -106,6 +111,11 @@ export default class Stripe {
     },
     capture: async (id: string) => {
       const found = intent(id)
+      const failure = state.captureFailures.shift()
+      if (failure?.kind === 'network') {
+        throw Object.assign(new Error('An error occurred with our connection to Stripe.'), { type: 'StripeConnectionError' })
+      }
+      if (failure) setStatus(found, failure.intentStatus)
       if (found.status !== 'requires_capture') {
         throw new FakeStripeError('payment_intent_unexpected_state',
           `This PaymentIntent could not be captured because it has a status of ${found.status}.`, 400, copy(found))
@@ -126,6 +136,11 @@ export default class Stripe {
       return { id: nextId('re'), object: 'refund', amount: params.amount ?? found.amount_received, payment_intent: found.id }
     },
   }
+}
+
+function setStatus(pi: FakePaymentIntent, status: string) {
+  pi.status = status
+  pi.amount_capturable = status === 'requires_capture' ? pi.amount : 0
 }
 
 function present(readerId: string, cardNumber: string) {
@@ -262,6 +277,9 @@ export const fakeStripe = {
   failNext(path: string, code: string) { state.failures.push({ path, code }) },
   /** The next request whose path ends with `path` is applied (state and counters move), then the fetch rejects. */
   loseNextResponse(path: string) { state.lost.push(path) },
+  failNextCapture(failure: CaptureFailure) { state.captureFailures.push(failure) },
+  /** Moves a PaymentIntent to `status`, as Stripe does when an authorization expires or a capture is processing. */
+  setIntentStatus(id: string, status: string) { setStatus(intent(id), status) },
   intent(id: string) { return copy(intent(id)) },
   intents() { return [...state.intents.values()].map(copy) },
   reader(id: string) { return copy(readerFor(id)) },
@@ -273,6 +291,7 @@ export const fakeStripe = {
     state.idempotency.clear()
     state.failures = []
     state.lost = []
+    state.captureFailures = []
     state.counters = { paymentIntentsCreated: 0, processCalls: 0, cancelActionCalls: 0, intentCancels: 0, captures: 0, refunds: 0 }
   },
 }
