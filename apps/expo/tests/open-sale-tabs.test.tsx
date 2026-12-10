@@ -5,6 +5,7 @@ import { REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { resetCardReaderStoreForTests } from '../lib/card-reader';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -40,6 +41,7 @@ vi.mock('../lib/store-settings', async (original) => ({
 }));
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
+const readInfo = vi.fn<() => Promise<Response>>();
 const record = vi.fn(async (_order: PosOrder) => {});
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const saleTabs = () => within(within(screen.getByTestId('open-sale-tabs')).getByRole('tablist'));
@@ -69,6 +71,8 @@ async function parkTwo() {
 }
 
 beforeEach(async () => {
+  resetCardReaderStoreForTests();
+  readInfo.mockRejectedValue(new Error('offline'));
   vi.mocked(loadCustomerAddresses).mockResolvedValue({});
   setWindowWidth(1280, 800);
   const data = new Map<string, string>();
@@ -79,6 +83,9 @@ beforeEach(async () => {
   });
   const session = { baseUrl: `https://open-tabs-${crypto.randomUUID()}.test`, email: 'admin@store.test', token: 'jwt',
     capabilities: { orderCreate: 4, taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const } } };
+  const fetchOther = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    (input instanceof Request ? input.url : String(input)) === `${session.baseUrl}/tally/v1/info` ? readInfo() : fetchOther(input, init));
   vi.mocked(useSession).mockReturnValue(sessionFixture(session));
   capabilities.mockResolvedValue(session.capabilities);
   storeSettings.mockResolvedValue({ currency: 'EUR', pricesIncludeTax: false, taxRatesPpm: { default: 250000 },
@@ -459,6 +466,41 @@ it("a guest order reopens as a guest, not the tab's default customer", async () 
   expect(saleTabs().getAllByRole('tab')).toHaveLength(2);
   const current = saleTabs().getByRole('tab', { selected: true });
   expect(within(current).getByTestId(/-who$/).textContent).toBe('Guest · Shirt');
+});
+
+it.each(['before reopen', 'while parking', 'as parking completes', 'after reopen'].flatMap((point) =>
+  ['offline', 'no terminal'].map((answer) => ({ point, answer }))))(
+  'keeps the reopened guest tab when /info settles $point ($answer)', async ({ point, answer }) => {
+  let release!: () => void;
+  readInfo.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => new Promise<Response>((resolve, reject) => {
+    release = () => answer === 'offline' ? reject(new Error('offline')) : resolve(Response.json({ pluginContract: 22, contracts: {} }));
+  }));
+  saveDefaultCustomer(defaultStorage(), useSession().session!.baseUrl, { id: 'grace', name: 'Grace Hopper' });
+  await mount(); add();
+  expect(readInfo).toHaveBeenCalledTimes(2);
+  const selected = () => saleTabs().getByRole('tab', { selected: true });
+  const original = selected().getAttribute('data-testid');
+  const reopenGuest = () => reopen({ ...storeOrder([['Shirt', 'blue', 1]]), customer: null });
+  if (point === 'before reopen') await act(async () => { release(); });
+  if (point === 'while parking') {
+    let finishPark!: () => void;
+    const parking = new Promise<void>((started) => drafts().preInsert(() => new Promise<void>((done) => {
+      finishPark = done; started();
+    }), false));
+    act(reopenGuest);
+    await act(async () => { await parking; release(); });
+    expect(selected().getAttribute('data-testid')).toBe(original);
+    await act(async () => { finishPark(); });
+  } else {
+    if (point === 'as parking completes') drafts().postInsert(release, false);
+    await act(async () => { reopenGuest(); });
+  }
+  const reopened = selected().getAttribute('data-testid');
+  if (point === 'after reopen') await act(async () => { release(); });
+  expect(saleTabs().getAllByRole('tab')).toHaveLength(2);
+  expect(within(selected()).getByTestId(/-who$/).textContent).toBe('Guest · Shirt');
+  expect(reopened).not.toBe(original);
+  expect(selected().getAttribute('data-testid')).toBe(reopened);
 });
 
 it("Alt+V's void shortcut is unavailable while the Open orders list is open", async () => {
