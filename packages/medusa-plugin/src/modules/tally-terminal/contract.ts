@@ -2,7 +2,9 @@ import type {
   ServerTerminalCollectRequest, ServerTerminalRef, ServerTerminalRefusalCode, ServerTerminalState,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import type { TerminalOptions } from './config'
-import { actionIntentId, type ReaderAction, type StripePaymentIntent } from './stripe-terminal'
+import {
+  actionIntentId, StripeTerminalError, StripeUnavailableError, type ReaderAction, type StripePaymentIntent,
+} from './stripe-terminal'
 
 // The pure parts of ADR 0027 section 2: the request shapes, the Stripe → contract mapping and the record decisions.
 
@@ -113,4 +115,29 @@ export function readerAllowed(options: TerminalOptions, readerId: string, locati
   if (options.lockToDefault) return !!options.defaultReaderId && readerId === options.defaultReaderId
   if (options.readerIds) return true
   return locationReaderIds?.includes(readerId) ?? false
+}
+
+/**
+ * The answer when the store's terminal setup is broken (ADR 0027 PR 1 review, F5). `store_configuration` proves no hold,
+ * so it may only answer a leg with no live PaymentIntent. A leg whose PaymentIntent may hold money answers the
+ * retryable `store_unavailable` with that PaymentIntent, so the till keeps the leg held until the store is fixed.
+ */
+export function configFailureAnswer(row: Pick<TerminalRowView, 'payment_intent_id' | 'state'> | null | undefined):
+  { code: 'store_unavailable'; retryable: true; paymentIntentId: string } | { code: 'store_configuration' } {
+  if (row?.payment_intent_id && !['cancelled', 'declined', 'recorded'].includes(row.state)) {
+    return { code: 'store_unavailable', retryable: true, paymentIntentId: row.payment_intent_id }
+  }
+  return { code: 'store_configuration' }
+}
+
+/**
+ * Collect's answer when Stripe's reader list fails (review F7). It runs before the row or the PaymentIntent exists, so a
+ * Stripe refusal is the no-hold `store_configuration`; Stripe not answering is the retryable `store_unavailable`.
+ * `undefined`: not a Stripe error; the caller rethrows it.
+ */
+export function readerListFailure(error: unknown):
+  { code: 'store_unavailable'; retryable: true } | { code: 'store_configuration'; stripeCode: string } | undefined {
+  if (error instanceof StripeUnavailableError) return { code: 'store_unavailable', retryable: true }
+  if (error instanceof StripeTerminalError) return { code: 'store_configuration', stripeCode: error.code }
+  return undefined
 }

@@ -8,10 +8,10 @@ import type TallyLedgerModuleService from '../../../../modules/tally-ledger/serv
 import { TALLY_TERMINAL_MODULE } from '../../../../modules/tally-terminal'
 import { terminalConfig, type TerminalOptions } from '../../../../modules/tally-terminal/config'
 import {
-  answerForIntent, collectDecision, isClientPaymentId, parseCollectRequest, parseRef, readerAllowed,
-  refusalForReaderError, type IntentDecision, type TerminalRowState,
+  answerForIntent, collectDecision, configFailureAnswer, isClientPaymentId, parseCollectRequest, parseRef,
+  readerAllowed, readerListFailure, refusalForReaderError, type IntentDecision, type TerminalRowState,
 } from '../../../../modules/tally-terminal/contract'
-import { withTerminalLegLocks } from '../../../../modules/tally-terminal/leg-lock'
+import { TerminalLegBusyError, withTerminalLegLocks } from '../../../../modules/tally-terminal/leg-lock'
 import type TallyTerminalModuleService from '../../../../modules/tally-terminal/service'
 import type { TallyTerminalPaymentRecord } from '../../../../modules/tally-terminal/service'
 import {
@@ -51,6 +51,33 @@ function context(container: MedusaContainer): Context | Answer {
 }
 const isAnswer = (value: Context | Answer): value is Answer => 'ok' in value
 
+// Stripe's own error messages can carry a masked key suffix, so no answer passes one on (review F6).
+const STRIPE_SILENT = 'Stripe did not answer; try again.'
+
+/**
+ * A broken setup answers `store_configuration`, a no-hold code, only for a leg with no live PaymentIntent (review F5).
+ * The terminal module resolves without the setup, so the leg's row is still read.
+ */
+async function brokenSetup(container: MedusaContainer, refusal: Answer, clientPaymentId: unknown): Promise<Answer> {
+  if (!isClientPaymentId(clientPaymentId)) return refusal
+  const records = container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE)
+  const [row] = await records.listTallyTerminalPayments({ client_payment_id: clientPaymentId })
+  const decision = configFailureAnswer(row as Row | undefined)
+  if (decision.code === 'store_configuration') return refusal
+  return refuse(decision.code, { retryable: true, paymentIntentId: decision.paymentIntentId,
+    message: "The store's card reader setup is broken; this payment is kept until it is fixed." })
+}
+
+/** Runs `fn` under the leg's lock; a lock still held elsewhere after the wait is retryable (review F2). */
+async function underLegLock(container: MedusaContainer, clientPaymentId: string, fn: () => Promise<Answer>): Promise<Answer> {
+  try {
+    return await withTerminalLegLocks(container, [clientPaymentId], fn)
+  } catch (error) {
+    if (!(error instanceof TerminalLegBusyError)) throw error
+    return refuse('store_unavailable', { retryable: true, message: 'Another request is working on this payment; try again.' })
+  }
+}
+
 async function findRow(ctx: Context, clientPaymentId: string): Promise<Row | undefined> {
   const [row] = await ctx.records.listTallyTerminalPayments({ client_payment_id: clientPaymentId })
   return row
@@ -66,7 +93,7 @@ async function orUnavailable(paymentIntentId: () => string | null | undefined, f
     return await fn()
   } catch (error) {
     if (!(error instanceof StripeUnavailableError)) throw error
-    return refuse('store_unavailable', { retryable: true, paymentIntentId: paymentIntentId(), message: error.message })
+    return refuse('store_unavailable', { retryable: true, paymentIntentId: paymentIntentId(), message: STRIPE_SILENT })
   }
 }
 
@@ -175,7 +202,7 @@ async function resume(ctx: Context, start: Row, retry: boolean): Promise<Answer>
         // The reader never asked for the card: release the PaymentIntent before a no-hold refusal.
         await cancelThroughModule(ctx, row)
         await update(ctx, row.id, { state: 'cancelled' })
-        return refuse(refusal, { paymentIntentId: piId, message: error.message })
+        return refuse(refusal, { paymentIntentId: piId, message: `The reader refused the payment (${error.code}).` })
       }
       // terminal_reader_timeout: the reader may have the PaymentIntent after all; status finds out.
     }
@@ -191,11 +218,11 @@ async function sellsCurrency(container: MedusaContainer, currency: string): Prom
 
 /** `POST /tally/v1/terminal/collect`. */
 export async function collectLeg(container: MedusaContainer, body: unknown): Promise<Answer> {
-  const ctx = context(container)
-  if (isAnswer(ctx)) return ctx
   const clientPaymentId = (body as { clientPaymentId?: unknown } | null | undefined)?.clientPaymentId
+  const ctx = context(container)
+  if (isAnswer(ctx)) return brokenSetup(container, ctx, clientPaymentId)
   if (!isClientPaymentId(clientPaymentId)) return refuse('invalid_payload', { message: 'clientPaymentId must be a UUID.' })
-  return withTerminalLegLocks(container, [clientPaymentId], async () => {
+  return underLegLock(container, clientPaymentId, async () => {
     const row = await findRow(ctx, clientPaymentId)
     const request = parseCollectRequest(body)
     if (row) {
@@ -219,8 +246,10 @@ export async function collectLeg(container: MedusaContainer, body: unknown): Pro
       try {
         locationReaders = (await ctx.stripe.listReaders(ctx.options.locationId)).map(reader => reader.id)
       } catch (error) {
-        if (!(error instanceof StripeUnavailableError)) throw error
-        return refuse('store_unavailable', { retryable: true, message: error.message })
+        const failure = readerListFailure(error)
+        if (!failure) throw error
+        if (failure.code === 'store_unavailable') return refuse(failure.code, { retryable: true, message: STRIPE_SILENT })
+        return refuse(failure.code, { message: `Stripe did not list the readers (${failure.stripeCode}).` })
       }
     }
     if (!readerAllowed(ctx.options, request.readerId, locationReaders)) {
@@ -237,10 +266,10 @@ export async function collectLeg(container: MedusaContainer, body: unknown): Pro
 /** `GET /tally/v1/terminal/status`. */
 export async function legStatus(container: MedusaContainer, query: unknown): Promise<Answer> {
   const ctx = context(container)
-  if (isAnswer(ctx)) return ctx
+  if (isAnswer(ctx)) return brokenSetup(container, ctx, (query as { clientPaymentId?: unknown } | null | undefined)?.clientPaymentId)
   const ref = parseRef(query)
   if (!ref) return refuse('invalid_payload', { message: 'clientPaymentId and paymentIntentId are required.' })
-  return withTerminalLegLocks(container, [ref.clientPaymentId], async () => {
+  return underLegLock(container, ref.clientPaymentId, async () => {
     const row = await findRow(ctx, ref.clientPaymentId)
     if (!row || row.payment_intent_id !== ref.paymentIntentId) return refuse('unknown_payment')
     return orUnavailable(() => row.payment_intent_id, () => settle(ctx, row))
@@ -250,10 +279,10 @@ export async function legStatus(container: MedusaContainer, query: unknown): Pro
 /** `POST /tally/v1/terminal/cancel`: stop the reader if it shows this PaymentIntent, then cancel the hold. */
 export async function cancelLeg(container: MedusaContainer, body: unknown): Promise<Answer> {
   const ctx = context(container)
-  if (isAnswer(ctx)) return ctx
+  if (isAnswer(ctx)) return brokenSetup(container, ctx, (body as { clientPaymentId?: unknown } | null | undefined)?.clientPaymentId)
   const ref = parseRef(body)
   if (!ref) return refuse('invalid_payload', { message: 'clientPaymentId and paymentIntentId are required.' })
-  return withTerminalLegLocks(container, [ref.clientPaymentId], async () => {
+  return underLegLock(container, ref.clientPaymentId, async () => {
     const row = await findRow(ctx, ref.clientPaymentId)
     if (!row || row.payment_intent_id !== ref.paymentIntentId) return refuse('unknown_payment')
     const piId = row.payment_intent_id
@@ -297,7 +326,8 @@ export async function listTerminalReaders(container: MedusaContainer) {
     readers = await ctx.stripe.listReaders(ctx.options.locationId)
   } catch (error) {
     if (!(error instanceof StripeTerminalError) && !(error instanceof StripeUnavailableError)) throw error
-    return refuse('store_configuration', { message: `Stripe did not list the readers: ${error.message}` })
+    const code = error instanceof StripeTerminalError ? ` (${error.code})` : ''
+    return refuse('store_configuration', { message: `Stripe did not list the readers${code}.` })
   }
   return {
     readers: readers.filter(reader => !readerIds || readerIds.includes(reader.id)).map(reader => ({

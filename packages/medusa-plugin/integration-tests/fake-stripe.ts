@@ -24,6 +24,8 @@ const state = {
   authorizing: new Set<string>(),
   idempotency: new Map<string, string>(),
   failures: [] as Array<{ path: string; code: string }>,
+  // Paths whose next request is applied and then answers with a network failure (the response is lost).
+  lost: [] as string[],
   counters: { paymentIntentsCreated: 0, processCalls: 0, cancelActionCalls: 0, intentCancels: 0, captures: 0, refunds: 0 },
   sequence: 0,
 }
@@ -179,6 +181,12 @@ function rest(method: string, path: string, query: URLSearchParams, form: URLSea
     if (pi.status !== 'requires_payment_method') {
       throw new FakeStripeError('intent_invalid_state', `PaymentIntent has a status of ${pi.status}`)
     }
+    // A reader takes only a card_present PaymentIntent, and the till's holds are manual capture (ADR 0027 section 1).
+    // Stripe refuses a PaymentIntent the reader cannot process with intent_invalid_state (ADR 0027, Stripe facts).
+    if (!pi.payment_method_types.includes('card_present') || pi.capture_method !== 'manual') {
+      throw new FakeStripeError('intent_invalid_state',
+        'This PaymentIntent cannot be processed on a reader: it needs card_present and manual capture.')
+    }
     state.counters.processCalls++
     reader.action = { type: 'process_payment_intent', status: 'in_progress', failure_code: null, failure_message: null,
       process_payment_intent: { payment_intent: pi.id } }
@@ -213,12 +221,16 @@ export async function fakeStripeFetch(input: string | URL | Request, init?: Requ
   }
   const failure = takeFailure(url.pathname)
   if (failure === 'network') throw new TypeError('fetch failed')
+  const lostIndex = state.lost.findIndex(lost => url.pathname.endsWith(lost))
+  const lose = lostIndex >= 0 && state.lost.splice(lostIndex, 1).length > 0
   try {
     if (failure) throw new FakeStripeError(failure, `Injected ${failure}`, failure === 'resource_missing' ? 404 : 400)
     const body = rest(method, url.pathname, url.searchParams, new URLSearchParams(typeof init?.body === 'string' ? init.body : ''))
+    if (lose) throw new TypeError('fetch failed')
     return Response.json(body)
   } catch (error) {
     if (!(error instanceof FakeStripeError)) throw error
+    if (lose) throw new TypeError('fetch failed')
     return Response.json({ error: { code: error.code, decline_code: error.decline_code, message: error.message,
       type: 'invalid_request_error' } }, { status: error.statusCode })
   }
@@ -248,6 +260,8 @@ export const fakeStripe = {
   present(readerId: string, cardNumber: string) { present(readerId, cardNumber) },
   /** The next request whose path ends with `path` fails with `code`; `network` makes the fetch reject. */
   failNext(path: string, code: string) { state.failures.push({ path, code }) },
+  /** The next request whose path ends with `path` is applied (state and counters move), then the fetch rejects. */
+  loseNextResponse(path: string) { state.lost.push(path) },
   intent(id: string) { return copy(intent(id)) },
   intents() { return [...state.intents.values()].map(copy) },
   reader(id: string) { return copy(readerFor(id)) },
@@ -258,6 +272,7 @@ export const fakeStripe = {
     state.authorizing.clear()
     state.idempotency.clear()
     state.failures = []
+    state.lost = []
     state.counters = { paymentIntentsCreated: 0, processCalls: 0, cancelActionCalls: 0, intentCancels: 0, captures: 0, refunds: 0 }
   },
 }

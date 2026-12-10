@@ -1,8 +1,10 @@
 import {
-  answerForIntent, collectDecision, parseCollectRequest, parseRef, readerAllowed, refusalForReaderError,
-  type TerminalRowView,
+  answerForIntent, collectDecision, configFailureAnswer, parseCollectRequest, parseRef, readerAllowed, readerListFailure,
+  refusalForReaderError, type TerminalRowView,
 } from '../contract'
-import type { ReaderAction, StripePaymentIntent } from '../stripe-terminal'
+import {
+  StripeTerminalError, StripeUnavailableError, type ReaderAction, type StripePaymentIntent,
+} from '../stripe-terminal'
 
 const ID = '0b7c6a3e-8f43-4d9b-a2f1-3c5e7d9b1a20'
 const pi = (status: string, extra: Partial<StripePaymentIntent> = {}): StripePaymentIntent =>
@@ -124,4 +126,32 @@ describe('readerAllowed', () => {
     expect(readerAllowed({ ...base, lockToDefault: true, defaultReaderId: 'tmr_A' }, 'tmr_C', ['tmr_A', 'tmr_C'])).toBe(false)
     expect(readerAllowed({ ...base, lockToDefault: true }, 'tmr_A', ['tmr_A'])).toBe(false)
   })
+})
+
+describe('configFailureAnswer', () => {
+  it('broken config with a live leg is retryable', () => {
+    for (const state of ['pending', 'authorized'] as const) {
+      expect(configFailureAnswer(row({ state }))).toEqual({ code: 'store_unavailable', retryable: true, paymentIntentId: 'pi_1' })
+    }
+  })
+  it.each([
+    ['a cancelled leg', row({ state: 'cancelled' })],
+    ['a declined leg', row({ state: 'declined' })],
+    ['a recorded leg', row({ state: 'recorded' })],
+    ['a leg with no PaymentIntent yet', row({ payment_intent_id: null })],
+    ['no leg', undefined],
+  ])('%s is store_configuration', (_name, leg) => {
+    expect(configFailureAnswer(leg)).toEqual({ code: 'store_configuration' })
+  })
+})
+
+describe('readerListFailure', () => {
+  it('listReaders error at collect is store_configuration', () => {
+    expect(readerListFailure(new StripeTerminalError('resource_missing', 404, 'No such location'))
+    ).toEqual({ code: 'store_configuration', stripeCode: 'resource_missing' })
+  })
+  it('Stripe not answering is store_unavailable, retryable', () => {
+    expect(readerListFailure(new StripeUnavailableError('fetch failed'))).toEqual({ code: 'store_unavailable', retryable: true })
+  })
+  it('any other error has no answer', () => expect(readerListFailure(new Error('boom'))).toBeUndefined())
 })

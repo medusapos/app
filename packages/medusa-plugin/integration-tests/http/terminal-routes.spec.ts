@@ -4,6 +4,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { createRegionsWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { LEG_LOCK_WAIT_MS } from '../../src/modules/tally-terminal/leg-lock'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 
 jest.setTimeout(180000)
@@ -32,6 +33,7 @@ medusaIntegrationTestRunner({
       await createRegionsWorkflow(container).run({ input: { regions: [
         { name: 'Euro till', currency_code: 'eur' },
         { name: 'Yen till', currency_code: 'jpy' },
+        { name: 'Dinar till', currency_code: 'kwd' },
       ] } })
     })
     afterAll(() => restoreFetch())
@@ -82,6 +84,59 @@ medusaIntegrationTestRunner({
         payment_intent_id: pi, reader_id: 'tmr_A' })
       const eur = await started({ amountMinor: 1234, readerId: 'tmr_B' })
       expect(fakeStripe.intent(eur.pi).amount).toBe(1234)
+    })
+
+    it('KWD amount Stripe cannot take exactly is refused and the PI cancelled', async () => {
+      // Stripe's getSmallestUnit rounds a 3-decimal currency up to a multiple of 10: 1.235 KWD becomes 1240.
+      const body = leg({ currency: 'kwd', amountMinor: 1235 })
+      const answer = await collect(body)
+      expect(answer).toMatchObject({ ok: false, code: 'store_configuration', paymentIntentId: expect.stringMatching(/^pi_/) })
+      expect(fakeStripe.intent(answer.paymentIntentId)).toMatchObject({ amount: 1240, status: 'canceled' })
+      // intentCancels moves only through the SDK the payment module's provider calls; the reader never saw it.
+      expect(fakeStripe.counters).toMatchObject({ paymentIntentsCreated: 1, intentCancels: 1, processCalls: 0 })
+      const record = await row(body.clientPaymentId)
+      expect(record.state).toBe('cancelled')
+      expect(await container.resolve(Modules.PAYMENT).listPaymentSessions({ id: record.payment_session_id })).toHaveLength(0)
+    })
+
+    it('KWD amount on a multiple of 10 collects', async () => {
+      const { pi } = await started({ currency: 'kwd', amountMinor: 1230 })
+      expect(fakeStripe.intent(pi)).toMatchObject({ amount: 1230, currency: 'kwd', status: 'requires_payment_method' })
+      expect(fakeStripe.counters).toMatchObject({ processCalls: 1, intentCancels: 0 })
+    })
+
+    it('a busy leg lock answers store_unavailable, retryable', async () => {
+      const { body, pi } = await started()
+      const knex = pg()
+      const holder = await knex.client.acquireConnection()
+      const key = "hashtext('tally_terminal'), hashtext($1)"
+      try {
+        await holder.query(`select pg_advisory_lock(${key})`, [body.clientPaymentId])
+        const begun = Date.now()
+        expect(await status(body.clientPaymentId, pi))
+          .toEqual({ ok: false, code: 'store_unavailable', retryable: true, message: expect.any(String) })
+        const waited = Date.now() - begun
+        expect(waited).toBeGreaterThanOrEqual(LEG_LOCK_WAIT_MS)
+        expect(waited).toBeLessThan(LEG_LOCK_WAIT_MS + 3000)
+      } finally {
+        await holder.query(`select pg_advisory_unlock(${key})`, [body.clientPaymentId])
+        await knex.client.releaseConnection(holder)
+      }
+      expect(await status(body.clientPaymentId, pi)).toEqual({ ok: true, paymentIntentId: pi, state: 'pending' })
+    })
+
+    it('retry after a lost process response does not resend', async () => {
+      fakeStripe.loseNextResponse('/process_payment_intent')
+      const body = leg()
+      const first = await collect(body)
+      expect(first).toMatchObject({ ok: false, code: 'store_unavailable', retryable: true,
+        paymentIntentId: expect.stringMatching(/^pi_/) })
+      const pi = first.paymentIntentId as string
+      // Stripe applied the call: the reader shows the PaymentIntent.
+      expect(fakeStripe.reader('tmr_A').action?.process_payment_intent.payment_intent).toBe(pi)
+      expect(await collect(body)).toEqual({ ok: true, paymentIntentId: pi, state: 'pending' })
+      expect(fakeStripe.counters).toMatchObject({ paymentIntentsCreated: 1, processCalls: 1, intentCancels: 0 })
+      expect(fakeStripe.intent(pi).status).toBe('requires_payment_method')
     })
 
     it('collect in a currency not sold is invalid_payload', async () => {
