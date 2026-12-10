@@ -60,6 +60,27 @@ describe('buildReopenCart', () => {
     });
   });
 
+  describe('till orders', () => {
+    const customer = { id: 'ada', name: 'Ada Lovelace' };
+    const billingAddress = { city: 'Copenhagen', postcode: '1050' };
+    const placed = { ...order([line('Red hat', 1, 'red')], customer), clientOrderId: 'till_1', billingAddress };
+    const lines = [{ entry: catalogue.get('red'), quantity: 1 }];
+
+    it('keeps distinct billing but not store shipping', () => {
+      const shippingAddress = { city: 'Copenhagen', postcode: '2100' };
+      expect(buildReopenCart({ ...placed, shippingAddress }, lookup)).toStrictEqual({ lines, customer: { ...customer, billing: billingAddress } });
+    });
+
+    it('omits both addresses when billing matches store shipping regardless of key order', () => {
+      const shippingAddress = { postcode: '1050', city: 'Copenhagen' };
+      expect(buildReopenCart({ ...placed, shippingAddress }, lookup)).toStrictEqual({ lines, customer });
+    });
+
+    it('keeps billing when shipping is absent', () => {
+      expect(buildReopenCart(placed, lookup)).toStrictEqual({ lines, customer: { ...customer, billing: billingAddress } });
+    });
+  });
+
   it('refuses an order whose variant is no longer in the catalogue, naming the line', () => {
     const placed = order([line('Blue shirt', 1, 'blue'), line('Old scarf', 2, 'gone'), line('Older cap', 1, 'gone2')]);
     expect(buildReopenCart(placed, lookup)).toBe('Can\'t reopen: "Old scarf" is no longer for sale.');
