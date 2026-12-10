@@ -66,7 +66,7 @@ describe('checkTerminalLegs', () => {
 describe('captureFailureDecision', () => {
   it.each([
     [null, 'uncertain'], ['requires_capture', 'uncertain'], ['succeeded', 'uncertain'],
-    ['canceled', 'released'], ['processing', 'cancel'], ['requires_payment_method', 'cancel'],
+    ['processing', 'uncertain'], ['canceled', 'released'], ['requires_payment_method', 'cancel'],
   ])('a PaymentIntent %s after a failed capture is %s', (status, decision) => {
     expect(captureFailureDecision(status)).toBe(decision)
   })

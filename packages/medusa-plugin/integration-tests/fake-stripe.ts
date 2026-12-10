@@ -30,6 +30,10 @@ const state = {
   lost: [] as string[],
   // The SDK's next captures fail: `network` before applying, `refused` after the PaymentIntent moved to `intentStatus`.
   captureFailures: [] as CaptureFailure[],
+  // The SDK's next paymentIntents.cancel fails with a connection error before applying.
+  failIntentCancel: false,
+  // The next fetch read of a PaymentIntent waits for its release, then answers the state at release time.
+  heldReads: [] as Array<{ id: string; reached: () => void; released: Promise<void> }>,
   counters: { paymentIntentsCreated: 0, processCalls: 0, cancelActionCalls: 0, intentCancels: 0, captures: 0, refunds: 0 },
   sequence: 0,
 }
@@ -98,6 +102,10 @@ export default class Stripe {
       return copy(found)
     },
     cancel: async (id: string) => {
+      if (state.failIntentCancel) {
+        state.failIntentCancel = false
+        throw Object.assign(new Error('An error occurred with our connection to Stripe.'), { type: 'StripeConnectionError' })
+      }
       const found = intent(id)
       // Stripe cancels a processing PaymentIntent only in rare cases; the fake always refuses it.
       if (found.status === 'canceled' || found.status === 'succeeded' || found.status === 'processing') {
@@ -234,6 +242,12 @@ export async function fakeStripeFetch(input: string | URL | Request, init?: Requ
   if (!/^Bearer \S+$/.test(headers.get('authorization') ?? '')) {
     return Response.json({ error: { type: 'invalid_request_error', message: 'No API key provided.' } }, { status: 401 })
   }
+  const heldIndex = method === 'GET' ? state.heldReads.findIndex(held => url.pathname === `/v1/payment_intents/${held.id}`) : -1
+  if (heldIndex >= 0) {
+    const [held] = state.heldReads.splice(heldIndex, 1)
+    held.reached()
+    await held.released
+  }
   const failure = takeFailure(url.pathname)
   if (failure === 'network') throw new TypeError('fetch failed')
   const lostIndex = state.lost.findIndex(lost => url.pathname.endsWith(lost))
@@ -278,6 +292,16 @@ export const fakeStripe = {
   /** The next request whose path ends with `path` is applied (state and counters move), then the fetch rejects. */
   loseNextResponse(path: string) { state.lost.push(path) },
   failNextCapture(failure: CaptureFailure) { state.captureFailures.push(failure) },
+  /** The SDK's next paymentIntents.cancel throws a connection error without applying. */
+  failNextIntentCancel() { state.failIntentCancel = true },
+  /** The next fetch GET of PaymentIntent `id` resolves `reached`, then waits for `release()` before it reads it. */
+  holdNextIntentRead(id: string): { reached: Promise<void>; release(): void } {
+    let reached!: () => void
+    let release!: () => void
+    const reachedPromise = new Promise<void>(resolve => { reached = resolve })
+    state.heldReads.push({ id, reached, released: new Promise<void>(resolve => { release = resolve }) })
+    return { reached: reachedPromise, release }
+  },
   /** Moves a PaymentIntent to `status`, as Stripe does when an authorization expires or a capture is processing. */
   setIntentStatus(id: string, status: string) { setStatus(intent(id), status) },
   intent(id: string) { return copy(intent(id)) },
@@ -292,6 +316,8 @@ export const fakeStripe = {
     state.failures = []
     state.lost = []
     state.captureFailures = []
+    state.failIntentCancel = false
+    state.heldReads = []
     state.counters = { paymentIntentsCreated: 0, processCalls: 0, cancelActionCalls: 0, intentCancels: 0, captures: 0, refunds: 0 }
   },
 }

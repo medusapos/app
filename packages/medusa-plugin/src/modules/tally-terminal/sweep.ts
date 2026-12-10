@@ -39,7 +39,8 @@ export async function sweepTerminalLegs(container: MedusaContainer, now = new Da
   if (!container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions().terminal) return
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const rows = await container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE).listTallyTerminalPayments(
-    { state: ['recorded', 'pending', 'authorized'] }, { take: null })
+    // Only rows sweepAction may act on: a recorded row that is captured or failed is never listed again.
+    { $or: [{ state: 'recorded', capture_state: ['none', 'uncertain'] }, { state: ['pending', 'authorized'] }] }, { take: null })
   for (const row of rows) {
     const action = sweepAction(row, now)
     if (!action) continue
