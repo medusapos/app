@@ -401,9 +401,10 @@ describe('salesRoomFigures with left-out orders', () => {
   it("a left-out order's store refund leaves with it", () => {
     const pair = sales.slice(0, 2);
     const refunds = storeRefundsByLocalOrder(pair, [storeOrder({ clientOrderId: 'first', refunds: [{ id: 'refund', amountMinor: 500 }] })]);
-    expect(salesRoomFigures(pair, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 1, amountMinor: 500, orders: 1 });
+    expect(salesRoomFigures(pair, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 1, amountMinor: 500, orders: 1,
+      rows: [{ id: 'refund', orderId: 'first', at: pair[0].createdAt, amountMinor: 500 }] });
     const { figures } = salesRoomFigures(pair, filters, 'EUR', refunds, undefined, undefined, new Set(['first']));
-    expect(figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0 });
+    expect(figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0, rows: [] });
   });
 
   it('every order left out counts none', () => {
@@ -569,7 +570,8 @@ describe('salesRoomFigures with the store\'s refunds', () => {
     const sales = [order({ id: 'sale-1' }), order({ id: 'sale-2', totalMinor: 800 })];
     const refunds = storeRefundsByLocalOrder(sales, [storeOrder({ clientOrderId: 'sale-1', refunds: [{ id: 'r1', amountMinor: 500 }] })]);
     const { figures } = salesRoomFigures(sales, filters, 'EUR', refunds);
-    expect(figures.refunds).toEqual({ count: 1, amountMinor: 500, orders: 1 });
+    expect(figures.refunds).toEqual({ count: 1, amountMinor: 500, orders: 1,
+      rows: [{ id: 'r1', orderId: 'sale-1', at: sales[0].createdAt, amountMinor: 500 }] });
     expect(figures.totals).toMatchObject({ grossMinor: 2000, refundBasis: 'dated', grossAfterRefundsMinor: 1500 });
     expect(lastInput().refunds).toEqual([{ id: 'r1', orderId: 'sale-1', at: sales[0].createdAt, amountMinor: 500 }]);
     expect(lastInput().orders.every((o) => o.refunds.length === 0)).toBe(true);
@@ -580,14 +582,17 @@ describe('salesRoomFigures with the store\'s refunds', () => {
       refunds: [{ id: 'r1', amountMinor: 300 }, { id: 'r2', amountMinor: -200 }] })]);
     expect(refunds.get('sale-1')).toEqual([{ id: 'r1', amountMinor: 300 }, { id: 'r2', amountMinor: 200 }]);
     const { figures } = salesRoomFigures(sales, filters, 'EUR', refunds);
-    expect(figures.refunds).toEqual({ count: 2, amountMinor: 500, orders: 1 });
+    expect(figures.refunds).toEqual({ count: 2, amountMinor: 500, orders: 1, rows: [
+      { id: 'r1', orderId: 'sale-1', at: sales[0].createdAt, amountMinor: 300 },
+      { id: 'r2', orderId: 'sale-1', at: sales[0].createdAt, amountMinor: 200 },
+    ] });
     expect(figures.totals.orderCount).toBe(2);
   });
   it('a refund counts on its sale\'s day, not in a later period', () => {
     const yesterday = order({ id: 'yesterday', createdAt: new Date(2026, 10, 9, 12, 0).toISOString() });
     const refunds = storeRefundsByLocalOrder([yesterday], [storeOrder({ clientOrderId: 'yesterday', refunds: [{ id: 'r1', amountMinor: 400 }] })]);
     const { figures } = salesRoomFigures([yesterday], filters, 'EUR', refunds);
-    expect(figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0 });
+    expect(figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0, rows: [] });
     expect(figures.comparison?.totals).toMatchObject({ grossMinor: 1200, grossAfterRefundsMinor: 800 });
   });
   it('ignores refunds on store orders the till did not make', () => {
@@ -598,7 +603,7 @@ describe('salesRoomFigures with the store\'s refunds', () => {
       storeOrder({ id: 'store-mine', refunds: [] }),
     ]);
     expect(refunds.size).toBe(0);
-    expect(salesRoomFigures(sales, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0 });
+    expect(salesRoomFigures(sales, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 0, amountMinor: 0, orders: 0, rows: [] });
   });
   it('matches a store order by clientOrderId or by the sale\'s storeOrderId', () => {
     const sales = [order({ id: 'by-client' }), order({ id: 'by-store-id', storeOrderId: 'store-2' })];
@@ -609,7 +614,10 @@ describe('salesRoomFigures with the store\'s refunds', () => {
     expect([...refunds.entries()]).toEqual([
       ['by-client', [{ id: 'r1', amountMinor: 100 }]], ['by-store-id', [{ id: 'r2', amountMinor: 200 }]],
     ]);
-    expect(salesRoomFigures(sales, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 2, amountMinor: 300, orders: 2 });
+    expect(salesRoomFigures(sales, filters, 'EUR', refunds).figures.refunds).toEqual({ count: 2, amountMinor: 300, orders: 2, rows: [
+      { id: 'r1', orderId: 'by-client', at: sales[0].createdAt, amountMinor: 100 },
+      { id: 'r2', orderId: 'by-store-id', at: sales[1].createdAt, amountMinor: 200 },
+    ] });
   });
   it('a refund is filtered out with its sale', () => {
     const sales = [
@@ -623,7 +631,8 @@ describe('salesRoomFigures with the store\'s refunds', () => {
       storeOrder({ id: `store-${sale.id}`, clientOrderId: sale.id, refunds: [{ id: `r-${sale.id}`, amountMinor: 100 }] })));
     expect(refunds.size).toBe(5);
     const { figures } = salesRoomFigures(sales, { ...filters, registerId: 'register-1', cashierId: 'ana@store.test', status: 'applied' }, 'EUR', refunds);
-    expect(figures.refunds).toEqual({ count: 1, amountMinor: 100, orders: 1 });
+    expect(figures.refunds).toEqual({ count: 1, amountMinor: 100, orders: 1,
+      rows: [{ id: 'r-kept', orderId: 'kept', at: sales[0].createdAt, amountMinor: 100 }] });
     expect(lastInput().refunds?.map((refund) => refund.orderId)).toEqual(['kept']);
   });
   it('without store refunds the figures are unchanged', () => {

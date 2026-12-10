@@ -33,7 +33,7 @@ async function pairAndShowCart(page: Page, snapshotOnly: boolean) {
   await expect(display.getByTestId('display-store-host')).toHaveText(`Store: ${new URL(backend).host}`);
   await display.getByTestId('display-code').fill(code);
   await display.getByTestId('display-pair').click();
-  await expect(page.getByTestId(/^check-/)).toHaveText(await display.getByTestId('display-check-code').innerText());
+  await page.getByTestId(/^check-input-/).fill(await display.getByTestId('display-check-code').innerText());
   await page.getByTestId(/^confirm-/).click();
   await expect(display.getByTestId('display-paired')).toBeVisible();
   await page.goBack();
