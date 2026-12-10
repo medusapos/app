@@ -159,6 +159,16 @@ medusaIntegrationTestRunner({
         expect(queued()).toHaveLength(0)
       })
 
+      it('till PI event to the bare stripe provider is dropped', async () => {
+        await postEvent('stripe', await intentEvent(await tapped()))
+        expect(queued()).toHaveLength(0)
+      })
+
+      it('till PI event to the bare stripe-ideal provider is dropped', async () => {
+        await postEvent('stripe-ideal', await intentEvent(await tapped()))
+        expect(queued()).toHaveLength(0)
+      })
+
       it('till charge event is dropped', async () => {
         const leg = await tapped()
         await postEvent('stripe_terminal', { type: 'charge.succeeded', data: { object: { object: 'charge', id: 'ch_1', payment_intent: leg.pi } } })

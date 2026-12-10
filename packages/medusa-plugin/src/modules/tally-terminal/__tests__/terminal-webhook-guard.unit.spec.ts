@@ -25,7 +25,8 @@ describe('tillWebhookTarget', () => {
 })
 
 describe('isStripeFamily', () => {
-  it.each([['stripe_terminal', true], ['stripe-ideal_web', true], ['system_default', false], ['stripefoo_x', false], [undefined, false]])(
+  it.each([['stripe_terminal', true], ['stripe-ideal_web', true], ['system_default', false], ['stripefoo_x', false], [undefined, false],
+    ['stripe', true], ['stripe-ideal', true], ['stripe_', false], ['stripefoo', false], ['stripe-ideal_web_x', true]])(
     '%p -> %p', (provider, expected) => expect(isStripeFamily(provider)).toBe(expected))
 })
 
