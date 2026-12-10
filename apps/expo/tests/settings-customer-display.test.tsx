@@ -174,7 +174,7 @@ it('SC-7: a wrong check code declines the claim and does not pair', async () => 
   expect(confirm).not.toHaveBeenCalled();
   expect(decline).toHaveBeenCalledOnce();
   expect(decline.mock.calls[0][2]).toBe(claimId);
-  expect(screen.queryByTestId(/^check-input-/)).toBeNull();
+  await vi.waitFor(() => expect(screen.queryByTestId(/^check-input-/)).toBeNull());
   expect(detail.textContent).toBe('Not paired');
 });
 
