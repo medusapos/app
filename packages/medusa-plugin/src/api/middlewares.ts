@@ -4,6 +4,7 @@ import type { ConfigModule } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, parseCorsOrigins } from '@medusajs/framework/utils'
 import cors from 'cors'
 import { json } from 'express'
+import { terminalWebhookGuard } from '../modules/tally-terminal/webhook-guard'
 import { TALLY_POS_USE } from '../policies/tally-pos'
 import { MAX_BODY_BYTES } from './tally/v1/commands/process'
 
@@ -49,6 +50,7 @@ const displaySideRoute = (matcher: string, method: Verb): MiddlewareRoute =>
 
 export default defineMiddlewares({
   routes: [
+    { matcher: '/hooks/payment/:provider', methods: ['POST'], middlewares: [terminalWebhookGuard] },
     { matcher: '/tally/v1/commands', middlewares: [tallyCors('POST')] },
     {
       matcher: '/tally/v1/commands',

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
-import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from '@medusajs/framework/utils'
 import { createRegionsWorkflow, processPaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import type { CommandEnvelope, OrderCreatePayload, OrderCreatePayment } from '@tallyui/core' with { 'resolution-mode': 'import' }
@@ -113,6 +113,86 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.intent(leg.pi).status).toBe('requires_capture')
       expect(await row(leg.clientPaymentId)).toMatchObject({ state: 'authorized', order_id: null, capture_state: 'none' })
     }
+
+    describe('terminal webhook guard', () => {
+      const spyOnBus = () => jest.spyOn(container.resolve(Modules.EVENT_BUS), 'emit').mockResolvedValue(undefined)
+      let emit: ReturnType<typeof spyOnBus>
+      beforeEach(() => { emit = spyOnBus() })
+      const queued = () => emit.mock.calls.flatMap(([messages]) => Array.isArray(messages) ? messages : [messages])
+        .filter(message => message.name === PaymentWebhookEvents.WebhookReceived)
+      const intentEvent = async (leg: Leg, type = 'payment_intent.amount_capturable_updated') => ({
+        type, data: { object: { object: 'payment_intent', id: leg.pi, metadata: { session_id: (await row(leg.clientPaymentId)).payment_session_id } } },
+      })
+      const postEvent = async (provider: string, body: unknown) => {
+        expect((await api.post(`/hooks/payment/${provider}`, body)).status).toBe(200)
+      }
+
+      it('S1: till PI webhook is answered 200 and never queued; the sale ends paid, captured once', async () => {
+        const leg = await tapped()
+        await postEvent('stripe_terminal', await intentEvent(leg))
+        expect(queued()).toHaveLength(0)
+        const result = await send(command({ payments: [card(leg)] }))
+        expect(result.status).toBe('applied')
+        expect(await paymentStatus(result.serverRefs.orderId)).toBe('captured')
+        expect(fakeStripe.counters).toMatchObject({ captures: 1, intentCancels: 0 })
+        expect(await row(leg.clientPaymentId)).toMatchObject({ state: 'recorded', capture_state: 'captured' })
+      })
+
+      it('late succeeded webhook for a till PI is never queued', async () => {
+        const leg = await tapped()
+        expect((await send(command({ payments: [card(leg)] }))).status).toBe('applied')
+        await postEvent('stripe_terminal', await intentEvent(leg, 'payment_intent.succeeded'))
+        expect(queued()).toHaveLength(0)
+        expect(fakeStripe.counters.captures).toBe(1)
+      })
+
+      it('event in the window before the row has its PI id is dropped through the session', async () => {
+        const leg = await tapped()
+        const terminal = container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE)
+        await terminal.updateTallyTerminalPayments({ id: (await row(leg.clientPaymentId)).id, payment_intent_id: null })
+        await postEvent('stripe_terminal', await intentEvent(leg))
+        expect(queued()).toHaveLength(0)
+      })
+
+      it('till PI event to another Stripe-family provider is dropped too', async () => {
+        await postEvent('stripe-ideal_web', await intentEvent(await tapped()))
+        expect(queued()).toHaveLength(0)
+      })
+
+      it('till charge event is dropped', async () => {
+        const leg = await tapped()
+        await postEvent('stripe_terminal', { type: 'charge.succeeded', data: { object: { object: 'charge', id: 'ch_1', payment_intent: leg.pi } } })
+        expect(queued()).toHaveLength(0)
+      })
+
+      it('non-Stripe provider passes through with no lookup', async () => {
+        const event = await intentEvent(await tapped())
+        const lookup = jest.spyOn(container.resolve<TallyTerminalModuleService>(TALLY_TERMINAL_MODULE), 'listTallyTerminalPayments')
+        await postEvent('system_default', event)
+        expect(queued()).toHaveLength(1)
+        expect(lookup).not.toHaveBeenCalled()
+      })
+
+      it('non-till event reaches the bus byte-identical and still passes Stripe signature verification', async () => {
+        const payment = container.resolve(Modules.PAYMENT)
+        const [collection] = await payment.createPaymentCollections([{ currency_code: 'eur', amount: 10 }])
+        const session = await payment.createPaymentSession(collection.id, { provider_id: 'pp_system_default', currency_code: 'eur', amount: 10, data: {} })
+        const payload = `{ "id" : "evt_web_1", "type": "payment_intent.succeeded",\n "data": { "object": {
+          "object": "payment_intent", "id" : "pi_web_1", "metadata": { "session_id": "${session.id}" } } } }`
+        const Stripe = jest.requireActual(path.resolve(__dirname, '../../node_modules/@medusajs/payment-stripe/node_modules/stripe'))
+        const { webhooks } = new Stripe('sk_test_webhook')
+        const secret = 'whsec_guard_test'
+        const signature = webhooks.generateTestHeaderString({ payload, secret })
+        expect((await api.post('/hooks/payment/stripe_terminal', payload, { headers: {
+          'content-type': 'application/json', 'stripe-signature': signature,
+        } })).status).toBe(200)
+        const messages = queued()
+        expect(messages).toHaveLength(1)
+        const { rawData, headers } = (messages[0].data as { payload: { rawData: Buffer; headers: Record<string, string> } }).payload
+        expect(rawData).toEqual(Buffer.from(payload))
+        expect(webhooks.constructEvent(rawData, headers['stripe-signature'], secret).id).toBe('evt_web_1')
+      })
+    })
 
     it('card exact total captures once', async () => {
       const leg = await tapped()
