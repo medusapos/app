@@ -80,6 +80,7 @@ import { printWindow, usePrintingSettings, useAutoPrintReceipt } from '../lib/pr
 import { usePrinterProfiles } from '../lib/printers';
 import { isStoredOpensDrawer, offersReceiptPickers, printReceiptToNetwork, useCashDrawerOnSale } from '../lib/thermal-printing';
 import { FILTER_BAR_IDS, useProductSettings, type FilterBarId } from '../lib/product-settings';
+import { useFilterBarOrder } from '../lib/filter-bar-order';
 import { useProductCollections } from '../lib/product-collections';
 import { productCollectionIds } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
@@ -349,6 +350,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     ...loadCatalogueView(defaultStorage(), session.baseUrl), ...(phone ? { view: 'grid' } : {}),
   })));
   const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(defaultStorage(), session.baseUrl);
+  const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(defaultStorage(), session.baseUrl);
   const onViewStateError = (error: unknown) => console.warn('Could not load or save the catalogue view:', error);
   const onViewStateChange = (change: CatalogueViewState) => {
     const next = withCatalogueSort(change);
@@ -648,8 +650,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
   const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
-    settings={productSettings} save={saveProductSettings} reset={resetProductSettings} phone={phone}
-    open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter} />;
+    settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }} phone={phone}
+    open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}
+    filterBarOrder={filterBarOrder} saveFilterBarOrder={saveFilterBarOrder} />;
+  // TallyUI's bar always draws the toggle chips before the term pills, so the order holds within each kind.
+  const filterChips = filterBarOrder.filter((id): id is 'inStock' | 'onSale' =>
+    (id === 'inStock' || (id === 'onSale' && anyOnSale)) && !hidden.includes(id));
+  const termPills = filterBarOrder.filter((id): id is 'tag' | 'collection' => (id === 'tag' || id === 'collection') && !hidden.includes(id));
   // Product settings end the search row; the sync arrow follows the footer text.
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
@@ -688,11 +695,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}
-      showFilterBar filterChips={(['inStock', 'onSale'] as const).filter((chip) => (chip === 'inStock' || anyOnSale) && !hidden.includes(chip))}
+      showFilterBar filterChips={filterChips}
       filterChipMenu={barMenu} filterGroupMenu={barMenu} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
-      }} termPills={(['tag', 'collection'] as const).filter((id) => !hidden.includes(id))} termPicks={termPicks}
+      }} termPills={termPills} termPicks={termPicks}
       filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
         picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
         labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
