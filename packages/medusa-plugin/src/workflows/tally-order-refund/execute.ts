@@ -47,7 +47,7 @@ const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await tak
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
-const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. Do this before the register session closes."
+const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin or use money-not-sent; leave the refund parked and see medusapos/app#1109. Do this before the register session closes."
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
@@ -261,7 +261,13 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         const system = current.payment
         if (payload.destination === 'cash' && current.payments.some(part => part.terminalClientPaymentId) && price.totalMinor > (system ? system.amountMinor - system.refundedMinor : 0)
           - pending.reduce((sum, part) => sum + (part.paymentId === system?.id ? part.totalMinor : 0), 0)) return { outcome: rejected(id, 'order_state', 'Refund the card part to the card.', { reason: 'card_part_to_card' }), keepClaim: false }
-        const split = splitRefund({ orderId: order.id, tenders: current.tenders, earlier: earlier.flatMap(entry => entry.refunds),
+        const tenders = current.tenders.map(tender => {
+          if (tender.capMinor === undefined) return tender
+          const payment = current.payments.find(part => part.terminalClientPaymentId === tender.id)
+          const held = pending.reduce((sum, entry) => sum + (entry.paymentId === payment?.id ? entry.totalMinor : 0), 0)
+          return { ...tender, capMinor: Math.max(0, tender.capMinor - held) }
+        })
+        const split = splitRefund({ orderId: order.id, tenders, earlier: earlier.flatMap(entry => entry.refunds),
           totalMinor: price.totalMinor, destination: payload.destination })
         const placement = placeRounding({ orderId: order.id, refunds: split.refunds, roundings: current.cashRoundings, roundingMinor })
         if (placement.ok === false) return { outcome: rejected(id, placement.error.code, placement.error.message, placement.error.data), keepClaim: false }
@@ -403,10 +409,9 @@ async function runSteps(container: MedusaContainer, ctx: { id: string; claimToke
       await probe(ctx.trx, order.id)
       entry.startedAt = new Date().toISOString()
       await write({ medusa_refunds: JSON.stringify(plan), money_started_at: row.money_started_at ??= new Date(entry.startedAt) })
-      // Lock lost after the probe above: a retry read the marker still null, so paying here would pay twice.
+      // Check the lock before paying, then record the refund id before probing for the next entry or applied.
       await probe(ctx.trx, order.id)
       const refundId = await moneyStep(container, { paymentId: entry.paymentId, amount: minorToMajor(entry.totalMinor, order.decimals), note: row.reason, actorId })
-      if (plan.length > 1) await probe(ctx.trx, order.id)
       await write({ medusa_refunds: JSON.stringify(plan.map(part => part === entry ? { ...part, refundId } : part)), ...(plan.length === 1 && { medusa_refund_id: refundId }) })
       entry.refundId = refundId
     }
