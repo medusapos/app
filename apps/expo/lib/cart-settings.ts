@@ -21,9 +21,11 @@ export const DEFAULT_CART_SETTINGS: CartSettings = {
 };
 
 const PREFIX = 'medusapos.cart.';
+// v2's QUICK_KEYS.
+export const QUICK_DISCOUNT_SLOTS = 3;
 const isValidCartSide = (value: unknown) => value === 'left' || value === 'right';
 const isValidOpenOrders = (value: unknown) => value === 'top' || value === 'bottom';
-const isValidQuickDiscounts = (values: unknown) => Array.isArray(values) && values.length === 3
+const isValidQuickDiscounts = (values: unknown) => Array.isArray(values) && values.length <= QUICK_DISCOUNT_SLOTS
   && values.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
 const isValidBase = (v: unknown): v is Omit<CartSettings, 'columns' | 'autoShowReceipt' | 'sortItems'> => {
   if (typeof v !== 'object' || v === null) return false;
@@ -69,7 +71,7 @@ export function loadCartSettings(storage: SessionStorage | null, baseUrl: string
 export function saveCartSettings(storage: SessionStorage | null, baseUrl: string, settings: CartSettings): void {
   if (!isValidCartSide(settings?.cartSide)) throw new Error('Panel position is not valid.');
   if (!isValidOpenOrders(settings.openOrders)) throw new Error('Open orders position is not valid.');
-  if (!isValidQuickDiscounts(settings.quickDiscounts)) throw new Error('Quick discounts must be three whole numbers from 1 to 100.');
+  if (!isValidQuickDiscounts(settings.quickDiscounts)) throw new Error('Enter a whole percentage above 0 and up to 100');
   if (!isValidColumns(settings.columns)) throw new Error('Cart columns are not valid.');
   if (typeof settings.autoShowReceipt !== 'boolean') throw new Error('Auto show receipt must be on or off.');
   if (!isValidSortItems(settings.sortItems)) throw new Error('Sort items is not valid.');

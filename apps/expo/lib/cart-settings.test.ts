@@ -19,6 +19,12 @@ describe('cart-settings', () => {
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
   });
 
+  it.each([[], [20], [20, 30]].map((quickDiscounts) => ({ quickDiscounts })))('round-trips $quickDiscounts', ({ quickDiscounts }) => {
+    const storage = fakeStorage();
+    saveCartSettings(storage, 'https://a.test', { ...DEFAULT_CART_SETTINGS, quickDiscounts });
+    expect(loadCartSettings(storage, 'https://a.test').quickDiscounts).toEqual(quickDiscounts);
+  });
+
   it('uses the defaults when nothing is stored', () => {
     expect(loadCartSettings(fakeStorage(), 'https://a.test')).toEqual(DEFAULT_CART_SETTINGS);
   });
@@ -28,16 +34,16 @@ describe('cart-settings', () => {
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(DEFAULT_CART_SETTINGS);
   });
 
-  it.each([{ quickDiscounts: [5, 10] }, { quickDiscounts: [0, 10, 15] }, { cartSide: 'up' }, { openOrders: 'middle' }])(
+  it.each([{ quickDiscounts: [5, 10, 15, 20] }, { quickDiscounts: [0, 10, 15] }, { cartSide: 'up' }, { openOrders: 'middle' }])(
     'uses the defaults on an invalid stored value: %j', (invalid) => {
       const storage = fakeStorage({ 'medusapos.cart.https://a.test': JSON.stringify({ ...DEFAULT_CART_SETTINGS, ...invalid }) });
       expect(loadCartSettings(storage, 'https://a.test')).toEqual(DEFAULT_CART_SETTINGS);
     },
   );
 
-  it.each([101, 2.5])('refuses to save an invalid quick discount: %s', (value) => {
+  it.each([101, 2.5, 0])('refuses to save an invalid quick discount: %s', (value) => {
     expect(() => saveCartSettings(fakeStorage(), 'https://a.test', { ...DEFAULT_CART_SETTINGS, quickDiscounts: [5, 10, value] }))
-      .toThrow('Quick discounts must be three whole numbers from 1 to 100.');
+      .toThrow('Enter a whole percentage above 0 and up to 100');
   });
 
   for (const { position, invalid, message } of [
