@@ -51,7 +51,7 @@ vi.mock('@tallyui/pos', async (importOriginal) => ({
 }));
 
 const KEY = 'medusapos.products-area-columns.https://store.test';
-const IDS = ['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice', 'salePrice'] as const;
+const IDS = ['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice'] as const;
 const column = (id: string) => screen.getByTestId(`products-settings-column-${id}`);
 const LINES = [['sku', 'SKU'], ['barcode', 'Barcode'], ['attributes', 'Attributes']] as const;
 const subSwitch = (line: string) => screen.getByTestId(`products-settings-product-${line}`);
@@ -76,14 +76,14 @@ function openSheet() {
   fireEvent.click(screen.getByTestId('products-settings-button'));
 }
 
-it('opens a Product Settings sheet with a switch for each optional column, Image first, ID, Type, SKU and Barcode off and the rest on', () => {
+it('opens a Product Settings sheet with a switch for each optional column, Image first, ID, Type, SKU, Barcode and Tags off and the rest on', () => {
   openSheet();
   const sheet = screen.getByTestId('products-settings-sheet');
   expect(sheet.textContent).toContain('Product Settings');
-  expect(sheet.querySelectorAll('[role="switch"]')).toHaveLength(14);
+  expect(sheet.querySelectorAll('[role="switch"]')).toHaveLength(15);
   const labels = IDS.map((id) => document.getElementById(`products-settings-column-${id}-label`)?.textContent);
-  expect(labels).toEqual(['Image', 'ID', 'Type', 'SKU', 'Barcode', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
-  const off = ['id', 'type', 'sku', 'barcode'];
+  expect(labels).toEqual(['Image', 'ID', 'Type', 'SKU', 'Barcode', 'Stock', 'Stock status', 'Category', 'Tags', 'Price', 'Regular price', 'Sale price']);
+  const off = ['id', 'type', 'sku', 'barcode', 'tags'];
   for (const id of IDS) expect(column(id).getAttribute('aria-checked')).toBe(off.includes(id) ? 'false' : 'true');
   // v2's order: ID, then the Product label with its SKU, Barcode and Attributes sub-switches (all off), then Type.
   expect(screen.getByTestId('products-settings-product').textContent).toBe('Product');
@@ -265,7 +265,7 @@ const handles = () => Array.from(screen.getByTestId('products-settings-sheet').q
 
 it('draws a stored order in the table heads and in the sheet\'s Columns rows, each row with its drag handle', () => {
   // Stock first, Price before Product.
-  const order = ['stock', 'image', 'id', 'price', 'name', 'type', 'sku', 'barcode', 'stockStatus', 'category', 'regularPrice', 'salePrice'];
+  const order = ['stock', 'image', 'id', 'price', 'name', 'type', 'sku', 'barcode', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice'];
   localStorage.setItem(ORDER_KEY, JSON.stringify(order));
   openSheet();
   expect(heads()).toEqual(['Stock', '', 'Price', 'Product', 'Stock status', 'Category', 'Regular price', 'Sale price']);
@@ -300,13 +300,13 @@ it('the row being dragged lifts with a shadow; the others and the dropped row ha
 });
 
 it('Restore Default Settings brings back the default head order and the default row order', () => {
-  localStorage.setItem(ORDER_KEY, JSON.stringify(['price', 'stock', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stockStatus', 'category',
+  localStorage.setItem(ORDER_KEY, JSON.stringify(['price', 'stock', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stockStatus', 'category', 'tags',
     'regularPrice', 'salePrice']));
   openSheet();
   expect(heads()).toEqual(['Price', 'Stock', '', 'Product', 'Stock status', 'Category', 'Regular price', 'Sale price']);
   fireEvent.click(screen.getByTestId('products-settings-restore'));
   expect(heads()).toEqual(['', 'Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
-  expect(handles()).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice',
+  expect(handles()).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice',
     'salePrice']);
   expect(JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
 });
