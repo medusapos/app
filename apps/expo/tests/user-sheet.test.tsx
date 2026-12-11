@@ -420,6 +420,30 @@ it('lists the other cashiers recorded on this device for this store, newest firs
   expect(within(section).getByTestId('cashier-sheet-another-account').textContent).toBe('Another account…');
 });
 
+it('shows only the carts parked by each hand-to cashier', async () => {
+  seedHandToCashiers();
+  const draft = { itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local' as const };
+  vi.mocked(useParkedSales).mockReturnValue({ parked: [
+    { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
+    { ...draft, id: 'admin-1', parkedBy: 'admin@store.test' }, { ...draft, id: 'unstamped' },
+  ], discard: vi.fn() });
+  await mount(); open();
+  const ben = screen.getByTestId('cashier-sheet-hand-to-ben@store.test');
+  const ana = screen.getByTestId('cashier-sheet-hand-to-ana@store.test');
+  expect(within(ben).getByTestId('cashier-sheet-open-carts-ben@store.test').textContent).toBe('2 open carts');
+  expect(within(ana).queryByTestId('cashier-sheet-open-carts-ana@store.test')).toBeNull();
+});
+
+it('shows the singular label for a cashier with one open cart', async () => {
+  seedHandToCashiers();
+  vi.mocked(useParkedSales).mockReturnValue({ parked: [
+    { id: 'ana-1', itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local', parkedBy: 'ana@store.test' },
+  ], discard: vi.fn() });
+  await mount(); open();
+  const ana = screen.getByTestId('cashier-sheet-hand-to-ana@store.test');
+  expect(within(ana).getByTestId('cashier-sheet-open-carts-ana@store.test').textContent).toBe('1 open cart');
+});
+
 it.each(['confirm', 'cancel'])('opens the hand-over confirm for the selected cashier: %s', async (action) => {
   seedHandToCashiers();
   await mount(); open();
