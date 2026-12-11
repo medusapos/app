@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { handToCashiers, loadCashierNames, loadCashierSignIns, rememberCashierName, rememberCashierSignIn, reportCashierOptions } from './cashiers';
+import { handToCashiers, latestCashierSignIn, loadCashierNames, loadCashierSignIns, rememberCashierName, rememberCashierSignIn, reportCashierOptions } from './cashiers';
 
 describe('device cashier names and sign-ins', () => {
   const data = new Map<string, string>();
@@ -53,6 +53,20 @@ describe('device cashier names and sign-ins', () => {
       { email, at: first.toISOString() }, { email, at: second.toISOString() },
     ]);
     expect(loadCashierSignIns(storage, 'https://other.test')).toEqual([{ email: 'other', at: second.toISOString() }]);
+  });
+
+  it('returns null when the email has no recorded sign-in', () => {
+    expect(latestCashierSignIn([{ email: 'other', at: new Date(1).toISOString() }], email)).toBeNull();
+  });
+
+  it('finds the latest matching sign-in regardless of record order', () => {
+    const entries = [1, 3, 2].map((time) => ({ email, at: new Date(time).toISOString() }));
+    expect(latestCashierSignIn(entries, email)).toBe(new Date(3).toISOString());
+  });
+
+  it('ignores a later sign-in by another cashier', () => {
+    const own = { email, at: new Date(1).toISOString() };
+    expect(latestCashierSignIn([own, { email: 'other', at: new Date(2).toISOString() }], email)).toBe(own.at);
   });
 
   it('keeps only the newest 200 sign-ins', () => {

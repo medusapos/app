@@ -38,6 +38,11 @@ export function loadCashierSignIns(storage: SessionStorage | null, baseUrl: stri
   } catch { return []; }
 }
 
+export function latestCashierSignIn(signIns: readonly { email: string; at: string }[], email: string): string | null {
+  return signIns.reduce<string | null>((latest, entry) =>
+    entry.email === email && (latest === null || entry.at > latest) ? entry.at : latest, null);
+}
+
 export function rememberCashierSignIn(storage: SessionStorage | null, baseUrl: string, email: string, at: Date = new Date()): void {
   if (!email) return;
   const next = [...loadCashierSignIns(storage, baseUrl), { email, at: at.toISOString() }].slice(-MAX_SIGN_INS);

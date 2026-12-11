@@ -3,7 +3,7 @@ import { Pressable } from 'react-native';
 import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
-import { handToCashiers, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
+import { handToCashiers, latestCashierSignIn, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
 import { printHandoverSlip } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -37,8 +37,11 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe(setSales);
     return () => subscription.unsubscribe();
   }, [open, orders, filters]);
-  const cashiers = useMemo(() => open ? handToCashiers(loadCashierSignIns(defaultStorage(), session.baseUrl),
-    loadCashierNames(defaultStorage(), session.baseUrl), session.email) : [], [open, session.baseUrl, session.email]);
+  const { cashiers, signedInAt } = useMemo(() => {
+    if (!open) return { cashiers: [], signedInAt: null };
+    const signIns = loadCashierSignIns(defaultStorage(), session.baseUrl);
+    return { cashiers: handToCashiers(signIns, loadCashierNames(defaultStorage(), session.baseUrl), session.email), signedInAt: latestCashierSignIn(signIns, session.email) };
+  }, [open, session.baseUrl, session.email]);
   const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string } | null>(null);
   const handTo = (targetName: string) => {
     if (signOutLocked || paying || drawerStatus === 'counting') return;
@@ -50,10 +53,12 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const registerSession = register.session;
   const drawerOpen = drawerStatus === 'open' || drawerStatus === 'counting';
   // Only while shown: closureContext reads the device locale.
-  const since = open && drawerOpen && register.session
+  const openedAt = open && drawerOpen && register.session
     ? formatClosureDate(register.session.opened_at_gmt, closureContext(currency, { name: storeName })).time : null;
+  // v2 user-sheet.tsx:697-715 dates the header from the cashier's sign-in, not the drawer opening.
+  const since = signedInAt ? formatClosureDate(signedInAt, closureContext(currency, { name: storeName })).time : null;
   // The shift duration ticks only while the sheet shows it.
-  const ticking = open && drawerOpen;
+  const ticking = signedInAt !== null;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!ticking) return;
@@ -61,7 +66,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     const timer = setInterval(() => setNow(Date.now()), SHIFT_TICK_MS);
     return () => clearInterval(timer);
   }, [ticking]);
-  const duration = since && register.session ? formatShiftDuration(register.session.opened_at_gmt, now) : null;
+  const duration = signedInAt ? formatShiftDuration(signedInAt, now) : null;
   const opener = openerName(register.session?.opened_by, session.email, displayName);
   // The signed-in cashier's own sales: the app records every local order with cashierRef = session.email.
   const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
@@ -72,7 +77,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
       drawer={!boundRegisterId ? undefined : drawerOpen ? {
         state: drawerStatus,
         figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
-        openedAt: since ?? '—', opener: opener ? { name: opener } : undefined, registerName: registerName ?? undefined,
+        openedAt: openedAt ?? '—', opener: opener ? { name: opener } : undefined, registerName: registerName ?? undefined,
         countingSince: register.session?.counting_started_at_gmt
           ? formatClosureDate(register.session.counting_started_at_gmt, closureContext(currency, { name: storeName })).time : undefined,
         onOpen: () => { onOpenChange(false); onRegister(); },
