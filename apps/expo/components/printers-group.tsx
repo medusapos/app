@@ -4,7 +4,7 @@ import { Circle, Line, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, ExternalLinkIcon, IconButton, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -142,9 +142,9 @@ export function PrintersGroup({ session }: { session: Session }) {
         {status[profile.id] === 'sent' ? <View className="px-4 pb-4">
           <Text testID={`${id}-print-status`} className="text-sm text-muted-foreground">{`Sent to ${profile.name}`}</Text>
         </View> : status[profile.id] === 'failed' ? <View className="px-4 pb-4">
-          <Text testID={`${id}-print-status`} className="text-sm text-destructive">
-            {profile.connectionType === 'system' ? "Couldn't print. Try again." : NETWORK_FAILED}
-          </Text>
+          <Notice tone="bad" testID={`${id}-print-status`}
+            title={profile.connectionType === 'system' ? "Couldn't print. Try again." : NETWORK_FAILED}
+            actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: `${id}-print-status-help` }]} />
         </View> : null}
       </Fragment>;
     })}
@@ -163,6 +163,7 @@ export function PrintersGroup({ session }: { session: Session }) {
     <View className="px-4 pb-4">
       <Button testID="printing-having-trouble" variant="link" size="sm" role="link" className="h-11 self-start px-0" onPress={openPrinterGuide}>
         <Text className="text-xs">Having trouble?</Text>
+        <View className="text-primary"><ExternalLinkIcon size={12} /></View>
       </Button>
     </View>
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
@@ -175,10 +176,9 @@ export function PrintersGroup({ session }: { session: Session }) {
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
           <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} />
-          {formTest && formTest.status !== 'printing' ? <Text testID="printer-form-test-status"
-            className={formTest.status === 'sent' ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>
-            {formTest.status === 'sent' ? `Sent to ${formTest.name}` : formTest.failure}
-          </Text> : null}
+          {formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{`Sent to ${formTest.name}`}</Text>
+            : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.failure!}
+              actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
         </ScrollView>
       </DialogContent>
     </Dialog> : null}

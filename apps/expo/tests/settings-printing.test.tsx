@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Platform } from 'react-native';
+import { ExternalLinkIcon } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
@@ -334,6 +335,8 @@ describe('Settings › Printing › Printers', () => {
   it('opens the receipt printer guide in a new tab from Having trouble?', async () => {
     const link = within(await openPrinting()).getByTestId('printing-having-trouble');
     expect(link.textContent).toBe('Having trouble?');
+    const icon = render(<ExternalLinkIcon />);
+    expect(link.querySelector('svg')?.innerHTML).toBe(icon.container.querySelector('svg')!.innerHTML);
     expect(PRINTER_GUIDE_URL).toBe('https://medusapos.com/docs/receipt-printers');
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     try {
@@ -370,7 +373,7 @@ describe('Settings › Printing › Printers', () => {
 
     vi.mocked(printTestPage).mockRejectedValueOnce(new Error('jammed'));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-system-test-print')); });
-    await waitFor(() => expect(screen.getByTestId('settings-printer-system-print-status').textContent).toBe("Couldn't print. Try again."));
+    await waitFor(() => expect(screen.getByTestId('settings-printer-system-print-status-title').textContent).toBe("Couldn't print. Try again."));
 
     let settle!: () => void;
     vi.mocked(printTestPage).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
@@ -583,10 +586,18 @@ describe('Settings › Printing › Printers, network printers', () => {
     await act(async () => { fireEvent.click(testPrint); });
     expect(printTestReceipt).toHaveBeenCalledExactlyOnceWith(counter, { name: 'Your store', currency: 'USD' });
     expect((await screen.findByTestId('settings-printer-counter-print-status')).textContent).toBe('Sent to Counter');
+    expect(screen.queryByTestId('settings-printer-counter-print-status-help')).toBeNull();
     vi.mocked(printTestReceipt).mockRejectedValueOnce(new Error('unreachable'));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-test-print')); });
-    await waitFor(() => expect(screen.getByTestId('settings-printer-counter-print-status').textContent)
+    await waitFor(() => expect(screen.getByTestId('settings-printer-counter-print-status-title').textContent)
       .toBe("Couldn't print. Check the printer's address and that it is on."));
+    const notice = screen.getByTestId('settings-printer-counter-print-status');
+    expect(notice.getAttribute('role')).toBe('alert');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      fireEvent.click(within(notice).getByTestId('settings-printer-counter-print-status-help'));
+      expect(open).toHaveBeenCalledExactlyOnceWith(PRINTER_GUIDE_URL, '_blank', 'noopener,noreferrer');
+    } finally { open.mockRestore(); }
   });
 
   async function addPrinterForm() {
@@ -606,10 +617,18 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(printTestReceipt).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: 'draft', name: 'Counter', vendor: 'epson', address: '10.0.0.5' }), { name: 'Your store', currency: 'USD' });
     expect((await dialog.findByTestId('printer-form-test-status')).textContent).toBe('Sent to Counter');
+    expect(dialog.queryByTestId('printer-form-test-status-help')).toBeNull();
     vi.mocked(printTestReceipt).mockRejectedValueOnce(new Error('unreachable'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
-    await waitFor(() => expect(dialog.getByTestId('printer-form-test-status').textContent)
+    await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent)
       .toBe("Couldn't print. Check the printer's address and that it is on."));
+    const notice = dialog.getByTestId('printer-form-test-status');
+    expect(notice.getAttribute('role')).toBe('alert');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      fireEvent.click(within(notice).getByTestId('printer-form-test-status-help'));
+      expect(open).toHaveBeenCalledExactlyOnceWith(PRINTER_GUIDE_URL, '_blank', 'noopener,noreferrer');
+    } finally { open.mockRestore(); }
     expect(screen.getByTestId('printer-dialog')).toBeTruthy();
     expect(await saved()).toEqual([]);
   });
@@ -623,7 +642,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     const dialog = await addPrinterForm();
     fireEvent.click(dialog.getByTestId(pick));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
-    await waitFor(() => expect(dialog.getByTestId('printer-form-test-status').textContent).toBe(text));
+    await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(text));
     expect(printTestReceipt).not.toHaveBeenCalled();
   });
 
@@ -631,7 +650,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     const dialog = await addPrinterForm();
     vi.mocked(printTestReceipt).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
-    await waitFor(() => expect(dialog.getByTestId('printer-form-test-status').textContent)
+    await waitFor(() => expect(dialog.getByTestId('printer-form-test-status-title').textContent)
       .toBe("Couldn't print. Check the printer's address and that it is on."));
   });
 
