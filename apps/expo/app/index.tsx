@@ -253,8 +253,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Stable, so the published snapshot (the Products area's sync arrow) does not change every render.
   const clearCatalogue = useCallback(() => {
     clearAndRefresh();
-    setFilters({ ...DEFAULT_PRODUCT_FILTERS, inStock: false });
-    saveSaleInStock(defaultStorage(), session.baseUrl, false);
+    setFilters({ ...DEFAULT_PRODUCT_FILTERS, inStock: true });
+    saveSaleInStock(defaultStorage(), session.baseUrl, true);
     setCatalogueKey((key) => key + 1);
   }, [clearAndRefresh, session.baseUrl]);
   const entriesRef = useRef<ReturnType<typeof catalogueEntries>>([]);
@@ -727,7 +727,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* onCodeMiss: text that names a product in TU's own search stays a search with no toast. */}
     {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
     {/* tableRow: v2's j12-5 puts the thumbnail first and "+" or "›" last; the thumbnail and "{count} variations" show variants in place. */}
-    {/* In Stock starts off until the cashier turns it on, and is kept per store on this device. */}
     {/* The bar ends with v2's saved buttons and Save as button, kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
     {/* variationsStyle: the stored 'list' is labelled "Open in place", which in v2 is TU's 'drill', not its inline list. */}

@@ -66,11 +66,11 @@ describe('loadSaleInStock / saveSaleInStock', () => {
   const stockKey = `medusapos.sale-in-stock.${store}`;
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('starts off for missing storage, missing values, corrupt JSON and non-booleans', () => {
-    expect(loadSaleInStock(null, store)).toBe(false);
-    expect(loadSaleInStock(memory(), store)).toBe(false);
+  it('starts lit for missing storage, missing values, corrupt JSON and non-booleans', () => {
+    expect(loadSaleInStock(null, store)).toBe(true);
+    expect(loadSaleInStock(memory(), store)).toBe(true);
     for (const raw of ['{not json', '"true"', '1']) {
-      expect(loadSaleInStock(memory([[stockKey, raw]]), store)).toBe(false);
+      expect(loadSaleInStock(memory([[stockKey, raw]]), store)).toBe(true);
     }
   });
 
@@ -80,7 +80,7 @@ describe('loadSaleInStock / saveSaleInStock', () => {
     const other = 'https://other.test';
     saveSaleInStock(storage, store, true);
     expect(loadSaleInStock(storage, store)).toBe(true);
-    expect(loadSaleInStock(storage, other)).toBe(false);
+    expect(loadSaleInStock(storage, other)).toBe(true);
     saveSaleInStock(storage, other, true);
     saveSaleInStock(storage, store, false);
     expect(storage.getItem(stockKey)).toBe('false');

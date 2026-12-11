@@ -165,6 +165,8 @@ beforeEach(() => {
   saveCachedSettings(localStorage, 'https://store.test', settings);
   // A stored chips choice keeps these tests on today's start; a new device opens on category tiles (D3).
   localStorage.setItem('medusapos.product-settings.https://store.test', '{"browse":"chips"}');
+  // A stored Show out-of-stock choice keeps these tests on today's start; a new device opens with In Stock lit (K2).
+  localStorage.setItem('medusapos.sale-in-stock.https://store.test', 'false');
   capabilities.mockResolvedValue(undefined);
   vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
   vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: pricing, refresh: () => {} });
@@ -579,7 +581,8 @@ describe('ProductsScreen catalogue', () => {
     expect(clearAndRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('starts with In Stock off and toggles out-of-stock product visibility', async () => {
+  it('starts a fresh till with In Stock lit and shows sold-out products when turned off', async () => {
+    localStorage.removeItem('medusapos.sale-in-stock.https://store.test');
     const products = [
       { id: 'apple', title: 'Apple', status: 'published', variants: [{ id: 'apple-one', title: 'One size',
         manage_inventory: true, inventory_quantity: 5, prices: [{ amount: 12.5, currency_code: 'eur' }] }] },
@@ -588,17 +591,13 @@ describe('ProductsScreen catalogue', () => {
     ];
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products }));
     await mount();
-    const chip = screen.getByRole('button', { name: 'In Stock', pressed: false });
-    expect(screen.getByTestId('product-tile-Apple')).toBeTruthy();
-    expect(within(screen.getByTestId('product-tile-Zebra')).getByText('Out of Stock')).toBeTruthy();
-    fireEvent.click(chip);
-    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+    const chip = screen.getByRole('button', { name: 'In Stock', pressed: true });
     expect(screen.getByTestId('product-tile-Apple')).toBeTruthy();
     expect(screen.queryByTestId('product-tile-Zebra')).toBeNull();
     fireEvent.click(chip);
     expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
     expect(screen.getByTestId('product-tile-Apple')).toBeTruthy();
-    expect(screen.getByTestId('product-tile-Zebra')).toBeTruthy();
+    expect(within(screen.getByTestId('product-tile-Zebra')).getByText('Out of Stock')).toBeTruthy();
   });
 
   describe('kept In Stock choice', () => {
@@ -627,16 +626,16 @@ describe('ProductsScreen catalogue', () => {
       expect(localStorage.getItem(key)).toBe('true');
     });
 
-    it('Clear and Refresh turns a kept In Stock off, and it stays off after a remount', async () => {
-      localStorage.setItem(key, 'true');
+    it('Clear and Refresh turns In Stock back on, and it stays on after a remount', async () => {
+      localStorage.setItem(key, 'false');
       await mount();
-      expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
       fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
       fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
-      expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
       cleanup();
       await mount();
-      expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
     });
 
     it("Product settings' show out of stock is the same kept choice", async () => {
@@ -870,20 +869,21 @@ describe('ProductsScreen catalogue', () => {
     expect(screen.queryByTestId('catalogue-clear-refresh')).toBeNull();
   });
 
-  it('Clear and Refresh clears the cache, turns In Stock back off and empties the search', async () => {
+  it('Clear and Refresh clears the cache, turns In Stock back on and empties the search', async () => {
     const clearAndRefresh = vi.fn();
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ clearAndRefresh, products: [
       { id: 'apple', title: 'Apple', status: 'published', variants: [{ id: 'apple-one', title: 'One size',
         manage_inventory: true, inventory_quantity: 5, prices: [{ amount: 12.5, currency_code: 'eur' }] }] },
     ] }));
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'In Stock', pressed: false }));
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zebra' } });
     expect(screen.queryByTestId('product-tile-Apple')).toBeNull();
     fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
     fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
     expect(clearAndRefresh).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+    expect(localStorage.getItem('medusapos.sale-in-stock.https://store.test')).toBe('true');
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
     expect(screen.getByTestId('product-tile-Apple')).toBeTruthy();
   });
@@ -1003,6 +1003,8 @@ describe('Product settings sheet', () => {
     click('sort-desc');
     expect(JSON.parse(localStorage.getItem(viewKey)!).sort).toEqual({ field: 'name', dir: 'desc' });
     click('restore');
+    expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: false })).toBeTruthy();
+    click('out-of-stock');
     click('browse-chips');
     click('sort-field');
     click('sort-field-price');
@@ -1026,12 +1028,12 @@ describe('Product settings sheet', () => {
     click('sort-field');
     click('sort-field-price');
     click('sort-desc');
-    click('out-of-stock');
+    expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: true })).toBeTruthy();
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', sort: nameAsc });
     expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
-    expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: false })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
     expect(thumb.getAttribute('aria-valuenow')).toBe('1');
     expect(tileSize()).toBe('Auto');
     for (const id of ['view-grid', 'variations-list']) {
@@ -1040,7 +1042,7 @@ describe('Product settings sheet', () => {
     expect(sortText()).toBe('Name');
     expect(screen.getByTestId('product-settings-sort-desc').getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByTestId('product-settings-sort-asc').getAttribute('aria-pressed')).toBe('true');
-    expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
+    expect(tiles()).toEqual(['product-tile-Apple']);
   });
 
   it('opens a fresh till on Name ascending, as v2 does', async () => {
@@ -1092,7 +1094,7 @@ describe('Product settings sheet', () => {
     expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', view: 'grid', sort: nameAsc });
-    expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
+    expect(tiles()).toEqual(['product-tile-Apple']);
   });
 
   it('moving the Tile Size slider stores the same gridColumns the buttons stored', async () => {
@@ -4111,6 +4113,8 @@ describe('ProductsScreen sale filter pills', () => {
     expect(tiles()).toEqual([]);
     fireEvent.contextMenu(screen.getByTestId('catalogue-sync'));
     fireEvent.click(screen.getByTestId('catalogue-clear-refresh'));
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByTestId('filter-chip-inStock'));
     expect(search().value).toBe('');
     expect(tiles()).toEqual(['Apple']);
     expect(stored()).toEqual({ onSale: true, tag: 'ptag_organic', collection: null });

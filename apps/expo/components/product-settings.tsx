@@ -183,7 +183,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
         <View className="mt-auto flex-row justify-between gap-2">
           <RestoreDefaultsButton testID="product-settings-restore" onPress={() => {
             onViewStateChange({ ...DEFAULT_CATALOGUE_VIEW_STATE, sort: DEFAULT_CATALOGUE_SORT, categoryId: viewState.categoryId, ...(phone ? { view: 'grid' } : {}) });
-            onShowOutOfStockChange(true); reset();
+            onShowOutOfStockChange(false); reset();
           }} />
           <Button variant="outline" testID="product-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>
         </View>

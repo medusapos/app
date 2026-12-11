@@ -27,9 +27,9 @@ export function saveSaleFilters(storage: SessionStorage | null, baseUrl: string,
   } catch (error) { console.warn('Could not save the Sale filters:', error); }
 }
 
+/** As in v2, In Stock starts lit unless the store has a saved false choice. */
 export function loadSaleInStock(storage: SessionStorage | null, baseUrl: string): boolean {
-  try { return JSON.parse(storage?.getItem(`medusapos.sale-in-stock.${baseUrl}`) ?? 'false') === true; }
-  catch { return false; }
+  try { return JSON.parse(storage?.getItem(`medusapos.sale-in-stock.${baseUrl}`) ?? 'true') !== false; } catch { return true; }
 }
 
 export function saveSaleInStock(storage: SessionStorage | null, baseUrl: string, on: boolean): void {

@@ -64,6 +64,9 @@ test('stock change reaches the chooser without a catalogue pull', async ({ page 
   const product1 = await inventoryLevel(token, 'E2E-1');
   try {
     await signIn(page);
+    const inStock = page.getByTestId('filter-chip-inStock');
+    await inStock.click();
+    await expect(inStock).toHaveAttribute('aria-pressed', 'false');
     await openChooser(page);
     const before = await stockStatusText(variantChoice(page)).textContent();
     if (!before) throw new Error('No stock status text found for E2E-4B');
