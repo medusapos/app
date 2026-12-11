@@ -69,6 +69,15 @@ describe('network receipt width', () => {
     await printReceiptToNetwork(profile, receipt, paper, { write: async (bytes) => { writes.push(bytes); } });
     expect(Buffer.concat(writes).toString('latin1').split('\n')).toContain('-'.repeat(width));
   });
+
+  it('a StarPRNT printer gets StarPRNT bytes, not ESC/POS', async () => {
+    const writes: Uint8Array[] = [];
+    await printReceiptToNetwork({ ...star, language: 'star-prnt', autoOpenDrawer: false }, receipt, '80mm', { write: async (bytes) => { writes.push(bytes); } });
+    const sent = Buffer.concat(writes);
+    // star-commands.ts:45 initializes with ESC @ CAN; commands.ts:118 follows ESC @ with a font selection.
+    expect([...sent.subarray(0, 3)]).toEqual([0x1b, 0x40, 0x18]);
+    expect([...sent.subarray(0, 5)]).not.toEqual([0x1b, 0x40, 0x1b, 0x4d, 0x00]);
+  });
 });
 
 describe('drawer pulse bytes', () => {
@@ -95,6 +104,10 @@ describe('drawer pulse bytes', () => {
 });
 
 describe('openCashDrawer', () => {
+  it('does not select a Star Line printer even with Open cash drawer on', () => {
+    expect(drawerPrinter([{ ...star, language: 'star-line', autoOpenDrawer: true }])).toBeUndefined();
+  });
+
   it('posts the Epson pulse to the printer over ePOS-Print', async () => {
     await openCashDrawer(await ordersWith(epson));
     expect(fetchMock).toHaveBeenCalledOnce();

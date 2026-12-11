@@ -10,7 +10,7 @@ import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { deletePrinter, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
+import { deletePrinter, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { printTestReceipt } from '../lib/thermal-printing';
@@ -76,6 +76,8 @@ export function PrintersGroup({ session }: { session: Session }) {
     return refused;
   };
   const formTestPrint = (draft: PrinterFormDraft) => {
+    const refusal = printerDraftRefusal({ ...draft, autoOpenDrawer: false });
+    if (refusal) return setFormTest({ status: 'failed', name: draft.name, failure: refusal });
     const mine = opening.current;
     setFormTest({ status: 'printing', name: draft.name });
     const settle = (next: PrintStatus, failure?: string) => { if (opening.current === mine) setFormTest({ status: next, name: draft.name, failure }); };
