@@ -479,7 +479,7 @@ test('Store health shows the store URL, plugin contract, storage used, waiting s
   await expect(page.getByTestId('health-collection-orders-server')).toHaveText('—');
   await expect(page.getByTestId('health-collection-customers-device')).toHaveText('—');
   await expect(page.getByTestId('health-collection-customers-server')).toHaveText(count);
-  await expect(page.getByTestId('settings-health-sales-pending')).toHaveText('0');
+  await expect(page.getByTestId('settings-health-waiting')).toHaveText('0');
   await expect(page.getByTestId('health-collection-products-size')).toHaveText(/^≈ \d+(\.\d)? (B|KB|MB)$/);
   await expect(page.getByTestId('health-collection-variants-size')).toHaveText('—');
   await expect(page.getByTestId('health-collection-customers-size')).toHaveText('—');

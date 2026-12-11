@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HealthCollections } from '../components/health-collections';
-import { coverage, fetchServerCount, lastCheckText, syncDotTone } from '../lib/health-collections';
+import { coverage, deviceRecordCount, fetchServerCount, lastCheckText, syncDotTone, useHealthCollections } from '../lib/health-collections';
 import { authHeaders } from '../lib/pos-connector';
 
 const orders = new BehaviorSubject(7);
@@ -49,12 +49,25 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+function CollectionsHarness(props: { salesStuck: number; storageBytes?: number | null }) {
+  const counts = useHealthCollections(session);
+  return <HealthCollections session={session} counts={counts} {...props} />;
+}
+
 async function mount(salesStuck = 0, storageBytes?: number | null) {
-  const view = render(<HealthCollections session={session} salesStuck={salesStuck} storageBytes={storageBytes} />, { wrapper: ({ children }) => <>{children}<PortalHost /></> });
+  const view = render(<CollectionsHarness salesStuck={salesStuck} storageBytes={storageBytes} />, { wrapper: ({ children }) => <>{children}<PortalHost /></> });
   await act(async () => {});
   return view;
 }
 const cell = (suffix: string) => screen.getByTestId(`health-collection-${suffix}`);
+
+it('deviceRecordCount sums known product, order and refund counts only', () => {
+  const unknown = { device: null };
+  const counts = { products: { device: 3 }, orders: { device: 2 }, refunds: unknown, variants: { device: 9 }, customers: { device: 4 } };
+  expect(deviceRecordCount(counts)).toBe(5);
+  expect(deviceRecordCount({ ...counts, refunds: { device: 1 } })).toBe(6);
+  expect(deviceRecordCount({ ...counts, products: unknown, orders: unknown })).toBeNull();
+});
 
 it('lastCheckText describes the pull state and time since the last check', () => {
   const now = 1_000_000_000_000;
@@ -356,7 +369,7 @@ it('stuck sales show a badge on Orders', async () => {
   expect(cell('orders-stuck').textContent).toBe('3 stuck');
   fireEvent.click(cell('orders-stuck-link'));
   expect(push).toHaveBeenCalledWith('/orders');
-  view.rerender(<HealthCollections session={session} salesStuck={0} />);
+  view.rerender(<CollectionsHarness salesStuck={0} />);
   expect(screen.queryByTestId('health-collection-orders-stuck')).toBeNull();
   expect(screen.queryByTestId('health-collection-orders-stuck-link')).toBeNull();
 });

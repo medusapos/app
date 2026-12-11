@@ -22,6 +22,11 @@ export async function fetchServerCount(baseUrl: string, token: string, path: (ty
   }
 }
 
+export function deviceRecordCount(counts: Record<'products' | 'orders' | 'refunds', { device: number | null }>): number | null {
+  const known = [counts.products.device, counts.orders.device, counts.refunds.device].filter((count) => count !== null);
+  return known.length ? known.reduce((sum, count) => sum + count, 0) : null;
+}
+
 export function coverage(device: number | null, server: number | null): number | null {
   if (device === null || server === null) return null;
   if (server === 0) return device === 0 ? 1 : 0;
