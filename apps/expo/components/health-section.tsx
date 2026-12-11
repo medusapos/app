@@ -9,6 +9,7 @@ import { HealthLogs } from './health-logs';
 import { HealthPerformance } from './health-performance';
 import { WarningIcon } from './warning-icon';
 import { version as appVersion } from '../package.json';
+import { deviceRecordCount, useHealthCollections } from '../lib/health-collections';
 import { healthReadiness } from '../lib/health-readiness';
 import { useOutboxContext } from '../lib/outbox-context';
 import { refreshPluginSummary, usePluginSummary } from '../lib/plugin-summary';
@@ -17,18 +18,14 @@ import type { Session } from '../lib/session';
 import { SettingsGroup, SettingsRow } from '../lib/settings-layout';
 import { formatBytes, storageUsageBytes } from '../lib/storage-usage';
 
-const banner = {
-  checking: { title: 'Checking the store…', strip: 'border-border bg-muted', text: 'text-muted-foreground' },
-  ready: { title: 'Ready to sell', strip: 'border-success bg-success/15', text: 'text-success' },
-  warning: { title: 'Needs a look', strip: 'border-warning bg-warning/15', text: 'text-foreground' },
-};
+const readinessTitle = { checking: 'Checking the store…', ready: 'Ready to sell', warning: 'Needs a look' };
 
 function Value({ testID, children }: { testID: string; children: string | number }) {
   return <Text testID={testID} className="text-sm text-foreground">{String(children)}</Text>;
 }
 
 export const HEALTH_PAGES = [
-  { id: 'database', label: 'Database', description: 'The store this till talks to, and what it keeps on this device.' },
+  { id: 'database', label: 'Database', description: 'Your store, on this device — sales keep working even if your server does not.' },
   { id: 'performance', label: 'Performance', description: "This till's requests to your store, hour by hour, kept on this device." },
   { id: 'logs', label: 'Logs', description: "This till's recent events: the last 200 warnings and errors, and the last 200 other events, kept on this device across reloads." },
 ] as const;
@@ -55,15 +52,30 @@ export function useHealthOverview(session: Session) {
 type Overview = ReturnType<typeof useHealthOverview>;
 type HealthProps = { session: Session; overview: Overview };
 
-function ReadinessBanner({ readiness }: Pick<Overview, 'readiness'>) {
-  const { title, strip, text } = banner[readiness.state];
+function HealthStrip({ overview: { readiness, health, storage }, records }: { overview: Overview; records: number | null }) {
+  const waiting = health.sales.pending + health.tillUpdates.pending;
+  const figures = [
+    ['records', 'records on this device', records?.toLocaleString() ?? '—', 'text-foreground'],
+    ['storage', 'storage used', storage === null ? null : formatBytes(storage), 'text-foreground'],
+    ['waiting', 'changes waiting to send', waiting, waiting > 0 ? 'text-destructive' : 'text-success'],
+  ] as const;
   return (
-    <View testID="settings-health-ready" accessibilityLiveRegion="polite" aria-live="polite"
-      className={`gap-1 rounded-md border px-3 py-2 ${strip}`}>
-      <View className="flex-row items-center gap-2">
-        {readiness.state === 'ready' && <CheckIcon size={16} className="text-success" />}
-        {readiness.state === 'warning' && <WarningIcon size={16} />}
-        <Text testID="settings-health-ready-title" className={`text-sm font-semibold ${text}`}>{title}</Text>
+    <View className="gap-3">
+      <View testID="settings-health-strip" className="flex-row flex-wrap items-center gap-x-6 gap-y-3 border-b border-border pb-3">
+        <View testID="settings-health-ready" accessibilityLiveRegion="polite" aria-live="polite">
+          <View className="flex-row items-center gap-2">
+            {readiness.state === 'ready' && <CheckIcon size={16} className="text-success" />}
+            {readiness.state === 'warning' && <WarningIcon size={16} />}
+            <Text testID="settings-health-ready-title" className={`text-lg font-semibold ${readiness.state === 'ready' ? 'text-success' : 'text-foreground'}`}>
+              {readinessTitle[readiness.state]}
+            </Text>
+          </View>
+          <Text className="text-xs text-muted-foreground">this till, right now</Text>
+        </View>
+        {figures.map(([id, label, value, color]) => value !== null && <View key={id}>
+          <Text testID={`settings-health-${id}`} className={`text-lg font-semibold ${color}`}>{value}</Text>
+          <Text className="text-xs text-muted-foreground">{label}</Text>
+        </View>)}
       </View>
       {readiness.state === 'ready' && <Text testID="settings-health-ready-detail" className="text-sm text-muted-foreground">
         The store answers, its plugin is current and nothing is waiting to send.
@@ -87,16 +99,11 @@ function StoreConnection({ session, overview: { plugin } }: HealthProps) {
   );
 }
 
-function ThisDevice({ health, salesAttention, storage }: Overview) {
+function ThisDevice({ health, salesAttention }: Overview) {
   return (
     <SettingsGroup divider title="This device"
       description="Sales keep working when the store cannot be reached; waiting changes send when it can.">
-      <SettingsRow label="Storage used" action={<Value testID="settings-health-storage">{formatBytes(storage)}</Value>} />
-      <SettingsRow label="Sales waiting to send" divider
-        action={<Value testID="settings-health-sales-pending">{health.sales.pending}</Value>} />
-      <SettingsRow label="Till updates waiting to send" divider
-        action={<Value testID="settings-health-till-pending">{health.tillUpdates.pending}</Value>} />
-      <SettingsRow label="Need attention" divider action={salesAttention > 0 ?
+      <SettingsRow label="Need attention" action={salesAttention > 0 ?
         <Pressable accessibilityRole="link" testID="settings-health-attention-link"
           onPress={() => router.push('/orders')} className="min-h-11 justify-center">
           <Text testID="settings-health-attention" className="text-sm text-primary">
@@ -107,22 +114,21 @@ function ThisDevice({ health, salesAttention, storage }: Overview) {
   );
 }
 
-function CollectionsGroup({ title, session, overview: { salesAttention, storage } }: HealthProps & { title: string }) {
-  return (
-    <SettingsGroup divider title={title} description="What this till keeps on this device, beside what the store holds.">
-      <HealthCollections session={session} salesStuck={salesAttention} storageBytes={storage} />
+function DatabasePage({ session, overview }: HealthProps) {
+  const counts = useHealthCollections(session);
+  return <>
+    <HealthStrip overview={overview} records={deviceRecordCount(counts)} />
+    <StoreConnection session={session} overview={overview} />
+    <ThisDevice {...overview} />
+    <SettingsGroup divider title="Collections" description="What this till keeps on this device, beside what the store holds.">
+      <HealthCollections session={session} counts={counts} salesStuck={overview.salesAttention} storageBytes={overview.storage} />
     </SettingsGroup>
-  );
+  </>;
 }
 
 export function HealthPage({ id, session, overview }: HealthProps & { id: HealthPageId }) {
   if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.plugin}
     waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
   if (id === 'performance') return <HealthPerformance baseUrl={session.baseUrl} attention={overview.readiness.state === 'warning'} />;
-  return <>
-    <ReadinessBanner readiness={overview.readiness} />
-    <StoreConnection session={session} overview={overview} />
-    <ThisDevice {...overview} />
-    <CollectionsGroup title="Collections" session={session} overview={overview} />
-  </>;
+  return <DatabasePage session={session} overview={overview} />;
 }

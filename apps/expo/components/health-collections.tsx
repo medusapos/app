@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger, IconButton, Text as ButtonText,
 } from '@tallyui/components';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
-import { coverage, lastCheckText, syncDotTone, useHealthCollections } from '../lib/health-collections';
+import { coverage, lastCheckText, syncDotTone, type useHealthCollections } from '../lib/health-collections';
 import type { Session } from '../lib/session';
 import { formatBytes } from '../lib/storage-usage';
 import { AppText as Text } from './app-text';
@@ -27,8 +27,9 @@ const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
 const TrashIcon = createSvgIcon('TrashIcon', () => <><Path d="M3 6h18" /><Path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
   <Path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><Line x1={10} y1={11} x2={10} y2={17} /><Line x1={14} y1={11} x2={14} y2={17} /></>);
 
-export function HealthCollections({ session, salesStuck, storageBytes }: { session: Session; salesStuck: number; storageBytes?: number | null }) {
-  const counts = useHealthCollections(session);
+export function HealthCollections({ session, counts, salesStuck, storageBytes }: {
+  session: Session; counts: ReturnType<typeof useHealthCollections>; salesStuck: number; storageBytes?: number | null;
+}) {
   const snapshot = useCatalogueSnapshot();
   const actions = snapshot?.baseUrl === session.baseUrl && snapshot.sync && snapshot.clearAndRefresh ? snapshot : null;
   const [confirming, setConfirming] = useState(false);
