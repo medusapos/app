@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
@@ -183,6 +183,21 @@ describe('orderBillingCell', () => {
   it('an unsent sale, or one in the offline list, with no address of its own reads —', () => {
     expect(orderBillingCell(local(sale(['cash'], { customer: null })), billing)).toBe('—');
     expect(orderBillingCell(local(sale(['cash'], { customer: { id: 'c1', name: 'Ada' } })), new Map())).toBe('—');
+  });
+});
+
+describe('orderShippingCell', () => {
+  const shipping = new Map<string, string | null>([['one', 'Store answer'], ['two', null]]);
+  it('prefers the local shipping address and falls back to the linked store order', () => {
+    const customer = { id: 'c1', shipping: { address1: 'Home St 2', country: 'de' } };
+    expect(orderShippingCell(local(sale(['cash'], { customer }), 'one'), shipping)).toBe('Home St 2, DE');
+    expect(orderShippingCell(local(sale(), 'one'), shipping)).toBe('Store answer');
+    expect(orderShippingCell(local(sale()), shipping)).toBe('—');
+  });
+  it('shows the store answer, — for null, and nothing while unanswered', () => {
+    expect(orderShippingCell(store(storeOrder('one')), shipping)).toBe('Store answer');
+    expect(orderShippingCell(store(storeOrder('two')), shipping)).toBe('—');
+    expect(orderShippingCell(store(storeOrder('three')), shipping)).toBe('');
   });
 });
 

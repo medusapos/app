@@ -71,6 +71,15 @@ export function orderBillingCell(row: OrdersRow, billing: ReadonlyMap<string, st
   return text === undefined ? '' : text ?? '—';
 }
 
+export function orderShippingCell(row: OrdersRow, shipping: ReadonlyMap<string, string | null>): string {
+  const own = row.kind === 'local' ? formatOrderAddress(row.order.customer?.shipping) : null;
+  if (own) return own;
+  const storeId = row.kind === 'store' ? row.order.id : row.storeId;
+  if (storeId === undefined) return '—';
+  const text = shipping.get(storeId);
+  return text === undefined ? '' : text ?? '—';
+}
+
 // The Customer Note cell shows the till note first, then the store note: “—” for none, empty while awaiting the store.
 export function orderNoteCell(row: OrdersRow, notes: ReadonlyMap<string, string | null>): string {
   const own = row.kind === 'local' ? (row.order.note ?? '').trim() : '';

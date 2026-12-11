@@ -80,7 +80,8 @@ describe('loadOrderRowDetails', () => {
     const { billing, kinds } = await loadOrderRowDetails(context, ['order_1', 'order 2&x']);
     expect(fetch).toHaveBeenCalledExactlyOnceWith('https://store.test/admin/orders?id[]=order_1&id[]=order%202%26x&limit=2'
       + '&fields=id,billing_address.address_1,billing_address.address_2,billing_address.city,billing_address.province,'
-      + 'billing_address.postal_code,billing_address.country_code,metadata,payment_collections.payments.id,'
+      + 'billing_address.postal_code,billing_address.country_code,shipping_address.address_1,shipping_address.address_2,'
+      + 'shipping_address.city,shipping_address.province,shipping_address.postal_code,shipping_address.country_code,metadata,payment_collections.payments.id,'
       + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', 'cash'], ['order 2&x', null]]);
@@ -101,6 +102,17 @@ describe('loadOrderRowDetails', () => {
     ]);
     expect(billing.has('order_missing')).toBe(false);
     expect(billing.has('order_nobody_asked_for')).toBe(false);
+  });
+
+  it('reads POS shipping from customer metadata only, and web shipping from the order address', async () => {
+    const shipping_address = { address_1: 'Store St 1', country_code: 'dk' };
+    const { context } = contextWith(json({ orders: [
+      { id: 'pos', shipping_address, metadata: { tally_client_id: 'sale1', tally_customer_shipping: { address1: 'Home St 2', country: 'de' } } },
+      { id: 'guest', shipping_address, metadata: { tally_client_id: 'sale2' } },
+      { id: 'web', shipping_address: { address_1: 'Web St 3', postal_code: '75001', country_code: 'fr' } },
+    ] }));
+    const { shipping } = await loadOrderRowDetails(context, ['pos', 'guest', 'web']);
+    expect([...shipping]).toEqual([['pos', 'Home St 2, DE'], ['guest', null], ['web', 'Web St 3, 75001, FR']]);
   });
 
   it('reads trimmed string notes and records null for answered orders without one', async () => {
@@ -134,7 +146,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      tendered: new Map() });
+      shipping: new Map(), tendered: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

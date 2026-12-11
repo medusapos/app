@@ -157,7 +157,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4">
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
-        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
+        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           onFilterStatus={onFilterStatus}
           columns={columns.settings} order={columns.order}
@@ -180,7 +180,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         columns={columns.settings} order={columns.order}
         paymentKinds={store.paymentKinds}
         cashierNames={cashierNames}
-        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} cashiers={store.cashiers} days
+        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} days
         emptyState={firstLoad || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
