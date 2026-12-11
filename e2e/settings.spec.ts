@@ -525,7 +525,8 @@ test('Card readers: reads the till\'s region\'s providers; a terminal provider r
     await expect(page.getByTestId('settings-card-reader-pp_stripe_stripe-state')).toHaveText('Not paired');
     await expect(page.getByTestId('settings-payment-provider-pp_stripe_stripe')).toHaveCount(0);
   } finally {
-    await page.unroute(providers);
+    // unroute would auto-continue the providers request during route.fetch(), so the later route.fulfill() would throw (#1229).
+    await page.unrouteAll({ behavior: 'wait' });
   }
 });
 
