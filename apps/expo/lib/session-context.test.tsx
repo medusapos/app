@@ -67,6 +67,18 @@ describe('SessionProvider', () => {
     expect(context.signOutDeferred).toBe(false);
     expect(context.signOutNotice).toBe(NO_POS_ACCESS_MESSAGE);
   });
+  it('defers reportUnauthorized until a switching sale hold clears', async () => {
+    await mount();
+    act(() => context.setSaleHold('switching'));
+    act(() => context.reportUnauthorized());
+    expect(context.session).toEqual(stored);
+    expect(context.signOutDeferred).toBe(true);
+    expect(storage.removeItem).not.toHaveBeenCalled();
+    act(() => context.setSaleHold(null));
+    expect(context.session).toBeNull();
+    expect(context.signOutDeferred).toBe(false);
+    expect(storage.removeItem).toHaveBeenCalledExactlyOnceWith('medusapos.session');
+  });
   it('clears signOutNotice after a later successful signIn', async () => {
     await mount();
     act(() => context.reportNoPosAccess());
