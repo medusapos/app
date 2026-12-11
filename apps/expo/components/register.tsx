@@ -251,8 +251,16 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const column = { ...register, actions: { ...register.actions, closeSession: (input: CloseInput) => close.run(input, false) } };
   // v2's "Register open · float €x" (row 09b), kept here as the card unmounts on open; a failed open rethrows as is.
   const openToast = useRegisterOpenToast();
+  const seenOpen = useRef(false);
+  // A19: opening resolves before the live session arrives; it may then close within the toast's 3 s.
+  useEffect(() => {
+    if (openToast.float === null) return;
+    if (session?.status === 'open') seenOpen.current = true;
+    else if (seenOpen.current) openToast.hide();
+  }, [openToast, session?.status]);
   const opening = { ...register, actions: { ...register.actions, openSession: async (input: OpenInput) => {
     const opened = await register.actions.openSession(input);
+    seenOpen.current = false;
     openToast.show(formatMoney({ currency, amount: input.countedFloatMinor }) ?? '');
     return opened;
   } } };
