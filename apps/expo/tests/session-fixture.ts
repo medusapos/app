@@ -14,6 +14,7 @@ export function sessionFixture(
     reportUnauthorized: vi.fn(),
     reportNoPosAccess: vi.fn(),
     signOutNotice: null,
+    signedOutAs: null,
     mergeCapabilities: vi.fn(),
     setSaleHold: vi.fn(),
     setSavesHold: vi.fn(),

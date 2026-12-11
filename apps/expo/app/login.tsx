@@ -11,9 +11,9 @@ import { loginErrorMessage } from '../lib/login-errors';
 import { useSession } from '../lib/session-context';
 
 export default function LoginScreen() {
-  const { session, signIn, signOutNotice } = useSession();
-  const [baseUrl, setBaseUrl] = useState(storeConfig.defaultBaseUrl);
-  const [email, setEmail] = useState('');
+  const { session, signIn, signOutNotice, signedOutAs } = useSession();
+  const [baseUrl, setBaseUrl] = useState(signedOutAs?.baseUrl ?? storeConfig.defaultBaseUrl);
+  const [email, setEmail] = useState(signedOutAs?.email ?? '');
   const [password, setPassword] = useState('');
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
