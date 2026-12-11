@@ -15,7 +15,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
   hideIds?: string[]; quietWhenEmpty?: boolean;
-  onRecount?: (storeClosureId: string, row: ClosureHistoryEntry) => void;
+  onRecount?: (storeClosureId: string, row: ClosureHistoryEntry, closure?: Closure) => void;
   onCorrections?: (counts: Record<string, number>) => void;
   correctionCounts?: Record<string, number>;
   from?: string; to?: string; cashierId?: string | null; heading?: string | null; onCashiers?: (ids: string[]) => void;
@@ -101,6 +101,8 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       })}
       onRecount={onRecount ? (id) => {
         const row = rows.find((entry) => entry.closureId === id);
+        const match = row && historyClosure(row, localClosures);
+        if (row && match?.frozen) return onRecount(id, row, match.closure);
         if (row) onRecount(id, row);
       } : undefined} recountable={() => true}
       openable={onOpen ? (id) => opened(id) !== null : undefined}

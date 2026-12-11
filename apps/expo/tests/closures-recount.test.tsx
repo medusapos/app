@@ -5,6 +5,7 @@ import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
 import { ClosuresView } from '../components/closures-view';
 import { closureContext, printClosure } from '../components/register-close';
+import { dayBefore } from '../lib/closure-history';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import type { RegisterContextValue } from '../lib/register-context';
@@ -23,7 +24,7 @@ vi.mock('../components/register-close', async () => ({
 
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
 
-async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true) {
+async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true, ownsEarlier = false) {
   const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
   const store = await openOrderStore(session.baseUrl);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
@@ -35,6 +36,9 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
     perpetual_sales_total_minor: 0, perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0,
     software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], print_count: 0 };
   await registerCollections(store.orders).closures.bulkUpsert([{ ...local, server_closure_id: 'stored' }, { ...local, id: 'pending', number: 3 }]);
+  const businessDay = ownsEarlier ? dayBefore(today) : today;
+  if (ownsEarlier) await registerCollections(store.orders).closures.bulkUpsert([{ ...local, id: 'local-earlier', number: 5,
+    business_day: businessDay, server_closure_id: 'earlier' }]);
   if (syncStatus) {
     await registerCollections(store.orders).closures.bulkUpsert([{ ...local, id: 'applied', number: 4 }]);
     await registerCollections(store.orders).commands.bulkUpsert([{ key: 'closure.submit:applied', registerId: 'reg', seq: 1,
@@ -42,7 +46,7 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
       createdAt: timestamp, updatedAt: timestamp, syncStatus }]);
   }
   const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt: timestamp, closedAt: timestamp,
-    businessDay: today, periodSalesTotalMinor: 0, tillExpected: { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
+    businessDay, periodSalesTotalMinor: 0, tillExpected: { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
   const firstCorrection = { id: 1, correctionId: 'first', type: 'recount', createdAt: timestamp, actor: { id: 'admin', name: 'Admin' },
     approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } };
   const corrections = alreadyCorrected ? [firstCorrection] : [];
@@ -192,4 +196,14 @@ it('V9: an earlier row that renders last still opens the store panel when presse
   fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
   expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
+});
+
+it('V10: Recount on an earlier row this device closed prints its frozen local closure', async () => {
+  vi.mocked(printClosure).mockClear();
+  await mount(16, true, undefined, 0, true, true);
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-recount'));
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(await screen.findByTestId('closure-panel-print'));
+  expect(printClosure).toHaveBeenCalledTimes(1);
+  expect(printClosure).toHaveBeenCalledWith(expect.objectContaining({ id: 'local-earlier' }), 'EUR', { name: 'Shop', address: undefined });
 });
