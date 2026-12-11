@@ -1012,7 +1012,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       ) }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
-        online={online} openCarts={openCarts}
+        online={online} openCarts={openCarts} paying={sale.order.payments.some(isInMotion)}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
         open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
         onChooseRegister={sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate}
