@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText } from '@tallyui/components';
+import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
@@ -135,6 +135,11 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     }
   }
 
+  function closeEditor() {
+    createdCustomer.current = null;
+    setEditing(null);
+  }
+
   if (!connector.searchCustomers) return <Text>Customers aren't available for this store.</Text>;
   const hasMore = total !== undefined && customers.length < total;
   const noMatch = !failed && query.trim() !== '' && message === NO_MATCH_TEXT(query);
@@ -184,9 +189,15 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setAttempt((previous) => previous + 1);
       }} onClearAndRefresh={() => { setQuery(''); setAttempt((previous) => previous + 1); }} />
     </View>
-    <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
-      <DialogContent testID="customer-editor" className="max-h-[90%]">
-        <DialogTitle>{editing && editing !== 'new' ? `Edit ${editing.name}` : 'Add Customer'}</DialogTitle>
+    <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) closeEditor(); }}>
+      {/* v2's size="xl" is w-160 (40rem). */}
+      <DialogContent testID="customer-editor" side="right" className="flex-col gap-4 max-w-[40rem]">
+        <View className="flex-row items-center justify-between">
+          <DialogTitle>{editing && editing !== 'new' ? `Edit ${editing.name}` : 'Add Customer'}</DialogTitle>
+          <IconButton testID="customer-editor-x" accessibilityLabel="Close" className="h-11 w-11" onPress={closeEditor}>
+            <View className="text-foreground"><XIcon size={24} /></View>
+          </IconButton>
+        </View>
         <Tabs value={tab} onValueChange={setTab}>
         {editing && editing !== 'new' && <View className="flex-row">
           <TabsList className="flex-1 flex-row">
@@ -194,7 +205,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             <TabsTrigger value="json" testID="customer-editor-tab-json" className="flex-1"><ButtonText>JSON</ButtonText></TabsTrigger>
           </TabsList>
         </View>}
-        <ScrollView keyboardShouldPersistTaps="handled" role={editing && editing !== 'new' ? 'tabpanel' : undefined}
+        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" role={editing && editing !== 'new' ? 'tabpanel' : undefined}
           style={editing !== 'new' && tab === 'json' ? { display: 'none' } : undefined}>
         {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
           defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
@@ -221,7 +232,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
         </ScrollView>
         {editing && editing !== 'new' && <TabsContent value="json" asChild>
-          <ScrollView><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
+          <ScrollView className="flex-1"><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
         </TabsContent>}
         </Tabs>
       </DialogContent>

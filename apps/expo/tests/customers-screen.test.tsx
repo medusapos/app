@@ -64,7 +64,42 @@ async function editAda() {
   fireEvent.click(screen.getByTestId('customer-row-ada'));
 }
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
 describe('CustomersScreen', () => {
+  it('opens Add Customer in the right sheet and starts fresh after Close', () => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    const sheetClasses = classes(screen.getByTestId('customer-editor'));
+    expect(sheetClasses).toContain('right-0');
+    expect(sheetClasses).toContain('max-w-[40rem]');
+    expect(sheetClasses).not.toContain('max-h-[90%]');
+    changeField('First name', 'Nia');
+    fireEvent.click(screen.getByTestId('customer-editor-x'));
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    fireEvent.click(screen.getByTestId('customers-add'));
+    expect((screen.getByPlaceholderText('First name') as HTMLInputElement).value).toBe('');
+  });
+
+  it('opens Edit in the right sheet and closes without saving changes', async () => {
+    await editAda();
+    const editor = screen.getByTestId('customer-editor');
+    const sheetClasses = classes(editor);
+    expect(sheetClasses).toContain('right-0');
+    expect(sheetClasses).toContain('max-w-[40rem]');
+    expect(sheetClasses).not.toContain('max-h-[90%]');
+    expect(within(editor).getByRole('heading', { name: 'Edit Ada Lovelace' })).toBeTruthy();
+    changeField('First name', 'Augusta');
+    fireEvent.click(screen.getByTestId('customer-editor-x'));
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(updateCustomer).not.toHaveBeenCalled();
+  });
+
   it('shows the opened customer record on JSON instead of the editor fields', async () => {
     await editAda();
     const editor = within(screen.getByTestId('customer-editor'));
