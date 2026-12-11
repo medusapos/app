@@ -1,5 +1,3 @@
 # Admin extensions
 
-The plugin has no admin extensions yet. `medusa plugin:build` always runs the
-admin build step and fails when `src/admin` is missing, so this directory stays
-(as in Medusa's plugin starter).
+The Card readers widget on the Store settings page reads, saves and resets reader settings through the session-authenticated `/admin/tally/terminal` route.

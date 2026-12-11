@@ -27,6 +27,10 @@ npx medusa db:migrate
 
 Restart the backend. Optional `options` (`salesChannelId`, `locationId`, `shippingOptionId`), till setup, and running more than one Medusa instance are covered in the [quickstart](https://github.com/medusapos/app/blob/main/docs/QUICKSTART.md).
 
+## Card readers
+
+In Medusa Admin, open the Store settings page to choose the default card reader, tick the readers tills may use (none ticked allows every reader at the location), or lock checkout to the default reader. Saving replaces the reader settings from `medusa-config` for this store; choose **Use the plugin options** to restore them.
+
 ## Develop
 
 Run from this directory:
