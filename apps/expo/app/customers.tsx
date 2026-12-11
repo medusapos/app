@@ -101,6 +101,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
         if (current !== request.current) return;
+        setLoadingMore(false);
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
           onUnauthorized();
           return;
@@ -184,7 +185,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
         {`Showing ${customers.length} of ${total}`}</Text>}
-      <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={false}
+      <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={loadingMore}
         menuTestIDs={{ sync: 'customers-sync-now', clear: 'customers-clear-refresh' }} onSync={() => {
         if (!connector.searchCustomersPage && !query.trim()) return;
         keepListOnRead.current = !message || total !== undefined;

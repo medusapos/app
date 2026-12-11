@@ -19,7 +19,7 @@ const flat5 = { code: 'FLAT5', label: null, type: 'fixed', value: 500, currency:
 const listBody = (coupons: unknown[], truncated = false) => ({ coupons, limit: 100, truncated });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-let promotions: Array<() => Response>;
+let promotions: Array<() => Response | Promise<Response>>;
 let info: () => Response;
 const fetchStub = vi.fn<typeof fetch>();
 const calls = () => fetchStub.mock.calls.map(([url]) => new URL(String(url)).pathname);
@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
-async function mount(...answers: Array<() => Response>) {
+async function mount(...answers: Array<() => Response | Promise<Response>>) {
   promotions.push(...answers);
   render(<><CouponsScreen /><PortalHost /></>);
   await settle();
@@ -345,13 +345,32 @@ describe('CouponsScreen', () => {
   });
 
   it('reads again on Refresh and shows the new list', async () => {
-    await mount(() => json(listBody([save10])), () => json(listBody([save10, flat5])));
+    let resolveRefresh!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { resolveRefresh = resolve; });
+    await mount(() => json(listBody([save10])), () => pending);
     expect(rows()).toEqual(['coupon-row-SAVE10']);
     fireEvent.click(screen.getByTestId('coupons-refresh'));
+    expect(screen.getByTestId('coupons-refresh').getAttribute('aria-busy')).toBe('true');
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+    resolveRefresh(json(listBody([save10, flat5])));
     await settle();
+    expect(screen.getByTestId('coupons-refresh').getAttribute('aria-busy')).not.toBe('true');
     expect(promotionCalls()).toHaveLength(2);
     expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
     expect(footer()).toBe('Showing 2 of 2');
+  });
+
+  it('clears the search and reads once on Clear and Refresh', async () => {
+    const answer = () => json(listBody([save10, flat5]));
+    await mount(answer, answer);
+    search('SAVE');
+    expect(rows()).toEqual(['coupon-row-SAVE10']);
+    const before = promotionCalls().length;
+    fireEvent.contextMenu(screen.getByTestId('coupons-refresh'));
+    fireEvent.click(screen.getByTestId('coupons-clear-refresh'));
+    await settle();
+    expect(screen.getByTestId<HTMLInputElement>('coupons-search').value).toBe('');
+    expect(promotionCalls()).toHaveLength(before + 1);
   });
 
   it('reads /info first when the session has no plugin contract, then the list', async () => {
