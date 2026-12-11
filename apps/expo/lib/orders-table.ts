@@ -1,8 +1,8 @@
 import type { OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type StoreOrderPayment } from '@tallyui/core';
-import type { PosOrder } from '@tallyui/pos';
+import { isRequeueableOrder, type PosOrder } from '@tallyui/pos';
 import { formatOrderAddress } from './order-billing';
-import { isRequeueableTillOrder, paymentLabel } from './order-detail';
+import { paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
 
 // A cashier ref's name if known, else the ref, else "—": the same rule for a till's sale and another till's store order.
@@ -21,8 +21,8 @@ export function ordersTableCells(order: PosOrder, cashierNames: Readonly<Record<
     cashier: cashierCell(typeof order.cashierRef === 'string' ? order.cashierRef : '', cashierNames),
     payment: payments.length > 0 ? payments.join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
-    // OrdersList's own Retry rule, less the refusals a resend can never pass (order-detail.ts, #528).
-    retryable: isRequeueableTillOrder(order),
+    // OrdersList's own Retry rule.
+    retryable: isRequeueableOrder(order),
   };
 }
 

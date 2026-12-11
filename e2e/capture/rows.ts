@@ -1450,6 +1450,33 @@ export const rows: CaptureRow[] = [
     await form.getByTestId('printer-form-drawer-pin2').scrollIntoViewIfNeeded();
     await expect(form.getByTestId('printer-form-drawer-pin2')).toBeInViewport();
   } },
+  { id: '15c.7', title: 'Settings, printing: a Star printer in StarPRNT', state: 'A Star network printer saved, its edit sheet showing Printer Language StarPRNT', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'printing');
+    await page.getByTestId('settings-add-printer').click();
+    const form = page.getByTestId('printer-form');
+    await form.getByTestId('printer-form-name').fill('Bar');
+    await form.getByTestId('printer-form-vendor-star').click();
+    await form.getByTestId('printer-form-address').fill('192.168.1.60');
+    await form.getByTestId('printer-form-language-star-prnt').click();
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByTestId('printer-dialog')).toBeHidden();
+    const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
+      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+    await expect(row).toBeVisible();
+    const rowId = await row.getAttribute('data-testid');
+    await page.getByTestId(`${rowId}-menu`).click();
+    await page.getByTestId(`${rowId}-edit`).click();
+    await expect(form.getByTestId('printer-form-language-star-prnt')).toHaveAttribute('aria-pressed', 'true');
+  }, after: async (page) => {
+    await page.getByTestId('printer-dialog-close').click();
+    const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
+      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+    const rowId = await row.getAttribute('data-testid');
+    await page.getByTestId(`${rowId}-menu`).click();
+    await page.getByTestId(`${rowId}-delete`).click();
+    await page.getByTestId('printer-delete-confirm').click();
+    await expect(row).toHaveCount(0);
+  } },
   { id: '15d', title: 'Settings, card readers', state: 'Settings › Card readers, a Stripe reader Not paired', reach: async (page, size) => {
     const undo = await stripeReader(page);
     try {
