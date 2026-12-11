@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { Calendar, InfoCircleIcon, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, XIcon } from '@tallyui/components';
+import { Button, Calendar, InfoCircleIcon, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, Text as TableText, XIcon } from '@tallyui/components';
 import { TextClassContext } from '@tallyui/primitives';
 import type { DayRange } from '@tallyui/pos';
 import { COUPON_TYPE_OPTIONS, couponEndDay, type CouponFilters } from '../lib/coupon-filters';
@@ -69,6 +69,7 @@ function DatePill({ value, onPick, onClear }: { value?: DayRange; onPick: (range
 }
 
 export function CouponFilterBar({ value, onChange, showStatus = false }: { value: CouponFilters; onChange: (next: CouponFilters) => void; showStatus?: boolean }) {
+  const setCount = Number(showStatus && value.status !== undefined) + Number(value.type !== undefined) + Number(value.expires !== undefined);
   return <View testID="coupons-filters" className="flex-row items-center gap-2">
     <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1" contentContainerClassName="flex-row items-center gap-2">
       {showStatus && <SelectPill id="coupons-filter-status" placeholder="Status" options={COUPON_STATUS_OPTIONS.map(label => ({ value: label, label }))}
@@ -78,6 +79,9 @@ export function CouponFilterBar({ value, onChange, showStatus = false }: { value
         icon={<PercentageIcon size={16} />}
         value={value.type} onPick={type => onChange({ ...value, type })} onClear={() => onChange({ ...value, type: undefined })} />
       <DatePill value={value.expires} onPick={expires => onChange({ ...value, expires })} onClear={() => onChange({ ...value, expires: undefined })} />
+      {setCount >= 2 && <Button variant="ghost" size="sm" testID="coupons-filter-clear-all" accessibilityLabel="Clear all filters" onPress={() => onChange({})}>
+        <TableText>Clear all</TableText>
+      </Button>}
     </ScrollView>
   </View>;
 }
