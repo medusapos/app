@@ -10,7 +10,7 @@ import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 
@@ -19,7 +19,7 @@ type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFa
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
-const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', Receipt: 'w-20 flex-none items-center', Total: 'items-end' };
+const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', 'Shipping Address': 'flex-[2]', Receipt: 'w-20 flex-none items-center', Total: 'items-end' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address, Cashier and Payment Method; the detail sheet it opens shows all three (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
@@ -46,11 +46,12 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
-  billing = NO_BILLING, notes = NO_NOTES, cashiers, days, emptyState }: {
+  billing = NO_BILLING, notes = NO_NOTES, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
+  shipping?: ReadonlyMap<string, string | null>;
   cashiers?: ReadonlyMap<string, string | null>;
   paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
   cashierNames?: Readonly<Record<string, string>>;
@@ -244,6 +245,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
               </TableCell>;
               case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(billingText)}>{billingText}</Text></TableCell>;
+              case 'shipping': {
+                const text = cellText(orderShippingCell(item, shipping));
+                return <TableCell key={id} testID={`${row}-shipping`} className="flex-[2]"><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
+              }
               case 'note': {
                 const text = cellText(orderNoteCell(item, notes));
                 return <TableCell key={id} testID={`${row}-note`}><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
