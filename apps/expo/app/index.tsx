@@ -38,6 +38,7 @@ import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
+import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
 import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
@@ -502,6 +503,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const sorted = sortCartOrder(cartSale.order, cartSettings.settings.sortItems);
     return sorted === cartSale.order ? cartSale : { ...cartSale, order: sorted };
   }, [cartSale, cartSettings.settings.sortItems]);
+  const removedToast = useRemovedFromCart(sortedCartSale);
   // The Tender pane beside this read-only Cart already shows the sale's error.
   const tenderCartSale = useMemo(() => ({ ...sortedCartSale, error: null }), [sortedCartSale]);
   // v2's Pay by item: one tender reducer for the pane and the bill beside it, so the bill's picks are this payment.
@@ -832,7 +834,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* v2's cart has no Total row: the total is on the Checkout button. */}
     {/* A single order discount's amount moves to its removable "Discount (10%) ✕" row in the totals;
         several order discounts keep their combined amount in Cart's Discount row. */}
-    <Cart sale={sortedCartSale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" lineCommit="close" checkout={checkout}
+    <Cart sale={removedToast.sale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" lineCommit="close" checkout={checkout}
       chargeTaxSwitch={sale.capabilities?.chargeTaxMode === true}
       quickDiscounts={cartSettings.settings.quickDiscounts} columns={cartSettings.settings.columns}
       afterSubtotal={<><OrderDiscountRow sale={cartSale} />{appliedCoupons}</>}
@@ -993,6 +995,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const scanToastShown = scanToast.toast !== null && sale.stage.kind === 'cart';
+  const removedShown = removedToast.toast !== null && sale.stage.kind === 'cart';
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
   const saleDoneShown = saleDone.text !== null && sale.stage.kind === 'cart';
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
@@ -1078,11 +1081,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             </>}
           {/* The till's one toast host, floating over the top of the screen in every layout; the empty sides stay tappable.
               v2's "Device went offline" and "Connection restored" toasts show over the products only, the scan toasts
-              and the "<name> saved" message and v2's "Payment completed for order #n" in the whole cart stage. */}
-          {(offlineShown || restoredShown || scanToastShown || customerSavedShown || saleDoneShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+              and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage. */}
+          {(offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
             {scanToastShown && <ScanToast toast={scanToast.toast!} />}
+            {removedShown && <RemovedToast toast={removedToast.toast!} onUndo={removedToast.undo} onClose={removedToast.close} />}
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}
           </View>}
