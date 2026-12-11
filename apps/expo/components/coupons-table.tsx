@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { ChevronRightIcon, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { COUPON_COLUMNS, DEFAULT_COUPON_COLUMNS, type CouponColumnSettings } from '../lib/coupon-columns';
@@ -27,8 +27,9 @@ export function couponUsage({ usage }: CouponListing): string {
 }
 
 // Rows keep the route's order (by code).
-export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen, emptyState }: {
+export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen, onFilterType, emptyState }: {
   emptyState?: ReactNode;
+  onFilterType?: (type: StoreCoupon['type']) => void;
   coupons: CouponListing[]; columns?: CouponColumnSettings; onOpen?: (coupon: CouponListing) => void;
 }) {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
@@ -64,6 +65,7 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
       </TableRow></TableHeader>
       <TableBody>{coupons.length === 0 ? <View testID="coupons-table-empty" className="items-center py-10">{emptyState}</View> : coupons.map((coupon) => {
         const cell = `coupon-cell-${coupon.code}`;
+        const typeLabel = couponTypeLabel(coupon);
         const link = openLink(coupon);
         return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`}>
           {columns.active && <TableCell testID={`${cell}-active`} className={HEAD_CLASS.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>}
@@ -72,7 +74,12 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
             <Text className="text-right tabular-nums text-foreground">{couponAmount(coupon)}</Text>
           </TableCell>}
           {columns.type && <TableCell testID={`${cell}-type`}>
-            <Text className="text-foreground">{couponTypeLabel(coupon)}</Text>
+            {onFilterType ? <Pressable testID={`${cell}-type-chip`}
+              accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+              accessibilityLabel={`Filter coupons by ${typeLabel}`} className="max-w-full self-start rounded-full border border-border px-2"
+              onPress={(event) => { event.stopPropagation?.(); onFilterType(coupon.type); }}>
+              <Text numberOfLines={1} className="text-foreground">{typeLabel}</Text>
+            </Pressable> : <Text className="text-foreground">{typeLabel}</Text>}
           </TableCell>}
           {columns.description && <TableCell testID={`${cell}-description`} className={HEAD_CLASS.description}>
             <Text className="text-foreground">{coupon.label ?? ''}</Text>

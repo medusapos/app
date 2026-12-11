@@ -112,6 +112,19 @@ describe('CouponsScreen', () => {
     expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-LIVE']);
   });
 
+  it('pressing a type chip filters the table and keeps the selected status', async () => {
+    contract17();
+    const inactiveFixed = { ...inactive, ...flat5, id: 'promo_2' };
+    await mount(() => json(listBody([inactive, inactiveFixed])));
+    fireEvent.click(screen.getByTestId('coupons-filter-status'));
+    fireEvent.click(screen.getByTestId('coupons-filter-status-inactive'));
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    fireEvent.click(screen.getByTestId('coupon-cell-FLAT5-type-chip'));
+    expect(screen.getByTestId('coupons-filter-type').textContent).toBe('Fixed amount');
+    expect(screen.getByTestId('coupons-filter-status').textContent).toBe('Inactive');
+    expect(rows()).toEqual(['coupon-row-FLAT5']);
+  });
+
   it('shows Clear all only after a second filter is set and restores both pills and the list', async () => {
     contract17();
     const liveFixed = { ...inactive, ...flat5, id: 'promo_2', status: 'active', usable: true, endsAt: null };
