@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  ChevronRightIcon, PrinterIcon, Text as TableText, useRowKeyboard,
+  ChevronRightIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -21,7 +21,7 @@ type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFa
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
-const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', 'Shipping Address': 'flex-[2]', Receipt: 'w-20 flex-none items-center', Total: 'items-end' };
+const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', 'Shipping Address': 'flex-[2]', 'Customer Note': 'w-[46px] flex-none items-center', Receipt: 'w-20 flex-none items-center', Total: 'items-end' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address and Cashier; the detail sheet it opens shows both (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
@@ -248,6 +248,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <TableHeader><TableRow>
         {visible.map((field) => {
           const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
+          if (field === 'note') return <TableHead key={field} accessibilityLabel={label} className={HEAD_CLASS[label]} />;
           const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
           if (!active || !isOrderSortField(field)) return <TableHead key={field} className={HEAD_CLASS[label]}>{text}</TableHead>;
           const dir = active.field === field ? active.dir : null;
@@ -300,8 +301,17 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 return <TableCell key={id} testID={`${row}-shipping`} className="flex-[2]"><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
               }
               case 'note': {
-                const text = cellText(orderNoteCell(item, notes));
-                return <TableCell key={id} testID={`${row}-note`}><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
+                const note = orderNoteCell(item, notes);
+                return <TableCell key={id} testID={`${row}-note`} className={HEAD_CLASS['Customer Note']}>
+                  {note !== '' && note !== '—' ? <Tooltip delayDuration={150}>
+                    <TooltipTrigger asChild openOnPress onPress={(event) => event.stopPropagation()}>
+                      <Pressable testID={`${row}-note-icon`} accessibilityLabel="Customer note" role={undefined}
+                        accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                        className="text-muted-foreground"><NoteIcon size={16} /></Pressable>
+                    </TooltipTrigger>
+                    <TooltipContent><TableText testID={`${row}-note-text`}>{note}</TableText></TooltipContent>
+                  </Tooltip> : null}
+                </TableCell>;
               }
               case 'date': return <TableCell key={id} testID={`${row}-date`}>
                 <View className="flex-row items-center justify-between gap-2">

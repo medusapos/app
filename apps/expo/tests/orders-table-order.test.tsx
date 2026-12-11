@@ -9,7 +9,7 @@ import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, useOrderColumns, typ
 import { setWindowWidth } from './window-width';
 
 const dateFirst: OrderedColumn[] = ['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment'];
-const labels = ['Date Created', 'Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Cashier', 'Payment Method'];
+const labels = ['Date Created', 'Status', 'Order Number', 'Customer', 'Billing Address', '', 'Cashier', 'Payment Method'];
 const sale: StoreOrder = { id: 'one', reference: 'one', status: 'completed', placedAt: '2026-11-24T09:00:00Z', currency: 'EUR',
   pricesIncludeTax: false, customer: null, lines: [], fees: [], shipping: [], coupons: [], taxLines: [], discountMinor: 0,
   discountTaxMinor: 0, taxMinor: 0, totalMinor: 0, payments: [], refunds: [] };
@@ -38,14 +38,14 @@ it('omits a hidden column from the reordered headers and cells', () => {
 });
 
 it('keeps the default column order without an order prop', () => {
-  expect(renderTable().heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Date Created', 'Cashier', 'Payment Method', 'Total', '']);
+  expect(renderTable().heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', '', 'Date Created', 'Cashier', 'Payment Method', 'Total', '']);
 });
 
 it('with Receipt on in the default order, Total comes before Receipt as in v2', () => {
   setWindowWidth(1280, 800);
   render(table(undefined, { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
   expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual([
-    'Status', 'Order Number', 'Customer', 'Billing Address', 'Customer Note', 'Date Created', 'Cashier', 'Payment Method', 'Total', 'Receipt', '',
+    'Status', 'Order Number', 'Customer', 'Billing Address', '', 'Date Created', 'Cashier', 'Payment Method', 'Total', 'Receipt', '',
   ]);
   expect(within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')))
     .toEqual(['status', 'number', 'customer', 'billing', 'note', 'date', 'cashier', 'payment', 'total', 'receipt', undefined]);

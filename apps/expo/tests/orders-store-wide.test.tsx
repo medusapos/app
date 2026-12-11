@@ -685,12 +685,13 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(cell('order_1', 'billing')).toBe('—');
   });
 
-  it('shows the store note from row details and — for an order without metadata', async () => {
+  it('opens the store note from row details and leaves the cell empty without metadata', async () => {
     listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
     billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_2', metadata: { tally_note: 'Ring the bell' } }, { id: 'order_1' }]));
     await mount();
-    expect(cell('order_2', 'note')).toBe('Ring the bell');
-    expect(cell('order_1', 'note')).toBe('—');
+    fireEvent.click(screen.getByTestId('orders-row-order_2-note-icon'));
+    expect(cell('order_2', 'note-text')).toBe('Ring the bell');
+    expect(screen.getByTestId('orders-row-order_1-note').hasChildNodes()).toBe(false);
   });
 
   it('another till\'s sale names its tender kind from the row read; a read with no single kind reads as the sheet does', async () => {
@@ -947,7 +948,8 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_9', metadata: { tally_note: 'Leave at the door' } }]));
     await mount();
     await settle();
-    expect(screen.getByTestId(`orders-attention-row-${warned.id}-note`).textContent).toBe('Leave at the door');
+    fireEvent.click(screen.getByTestId(`orders-attention-row-${warned.id}-note-icon`));
+    expect(screen.getByTestId(`orders-attention-row-${warned.id}-note-text`).textContent).toBe('Leave at the door');
   });
 
   it('a warned sale whose store order is not listed reads — in Needs attention', async () => {
