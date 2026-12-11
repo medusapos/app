@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { cameraStub } from './capture/rows';
 import { cartLineQuantity, openArea, openRegisterPanel, signIn, test } from './helpers';
 
-// v2's camera scan (AUDIT 25, DEMO 15f.5), web only: Settings › Barcode Scanning › Use camera (off by default) draws
+// v2's camera scan (AUDIT 25, DEMO 15f.5), web only: Settings › Barcode Scanning › Use camera (on by default) draws
 // TU's camera button beside the Sale's search; its inline scanner's decodes go through useCameraScan's continuous
 // session to the scan hub, which the Sale already hears, so a decode adds like any scan. The camera and
 // BarcodeDetector are stubbed (cameraStub). Each test has its own browser context, so the setting never reaches another
@@ -18,18 +18,27 @@ async function shot(page: Page, state: string) {
   await test.info().attach(`${state}.png`, { body: await page.screenshot(), contentType: 'image/png' });
 }
 
-async function turnCameraOn(page: Page) {
+async function expectCameraOn(page: Page) {
   await openArea(page, 'Settings');
   await page.getByTestId('settings-nav-scanner').click();
   const camera = page.getByRole('switch', { name: 'Use camera to scan barcodes' });
-  await expect(camera).toHaveAttribute('aria-checked', 'false');
-  await camera.click();
   await expect(camera).toHaveAttribute('aria-checked', 'true');
 }
 
-test('the camera scan button is off by default', async ({ page }) => {
+test('the camera scan button shows by default', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
+  await expect(button(page)).toBeVisible();
+});
+
+test('turning Use camera off hides the camera scan button on the Sale', async ({ page }) => {
+  await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
+  await signIn(page);
+  await expectCameraOn(page);
+  const camera = page.getByRole('switch', { name: 'Use camera to scan barcodes' });
+  await camera.click();
+  await expect(camera).toHaveAttribute('aria-checked', 'false');
+  await openArea(page, 'POS');
   await expect(page.getByRole('searchbox')).toBeVisible();
   await expect(button(page)).toHaveCount(0);
 });
@@ -37,7 +46,7 @@ test('the camera scan button is off by default', async ({ page }) => {
 test('Use camera shows the camera button; one decode resting in view adds one line, with the scan toast', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
-  await turnCameraOn(page);
+  await expectCameraOn(page);
   await shot(page, 'scanner-camera-setting');
 
   await openArea(page, 'POS');
@@ -66,7 +75,7 @@ test('Use camera shows the camera button; one decode resting in view adds one li
 test('a denied camera shows TU\'s message in the scanner and adds nothing', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: true });
   await signIn(page);
-  await turnCameraOn(page);
+  await expectCameraOn(page);
   await openArea(page, 'POS');
   await button(page).click();
   await expect(panel(page)).toBeVisible();
@@ -92,7 +101,7 @@ const trackState = (page: Page) => page.evaluate(() =>
 test('leaving the Sale stops the camera; back on the Sale the scanner reopens on a new live stream', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
-  await turnCameraOn(page);
+  await expectCameraOn(page);
   await openArea(page, 'POS');
   await button(page).click();
   await expect(panel(page)).toBeVisible();
@@ -113,7 +122,7 @@ test('leaving the Sale stops the camera; back on the Sale the scanner reopens on
 test('a register count stops the camera and hides its button; Back to selling shows the button again', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
-  await turnCameraOn(page);
+  await expectCameraOn(page);
   await openArea(page, 'POS');
   await button(page).click();
   await expect.poll(() => trackState(page)).toBe('live');
@@ -151,7 +160,7 @@ test('a browser without BarcodeDetector shows no camera button and no Use camera
 test('the scanner\'s dragged height is kept', async ({ page }) => {
   await page.addInitScript(cameraStub, { code: E2E2_BARCODE, denied: false });
   await signIn(page);
-  await turnCameraOn(page);
+  await expectCameraOn(page);
   await openArea(page, 'POS');
   await button(page).click();
   const height = async () => (await panel(page).boundingBox())?.height ?? 0;

@@ -131,18 +131,13 @@ export function cameraStub({ code, denied }: { code: string; denied: boolean }) 
 }
 
 // Stubs the camera before Settings draws the switch, so the host browser's BarcodeDetector never matters, and turns Use
-// camera on; as in 02d.4, the next load (the next row's reset, after the shot) turns it off once.
-async function cameraOn(page: Page, size: Size, id: string) {
+// camera on by clicking only if a stored choice turned it off. It's on by default, as in v2, so nothing needs restoring.
+async function cameraOn(page: Page, size: Size) {
   await page.evaluate(cameraStub, { code: '', denied: false });
   await settings(page, size, 'scanner');
   const camera = page.getByRole('switch', { name: 'Use camera to scan barcodes' });
-  await camera.click();
+  if (await camera.getAttribute('aria-checked') === 'false') await camera.click();
   await expect(camera).toHaveAttribute('aria-checked', 'true');
-  await page.addInitScript((flag) => {
-    if (sessionStorage.getItem(flag)) return; sessionStorage.setItem(flag, '1');
-    for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.scanner.'))
-      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), camera: false }));
-  }, `capture-${id}-camera-off`);
 }
 
 async function admin(method: string, route: string, body?: object) {
@@ -462,7 +457,7 @@ export const rows: CaptureRow[] = [
     await expect(search(page)).toHaveValue('4006381333931');
   } },
   { id: '02.20', title: 'Camera scanner open', state: 'The Sale with the camera scanner open (stubbed camera)', only: ['desktop'], reach: async (page, size) => {
-    await cameraOn(page, size, '02.20');
+    await cameraOn(page, size);
     await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
     await expect(page.getByTestId('camera-scanner-panel')).toBeVisible();
   } },
@@ -1613,7 +1608,7 @@ export const rows: CaptureRow[] = [
         localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), playSound: false }));
     }, 'capture-15f.1-sound-off');
   } },
-  { id: '15f.2', title: 'Settings, barcode scanning: Use camera', state: 'Settings › Barcode Scanning, Use camera on', only: ['desktop'], reach: (page, size) => cameraOn(page, size, '15f.2') },
+  { id: '15f.2', title: 'Settings, barcode scanning: Use camera', state: 'Settings › Barcode Scanning, Use camera on', only: ['desktop'], reach: (page, size) => cameraOn(page, size) },
   { id: '15f.4', title: 'Settings, barcode scanning: test panel', state: 'Settings › Barcode Scanning, a slow then a fast scan in the test', only: ['desktop'], reach: async (page, size) => {
     await settings(page, size, 'scanner');
     await page.getByLabel('Keypress Event', { exact: true }).click();
