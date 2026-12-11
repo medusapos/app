@@ -96,6 +96,23 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   expect(headersAbove).toEqual([`orders-row-day-${today}`, `orders-row-day-${today}`]);
 });
 
+test('ArrowDown moves to the second displayed order and Enter opens its sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await openArea(page, 'Orders');
+  const table = page.getByTestId('orders-table');
+  const rows = table.getByRole('button', { name: /^Open order / });
+  await expect(rows.nth(1)).toBeVisible();
+  const number = await rows.nth(1).getByTestId(/-number$/).innerText();
+  await table.getByTestId(/^orders-row-day-/).first().click();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('store-order-detail').getByText(`Order ${number}`, { exact: true })).toBeVisible();
+});
+
 test('pressing a Completed badge filters out the pending web order without opening a sheet', async ({ page }) => {
   await signIn(page);
   await sellBySku(page, ['E2E-3'], 'exact');
