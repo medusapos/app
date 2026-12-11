@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { BehaviorSubject } from 'rxjs';
-import { formatStockSyncTime, SyncStatus, type ToggleGroupProps } from '@tallyui/components';
+import { formatStockSyncTime, orderReference, SyncStatus, type ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
@@ -1996,13 +1996,16 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
   beforeEach(() => { vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt',
     status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] }] })); });
 
-  it('at 390 wide the tender is titled Checkout Order and its close returns to the cart', async () => {
+  it('at 390 wide the tender is titled Checkout Order with its reference, and its close returns to the cart', async () => {
     setWindowWidth(390, 844);
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
     await checkout();
-    expect(screen.getByTestId('screen-title').getAttribute('data-title')).toBe('Checkout Order');
+    const title = screen.getByTestId('screen-title').getAttribute('data-title');
+    const order = vi.mocked(useSale).mock.results.at(-1)!.value.order;
+    expect(title).not.toBe('Checkout Order');
+    expect(title).toBe(`Checkout Order ${orderReference(order)}`);
     expect(screen.queryByTestId('user-menu')).toBeNull();
     const close = screen.getByTestId('tender-close');
     expect(button('Close')).toBe(close);

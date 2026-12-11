@@ -6,7 +6,7 @@ import { getCalendars } from 'expo-localization';
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
-  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, PaidBackToast, Receipt, ResizableSplit, SyncStatus, syncStatusQuiet, Tender, Text as UiText, useTender, XIcon,
+  Catalogue, ConfirmDialog, CustomerDropdown, IconButton, orderReference, PaidBackToast, Receipt, ResizableSplit, SyncStatus, syncStatusQuiet, Tender, Text as UiText, useTender, XIcon,
   DEFAULT_PRODUCT_FILTERS, posProductColumns, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
@@ -954,7 +954,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </View>
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
-  const headerTitle = phoneTender ? 'Checkout Order' : storeRegisterTitle(storeName, boundRegisterId, registerName);
+  const headerTitle = phoneTender ? `Checkout Order ${orderReference(sale.order)}` : storeRegisterTitle(storeName, boundRegisterId, registerName);
   const paidColumnHeader = wide && sale.stage.kind === 'receipt';
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
   const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
@@ -999,7 +999,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <ConnectorProvider connector={connector} traitContext={traitContext}>
       <Stack.Screen options={{
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
-        // Products and Cart alike; the phone tender's header, as v2's, carries only "Checkout Order" and a close.
+        // Products and Cart alike; the phone tender shows "Checkout Order" followed by the order reference and a close button.
         title: headerTitle, headerShown: !paidColumnHeader,
         // React Navigation sizes the title for a 52 px right button; on a phone the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
