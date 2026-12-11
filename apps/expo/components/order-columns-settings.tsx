@@ -28,15 +28,15 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
               onLayout={({ nativeEvent }) => { boxes.current[unit] = nativeEvent.layout; }}>
               {ORDER_COLUMNS.filter(({ id, parent }) => id === unit || parent === unit).map(({ id, label, parent }) => {
                 const testID = `orders-settings-column-${id}`;
-                return <View key={id} className={`flex-row items-center gap-2${parent ? ' pl-12' : ''}`}>
+                return <View key={id} className={`flex-row items-center gap-3${parent ? ' pl-9' : ''}`}>
                   {!parent && <View testID={`orders-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
                     className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
                     onPointerDown={(event) => { event.preventDefault(); startDrag(unit, event.nativeEvent.clientY); }}>
                     <GripVerticalIcon size={16} />
                   </View>}
-                  <Label className="flex-1" nativeID={`${testID}-label`}>{label}</Label>
                   <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={parent && !settings[parent]}
                     onCheckedChange={(on) => save({ ...settings, [id]: on })} />
+                  <Label nativeID={`${testID}-label`}>{label}</Label>
                 </View>;
               })}
             </View>;
