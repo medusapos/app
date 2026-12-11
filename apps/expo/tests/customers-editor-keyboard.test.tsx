@@ -56,7 +56,7 @@ describe('Customers editor keyboard taps', () => {
     fireEvent.change(screen.getByTestId('customers-search'), { target: { value: 'ada' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });
     fireEvent.click(screen.getByTestId('customer-row-ada'));
-    expect(within(screen.getByTestId('customer-editor')).getByText('Edit customer')).toBeTruthy();
+    expect(within(screen.getByTestId('customer-editor')).getByText('Edit Ada Lovelace')).toBeTruthy();
     expect(editorScrollTaps()).toBe('handled');
   });
 });

@@ -98,7 +98,7 @@ describe('CustomersScreen', () => {
 
   it('opens Ada, saves only the changed phone and replaces the row', async () => {
     await editAda();
-    expect(within(screen.getByTestId('customer-editor')).getByText('Edit customer')).toBeTruthy();
+    expect(within(screen.getByTestId('customer-editor')).getByRole('heading', { name: 'Edit Ada Lovelace' })).toBeTruthy();
     for (const [placeholder, value] of [['First name', 'Ada'], ['Last name', 'Lovelace'],
       ['email@example.com', 'ada@example.com'], ['Phone number', '+44 1']]) {
       expect((screen.getByPlaceholderText(placeholder) as HTMLInputElement).value).toBe(value);
@@ -190,9 +190,9 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
   });
 
-  it('an edit keeps "Edit customer" and "Save customer" and shows no message', async () => {
+  it('an edit shows "Edit Ada Lovelace" and "Save customer" and shows no message', async () => {
     await editAda();
-    expect(within(screen.getByTestId('customer-editor')).getByText('Edit customer')).toBeTruthy();
+    expect(within(screen.getByTestId('customer-editor')).getByText('Edit Ada Lovelace')).toBeTruthy();
     expect(within(screen.getByTestId('customer-save')).getByText('Save customer')).toBeTruthy();
     changeField('Phone number', '+44 2');
     await saveCustomer();

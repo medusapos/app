@@ -2,19 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
-export type CustomerColumn = 'avatar' | 'id' | 'firstName' | 'lastName' | 'email' | 'billing' | 'shipping' | 'createdAt';
+export type CustomerColumn = 'avatar' | 'id' | 'firstName' | 'lastName' | 'email' | 'billing' | 'shipping' | 'createdAt' | 'actions';
 export const CUSTOMER_COLUMNS: { id: CustomerColumn; label: string }[] = [
   { id: 'avatar', label: 'Image' }, { id: 'id', label: 'ID' }, { id: 'firstName', label: 'First Name' },
   { id: 'lastName', label: 'Last Name' }, { id: 'email', label: 'Email' }, { id: 'billing', label: 'Billing Address' },
-  { id: 'shipping', label: 'Shipping Address' }, { id: 'createdAt', label: 'Date Created' },
+  { id: 'shipping', label: 'Shipping Address' }, { id: 'createdAt', label: 'Date Created' }, { id: 'actions', label: 'Actions' },
 ];
 export type CustomerColumnSettings = Record<CustomerColumn, boolean>;
-export const DEFAULT_CUSTOMER_COLUMNS: CustomerColumnSettings = { avatar: true, id: false, firstName: true, lastName: true, email: true, billing: true, shipping: false, createdAt: true };
+export const DEFAULT_CUSTOMER_COLUMNS: CustomerColumnSettings = { avatar: true, id: false, firstName: true, lastName: true, email: true, billing: true, shipping: false, createdAt: true, actions: true };
 export const DEFAULT_CUSTOMER_COLUMN_ORDER = CUSTOMER_COLUMNS.map(({ id }) => id);
 const PREFIX = 'medusapos.customer-columns.';
 const ORDER_PREFIX = 'medusapos.customer-column-order.';
 
-const anyShown = (settings: CustomerColumnSettings) => CUSTOMER_COLUMNS.some(({ id }) => settings[id]);
+const anyShown = (settings: CustomerColumnSettings) => CUSTOMER_COLUMNS.some(({ id }) => id !== 'actions' && settings[id]);
 
 export function loadCustomerColumns(storage: SessionStorage | null, baseUrl: string): CustomerColumnSettings {
   try {

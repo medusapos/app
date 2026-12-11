@@ -17,13 +17,13 @@ const KEY = 'medusapos.customer-columns.https://a.test';
 describe('customer-columns', () => {
   it('round-trips a saved value with Billing address hidden', () => {
     const storage = fakeStorage();
-    const settings = { avatar: false, id: false, firstName: true, lastName: false, email: true, billing: false, shipping: false, createdAt: true };
+    const settings = { avatar: false, id: false, firstName: true, lastName: false, email: true, billing: false, shipping: false, createdAt: true, actions: false };
     saveCustomerColumns(storage, 'https://a.test', settings);
     expect(loadCustomerColumns(storage, 'https://a.test')).toEqual(settings);
   });
 
   it('starts with every column shown', () => {
-    expect(DEFAULT_CUSTOMER_COLUMNS).toEqual({ avatar: true, id: false, firstName: true, lastName: true, email: true, billing: true, shipping: false, createdAt: true });
+    expect(DEFAULT_CUSTOMER_COLUMNS).toEqual({ avatar: true, id: false, firstName: true, lastName: true, email: true, billing: true, shipping: false, createdAt: true, actions: true });
   });
 
   it.each([true, false])('keeps the stored Date created choice of %s', (createdAt) => {
@@ -33,13 +33,13 @@ describe('customer-columns', () => {
 
   it('loads a value saved before Date created existed with Date created hidden', () => {
     const storage = fakeStorage({ [KEY]: JSON.stringify({ avatar: false, firstName: true, lastName: true, email: true }) });
-    expect(loadCustomerColumns(storage, 'https://a.test')).toEqual({ avatar: false, id: false, firstName: true, lastName: true, email: true, billing: true, shipping: false, createdAt: false });
+    expect(loadCustomerColumns(storage, 'https://a.test')).toEqual({ avatar: false, id: false, firstName: true, lastName: true, email: true, billing: true, shipping: false, createdAt: false, actions: true });
   });
 
   it('shows Billing address for older settings without changing the saved choices', () => {
     const older = { avatar: false, firstName: true, lastName: false, email: false, createdAt: true };
     const storage = fakeStorage({ [KEY]: JSON.stringify(older) });
-    expect(loadCustomerColumns(storage, 'https://a.test')).toEqual({ ...older, billing: true, id: false, shipping: false });
+    expect(loadCustomerColumns(storage, 'https://a.test')).toEqual({ ...older, billing: true, id: false, shipping: false, actions: true });
   });
 
   it('returns the defaults when nothing is stored', () => {
@@ -63,7 +63,7 @@ describe('customer-columns', () => {
   it('shows only Billing when every pre-Billing column was stored off', () => {
     const stored = { avatar: false, firstName: false, lastName: false, email: false };
     expect(loadCustomerColumns(fakeStorage({ [KEY]: JSON.stringify(stored) }), 'https://a.test'))
-      .toEqual({ ...stored, billing: true, createdAt: false, id: false, shipping: false });
+      .toEqual({ ...stored, billing: true, createdAt: false, id: false, shipping: false, actions: true });
   });
 
   it('keeps the other defaults for a partial stored value', () => {
@@ -80,26 +80,33 @@ describe('customer-columns', () => {
 
   it('refuses to save with every column off', () => {
     const storage = fakeStorage();
-    expect(() => saveCustomerColumns(storage, 'https://a.test', { avatar: false, id: false, firstName: false, lastName: false, email: false, billing: false, shipping: false, createdAt: false }))
+    expect(() => saveCustomerColumns(storage, 'https://a.test', { avatar: false, id: false, firstName: false, lastName: false, email: false, billing: false, shipping: false, createdAt: false, actions: false }))
       .toThrow('At least one column must show.');
     expect(storage.getItem(KEY)).toBeNull();
   });
 
-  it('lists the eight column ids and labels in display order', () => {
+  it('rejects a layout with only Actions on when loading or saving', () => {
+    const settings = { avatar: false, id: false, firstName: false, lastName: false, email: false, billing: false, shipping: false, createdAt: false, actions: true };
+    const storage = fakeStorage({ [KEY]: JSON.stringify(settings) });
+    expect(loadCustomerColumns(storage, 'https://a.test')).toEqual(DEFAULT_CUSTOMER_COLUMNS);
+    expect(() => saveCustomerColumns(storage, 'https://a.test', settings)).toThrow('At least one column must show.');
+  });
+
+  it('lists the nine column ids and labels in display order', () => {
     expect(CUSTOMER_COLUMNS.map(({ id, label }) => [id, label])).toEqual([
       ['avatar', 'Image'], ['id', 'ID'], ['firstName', 'First Name'], ['lastName', 'Last Name'], ['email', 'Email'],
-      ['billing', 'Billing Address'], ['shipping', 'Shipping Address'], ['createdAt', 'Date Created'],
+      ['billing', 'Billing Address'], ['shipping', 'Shipping Address'], ['createdAt', 'Date Created'], ['actions', 'Actions'],
     ]);
   });
 
   it('leaves ID, Shipping Address and Date Created off for a stored five-column layout', () => {
     const saved = { avatar: true, firstName: true, lastName: true, email: true, billing: true };
     expect(loadCustomerColumns(fakeStorage({ [KEY]: JSON.stringify(saved) }), 'https://a.test'))
-      .toEqual({ ...saved, id: false, shipping: false, createdAt: false });
+      .toEqual({ ...saved, id: false, shipping: false, createdAt: false, actions: true });
   });
 
   it.each([
-    ['["email","avatar","email","bogus"]', ['email', 'id', 'firstName', 'lastName', 'avatar', 'billing', 'shipping', 'createdAt']],
+    ['["email","avatar","email","bogus"]', ['email', 'id', 'firstName', 'lastName', 'avatar', 'billing', 'shipping', 'createdAt', 'actions']],
     ['{}', DEFAULT_CUSTOMER_COLUMN_ORDER],
   ] as const)('loads the stored column order %s', (value, expected) => {
     const storage = fakeStorage({ 'medusapos.customer-column-order.https://a.test': value });

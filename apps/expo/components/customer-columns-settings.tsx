@@ -16,7 +16,7 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 export function CustomerColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useCustomerColumns>) {
   const [open, setOpen] = useState(false);
   const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
-  const shown = CUSTOMER_COLUMNS.filter(({ id }) => settings[id]).length;
+  const shown = CUSTOMER_COLUMNS.filter(({ id }) => id !== 'actions' && settings[id]).length;
   return <>
     <IconButton testID="customers-settings-button" accessibilityLabel="Customer settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
     <Dialog open={open} onOpenChange={setOpen}>
@@ -33,7 +33,7 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
             const { label } = CUSTOMER_COLUMNS.find((column) => column.id === id)!;
             const moving = drag?.id === id;
             const testID = `customers-settings-column-${id}`;
-            const last = settings[id] && shown === 1;
+            const last = id !== 'actions' && settings[id] && shown === 1;
             return <View key={id} className={`flex-row items-center gap-3${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
