@@ -34,6 +34,8 @@ vi.mock('../lib/store-settings', async (original) => ({
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 let baseUrl: string;
+let outbox: ReturnType<typeof useOutboxContext>;
+let rerender: ReturnType<typeof render>['rerender'];
 const record = vi.fn(async (_order: PosOrder) => {});
 const newSaleButton = () => screen.queryByRole('button', { name: 'New sale' });
 beforeEach(async () => {
@@ -60,8 +62,9 @@ beforeEach(async () => {
     reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(), unlisted: undefined });
   store = await openOrderStore(session.baseUrl);
   record.mockReset().mockResolvedValue(undefined);
-  vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders, record, state: { pending: 0, sending: false },
-    recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn(async () => true) });
+  outbox = { orders: store.orders, record, state: { pending: 0, sending: false },
+    recent: [], savesInFlight: 0, stuckCommandIds: [], flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn(async () => true) };
+  vi.mocked(useOutboxContext).mockReturnValue(outbox);
 });
 afterEach(async () => {
   cleanup();
@@ -72,7 +75,7 @@ afterEach(async () => {
 });
 
 async function mount() {
-  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await act(async () => { ({ rerender } = render(<><ProductsScreen /><PortalHost /></>)); });
   await screen.findByTestId('product-tile-Shirt');
 }
 /** Sells the Shirt for cash: Checkout, one cash leg for the full total, Complete. */
@@ -94,6 +97,25 @@ async function expectNextSale() {
 }
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
+it.each([false, true])('announces the store number only for a skipped receipt (auto-show: %s)', async (autoShowReceipt) => {
+  if (!autoShowReceipt) saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, autoShowReceipt });
+  await mount();
+  await sellShirt();
+  if (autoShowReceipt) await screen.findByRole('button', { name: 'New sale' });
+  else await expectNextSale();
+  expect(screen.queryByTestId('sale-done-toast')).toBeNull();
+  outbox.recent = [{ ...record.mock.calls[0][0], serverRefs: { orderId: 'order_1', displayId: '1042', totalMinor: 2400 }, syncStatus: 'applied' }];
+  await act(async () => { rerender(<><ProductsScreen /><PortalHost /></>); });
+  if (autoShowReceipt) {
+    expect(screen.queryByTestId('sale-done-toast')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
+    await expectNextSale();
+    expect(screen.queryByTestId('sale-done-toast')).toBeNull();
+  } else {
+    expect(screen.getByTestId('sale-done-toast').textContent).toBe('Payment completed for order #1042');
+  }
+}, 15000);
+
 it('shows the receipt after checkout by default', async () => {
   await mount();
   await sellShirt();
