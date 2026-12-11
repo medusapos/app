@@ -603,9 +603,10 @@ describe('Orders states', () => {
     expect(screen.queryByTestId('orders-empty')).toBeNull();
   });
 
-  it('reads No orders yet. for an empty store, and the no-match line for an empty search', async () => {
+  it('reads No orders yet for an empty store, and the no-match line for an empty search', async () => {
     await mount();
     expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_EMPTY_TEXT);
+    expect(screen.getByTestId('orders-empty-description').textContent).toBe('Sales you take will appear here.');
     expect(screen.queryByTestId('orders-clear-filters')).toBeNull();
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'nobody' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(250); });

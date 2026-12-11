@@ -6,6 +6,7 @@ import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { EmptyState } from '../components/empty-state';
 import { orderPillIcon } from '../components/filter-chip-icons';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
@@ -37,7 +38,8 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 export const ORDERS_LOADING_TEXT = 'Loading orders…';
-export const ORDERS_EMPTY_TEXT = 'No orders yet.';
+export const ORDERS_EMPTY_TEXT = 'No orders yet';
+export const ORDERS_EMPTY_DESCRIPTION = 'Sales you take will appear here.';
 export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
 export const ORDERS_OFFLINE_TEXT = "Can't reach the store. Showing this till's sales.";
 export const ORDERS_OFFLINE_MARK = 'Offline';
@@ -192,7 +194,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
             onPress={() => { setSearch(''); setFilters({}); }}><ButtonText className="text-muted-foreground">Clear filters</ButtonText></Button>
-        </View> : <Text testID="orders-empty" className="text-muted-foreground">{ORDERS_EMPTY_TEXT}</Text>} />
+        </View> : <EmptyState testID="orders-empty" title={ORDERS_EMPTY_TEXT} description={ORDERS_EMPTY_DESCRIPTION} />} />
       {firstLoad ? <Text testID="orders-loading" className="text-muted-foreground">{ORDERS_LOADING_TEXT}</Text> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}

@@ -431,6 +431,7 @@ describe('with searchCustomersPage', () => {
   it('loads the first page on open with the store count', async () => {
     render(<CustomersScreen />);
     expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('customers-empty-description')).toBeNull();
     await debounce();
     expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: 50, page: 1 });
     expect(searchCustomers).not.toHaveBeenCalled();
@@ -490,6 +491,7 @@ describe('with searchCustomersPage', () => {
     render(<CustomersScreen />);
     await debounce();
     expect(screen.getByText(NO_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByTestId('customers-empty-description').textContent).toBe('Customers you add, and anyone who buys from you, will appear here.');
     expect(count()).toBe('Showing 0 of 0');
     expect(screen.queryByTestId('customers-load-more')).toBeNull();
     typeQuery('nobody');

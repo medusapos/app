@@ -11,6 +11,7 @@ import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable } from '../components/customers-table';
+import { EmptyState } from '../components/empty-state';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { RecordJsonView } from '../components/record-json-view';
 import { StripHeightContext } from '../components/store-refused';
@@ -27,7 +28,8 @@ export const SEARCH_HINT = 'Search by name, email or phone.';
 // The connector's own cap.
 export const CUSTOMERS_PAGE_SIZE = 50;
 export const LOADING_CUSTOMERS_TEXT = 'Loading customers…';
-export const NO_CUSTOMERS_TEXT = 'No customers yet.';
+export const NO_CUSTOMERS_TEXT = 'No customers yet';
+export const NO_CUSTOMERS_DESCRIPTION = 'Customers you add, and anyone who buys from you, will appear here.';
 export const SEARCHING_TEXT = 'Searching…';
 export const NO_MATCH_TEXT = (query: string) => `No customers match “${query}”`;
 export { NETWORK_ERROR_TEXT };
@@ -157,7 +159,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         <Text className="text-sm text-muted-foreground" accessibilityRole="alert">{message}</Text>
         <Button variant="outline" testID="customers-retry" accessibilityLabel="Retry loading customers"
           onPress={() => setAttempt((previous) => previous + 1)}><ButtonText>Retry</ButtonText></Button>
-      </View> : <Text className="text-sm text-muted-foreground">{message}</Text>}
+      </View> : message === NO_CUSTOMERS_TEXT ? <EmptyState testID="customers-empty" title={NO_CUSTOMERS_TEXT} description={NO_CUSTOMERS_DESCRIPTION} />
+        : <Text className="text-sm text-muted-foreground">{message}</Text>}
     </View>) : null;
   const list = (
     <ScrollView testID="customers-list" className="flex-1">

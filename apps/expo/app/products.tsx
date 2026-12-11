@@ -10,6 +10,7 @@ import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { EmptyState } from '../components/empty-state';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
@@ -27,7 +28,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
-  PRODUCTS_ON_SALE_LABEL,
+  PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
   type ProductAreaItem, type ProductAreaRow,
@@ -346,7 +347,8 @@ export default function ProductsAreaScreen() {
       setCollectionId(null);
       selectTag(null);
     }}><Text className="text-muted-foreground">Clear filters</Text></Button>
-  </View> : <Text className="text-center text-muted-foreground">{optionsEmptiedPlace ? PRODUCTS_NONE_WITH_OPTIONS : PRODUCTS_EMPTY}</Text>;
+  </View> : optionsEmptiedPlace ? <Text className="text-center text-muted-foreground">{PRODUCTS_NONE_WITH_OPTIONS}</Text>
+    : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
   // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
   const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
     {place.optionFilters.map((filter) => <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={placeOptions[filter.id] ?? null}

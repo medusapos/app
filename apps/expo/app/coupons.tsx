@@ -8,6 +8,7 @@ import { AppText as Text } from '../components/app-text';
 import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
+import { EmptyState } from '../components/empty-state';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
@@ -21,8 +22,9 @@ import { readCouponListing, type CouponListing } from '../lib/store-coupons';
 export const LOADING_COUPONS_TEXT = 'Loading coupons…';
 export const PLUGIN_TOO_OLD_TEXT = "This store's MedusaPOS plugin can't list coupons. Update the plugin on the store.";
 export const COUPONS_ERROR_TEXT = "Couldn't load the store's coupons.";
-export const NO_COUPONS_TEXT = 'No active coupons.';
-export const NO_STORE_COUPONS_TEXT = 'No coupons.';
+export const NO_COUPONS_TEXT = 'No active coupons';
+export const NO_STORE_COUPONS_TEXT = 'No coupons yet';
+export const NO_COUPONS_DESCRIPTION = 'Coupons you create in Medusa Admin will appear here.';
 export const NO_MATCH_TEXT = (query: string) => `No coupons match “${query}”`;
 export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
@@ -103,7 +105,7 @@ function CouponsList({ session }: { session: Session }) {
     <Text testID="coupons-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>
     <Button variant="outline" testID="coupons-retry" onPress={readAgain}><ButtonText>Retry</ButtonText></Button>
   </>);
-  else if (loaded.length === 0) body = centred(<Text testID="coupons-empty" className="text-sm text-muted-foreground">{allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT}</Text>);
+  else if (loaded.length === 0) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text testID="coupons-no-match" className="text-sm text-foreground">{filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
