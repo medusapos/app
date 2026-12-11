@@ -609,7 +609,7 @@ test('the Products area\'s settings sheet drags the Price row above Stock, movin
   const rows = page.getByTestId('products-settings-sheet').locator('[data-testid^="products-settings-drag-"]');
   const ids = async () => (await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-testid'))))
     .map((id) => id?.replace('products-settings-drag-', ''));
-  await expect.poll(ids).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'price', 'stock', 'stockStatus', 'category', 'regularPrice',
+  await expect.poll(ids).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'price', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice',
     'salePrice']);
   await page.getByTestId('products-settings-close').click();
   await expect(page.getByTestId('products-settings-sheet')).not.toBeVisible();
