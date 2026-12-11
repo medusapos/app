@@ -2,8 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Button, Calendar, InfoCircleIcon, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, Text as TableText, XIcon } from '@tallyui/components';
 import { TextClassContext } from '@tallyui/primitives';
-import type { DayRange } from '@tallyui/pos';
-import { COUPON_TYPE_OPTIONS, couponEndDay, type CouponFilters } from '../lib/coupon-filters';
+import { DATE_PRESETS, presetRange, type DayRange } from '@tallyui/pos';
+import { COUPON_DATE_PRESET_LABELS, COUPON_TYPE_OPTIONS, couponEndDay, expiresPillLabel, type CouponFilters } from '../lib/coupon-filters';
 import { COUPON_STATUS_OPTIONS } from '../lib/coupon-status';
 import { CalendarIcon, PercentageIcon } from './filter-chip-icons';
 
@@ -43,23 +43,27 @@ function SelectPill<Value extends string>({ id, placeholder, options, value, ico
   </Select>;
 }
 
-function rangeLabel({ from, to }: DayRange) {
-  const format = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  if (from === to) return format(from);
-  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${format(to)}`;
-  return `${format(from)} – ${format(to)}`;
-}
-
 function DatePill({ value, onPick, onClear }: { value?: DayRange; onPick: (range: DayRange) => void; onClear: () => void }) {
   const id = 'coupons-filter-expires';
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DayRange | null>(value ?? null);
+  const now = new Date();
   return <Popover open={open} onOpenChange={next => { if (next) setDraft(value ?? null); setOpen(next); }}>
-    <Chip id={id} on={!!value} label={value ? rangeLabel(value) : 'Expires'} onClear={onClear}
+    <Chip id={id} on={!!value} label={value ? expiresPillLabel(value) : 'Expires'} onClear={onClear}
       icon={<CalendarIcon size={16} />}
       trigger={text => <PopoverTrigger testID={id} role="button" className="min-h-11 flex-row items-center">{text}</PopoverTrigger>} />
     <PopoverContent testID={`${id}-popover`} align="start" className="w-auto p-2">
-      <Calendar testID={`${id}-calendar`} mode="range" value={draft} onChange={setDraft} today={couponEndDay(new Date().toISOString())} />
+      <View className="flex-row items-start gap-2">
+        <View className="gap-1">{DATE_PRESETS.map(preset => {
+          const range = presetRange(preset, now, 'device');
+          const on = draft?.from === range.from && draft.to === range.to;
+          return <Pressable key={preset} testID={`${id}-preset-${preset}`} accessibilityRole="button" aria-selected={on}
+            className={chipClass(on)} onPress={() => setDraft(range)}>
+            <Text className={`text-sm ${on ? 'text-primary' : 'text-foreground'}`}>{COUPON_DATE_PRESET_LABELS[preset]}</Text>
+          </Pressable>;
+        })}</View>
+        <Calendar testID={`${id}-calendar`} mode="range" value={draft} onChange={setDraft} today={couponEndDay(now.toISOString())} />
+      </View>
       <View className="flex-row justify-end pt-2">
         <Pressable testID={`${id}-done`} accessibilityRole="button" onPress={() => { setOpen(false); if (draft) onPick(draft); }}
           className="h-10 justify-center rounded-md bg-primary px-4 active:opacity-90"><Text className="text-sm font-medium text-primary-foreground">Done</Text></Pressable>
