@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
-import { Button, Text as ButtonText } from '@tallyui/components';
 
 import { AppText as Text } from './app-text';
+import { GateScreen } from './gate-screen';
 import { readPluginContract } from '../lib/plugin-contract';
 import type { Session } from '../lib/session';
 
@@ -40,16 +39,11 @@ export function usePluginContract(session: Session) {
 
 export function UpdateRequired(props: { baseUrl: string; checking: boolean; failed: boolean; onCheckAgain(): void; onSignOut(): void }) {
   const { baseUrl, checking, failed, onCheckAgain, onSignOut } = props;
-  return <View testID="update-required-screen" dataSet={{ print: 'hide' }} className="flex-1 items-center justify-center gap-4 p-6">
-    <View className="w-full max-w-md gap-4">
-      <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Update required</Text>
-      <Text className="text-foreground">This app needs a newer MedusaPOS plugin than the store at {baseUrl} is running.</Text>
-      <Text className="text-foreground">Update @medusapos/medusa-plugin on the Medusa server and restart it, then check again.</Text>
-      {failed ? <Text className="text-destructive">Could not reach the store. Try again in a moment.</Text> : null}
-      <Button testID="update-required-check-again" className="min-h-11" disabled={checking} onPress={onCheckAgain}>
-        <ButtonText>{checking ? 'Checking…' : 'Check again'}</ButtonText>
-      </Button>
-      <Button variant="outline" testID="update-required-sign-out" className="min-h-11" onPress={onSignOut}><ButtonText>Sign out</ButtonText></Button>
-    </View>
-  </View>;
+  return <GateScreen testID="update-required-screen" tone="warning" title="Update required"
+    description={`This app needs a newer MedusaPOS plugin than the store at ${baseUrl} is running.`}
+    primary={{ label: checking ? 'Checking…' : 'Check again', disabled: checking, onPress: onCheckAgain, testID: 'update-required-check-again' }}
+    secondary={{ label: 'Sign out', onPress: onSignOut, testID: 'update-required-sign-out' }}>
+    <Text className="text-center text-muted-foreground">Update @medusapos/medusa-plugin on the Medusa server and restart it, then check again.</Text>
+    {failed && <Text className="text-center text-destructive">Could not reach the store. Try again in a moment.</Text>}
+  </GateScreen>;
 }
