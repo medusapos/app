@@ -77,6 +77,45 @@ describe('EmailReceipt', () => {
     }
   });
 
+  it.each([
+    { online: true, value: 'buyer@example', submit: 'Send' },
+    { online: false, value: 'buyer example.com', submit: 'Send' },
+    { online: true, value: '@example.com', submit: 'Enter' },
+  ])('refuses "$value" on $submit (online: $online)', ({ online, value, submit }) => {
+    render(<Harness {...props} online={online} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.change(field(), { target: { value } });
+    if (submit === 'Enter') fireEvent.keyDown(field(), { key: 'Enter' });
+    else fireEvent.click(sendButton());
+    expect(screen.getByTestId('receipt-email-invalid').textContent).toBe('Invalid email address');
+    expect(send).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+    expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
+  });
+
+  it('clears the invalid error on an edit and sends the corrected address', async () => {
+    render(<Harness {...props} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.change(field(), { target: { value: 'buyer@example' } });
+    fireEvent.click(sendButton());
+    expect(screen.getByTestId('receipt-email-invalid')).toBeTruthy();
+    fireEvent.change(field(), { target: { value: 'buyer@examplex' } });
+    expect(screen.queryByTestId('receipt-email-invalid')).toBeNull();
+    fireEvent.change(field(), { target: { value: 'buyer@example.com' } });
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'buyer@example.com');
+  });
+
+  it('sends a tagged address with a multi-part domain', async () => {
+    const value = 'first.last+tag@mail.example.co.uk';
+    render(<Harness {...props} />, { wrapper: Host });
+    fireEvent.click(screen.getByTestId('receipt-email-open'));
+    fireEvent.change(field(), { target: { value } });
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(send).toHaveBeenCalledExactlyOnceWith('store-order', value);
+    expect(screen.queryByTestId('receipt-email-invalid')).toBeNull();
+  });
+
   it('sends the trimmed address once, closes on success and reports the address', async () => {
     let resolve!: () => void;
     send.mockReturnValueOnce(new Promise<void>((done) => { resolve = done; }));

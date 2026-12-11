@@ -5,6 +5,9 @@ import { CustomerServiceError } from '@tallyui/core';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
 import { retryableReceiptEmailError } from '../lib/receipt-email-queue';
 
+// v2 refuses malformed addresses with z.string().email(); this checks the loose x@y.z shape.
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** Full-width “Receipt sent to …” confirmation for the paid footer's `notice` row. */
 export function EmailReceiptSent({ email }: { email: string }) {
   return <Text testID="receipt-email-sent" accessibilityRole="alert" className="w-full">{`Receipt sent to ${email}.`}</Text>;
@@ -31,13 +34,13 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(defaultEmail ?? '');
-  const [emailRequired, setEmailRequired] = useState(false);
+  const [emailError, setEmailError] = useState<'required' | 'invalid' | null>(null);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const willQueue = !online || orderId === undefined;
   function openDialog() {
     setText(defaultEmail ?? '');
-    setEmailRequired(false);
+    setEmailError(null);
     setMessage(null);
     onSentChange(null);
     setOpen(true);
@@ -50,7 +53,11 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
     const email = text.trim();
     if (sending) return;
     if (!email) {
-      setEmailRequired(true);
+      setEmailError('required');
+      return;
+    }
+    if (!EMAIL_SHAPE.test(email)) {
+      setEmailError('invalid');
       return;
     }
     if (willQueue) {
@@ -93,14 +100,15 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
         </View>
         <View className="gap-2">
           <Label nativeID="receipt-email-label">Email Address</Label>
-          <Input className={emailRequired ? 'border-destructive' : undefined}><Input.Field testID="receipt-email-field" value={text} autoFocus
+          <Input className={emailError ? 'border-destructive' : undefined}><Input.Field testID="receipt-email-field" value={text} autoFocus
             onChangeText={value => {
               setText(value);
-              if (value.trim()) setEmailRequired(false);
+              if (emailError === 'invalid' || value.trim()) setEmailError(null);
             }}
             accessibilityLabel="Email Address" accessibilityLabelledBy="receipt-email-label" keyboardType="email-address"
             autoCapitalize="none" autoComplete="email" onSubmitEditing={() => { void submit(); }} /></Input>
-          {emailRequired ? <Text testID="receipt-email-required" className="text-destructive" accessibilityRole="alert">Enter an email address</Text> : null}
+          {emailError === 'required' ? <Text testID="receipt-email-required" className="text-destructive" accessibilityRole="alert">Enter an email address</Text> : null}
+          {emailError === 'invalid' ? <Text testID="receipt-email-invalid" className="text-destructive" accessibilityRole="alert">Invalid email address</Text> : null}
           {!online ? <Text className="text-muted-foreground">The till is offline. The receipt is emailed when it is back online.</Text>
             : orderId === undefined ? <Text className="text-muted-foreground">The receipt is emailed once this sale reaches the store.</Text> : null}
           {message !== null ? <Text className="text-destructive" accessibilityRole="alert">{message}</Text> : null}
