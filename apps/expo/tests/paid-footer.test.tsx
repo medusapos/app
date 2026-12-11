@@ -337,8 +337,24 @@ describe('PaidFooter', () => {
     expect(screen.getByTestId('paid-download-pdf').textContent).toBe('Download PDF');
     await act(async () => { fireEvent.click(pdfButton()); });
     expect(downloadPdf).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
     expect(screen.queryByTestId('paid-pdf-status')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('Download PDF says PDF downloaded only once the file is made', async () => {
+    let finish!: () => void;
+    const downloadPdf = () => new Promise<void>((resolve) => { finish = resolve; });
+    render(<PaidFooter downloadPdf={downloadPdf} print={vi.fn()} newSale={vi.fn()} />);
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
+    fireEvent.click(pdfButton());
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
+    expect(pdfButton().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { finish(); });
+    expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
+    expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
+    fireEvent.click(pdfButton());
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
   });
 
   it('Download PDF failure shows a message and the button works again', async () => {
@@ -352,10 +368,12 @@ describe('PaidFooter', () => {
     expect(screen.getByTestId('paid-new-sale').getAttribute('aria-disabled')).not.toBe('true');
     await act(async () => { fail(new Error('canvas')); });
     expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
     await act(async () => { fireEvent.click(pdfButton()); });
     expect(downloadPdf).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
     expect(screen.queryByTestId('paid-pdf-status')).toBeNull();
   });
 
@@ -365,6 +383,7 @@ describe('PaidFooter', () => {
     await act(async () => { fireEvent.click(pdfButton()); });
     expect(downloadPdf).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
   });
 
