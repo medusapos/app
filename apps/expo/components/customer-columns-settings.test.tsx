@@ -69,6 +69,11 @@ it('keeps the last column on', async () => {
   expect(column('email').getAttribute('aria-checked')).toBe('true');
   expect(heads()).toEqual(['Email', '']);
   expect(screen.getByTestId('customer-cell-ada-email')).toBeTruthy();
+  fireEvent.click(column('actions'));
+  expect(column('actions').getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(column('actions'));
+  expect(column('actions').getAttribute('aria-checked')).toBe('true');
+  expect(column('email').hasAttribute('disabled') || column('email').getAttribute('aria-disabled') === 'true').toBe(true);
 });
 
 it('brings every column back on Restore Default Settings', async () => {

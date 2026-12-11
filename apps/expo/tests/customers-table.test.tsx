@@ -43,13 +43,31 @@ describe('CustomersTable', () => {
 
   it('orders all eight headers and cells together, ahead of the chevron', () => {
     render(<CustomersTable customers={[ada]} onOpen={vi.fn()} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }}
-      order={['email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt']} />);
+      order={['email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt', 'actions']} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
       .toEqual(['Email', '', 'ID', 'First name', 'Last name ▲', 'Billing address', 'Shipping address', 'Date created', '']);
     const cells = within(screen.getByTestId('customer-row-ada')).getAllByRole('cell');
     expect(cells.map((cell) => cell.dataset.testid?.replace('customer-cell-ada-', '')))
       .toEqual(['email', 'avatar', 'id', 'first', 'last', 'billing', 'shipping', 'created', undefined]);
     expect(cells.at(-1)?.textContent).toBe('›');
+  });
+
+  it('omits the Actions head and chevron when switched off but still opens the row', () => {
+    const onOpen = vi.fn();
+    render(<CustomersTable customers={[ada]} onOpen={onOpen} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, actions: false }} />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
+      .toEqual(['', 'First name', 'Last name ▲', 'Email', 'Billing address', 'Date created']);
+    expect(screen.queryByText('›')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ada Lovelace, ada@example.com, +44 1' }));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
+  });
+
+  it('puts the Actions head and chevron first when Actions is moved first', () => {
+    render(<CustomersTable customers={[ada]} onOpen={vi.fn()}
+      order={['actions', 'email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt']} />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
+      .toEqual(['', 'Email', '', 'First name', 'Last name ▲', 'Billing address', 'Date created']);
+    expect(within(screen.getByTestId('customer-row-ada')).getAllByRole('cell')[0].textContent).toBe('›');
   });
 
   it('cuts every nonempty column header to one line with an ellipsis', () => {
@@ -272,6 +290,11 @@ describe('on a phone', () => {
   const noName: Customer = { id: 'nn', name: '', email: 'solo@example.com' };
   const noPhone: Customer = { id: 'np', name: 'Nia Park', email: 'nia@example.com' };
   beforeEach(() => { setWindowWidth(390, 844); });
+
+  it('keeps the phone chevron when Actions is switched off', () => {
+    render(<CustomersTable customers={[ada]} onOpen={vi.fn()} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, actions: false }} />);
+    expect(within(screen.getByTestId('customer-row-ada')).getByText('›')).toBeTruthy();
+  });
 
   it('lists rows, not the table: name, email and phone, and a press opens the customer', () => {
     const onOpen = vi.fn();

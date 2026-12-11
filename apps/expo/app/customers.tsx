@@ -183,7 +183,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
       <DialogContent testID="customer-editor" className="max-h-[90%]">
-        <DialogTitle>{editing === 'new' ? 'Add Customer' : 'Edit customer'}</DialogTitle>
+        <DialogTitle>{editing && editing !== 'new' ? `Edit ${editing.name}` : 'Add Customer'}</DialogTitle>
         <Tabs value={tab} onValueChange={setTab}>
         {editing && editing !== 'new' && <View className="flex-row">
           <TabsList className="flex-1 flex-row">

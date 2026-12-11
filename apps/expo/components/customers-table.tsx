@@ -71,8 +71,8 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
           case 'email': return sortHead(id, 'Email', 'flex-[2]');
           case 'billing': case 'shipping': return <TableHead key={id} className="flex-[2]"><TableText numberOfLines={1}>{id === 'billing' ? 'Billing address' : 'Shipping address'}</TableText></TableHead>;
           case 'createdAt': return sortHead(id, 'Date created');
+          case 'actions': return onOpen ? <TableHead key={id} className="w-10 flex-none" /> : null;
         } })}
-        {onOpen ? <TableHead className="w-10 flex-none" /> : null}
       </TableRow></TableHeader>
       <TableBody>{rows.length === 0 ? <View testID="customers-table-empty" className="items-center py-10">{emptyState}</View> : rows.map((customer) => {
         const props = { ...rowProps(customer), className: 'flex-1 flex-row items-center' };
@@ -90,8 +90,8 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
               {customerAddressLines(customer[id]).map((line, index) => <Text key={index} className="text-foreground">{line}</Text>)}
             </TableCell>;
             case 'createdAt': return <TableCell key={id} testID={`${cell}-created`}><Text className="text-foreground">{formatShortDay(customer.createdAt)}</Text></TableCell>;
+            case 'actions': return onOpen ? <TableCell key={id} className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell> : null;
           } })}
-          {onOpen ? <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell> : null}
         </>;
         return <TableRow key={customer.id}>
           {onOpen
