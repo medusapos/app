@@ -11,25 +11,28 @@ import { SessionProvider } from '../lib/session-context';
 
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
 const address = 'Main St 5, Berlin, DE';
+const shipping = 'Side St 7, Berlin, DE';
+const taxIds = [{ type: 'eu_vat', value: 'DE123456789' }, { type: 'zz_unknown', value: '42' }];
 const formatDate = (iso: string) => iso.slice(0, 10);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-async function till(customer: PosOrder['customer'], billing?: string, note?: string) {
+async function till(customer: PosOrder['customer'], billing?: string, note?: string, extra: { shipping?: string } = {}) {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
   builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
   builder.addPayment({ method: 'cash', amountMinor: 1200 });
   const order = { ...finalizeOrder(builder.getSnapshot()), customer, note };
-  render(<SessionProvider><OrderDetailSheet order={order} billing={billing} onClose={vi.fn()} formatDate={formatDate}
+  render(<SessionProvider><OrderDetailSheet order={order} billing={billing} {...extra} onClose={vi.fn()} formatDate={formatDate}
     onRetry={vi.fn()} onFlush={vi.fn()} /><PortalHost /></SessionProvider>);
   return within(await screen.findByTestId('order-detail'));
 }
 
-async function store(customer: StoreOrder['customer'], billing?: string, note?: string) {
+async function store(customer: StoreOrder['customer'], billing?: string, note?: string,
+  extra: Pick<Parameters<typeof StoreOrderDetailSheet>[0], 'shipping' | 'taxIds'> = {}) {
   const order: StoreOrder = { id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z',
     currency: 'EUR', pricesIncludeTax: false, customer, fees: [], taxLines: [], taxMinor: 0, refunds: [],
     lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
     discountMinor: 0, discountTaxMinor: 0, coupons: [], shipping: [], totalMinor: 1200, payments: [{ method: 'cash', kind: 'cash', amountMinor: 1200 }] };
-  render(<SessionProvider><StoreOrderDetailSheet order={order} billing={billing} note={note} onClose={vi.fn()} formatDate={formatDate} />
+  render(<SessionProvider><StoreOrderDetailSheet order={order} billing={billing} note={note} {...extra} onClose={vi.fn()} formatDate={formatDate} />
     <PortalHost /></SessionProvider>);
   return within(await screen.findByTestId('store-order-detail'));
 }
@@ -37,6 +40,53 @@ async function store(customer: StoreOrder['customer'], billing?: string, note?: 
 function expectBefore(first: HTMLElement, second: HTMLElement) {
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
+
+it('shows till customer details in order, using the editor labels for tax IDs', async () => {
+  const sheet = await till({ ...ada, taxIds }, address, 'Gift wrap', { shipping });
+  const block = within(sheet.getByTestId('order-detail-customer'));
+  const emailLine = block.getByTestId('order-detail-email');
+  const billingLine = block.getByTestId('order-detail-billing');
+  const shippingLine = block.getByTestId('order-detail-shipping');
+  const ids = block.getByTestId('order-detail-tax-ids');
+  expect(emailLine.textContent).toBe(ada.email);
+  expect(shippingLine.textContent).toBe(`Shipping address${shipping}`);
+  expect(ids.textContent).toBe('Tax IDsEU VATDE123456789Other42');
+  expectBefore(block.getByText(ada.name), emailLine);
+  expectBefore(emailLine, billingLine);
+  expectBefore(billingLine, shippingLine);
+  expectBefore(shippingLine, ids);
+  expectBefore(ids, block.getByTestId('order-detail-note'));
+});
+
+it('uses the email as the till customer name without repeating it', async () => {
+  const sheet = await till({ ...ada, name: '' });
+  const block = within(sheet.getByTestId('order-detail-customer'));
+  expect(block.getByText(ada.email)).toBeTruthy();
+  expect(block.queryByTestId('order-detail-email')).toBeNull();
+});
+
+it.each([address, ` ${address} `, '—'])('omits a matching or absent shipping address: %s', async (value) => {
+  const sheet = await till(ada, address, undefined, { shipping: value });
+  expect(sheet.queryByTestId('order-detail-shipping')).toBeNull();
+});
+
+it('shows email, shipping and tax IDs in the store Customer block', async () => {
+  const sheet = await store(ada, address, undefined, { shipping, taxIds });
+  const block = within(sheet.getByTestId('store-order-detail-customer'));
+  expect(block.getByTestId('store-order-detail-email').textContent).toBe(ada.email);
+  expect(block.getByTestId('store-order-detail-shipping').textContent).toBe(`Shipping address${shipping}`);
+  expect(block.getByTestId('store-order-detail-tax-ids').textContent).toBe('Tax IDsEU VATDE123456789Other42');
+});
+
+it('shows the store Customer block for tax IDs alone', async () => {
+  const sheet = await store(null, undefined, undefined, { taxIds });
+  expect(within(sheet.getByTestId('store-order-detail-customer')).getByText('DE123456789')).toBeTruthy();
+});
+
+it('does not show the store Customer block for shipping alone', async () => {
+  const sheet = await store(null, undefined, undefined, { shipping, taxIds: [] });
+  expect(sheet.queryByTestId('store-order-detail-customer')).toBeNull();
+});
 
 it('C1: the till Customer block groups initials, billing address and note', async () => {
   const text = vi.spyOn(components, 'Text');

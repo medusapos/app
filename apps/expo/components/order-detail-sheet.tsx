@@ -8,6 +8,7 @@ import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { legChangeShownMinor } from '../lib/change-due';
+import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
 import {
   canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
@@ -38,21 +39,33 @@ export function DetailLine({ testID, label, value }: { testID: string; label: st
   </View>;
 }
 
-export function OrderCustomerBlock({ testID, name, billing, note }: {
-  testID: 'order-detail' | 'store-order-detail'; name?: string; billing?: string; note?: string;
+export function OrderCustomerBlock({ testID, name, email, billing, shipping, taxIds, note }: {
+  testID: 'order-detail' | 'store-order-detail'; name?: string; email?: string; billing?: string; shipping?: string;
+  taxIds?: readonly { type: string; value: string }[]; note?: string;
 }) {
   return <View testID={`${testID}-customer`} className="gap-1">
     <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
     <View className="flex-row items-center gap-2">
-      <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
-      <Text className="text-sm text-foreground">{name ?? 'Guest'}</Text>
+      <Avatar size="sm" tone="primary" fallback={customerInitials(name || email)} testID={`${testID}-customer-avatar`} />
+      <View>
+        <Text className="text-sm text-foreground">{name || email || 'Guest'}</Text>
+        {name && email ? <Text testID={`${testID}-email`} className="text-xs text-muted-foreground">{email}</Text> : null}
+      </View>
     </View>
     <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
+    {shipping?.trim() && shipping.trim() !== billing?.trim() ? <DetailLine testID={`${testID}-shipping`} label="Shipping address" value={shipping} /> : null}
+    {taxIds?.length ? <View testID={`${testID}-tax-ids`}>
+      <Text className="text-xs font-semibold uppercase text-muted-foreground">Tax IDs</Text>
+      {taxIds.map(({ type, value }, index) => <View key={index} className="flex-row gap-2">
+        <Text className="text-sm text-foreground">{(MEDUSA_TAX_ID_TYPES.find(item => item.value === type) ?? MEDUSA_TAX_ID_TYPES.find(item => item.value === 'other'))?.label}</Text>
+        <Text className="text-sm text-foreground">{value}</Text>
+      </View>)}
+    </View> : null}
     {note ? <Text testID={`${testID}-note`} className="text-sm text-muted-foreground">{`Customer note: ${note}`}</Text> : null}
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
@@ -64,6 +77,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
   billing?: string;
+  shipping?: string;
 }) {
   const { session } = useSession();
   const [reprint, setReprint] = useState(initialView === 'receipt');
@@ -161,8 +175,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate} />
         </View>}
-        footerSlot={order.customer || (billing && billing !== '—') || order.note ? <OrderCustomerBlock testID="order-detail"
-          name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={order.note} /> : undefined}
+        footerSlot={order.customer?.taxIds?.length || order.customer || (billing && billing !== '—') || order.note ? <OrderCustomerBlock testID="order-detail"
+          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} /> : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);
