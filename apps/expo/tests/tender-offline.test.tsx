@@ -63,10 +63,11 @@ afterEach(async () => {
 });
 
 /** Shirt €12.00 + 25% tax: €15.00 to pay, at the tender with Cash picked. */
-async function checkout(state: 'offline' | 'synced') {
+async function checkout(state: 'offline' | 'synced', phone = false) {
   products(state);
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
   fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+  if (phone) fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   expect(tenderBalance()).toBe('€15.00');
   pickMethod('cash');
@@ -142,8 +143,11 @@ it('online: no Offline marks, and a take records the leg with no question', asyn
   expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
 }, 15000);
 
-it.each(['offline', 'synced'] as const)('marks the taken leg Recorded offline only for an offline take (%s)', async (state) => {
-  await checkout(state);
+it.each([
+  ['offline', 1280], ['synced', 1280], ['offline', 390], ['synced', 390],
+] as const)('marks the taken leg Recorded offline only for an offline take (%s at %ipx)', async (state, width) => {
+  setWindowWidth(width);
+  await checkout(state, width === 390);
   await act(async () => { take(); });
   if (state === 'offline') await confirmOfflineTake();
   await waitFor(() => expect(tenderLegRows()).toHaveLength(1));
