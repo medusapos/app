@@ -93,6 +93,10 @@ describe('CouponsScreen', () => {
     contract17();
     await mount(() => json(listBody([inactive])));
     expect(screen.getByTestId('coupons-filters').textContent).toBe('StatusDiscount TypeExpires');
+    for (const pill of ['status', 'type', 'expires']) {
+      const id = `coupons-filter-${pill}`;
+      expect(within(screen.getByTestId(id)).getByTestId(`${id}-icon`)).toBeTruthy();
+    }
   });
 
   it('on contract 17 the Status pill keeps Inactive codes and its × restores the list', async () => {

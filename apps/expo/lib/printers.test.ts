@@ -8,7 +8,7 @@ import type { PrinterFormDraft } from '@tallyui/components';
 import { addPrinterProfileCollection, PrintError, type PosOrder, type PrinterProfile, type PrinterProfileCollection, type PrintTransport } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
+  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
 } from './printers';
 
 addRxPlugin(RxDBDevModePlugin);
@@ -105,13 +105,24 @@ describe('savePrinter and deletePrinter', () => {
     ['a system printer', { connectionType: 'system' as const }, PRINTER_REFUSALS.system],
     ['a generic vendor', { vendor: 'generic' as const }, PRINTER_REFUSALS.vendor],
     ['no vendor', { vendor: undefined }, PRINTER_REFUSALS.vendor],
-    ['StarPRNT', { vendor: 'star' as const, language: 'star-prnt' as const }, PRINTER_REFUSALS.language],
-    ['Star Line', { vendor: 'star' as const, language: 'star-line' as const }, PRINTER_REFUSALS.language],
+    ['Epson StarPRNT', { language: 'star-prnt' as const }, PRINTER_REFUSALS.language],
+    ['Epson Star Line', { language: 'star-line' as const }, PRINTER_REFUSALS.language],
+    ['a Star-language printer that opens the drawer', { vendor: 'star' as const, language: 'star-prnt' as const, autoOpenDrawer: true }, PRINTER_REFUSALS.starDrawer],
     ['the built-in flag', { isBuiltIn: true }, PRINTER_REFUSALS.builtIn],
   ])('refuses %s and writes nothing', async (_, extra, refusal) => {
     const { printers } = await database();
     expect(await savePrinter(printers, draft(extra))).toBe(refusal);
     expect(await printers.count().exec()).toBe(0);
+  });
+
+  it.each([[true, PRINTER_REFUSALS.starDrawer], [false, null]] as const)('checks a Star Line draft with autoOpenDrawer=%s', (autoOpenDrawer, refusal) => {
+    expect(printerDraftRefusal(draft({ vendor: 'star', language: 'star-line', autoOpenDrawer }))).toBe(refusal);
+  });
+
+  it.each(['star-prnt', 'star-line'] as const)('saves a Star printer in %s', async (language) => {
+    const { printers } = await database();
+    expect(await savePrinter(printers, draft({ vendor: 'star', language }))).toBeNull();
+    expect((await all(printers))[0]?.language).toBe(language);
   });
 
   it('adds a printer with a fresh id and its name trimmed', async () => {
