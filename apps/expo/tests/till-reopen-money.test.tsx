@@ -511,7 +511,8 @@ it('refused again after a complete check', async () => {
   await expectedCash(drawer);
   await refresh(true);
   const row = `orders-attention-row-${successor.id}`;
-  expect(screen.getByTestId(`${row}-handled`).parentElement).toBe(screen.getByTestId(`${row}-reopen`).parentElement);
+  expect(screen.getByTestId(`${row}-handled`).parentElement).toBe(screen.getByTestId(`${row}-band`));
+  expect(screen.getByTestId(`${row}-reopen`).parentElement).not.toBe(screen.getByTestId(`${row}-band`));
   await pressReopen(successor);
   expect(text(`${row}-reopen-error`)).toBe(checking);
   expect(screen.getByTestId(`${row}-reopen`)).toBeTruthy();

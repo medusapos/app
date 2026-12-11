@@ -623,7 +623,7 @@ describe('orders table (row 10.1)', () => {
     };
     const handledId = (order: PosOrder) => `orders-attention-row-${order.id}-handled`;
 
-    it('sits beside Retry on a refused sale and calls the outbox once on a double press', async () => {
+    it('sits at the right of the notice on a refused sale and calls the outbox once on a double press', async () => {
       const refused = refusedSale();
       const markAttentionHandled = withOrders(refused);
       let resolve: (stamped: boolean) => void = () => {};
@@ -631,11 +631,28 @@ describe('orders table (row 10.1)', () => {
       await mount();
       const notices = within(screen.getByTestId(`orders-attention-row-${refused.id}-notices`));
       const handled = notices.getByTestId(handledId(refused));
-      expect(handled.parentElement).toBe(notices.getByTestId(`orders-attention-row-${refused.id}-retry`).parentElement);
+      const band = notices.getByTestId(`orders-attention-row-${refused.id}-band`);
+      const retry = notices.getByTestId(`orders-attention-row-${refused.id}-retry`);
+      expect(handled.parentElement).toBe(band);
+      expect(band.lastElementChild).toBe(handled);
+      expect(retry.parentElement).not.toBe(band);
+      expect(band.contains(retry)).toBe(true);
       // One act: the button is not yet disabled for the second press, so only the ref stops it.
       await act(async () => { fireEvent.click(handled); fireEvent.click(handled); });
       expect(markAttentionHandled).toHaveBeenCalledExactlyOnceWith(refused.id);
       await act(async () => { resolve(true); });
+    });
+
+    it('puts the notice column first and Handled last in the band', async () => {
+      const refused = refusedSale({ error: { code: 'idempotency_mismatch', message: 'Refused' } });
+      withOrders(refused);
+      await mount();
+      const band = screen.getByTestId(`orders-attention-row-${refused.id}-band`);
+      const notice = within(band).getByText("The online store has a different sale under this sale's number. Don't send it again; ask the store owner to compare the two.");
+      expect(band.firstElementChild?.contains(notice)).toBe(true);
+      expect(band.children).toHaveLength(2);
+      expect(band.lastElementChild).toBe(screen.getByTestId(handledId(refused)));
+      expect(within(band).queryByRole('button', { name: 'Retry' })).toBeNull();
     });
 
     it.each([
