@@ -113,7 +113,8 @@ it('leads an offline exact cash sale with "Awaiting store", then the normal paid
   syncState('synced');
   await outboxNow(order, 'applied');
   expect(screen.queryByTestId('paid-awaiting')).toBeNull();
-  expect(screen.queryByTestId('paid-change-due')).toBeNull();
+  expect(screen.getByTestId('paid-change-figure').textContent).toBe('Paid €24.00');
+  expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Cash');
 }, 15000);
 
 // The keypad tender pane's steps exceed the 5 s default on CI runners.

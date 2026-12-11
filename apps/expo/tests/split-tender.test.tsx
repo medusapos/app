@@ -228,7 +228,7 @@ it('takes a card part and a cash remainder, shows change from cash only, and rec
   expect(screen.getByLabelText('Cash tendered: €20.00')).toBeTruthy();
   expect(screen.getByLabelText('Change: €6.00')).toBeTruthy();
   expect(screen.getByTestId('paid-change-figure').textContent).toBe('Change €6.00');
-  expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Paid €24.00 · tendered €20.00 in cash');
+  expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Paid €24.00 · tendered €20.00 in cash · 2 payments');
   expect(screen.getByTestId('paid-change-tick')).toBeTruthy();
 }, 15000);
 
@@ -258,7 +258,26 @@ it('caps a card part at the balance due, with no change from card', async () => 
   const { payload } = await complete();
   expect(payload.payments).toEqual([expect.objectContaining({ method: 'external', amountMinor: 2400 })]);
   expect(payload.payments[0].changeMinor ?? 0).toBe(0);
-  expect(screen.queryByTestId('paid-change-due')).toBeNull();
+  expect(screen.getByTestId('paid-change-figure').textContent).toBe('Paid €24.00');
+  expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Card terminal');
+}, 15000);
+
+it('shows the paid amount and Cash for an exact cash sale', async () => {
+  await startSplit();
+  tender('cash', '24.00');
+  await complete();
+  expect(screen.getByTestId('paid-change-figure').textContent).toBe('Paid €24.00');
+  expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Cash');
+  expect(screen.getByTestId('paid-change-tick')).toBeTruthy();
+}, 15000);
+
+it('shows both methods and the payment count for a split sale without change', async () => {
+  await startSplit();
+  tender('card', '10.00');
+  tender('cash', '14.00');
+  await complete();
+  expect(screen.getByTestId('paid-change-figure').textContent).toBe('Paid €24.00');
+  expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Card terminal + Cash · 2 payments');
 }, 15000);
 
 it('removing a tender restores the balance due', async () => {

@@ -65,7 +65,6 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
-import { changeDueMinor } from '../lib/change-due';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
@@ -870,8 +869,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's divider: the products' (or tender's) share of a wide till, kept per store on this device (au3).
   const [splitRatio, setSplitRatio] = useState(() => loadSplitRatio(defaultStorage(), session.baseUrl) ?? 0.5);
   const changeSplitRatio = (next: number) => { setSplitRatio(next); saveSplitRatio(defaultStorage(), session.baseUrl, next); };
-  const paidHeadline = sale.stage.kind === 'receipt' && (awaiting || changeDueMinor(sale.stage.order) > 0 ||
-    (paidPosOrder ?? sale.stage.posOrder).payments.some(leg => (leg.paidBackMinor ?? 0) > 0));
+  const paidHeadline = sale.stage.kind === 'receipt';
   // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
   const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;

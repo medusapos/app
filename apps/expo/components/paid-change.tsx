@@ -1,4 +1,4 @@
-// v2's paid-screen change header: a tick, the change as a heading, and what was paid and tendered. Screen only.
+// v2's settled paid-screen headline: a tick, the change or amount paid, and the paid-with line. Screen only.
 import type { JSX } from 'react';
 import { View } from 'react-native';
 import { CheckIcon, Text } from '@tallyui/components';
@@ -23,22 +23,22 @@ export function PaidChange({ order, posOrder, methods }: { order: SentOrder; pos
   const receipt = buildReceiptData(order, { storeName: '', paymentMethods: methods }, posOrder);
   const change = receipt.paidBack ? receipt.changeDueMinor : changeDueMinor(order);
   const money = (amount: number) => formatMoney({ amount, currency: order.currency });
-  const tenderedMinor = cashTenderedMinor(posOrder.payments);
   const paid = `Paid ${money(capturedMinor(posOrder.payments))}`;
-  const sent = receipt.paidBack && change === 0 ? sentPaymentDisplay(posOrder) : undefined;
+  const { label, count } = sentPaymentDisplay(posOrder);
+  const line = change > 0 ? `${paid} · tendered ${money(cashTenderedMinor(posOrder.payments))} in cash` : label;
   return <View testID="paid-change-due" className="items-center gap-3">
     {/* The icon strokes in currentColor, so the circle's text-success colours the tick. */}
     <View testID="paid-change-tick" className="h-24 w-24 items-center justify-center rounded-full bg-success/15 text-success">
       <CheckIcon size={40} strokeWidth={3} />
     </View>
     <Text testID="paid-change-figure" accessibilityRole="header" className="text-5xl font-bold text-foreground">
-      {sent ? paid : `Change ${money(change)}`}
+      {change > 0 ? `Change ${money(change)}` : paid}
     </Text>
     {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-pay-back-${index}`}>
       {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
     </Text>)}
     <Text testID="paid-change-tendered" className="text-muted-foreground">
-      {sent ? `${sent.label}${sent.count}` : `${paid} · tendered ${money(tenderedMinor)} in cash`}
+      {`${line}${count}`}
     </Text>
   </View>;
 }
