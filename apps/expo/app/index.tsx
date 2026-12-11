@@ -237,6 +237,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [noteOpen, setNoteOpen] = useState(false);
   const [metaRefused, setMetaRefused] = useState(false);
   const [filters, setFilters] = useState<ProductFilters>(() => ({ ...DEFAULT_PRODUCT_FILTERS, inStock: loadSaleInStock(defaultStorage(), session.baseUrl) }));
+  const initialInStock = useRef(filters.inStock);
   const setInStock = (on: boolean) => {
     setFilters({ ...filters, inStock: on });
     saveSaleInStock(defaultStorage(), session.baseUrl, on);
@@ -637,6 +638,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const picked = useMemo<SavedFilters>(() => ({ categoryId: viewState.categoryId, ...saleFilters }), [viewState.categoryId, saleFilters]);
   const known = useMemo(() => knownPicks(sorted, catalogueTraits, collectionIds), [sorted, catalogueTraits, collectionIds]);
   const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
+  const activeFilterCount = [onSale, labels.tag, labels.collection, productSettings.browse === 'chips' && viewState.categoryId,
+    filters.inStock && !initialInStock.current].filter(Boolean).length;
   const matchNames = (filters: SavedFilters) => matchingProducts(sorted, filters, catalogueTraits, pricing.currency).map((doc) => catalogueTraits.getName(doc));
   // A quick filter's Order by (as24): turning it on remembers the sort before it; turning it off, or applying a
   // button with no Order by, puts that back unless the cashier has changed the sort since.
@@ -725,11 +728,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
       }} termPills={termPills} termPicks={termPicks}
-      filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
-        picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
-        labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
-        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
-        onCustomise={() => setProductSettingsOpen(true)} />}
+      filterBarAccessory={<>
+        {/* v2's Clear all resets the filters; the search is TallyUI's own state. */}
+        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={() => {
+          onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
+          if (filters.inStock !== initialInStock.current) setInStock(initialInStock.current);
+        }}><UiText>Clear all</UiText></Button>}
+        <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
+          picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
+          labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
+          onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
+          onCustomise={() => setProductSettingsOpen(true)} />
+      </>}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       tileLayout="poster"

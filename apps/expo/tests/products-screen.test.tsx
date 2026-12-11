@@ -3945,6 +3945,40 @@ describe('ProductsScreen sale filter pills', () => {
     expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
   });
 
+  it('shows Clear all before Save as only once a second filter is on, and clears both picks', async () => {
+    stubCollections();
+    await mount();
+    await screen.findByTestId('filter-chip-group-collection');
+    pick('filter-chip-group-tag', 'ptag_organic');
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+    pick('filter-chip-group-collection', 'pcol_featured');
+    const clear = screen.getByTestId('sale-filter-clear-all');
+    expect(clear.textContent).toBe('Clear all');
+    expect(clear.compareDocumentPosition(screen.getByTestId('save-as-button')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(clear);
+    expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
+    expect(tiles()).toEqual(all);
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+  });
+
+  it('does not count In Stock when it was on at mount', async () => {
+    localStorage.setItem('medusapos.sale-in-stock.https://store.test', 'true');
+    await mount();
+    pick('filter-chip-group-tag', 'ptag_organic');
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+  });
+
+  it('counts In Stock when turned on after mount and restores it with Clear all', async () => {
+    await mount();
+    pick('filter-chip-group-tag', 'ptag_organic');
+    fireEvent.click(screen.getByRole('button', { name: 'In Stock', pressed: false }));
+    fireEvent.click(screen.getByTestId('sale-filter-clear-all'));
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
+    expect(stored().tag).toBeNull();
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+  });
+
   it('ANDs a tag with In Stock and with a category', async () => {
     await mount();
     pick('filter-chip-group-tag', 'ptag_organic');
