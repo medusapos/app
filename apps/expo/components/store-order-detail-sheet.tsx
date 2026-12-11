@@ -25,7 +25,8 @@ import { RecordJsonView } from './record-json-view';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds, refundStamps }: {
+  refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   initialView?: 'detail' | 'receipt';
   /** The Billing Address the order's table row shows ('—' when it has none). */
@@ -98,7 +99,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
             className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
-          <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" />
+          <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" stamps={refundStamps} formatDate={formatDate} />
         </View>}
         footerSlot={order.customer || (billing && billing !== '—') || note ? <OrderCustomerBlock testID="store-order-detail"
           name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={note} /> : undefined}
