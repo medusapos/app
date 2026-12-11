@@ -151,7 +151,7 @@ describe('SessionProvider', () => {
     expect(context.signOutNotice).toBe(SESSION_EXPIRED_MESSAGE);
     expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: stored.email });
   });
-  it.each(['network', 'server'])('preserves the session on a refresh %s failure', async (failure) => {
+  it.each(['network', 'server'])('preserves the session and shows no Session expired notice on a refresh %s failure', async (failure) => {
     if (failure === 'network') fetchImpl.mockRejectedValue(new TypeError('offline'));
     else fetchImpl.mockResolvedValue(new Response('{}', { status: 500 }));
     const near = { ...stored, token: token(now + 1000) };
@@ -162,6 +162,9 @@ describe('SessionProvider', () => {
     expect(storage.getItem('medusapos.session')).toBe(JSON.stringify(near));
     expect(storage.removeItem).not.toHaveBeenCalled();
     expect(clearProductCache).not.toHaveBeenCalled();
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
+    expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).toBeNull();
   });
   it('refreshes at the next five-minute check when a token enters the window', async () => {
     fetchImpl.mockResolvedValue(new Response(JSON.stringify({ token: stored.token })));
