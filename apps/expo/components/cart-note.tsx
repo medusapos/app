@@ -22,7 +22,7 @@ import { paidReceiptData } from './receipt-pickers';
 import { RecordJsonView } from './record-json-view';
 
 // A sticky note outline, as v2's cart note row shows.
-const NoteIcon = createSvgIcon('NoteIcon', () => <><Path d="M13 20l7-7" />
+export const NoteIcon = createSvgIcon('NoteIcon', () => <><Path d="M13 20l7-7" />
   <Path d="M13 20v-6a1 1 0 0 1 1-1h6V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" /></>);
 
 /** v2's cart note row (testID cart-note-row): the note's icon and text on one line; pressing it opens the note sheet. */

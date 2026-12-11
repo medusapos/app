@@ -797,7 +797,7 @@ describe('orders on a phone (row 10.5)', () => {
   }
   const heads = ['Status', 'Order Number', 'Customer', 'Billing Address', 'Date Created', 'Cashier', 'Payment Method', 'Total'];
 
-  it('on a phone the Orders rows are two lines: number and total, then status, customer and date', async () => {
+  it('on a phone the Orders rows are two lines: number and total, then status, customer, date and payment method', async () => {
     setWindowWidth(390, 844);
     const order = sale('Blue shirt', 'applied', { cashierRef: 'ann@store.test', customer: { id: 'c1', name: 'Ada Lovelace' } });
     await mount(order);
@@ -809,11 +809,10 @@ describe('orders on a phone (row 10.5)', () => {
     expect(cell('status')).toBe('Completed');
     expect(cell('customer')).toBe('Ada Lovelace');
     expect(cell('date')).toBe(formatPaidDate(order.createdAt));
-    // No table head on a phone, and no Billing Address, Cashier or Payment Method: the detail sheet shows those.
+    expect(cell('payment')).toBe('\u00a0· Cash');
     for (const head of heads) expect(table.queryByText(head, { exact: true })).toBeNull();
-    for (const name of ['billing', 'cashier', 'payment']) expect(screen.queryByTestId(`orders-row-${order.id}-${name}`)).toBeNull();
+    for (const name of ['billing', 'cashier', 'note-icon']) expect(screen.queryByTestId(`orders-row-${order.id}-${name}`)).toBeNull();
     expect(row.textContent).not.toContain('ann@store.test');
-    expect(row.textContent).not.toContain('Cash');
     expect(within(row).getByRole('button', { name: `Open order ${orderReference(order)}` })).toBeTruthy();
 
     act(() => { setWindowWidth(1024, 768); });
@@ -821,6 +820,23 @@ describe('orders on a phone (row 10.5)', () => {
     for (const head of heads) expect(wide.getByText(head, { exact: true })).toBeTruthy();
     expect(cell('cashier')).toBe('ann@store.test');
     expect(cell('payment')).toBe('Cash');
+  });
+
+  it('shows a labelled note icon on a phone without showing the note text', async () => {
+    setWindowWidth(390, 844);
+    const order = sale('Blue shirt', 'applied', { note: 'Gift wrap' });
+    await mount(order);
+    const row = screen.getByTestId(`orders-row-${order.id}`);
+    expect(within(row).getByTestId(`orders-row-${order.id}-note-icon`).getAttribute('aria-label')).toBe('Customer note');
+    expect(row.textContent).not.toContain('Gift wrap');
+  });
+
+  it('omits the payment element on a phone when the sale has no payment method', async () => {
+    setWindowWidth(390, 844);
+    const order = sale('Blue shirt', 'applied', { payments: [] });
+    await mount(order);
+    const row = screen.getByTestId(`orders-row-${order.id}`);
+    expect(within(row).queryByTestId(`orders-row-${order.id}-payment`)).toBeNull();
   });
 
   it('on a phone an attention row keeps its sync notice and Retry', async () => {

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  PrinterIcon, Text as TableText, useRowKeyboard,
+  ChevronRightIcon, PrinterIcon, Text as TableText, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -14,6 +14,7 @@ import { DEFAULT_ORDER_SORT, isOrderSortField, type OrderSort } from '../lib/ord
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
+import { NoteIcon } from './cart-note';
 
 type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
 
@@ -22,7 +23,7 @@ const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 // v2's Billing Address column is twice as wide as the others; its cells below take the same `flex-[2]`.
 const HEAD_CLASS: Partial<Record<string, string>> = { 'Billing Address': 'flex-[2]', 'Shipping Address': 'flex-[2]', Receipt: 'w-20 flex-none items-center', Total: 'items-end' };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
-// out Billing Address, Cashier and Payment Method; the detail sheet it opens shows all three (orders.tsx hands it the address).
+// out Billing Address and Cashier; the detail sheet it opens shows both (orders.tsx hands it the address).
 export const PHONE_BREAKPOINT = 600;
 
 // Store orders carry metadata.tally_client_id as clientOrderId only when a till created them.
@@ -211,24 +212,28 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     </View> : null}
     {group.rows.map((item) => {
       const { row, cells, statusBadge, notices, open } = line(item);
+      const note = orderNoteCell(item, notes);
       return <Fragment key={item.key}>
-        <View testID={row} className={notices ? undefined : 'border-b border-border'}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="gap-1 px-4 py-3">
+        <View testID={row} className={notices ? undefined : 'border-b border-border'}><Pressable accessibilityRole="button"
+          accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="flex-row items-center gap-2 px-4 py-3">
+          <View className="min-w-0 flex-1 gap-1">
             <View className="flex-row items-center gap-3">
               <Text testID={`${row}-number`} numberOfLines={1} className="min-w-0 flex-1 text-foreground">{cells.number}</Text>
+              {note !== '' && note !== '—' ? <View testID={`${row}-note-icon`} accessibilityLabel="Customer note" className="text-muted-foreground"><NoteIcon size={16} /></View> : null}
               <Text testID={`${row}-total`} className="text-right tabular-nums text-foreground">{cells.total}</Text>
             </View>
             <View className="flex-row items-center gap-2">
               <View testID={`${row}-status`}>{statusBadge}</View>
-              {/* Only the customer truncates; the date keeps its width. */}
               <View className="min-w-0 flex-1 flex-row">
                 <Text testID={`${row}-customer`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{cells.customer}</Text>
                 <Text numberOfLines={1} className="shrink-0 text-sm text-muted-foreground">
                   {'\u00a0· '}<Text testID={`${row}-date`}>{formatDate(cells.date)}</Text></Text>
+                {cells.payment !== '—' ? <Text testID={`${row}-payment`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{`\u00a0· ${cells.payment}`}</Text> : null}
               </View>
             </View>
-          </Pressable>
-        </View>
+          </View>
+          <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
+        </Pressable></View>
         {notices ? <View testID={`${row}-notices`} className="gap-1 border-b border-border px-4 pb-3">
           {syncNotices(notices, row, cells.retryable)}
         </View> : null}
