@@ -25,8 +25,14 @@ export function storePaymentMethods(rounding: PaymentRounding, store: StoreTermi
   if (!terminalOn(store)) return methods;
   const { readers = [], defaultReader = null, lockToDefault = false } = store.readers ?? {};
   return methods.map((method) => method.kind === 'card'
-    ? { ...method, capture: { mode: 'server', provider: 'stripe', hardware: { discovery: 'server', readers, defaultReader, lockToDefault } } }
+    ? { ...method, capabilities: { ...method.capabilities, offline: 'none' },
+      capture: { mode: 'server', provider: 'stripe', hardware: { discovery: 'server', readers, defaultReader, lockToDefault } } }
     : method);
+}
+
+/** Whether the till can take this method offline and send it when the store is back. */
+export function settlesLater(method: PaymentMethodDescriptor): boolean {
+  return method.capabilities.offline !== 'none';
 }
 
 /** How this till takes card payments, as Settings shows it: three display strings and whether the card method is taken manually. */

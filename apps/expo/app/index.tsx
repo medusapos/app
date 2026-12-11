@@ -59,7 +59,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
-import { storePaymentMethods } from '../lib/card-payments';
+import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
@@ -527,6 +527,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useDeviceScans(wedgeActive, onScan);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
+  const [refusedMethod, setRefusedMethod] = useState<string | null>(null);
   const [offlineLegs, setOfflineLegs] = useState<Record<string, ReadonlySet<string>>>({});
   const offlineTakeResolve = useRef<((take: boolean) => void) | null>(null);
   const settleOfflineTake = (take: boolean) => {
@@ -538,10 +539,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => () => { offlineTakeResolve.current?.(false); offlineTakeResolve.current = null; }, []);
   const confirmOfflineTake = ({ methodId, amountMinor }: { methodId: string; amountMinor: number }) => {
     offlineTakeResolve.current?.(false);
+    const method = methods.find((entry) => entry.id === methodId);
+    if (method && !settlesLater(method)) {
+      setRefusedMethod(method.title);
+      return Promise.resolve(false);
+    }
     return new Promise<boolean>((resolve) => {
       offlineTakeResolve.current = resolve;
       setOfflineTake({ amount: formatMoney({ amount: amountMinor, currency: pricing.currency }) ?? String(amountMinor),
-        method: methods.find((method) => method.id === methodId)?.title ?? methodId });
+        method: method?.title ?? methodId });
     });
   };
   function requestTenderBack() {
@@ -572,13 +578,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // The phone uses the header ✕ for Back.
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
-    // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
+    // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
-        offline={!online} beforeTake={online ? undefined : confirmOfflineTake}
+        offline={!online} settlesLater={settlesLater} beforeTake={online ? undefined : confirmOfflineTake}
         pickList={phone ? <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
           picker={tender.picker} orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }} /> : undefined} />
       <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
@@ -586,6 +592,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         title={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method} while offline?` : ''}
         description={OFFLINE_TAKE_DESCRIPTION}
         confirmLabel={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method}` : ''} />
+      {refusedMethod !== null && <AlertDialog open onOpenChange={(open) => { if (!open) setRefusedMethod(null); }}>
+        <AlertDialogContent testID="tender-offline-refused">
+          <AlertDialogHeader><AlertDialogTitle>Needs a connection</AlertDialogTitle>
+            <UiText>{refusedMethod} payments need a connection to the store. Take another method, or wait until the till is back online.</UiText>
+          </AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogAction asChild onPress={() => setRefusedMethod(null)}>
+            <Button><UiText>OK</UiText></Button>
+          </AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
     </>;
   // The register control (ADR 0017): the header state brings up the gate (on a phone, the cart view, even with an empty
   // cart), or the user sheet, the way to the panel, while the session is open.

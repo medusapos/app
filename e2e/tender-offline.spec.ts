@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { expectSalesSynced, signIn, startTender, test } from './helpers';
 
-// v2's offline tender (docs getting-started/offline off-2/off-3): the tiles say "Offline", and a take asks first.
+// v2's offline tender (docs getting-started/offline off-2/off-3): the tiles say the take is sent when back online, and a take asks first.
 test('an offline take asks first; Cancel takes nothing, confirm takes and the sale is sent when the store is back', async ({ page, context }) => {
   test.setTimeout(5 * 60_000);
   await signIn(page);
@@ -13,8 +13,8 @@ test('an offline take asks first; Cancel takes nothing, confirm takes and the sa
   await context.setOffline(true);
   await startTender(page, 'cash');
   await page.getByTestId('tender-quick-exact').click();
-  await expect(page.getByTestId('tender-method-cash-offline')).toBeVisible();
-  await expect(page.getByTestId('tender-method-external-offline')).toBeVisible();
+  await expect(page.getByTestId('tender-method-cash-sent-later')).toBeVisible();
+  await expect(page.getByTestId('tender-method-external-sent-later')).toBeVisible();
 
   const dialog = page.getByTestId('tender-offline-confirm');
   await page.getByTestId('tender-take').click();
