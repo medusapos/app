@@ -104,7 +104,7 @@ describe('order filters', () => {
     const idOnly = order({ customer: { id: 'customer-b' } });
     const noId = order({ customer: { name: 'Skipped' } });
     const cashOption = { value: 'cash', label: 'Cash', kind: 'cash' };
-    const cardOption = { value: 'external', label: 'Card', kind: 'card' };
+    const cardOption = { value: 'external', label: 'Card terminal', kind: 'card' };
     const status = [
       { value: 'completed', label: 'Completed' },
       { value: 'pending', label: 'Pending' },

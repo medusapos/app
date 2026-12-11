@@ -145,13 +145,13 @@ describe('the register gate on a native till', () => {
     expect(printed()[0].querySelector('h2')?.textContent).toBe('Z report · Closure #3');
     expect(native.print.mock.invocationCallOrder[0]).toBeGreaterThan(run.mock.invocationCallOrder[0]);
   });
-  it("the register panel's Print X report prints through the OS dialog", async () => {
+  it("the register panel's Print X-report prints through the OS dialog", async () => {
     signedIn(openRegisterFixture());
     await act(async () => { render(<><RegisterPanelSheet currency="EUR" store={SHOP} online open onOpenChange={vi.fn()} /><PortalHost /></>); });
     const panel = within(await screen.findByTestId('register-panel'));
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-print')); });
     expect(native.print).toHaveBeenCalledOnce();
-    expect(printed()[0].querySelector('h2')?.textContent).toBe('X report');
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('X-report');
   });
   it("the closure sheet after the close prints the Z report through the OS dialog", async () => {
     const fixture = openRegisterFixture();
@@ -208,13 +208,13 @@ describe('Reports on a native till', () => {
     expect(printed()[0].querySelector('h1')?.textContent).toBe('Channels');
     expect(screen.queryByTestId('report-print-error')).toBeNull();
   });
-  it("the open strip's Print X report prints through the OS dialog", async () => {
+  it("the open strip's Print X-report prints through the OS dialog", async () => {
     registerWith({ session: { ...OPEN_SESSION, store_key: baseUrl, expected_float_minor: 1000, opening_variance_minor: 0 },
       expected: { cash: 2500 }, salesCount: 2, movements: [] });
     await mount();
     await act(async () => { fireEvent.click(screen.getByTestId('reports-x-print')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
-    expect(printed()[0].querySelector('h2')?.textContent).toBe('X report');
+    expect(printed()[0].querySelector('h2')?.textContent).toBe('X-report');
   });
   it("the closed strip's Print closure prints the Z report through the OS dialog", async () => {
     registerWith({ lastClosure: closure() });

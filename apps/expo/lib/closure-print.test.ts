@@ -156,8 +156,8 @@ describe('xReportHtml', () => {
   it('prints the store, the register, the opened time, sales so far and the float', () => {
     const page = parse(xReportHtml(buildXReportDocument(session(), xContext), 3));
     expect(page.querySelector('h1')?.textContent).toBe('Test shop');
-    expect(page.querySelector('h2')?.textContent).toBe('X report');
-    expect(page.title).toBe('X report');
+    expect(page.querySelector('h2')?.textContent).toBe('X-report');
+    expect(page.title).toBe('X-report');
     expect(page.querySelector('p.note')?.textContent).toBe('Not a closure. The register stays open.');
     expect(row(page, 'Register')).toBe('Main register');
     expect(row(page, 'Opened')).toBe(formatClosureDate('2026-09-11T08:00:00Z', { timezone: 'UTC', locale: 'en-GB' }).datetime);
@@ -282,15 +282,15 @@ describe('printHtml', () => {
     await expect(done).rejects.toThrow(PRINT_FAILED);
   });
 
-  it('prints the X report with its own title and failure message', async () => {
+  it('prints the X-report with its own title and failure message', async () => {
     const input = { session: session(), expected: { cash: 500 }, salesCount: 0, registerName: 'Main register', context };
     const done = printXReport(input);
     const frame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
-    expect(frame.title).toBe('X report');
+    expect(frame.title).toBe('X-report');
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
     await done;
     expect(print).toHaveBeenCalledOnce();
-    expect(frame.contentDocument!.querySelector('h2')?.textContent).toBe('X report');
+    expect(frame.contentDocument!.querySelector('h2')?.textContent).toBe('X-report');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failed = printXReport(input);
     const secondFrame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;

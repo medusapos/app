@@ -7,7 +7,7 @@ import { nativePrintHtml } from './native-print';
 export type ClosureDocument = ReturnType<typeof buildClosureDocument>;
 export type XReportDocument = ReturnType<typeof buildXReportDocument>;
 export const PRINT_FAILED = "Couldn't print the Z report. Try again.";
-export const X_PRINT_FAILED = "Couldn't print the X report. Try again.";
+export const X_PRINT_FAILED = "Couldn't print the X-report. Try again.";
 export const HANDOVER_PRINT_FAILED = "Couldn't print the hand-over slip. Try again.";
 export const PRINT_FRAME_ID = 'closure-print-frame';
 // Lets the frame lay out before the dialog.
@@ -68,10 +68,10 @@ export function xReportHtml(document: XReportDocument, salesCount: number): stri
   const { store, register, closure: x, order } = document;
   const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
   return `<!doctype html>
-<html><head><meta charset="utf-8"><title>X report</title><style>${STYLE}</style></head>
+<html><head><meta charset="utf-8"><title>X-report</title><style>${STYLE}</style></head>
 <body><main class="x-report">
   <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
-  <h2>X report</h2>
+  <h2>X-report</h2>
   <p class="note">Not a closure. The register stays open.</p>
   <table class="rows"><tbody>
     ${register.name ? row('Register', register.name) : ''}
@@ -91,7 +91,7 @@ export function printXReport(input: {
 }): Promise<void> {
   return printHtml(xReportHtml(buildXReportDocument(input.session, {
     ...input.context, expected: input.expected, breakdowns: { register_name: input.registerName ?? '' },
-  }), input.salesCount), { title: 'X report', failed: X_PRINT_FAILED });
+  }), input.salesCount), { title: 'X-report', failed: X_PRINT_FAILED });
 }
 
 export function handoverSlipHtml(slip: HandoverSlipData): string {

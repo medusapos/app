@@ -118,7 +118,7 @@ export default function ReportsScreen() {
   const panel = openCard && ctx && summary
     ? reportPanel(openCard, { figures: summary.categoryFigures ?? summary.figures, category, cashierName, orders: summary.periodOrders, ctx, today, leftOut: leftOutOrders,
       refundsState: refundsRead.state === 'failed' || refundsRead.state === 'reading' ? refundsRead.state : undefined }) : null;
-  // v2's closed strip offers Print closure where the open strip has Print X report (reports/index.mdx#closures).
+  // v2's closed strip offers Print closure where the open strip has Print X-report (reports/index.mdx#closures).
   const lastClosure = register.lastClosure;
   const canPrint = canPrintHtml();
   const closurePrint = canPrint && !!lastClosure
@@ -153,7 +153,7 @@ export default function ReportsScreen() {
               } finally { setXBusy(false); }
             }}>
             <View testID="reports-x-print-icon" className="text-foreground"><PrinterIcon size={18} /></View>
-            <Text className="text-foreground">{xBusy ? 'Printing…' : 'Print X report'}</Text>
+            <Text className="text-foreground">{xBusy ? 'Printing…' : 'Print X-report'}</Text>
           </Pressable> : closurePrint ?
           <Pressable testID="reports-closure-print" accessibilityRole="button" disabled={zBusy}
             className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
