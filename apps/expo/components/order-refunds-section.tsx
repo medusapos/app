@@ -38,6 +38,7 @@ export function RefundRow({ testID, money, refundedMinor }: { testID: string; mo
 }
 
 type Card = {
+  stamp?: { createdAt: string; by?: string };
   amountMinor: number; reason?: string; pending: boolean;
   lines?: { orderLineId: string; quantity: number; taxMinor?: number; netMinor?: number }[];
 };
@@ -46,12 +47,14 @@ type Card = {
  * v2's Refunds section: one card per refund the store carries, in its order, then one per refund of this till the
  * store's copy does not carry yet. A pending refund has no money per line on the till, so its TAX and TOTAL read "—".
  */
-export function OrderRefundsSection({ storeOrder, pending, money, testID }: {
+export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps, formatDate }: {
+  stamps?: ReadonlyMap<string, { createdAt: string; by?: string }>; formatDate?: (iso: string) => string;
   storeOrder: StoreOrder | null | undefined; pending: readonly PosRefund[]; money: Money; testID: string;
 }) {
   const cards: Card[] = [
-    ...(storeOrder?.refunds ?? []).map((refund) => ({ amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false })),
+    ...(storeOrder?.refunds ?? []).map((refund) => ({ amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false, stamp: stamps?.get(refund.id) })),
     ...pending.map((record) => ({ amountMinor: exactRefundMinor(record), reason: record.envelope.payload.reason, pending: true,
+      stamp: { createdAt: record.createdAt },
       lines: record.envelope.payload.lines.filter((line) => line.quantity > 0).map(({ orderLineId, quantity }) => ({ orderLineId, quantity })) })),
   ];
   if (!cards.length) return null;
@@ -70,9 +73,13 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID }: {
         <View className="flex-row justify-between bg-destructive/10 p-2">
           <View>
             <Text className="text-sm text-foreground">{`Refund ${i + 1}`}</Text>
+            {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatDate(card.stamp.createdAt)}</Text> : null}
             {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
           </View>
-          <Text testID={`${id}-amount`} className="text-sm font-semibold text-destructive">{minus(money, card.amountMinor)}</Text>
+          <View className="items-end">
+            <Text testID={`${id}-amount`} className="text-sm font-semibold text-destructive">{minus(money, card.amountMinor)}</Text>
+            {formatDate && card.stamp?.by ? <Text testID={`${id}-by`} className="text-right text-xs text-muted-foreground">{`By ${card.stamp.by}`}</Text> : null}
+          </View>
         </View>
         {reason ? <Text testID={`${id}-reason`} className="border-t border-border p-2 text-sm italic text-muted-foreground">
           {`“${reason}”`}</Text> : null}

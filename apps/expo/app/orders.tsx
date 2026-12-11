@@ -23,6 +23,7 @@ import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
+import { useStoreRefundStamps } from '../lib/store-refund-stamps';
 import { orderBillingCell, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
@@ -131,6 +132,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? null);
+  const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
+  const storeRefundStamps = useStoreRefundStamps(session, openStore);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
   const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
@@ -203,10 +206,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
+      refundStamps={tillRefundStamps}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
+      refundStamps={storeRefundStamps}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
       note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
       cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}

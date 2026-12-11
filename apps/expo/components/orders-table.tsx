@@ -38,7 +38,7 @@ export function PosSourceBadge({ testID }: { testID: string }) {
 // full-width row of TallyUI's OrderSyncNotices, which says why the sale needs attention and holds Retry, as OrdersList does.
 // `rows` mixes the till's sales with orders only the store has; `orders` lists the till's sales alone. `billing` and `notes` hold
 // store orders' addresses, notes and cashier refs by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
-// `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
+// `onHandled` (the attention table only) adds v2's Handled: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
   onHandled, onReceipt, onReceiptStore, onReopen, onResume,
   onFilterCustomer,
@@ -143,7 +143,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     };
     const reopenable = onReopen && tillReopenable(order) && (!state?.failed || retriesReopen(state.failed.reason));
     const without = reopensWithoutCoupons(order);
-    return <OrderSyncNotices order={order} stuck={stuck}>
+    const notices = <OrderSyncNotices order={order} stuck={stuck}>
     {state?.failed && <TableText testID={`${row}-reopen-error`}>{tillReopenText(state.failed)}</TableText>}
     {onResume && order.reopenedAt !== undefined && <>
       <TableText testID={`${row}-reopened`}>Reopened as a parked sale.</TableText>
@@ -151,14 +151,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         <TableText>Resume</TableText>
       </Button>
     </>}
-    {(onRetry && retryable) || handleable(order) || reopenable ? <View className="flex-row gap-2">
+    {(onRetry && retryable) || reopenable ? <View className="flex-row gap-2">
       {onRetry && retryable ? <Button size="sm" testID={`${row}-retry`} accessibilityLabel="Retry" className="self-start"
         disabled={retryingIds.has(order.id)} onPress={() => { void retry(order.id); }}>
         <TableText>Retry</TableText>
-      </Button> : null}
-      {handleable(order) ? <Button size="sm" variant="ghost" testID={`${row}-handled`} accessibilityLabel="Handled"
-        disabled={handlingIds.has(order.id)} onPress={() => { void handled(order.id); }}>
-        <TableText>Handled</TableText>
       </Button> : null}
       {reopenable && !without && <Button size="sm" testID={`${row}-reopen`} disabled={state?.busy} onPress={() => run(() => onReopen(order))}>
         <TableText>Reopen</TableText>
@@ -169,7 +165,15 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           : `Reopen without the coupon: ${formatMoney({ amount: state.toCollectMinor, currency: order.currency })} to collect`}</TableText>
       </Button>}
     </View> : null}
-  </OrderSyncNotices>;
+    </OrderSyncNotices>;
+    // v2's attention band: the notice fills the row and Handled sits at its right.
+    return <View testID={`${row}-band`} className="flex-row items-center gap-3">
+      <View className="min-w-0 flex-1 gap-1">{notices}</View>
+      {handleable(order) ? <Button size="sm" variant="ghost" className="shrink-0" testID={`${row}-handled`} accessibilityLabel="Handled"
+        disabled={handlingIds.has(order.id)} onPress={() => { void handled(order.id); }}>
+        <TableText>Handled</TableText>
+      </Button> : null}
+    </View>;
   };
   // The phone's rows run edge to edge under the screen's padding, with a divider under each, as Products' phone list.
   if (phone) return <View testID={testID} className="-mx-4">{groups.map((group) => <Fragment key={group.day ?? ''}>

@@ -48,6 +48,25 @@ const refunded = (store: StoreOrder, pending: PosRefund[]) =>
 afterEach(cleanup);
 
 describe('OrderRefundsSection', () => {
+  it('shows formatted dates by refund id, resolved authors only, and the pending record’s own date', () => {
+    const record = pendingRefund(100, []);
+    const first = '2026-12-01T09:10:00Z', second = '2026-12-01T09:20:00Z';
+    const stamps = new Map([['ref_2', { createdAt: second }], ['ref_1', { createdAt: first, by: 'Ada Lane' }]]);
+    render(<OrderRefundsSection storeOrder={order([watch('ref_1', 1), watch('ref_2', 1)])} pending={[record]} money={money}
+      testID="refunds" stamps={stamps} formatDate={iso => `formatted ${iso}`} />);
+    expect(text('refunds-card-0-date')).toBe(`formatted ${first}`);
+    expect(text('refunds-card-0-by')).toBe('By Ada Lane');
+    expect(text('refunds-card-1-date')).toBe(`formatted ${second}`);
+    expect(screen.queryByTestId('refunds-card-1-by')).toBeNull();
+    expect(text('refunds-card-2-date')).toBe(`formatted ${record.createdAt}`);
+    expect(screen.queryByTestId('refunds-card-2-by')).toBeNull();
+  });
+
+  it('renders no dates or authors without the optional props', () => {
+    show(order([watch('ref_1', 1)]), { pending: [pendingRefund(100, [])] });
+    expect(screen.queryAllByTestId(/-(date|by)$/)).toHaveLength(0);
+  });
+
   it('renders nothing without store or pending refunds', () => {
     const { container } = render(<OrderRefundsSection storeOrder={order([])} pending={[]} money={money} testID="order-refunds" />);
     expect(container.innerHTML).toBe('');

@@ -755,10 +755,13 @@ export const rows: CaptureRow[] = [
     if (phone(size)) await productsTab(page).click();
     await expect(page.getByTestId('price-check-banner')).toBeVisible();
   } },
-  { id: '09b', title: 'Open register / float', state: 'Open-register float form after a close', reach: async (page, size) => {
+  { id: '09b', title: 'Open register / float', state: 'Open-register float form after a close, with the Last closure row under it (A2)', reach: async (page, size) => {
     await closeRegister(page);
     if (phone(size)) await headerState(page).click();
     await expect(page.getByTestId('open-register-amount')).toBeVisible();
+    await expect(page.getByTestId('open-register-last-closure')).toBeVisible();
+    // reset() opened the register moments ago: its open toast (3 s) would still cover the card.
+    await expect(page.getByTestId('register-open-toast')).toBeHidden({ timeout: 10_000 });
   } },
   { id: '09c', title: 'Register panel / cashier sheet', state: 'Session open: the header register entry opens the one sheet (#513)', reach: async (page, size) => {
     if (phone(size)) await page.getByTestId('user-menu').click();

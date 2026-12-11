@@ -184,9 +184,9 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
         scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` }) : undefined}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
       onCorrections={mergeCorrections} correctionCounts={correctionCounts}
-      onRecount={recount ? (id, row) => {
+      onRecount={recount ? (id, row, closure) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
-        setPanelTarget({ id, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
+        setPanelTarget({ id, closure, scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` });
       } : undefined}
       quietWhenEmpty={showsToday} heading={!showsToday ? null : range.from === today ? 'Other tills today' : 'Other tills and earlier days'} /> : null}
   </>;

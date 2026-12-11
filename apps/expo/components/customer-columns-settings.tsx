@@ -34,7 +34,7 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
             const moving = drag?.id === id;
             const testID = `customers-settings-column-${id}`;
             const last = settings[id] && shown === 1;
-            return <View key={id} className={`flex-row items-center gap-2${moving ? ' bg-card' : ''}`}
+            return <View key={id} className={`flex-row items-center gap-3${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
               <View testID={`customers-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
@@ -42,11 +42,11 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
                 onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
                 <GripVerticalIcon size={16} />
               </View>
-              <Label className="flex-1" nativeID={`${testID}-label`}>{label}</Label>
               {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
                   items-center would center the thumb and the "on" translate would push it past the track. */}
               <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={last}
                 onCheckedChange={(on) => save({ ...settings, [id]: on })} />
+              <Label nativeID={`${testID}-label`}>{label}</Label>
             </View>;
           })}
           <Text className="text-muted-foreground">At least one column always shows.</Text>

@@ -9,11 +9,11 @@ import { RestoreDefaultsButton } from './restore-defaults-button';
 function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
   testID: string; label: string; checked: boolean; onCheckedChange: (on: boolean) => void; className?: string;
 }) {
-  return <View className={`flex-row items-center justify-between gap-2${className ? ` ${className}` : ''}`}>
-    <Label nativeID={`${testID}-label`}>{label}</Label>
+  return <View className={`flex-row items-center gap-3${className ? ` ${className}` : ''}`}>
     {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
         items-center would center the thumb and the "on" translate would push it past the track. */}
     <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={checked} onCheckedChange={onCheckedChange} />
+    <Label nativeID={`${testID}-label`}>{label}</Label>
   </View>;
 }
 
@@ -54,18 +54,18 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
             return <View key={id} className={`gap-4${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
-              <View className="flex-row items-center gap-2">
+              <View className="flex-row items-center gap-3">
                 {/* touch-none: a touch drag on the grip moves the row, not the sheet. */}
                 <View testID={`products-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
                   className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
                   onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
                   <GripVerticalIcon size={16} />
                 </View>
-                {id === 'name' ? <View testID="products-settings-product" className="flex-1"><Label>Product</Label></View>
-                  : <SwitchRow className="flex-1" testID={`products-settings-column-${id}`} label={label} checked={settings[id]}
+                {id === 'name' ? <View testID="products-settings-product" className="flex-row items-center gap-3"><View className="w-11" /><Label>Product</Label></View>
+                  : <SwitchRow testID={`products-settings-column-${id}`} label={label} checked={settings[id]}
                     onCheckedChange={(on) => save({ ...settings, [id]: on })} />}
               </View>
-              {id === 'name' ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="pl-12" label={line.label}
+              {id === 'name' ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="pl-9" label={line.label}
                 testID={`products-settings-product-${line.id.slice('product'.length).toLowerCase()}`} checked={settings[line.id]}
                 onCheckedChange={(on) => save({ ...settings, [line.id]: on })} />) : null}
             </View>;
