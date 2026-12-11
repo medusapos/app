@@ -5,6 +5,7 @@ import { summarizeOutboxHealth } from '@tallyui/pos';
 import { CheckIcon, Notice } from '@tallyui/components';
 import { AppText as Text } from './app-text';
 import { HealthCollections } from './health-collections';
+import { QueuedEmailsPanel } from './health-queued-emails';
 import { HealthLogs } from './health-logs';
 import { HealthPerformance } from './health-performance';
 import { version as appVersion } from '../package.json';
@@ -48,7 +49,7 @@ export function useHealthOverview(session: Session) {
 }
 
 type Overview = ReturnType<typeof useHealthOverview>;
-type HealthProps = { session: Session; overview: Overview };
+type HealthProps = { session: Session; overview: Overview; onUnauthorized?: () => void };
 
 function HealthStrip({ overview: { readiness, health, storage }, records, products }: { overview: Overview; records: number | null; products: number | null }) {
   const ready = (products ?? 0) > 0;
@@ -112,7 +113,7 @@ function ThisDevice({ health, salesAttention }: Overview) {
   );
 }
 
-function DatabasePage({ session, overview }: HealthProps) {
+function DatabasePage({ session, overview, onUnauthorized }: HealthProps) {
   const counts = useHealthCollections(session);
   const online = useNetworkOnline();
   return <>
@@ -125,12 +126,13 @@ function DatabasePage({ session, overview }: HealthProps) {
     <SettingsGroup divider title="Collections" description="What this till keeps on this device, beside what the store holds.">
       <HealthCollections session={session} counts={counts} salesStuck={overview.salesAttention} storageBytes={overview.storage} />
     </SettingsGroup>
+    <QueuedEmailsPanel session={session} onUnauthorized={onUnauthorized} />
   </>;
 }
 
-export function HealthPage({ id, session, overview }: HealthProps & { id: HealthPageId }) {
+export function HealthPage({ id, session, overview, onUnauthorized }: HealthProps & { id: HealthPageId }) {
   if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.plugin}
     waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
   if (id === 'performance') return <HealthPerformance baseUrl={session.baseUrl} attention={overview.readiness.state === 'warning'} />;
-  return <DatabasePage session={session} overview={overview} />;
+  return <DatabasePage session={session} overview={overview} onUnauthorized={onUnauthorized} />;
 }

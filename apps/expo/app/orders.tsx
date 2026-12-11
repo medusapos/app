@@ -22,6 +22,7 @@ import { useTillName } from '../lib/till-name';
 import { formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
+import { customerPillOptions, useOrderCustomerSearch } from '../lib/order-customer-search';
 import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
@@ -102,6 +103,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
   const store = useStoreOrders(session, search, filters, appliedCount, onUnauthorized);
+  const customerSearch = useOrderCustomerSearch(connector, context, networkOnline && store.filterFields.includes('customerId'), onUnauthorized);
   const onFilterCustomer = store.filterFields.includes('customerId')
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
   const onFilterStatus = store.filterFields.includes('status')
@@ -110,8 +112,13 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
   const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
-  const options = useMemo(() => ({ ...orderFilterOptions(recent, store.orders),
-    register: [{ value: registerId, label: tillName }] }), [recent, store.orders, registerId, tillName]);
+  const options = useMemo(() => {
+    const local = orderFilterOptions(recent, store.orders);
+    const id = filters.customerId;
+    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id) ?? id } : undefined;
+    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked),
+      register: [{ value: registerId, label: tillName }] };
+  }, [recent, store.orders, filters.customerId, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, tillName]);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
   const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
@@ -156,6 +163,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View>
     <View className="px-4 pb-2">
       <OrderFilterBar value={filters} onChange={setFilters} fields={store.filterFields}
+        onCustomerSearch={customerSearch.onSearch}
         pillIcon={orderPillIcon}
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>

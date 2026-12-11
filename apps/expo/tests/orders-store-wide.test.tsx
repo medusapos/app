@@ -22,8 +22,9 @@ import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEX
   from '../app/orders';
 import { setWindowWidth } from './window-width';
 
-const { listOrders, sessionState, connector } = vi.hoisted(() => ({
+const { listOrders, searchCustomersPage, sessionState, connector } = vi.hoisted(() => ({
   listOrders: vi.fn(),
+  searchCustomersPage: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
   connector: { orderFilters: null as OrderFilterField[] | null },
 }));
@@ -35,7 +36,7 @@ vi.mock('expo-router', () => ({
 vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   return {
-    createPosConnector: () => ({ id: 'medusa', listOrders }),
+    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage }),
     authHeaders: () => ({ Authorization: 'Bearer t' }),
     // A test may stand in its own filter list; otherwise the real plugin-contract gate decides.
     storeOrderFilters: (capabilities?: ServerCapabilities) => connector.orderFilters ?? actual.storeOrderFilters(capabilities),
@@ -107,6 +108,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(useNetworkOnline).mockReturnValue(true);
   listOrders.mockReset().mockResolvedValue(page([]));
+  searchCustomersPage.mockReset().mockResolvedValue({ customers: [] });
   billingFetch.mockReset().mockImplementation(async () => billingAnswer([]));
   vi.stubGlobal('fetch', billingFetch);
   connector.orderFilters = null;
@@ -121,6 +123,74 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
+
+describe('Orders Customer pill search', () => {
+  const grace = { id: 'cus_grace', name: 'Grace Hopper' };
+  const typeQuery = (text: string) => fireEvent.change(screen.getByTestId('order-filter-customer-search'), { target: { value: text } });
+  const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  async function openPill() {
+    connector.orderFilters = ['customerId'];
+    await mount();
+    fireEvent.click(screen.getByTestId('order-filter-customer'));
+  }
+
+  it('searches store customers and keeps the selected name on the chip', async () => {
+    searchCustomersPage.mockResolvedValue({ customers: [grace] });
+    await openPill();
+    typeQuery('grace');
+    expect(searchCustomersPage).not.toHaveBeenCalled();
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, 'grace', { limit: 20, page: 1 });
+    const option = screen.getByTestId('order-filter-customer-cus_grace');
+    expect(option.textContent).toContain('Grace Hopper');
+    fireEvent.click(option);
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, customerId: 'cus_grace' });
+    expect(screen.getByTestId('order-filter-customer').textContent).toContain('Grace Hopper');
+  });
+
+  it('keeps the current answer when an older search finishes last', async () => {
+    let finish!: () => void;
+    searchCustomersPage.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ customers: [] }); }))
+      .mockResolvedValueOnce({ customers: [grace] });
+    await openPill();
+    typeQuery('ada');
+    await debounce();
+    typeQuery('grace');
+    await debounce();
+    await act(async () => finish());
+    expect(screen.getByTestId('order-filter-customer-cus_grace').textContent).toContain('Grace Hopper');
+  });
+
+  it('keeps matching loaded customers without a message when the search fails', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    searchCustomersPage.mockRejectedValue(new Error('Search failed'));
+    await openPill();
+    typeQuery('ada');
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('order-filter-customer-ada').textContent).toContain('Ada Lovelace');
+    expect(screen.queryByText('Search failed')).toBeNull();
+  });
+
+  it('reports an unauthorized search', async () => {
+    searchCustomersPage.mockRejectedValue(new ConnectorUnauthorizedError('unauthorized', 401));
+    await openPill();
+    typeQuery('grace');
+    await debounce();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('filters locally without searching the store while offline', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await openPill();
+    typeQuery('grace');
+    await debounce();
+    expect(screen.queryByTestId('order-filter-customer-ada')).toBeNull();
+    expect(searchCustomersPage).not.toHaveBeenCalled();
+  });
+});
 
 describe('Orders footer and Offline mark (AUDIT 18)', () => {
   const orders = Array.from({ length: 40 }, (_, index) => storeOrder(40 - index));
