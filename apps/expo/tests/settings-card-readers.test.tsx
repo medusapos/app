@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cardPaymentMode, TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { saveSession } from '../lib/session';
 import { saveCachedPricing } from '../lib/store-settings';
 import { SessionProvider } from '../lib/session-context';
@@ -132,7 +133,9 @@ describe('Settings › Card readers', () => {
     expect(screen.queryByTestId('settings-payment-provider-pp_stripe_stripe')).toBeNull();
     expect(screen.getByTestId('settings-payment-provider-pp_system_default').textContent).toContain('Manual payment');
     expect(screen.queryByTestId('settings-card-reader-pp_system_default')).toBeNull();
-    expect(screen.getByTestId('settings-card-readers-how').textContent).toContain("isn't available yet");
+    const how = screen.getByTestId('settings-card-readers-how').textContent;
+    expect(how).toBe('These readers take payments from the till once the store turns on card readers. Until then, take the payment on the reader, then type its receipt number in Terminal reference at checkout.');
+    expect(screen.queryByText(/isn't available yet/)).toBeNull();
   });
 
   it("asks for the till's region's providers", async () => {
@@ -196,6 +199,17 @@ async function openCardReaders() {
 }
 
 describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () => {
+  it('shows the payment method for each Smart reader under the Card readers nav entry', async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [front, back], defaultReader: 'tmr_front', lockToDefault: false }));
+    await openCardReaders();
+    const method = cardPaymentMode(TILL_PAYMENT_METHODS)?.method;
+    for (const reader of [front, back]) {
+      expect((await screen.findByTestId(`settings-card-reader-${reader.id}-method`)).textContent).toBe(method);
+    }
+    expect(screen.getByTestId('settings-card-readers').textContent).toContain('Smart readers');
+    expect(screen.getByTestId('settings-nav-card-readers').textContent).toBe('Card readers');
+  });
+
   it('lists each reader with Online/Offline; the chosen row reads Selected and Use this reader moves it', async () => {
     vi.stubGlobal('fetch', terminalStore({ readers: [front, back, patio], defaultReader: 'tmr_front', lockToDefault: false }));
     await openCardReaders();
@@ -224,10 +238,18 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect(screen.queryByTestId(/^settings-card-reader-.*-use$/)).toBeNull();
   });
 
+  it('says where to add readers when the store has none', async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [], defaultReader: null, lockToDefault: false }));
+    await openCardReaders();
+    expect((await screen.findByTestId('settings-card-readers-empty')).textContent).toBe("No card readers are set up for this store. Register them in Stripe, at the store's Terminal location.");
+    expect(screen.queryByTestId('settings-card-readers-failed')).toBeNull();
+  });
+
   it("says so when the readers read fails", async () => {
     vi.stubGlobal('fetch', terminalStore(null));
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-readers-failed')).textContent).toBe("Couldn't load the store's card readers.");
+    expect(screen.queryByTestId('settings-card-readers-empty')).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();
   });
 
