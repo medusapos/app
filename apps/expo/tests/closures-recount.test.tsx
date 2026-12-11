@@ -71,13 +71,14 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
   });
   vi.stubGlobal('fetch', fetchImpl);
   const register = { session: null, expected: {}, salesCount: 0 } as RegisterContextValue['register'];
-  render(<SessionProvider><ClosuresView session={session} registers={[{ id: 'reg', name: 'Till' }]} register={register}
+  const tree = () => <SessionProvider><ClosuresView session={session} registers={[{ id: 'reg', name: 'Till' }]} register={register}
     boundRegisterId="reg" ctx={closureContext('EUR', { name: 'Shop' })} currency="EUR" storeName="Shop" today={today} onBack={vi.fn()} />
-    <PortalHost /></SessionProvider>);
+    <PortalHost /></SessionProvider>;
+  const view = render(tree());
   await screen.findByTestId('closure-row-local');
   await screen.findByTestId('closure-row-pending');
-  await screen.findByTestId('earlier-closure-earlier');
-  return fetchImpl;
+  await screen.findByTestId(online ? 'earlier-closure-earlier' : 'earlier-closures-offline');
+  return { fetchImpl, rerender: () => view.rerender(tree()) };
 }
 
 it('V1: contract 15 offers no row recounts', async () => {
@@ -117,7 +118,7 @@ it("offline, a held row opens the till's own sheet", async () => {
 });
 
 it('opens an earlier row by its store id and offers Print only for a locally held closure', async () => {
-  const fetchImpl = await mount(16);
+  const { fetchImpl } = await mount(16);
   fireEvent.click(screen.getByTestId('earlier-closure-earlier-open'));
   expect(await screen.findByTestId('closure-panel')).toBeTruthy();
   await screen.findByTestId('closure-panel-figures');
@@ -133,7 +134,9 @@ it('opens an earlier row by its store id and offers Print only for a locally hel
 });
 
 it('offline, pressing the locally held earlier row opens the frozen sheet instead', async () => {
-  await mount(16, false);
+  const { rerender } = await mount(16);
+  vi.mocked(useNetworkOnline).mockReturnValue(false);
+  rerender();
   fireEvent.click(screen.getByTestId('earlier-closure-past-store-open'));
   expect(await screen.findByTestId('closure-sheet')).toBeTruthy();
   expect(screen.queryByTestId('closure-panel')).toBeNull();
@@ -168,7 +171,7 @@ it('V4: the panel explains that recount needs a connection', async () => {
 });
 
 it('V5: saves counted minor units and refetches the new correction', async () => {
-  const fetchImpl = await mount(16);
+  const { fetchImpl } = await mount(16);
   fireEvent.click(screen.getByTestId('closure-row-local-recount'));
   await screen.findByTestId('closure-panel-correction-1');
   fireEvent.click(screen.getByTestId('closure-panel-recount'));
@@ -183,7 +186,7 @@ it('V5: saves counted minor units and refetches the new correction', async () =>
 });
 
 it('V6: an applied close command opens the store panel with the local closure id', async () => {
-  const fetchImpl = await mount(16, true, 'applied');
+  const { fetchImpl } = await mount(16, true, 'applied');
   fireEvent.click(await screen.findByTestId('closure-row-applied-recount'));
   await screen.findByTestId('closure-panel-correction-1');
   const calls = fetchImpl.mock.calls.filter(([url]) => String(url) === 'https://recount.test/tally/v1/closures/applied');
@@ -191,7 +194,7 @@ it('V6: an applied close command opens the store panel with the local closure id
 });
 
 it('marks today’s local row on the first saved recount without refetching the list', async () => {
-  const fetchImpl = await mount(16, true, undefined, 0, false);
+  const { fetchImpl } = await mount(16, true, undefined, 0, false);
   const table = within(screen.getByTestId('closures-table'));
   fireEvent.click(table.getByTestId('closure-row-local-recount'));
   await screen.findByTestId('closure-panel-figures');

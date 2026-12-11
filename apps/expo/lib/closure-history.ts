@@ -30,18 +30,18 @@ export async function fetchClosureHistory(session: Session, registerId: string, 
   try {
     response = await fetchImpl(`${session.baseUrl}/tally/v1/registers/${encodeURIComponent(registerId)}/closures?${query}`,
       { headers: authHeaders(session.token) });
-  } catch { throw new ClosureHistoryError('failed', "Couldn't reach the backend."); }
+  } catch { throw new ClosureHistoryError('failed', 'Could not load closures'); }
   if (response.status === 401) throw new ClosureHistoryError('unauthorized', 'Please sign in again.');
   if (response.status === 403) throw new ClosureHistoryError('forbidden', NO_POS_ACCESS_MESSAGE);
-  if (!response.ok) throw new ClosureHistoryError('failed', "Couldn't load earlier closures.");
+  if (!response.ok) throw new ClosureHistoryError('failed', 'Could not load closures');
   const body: unknown = await response.json().catch(() => null);
   if (typeof body !== 'object' || body === null || !('closures' in body) || !Array.isArray(body.closures)
     || !('more' in body) || typeof body.more !== 'boolean')
-    throw new ClosureHistoryError('failed', "Couldn't load earlier closures.");
+    throw new ClosureHistoryError('failed', 'Could not load closures');
   const closures = body.closures.map((row): ClosureHistoryEntry => {
     if (typeof row !== 'object' || row === null || typeof row.closureId !== 'string' || typeof row.number !== 'number'
       || typeof row.periodSalesTotalMinor !== 'number' || typeof row.openedAt !== 'string' || typeof row.closedAt !== 'string')
-      throw new ClosureHistoryError('failed', "Couldn't load earlier closures.");
+      throw new ClosureHistoryError('failed', 'Could not load closures');
     const { closureId, number, businessDay, openedAt, closedAt, periodSalesTotalMinor } = row;
     const entry: ClosureHistoryEntry = { closureId, number, ...(businessDay === undefined ? {} : { businessDay }), openedAt, closedAt, periodSalesTotalMinor };
     if (Number.isFinite(row.openingFloatMinor)) entry.openingFloatMinor = row.openingFloatMinor;

@@ -6,6 +6,16 @@ import { EarlierClosures } from '../components/earlier-closures';
 import { closureContext } from '../components/register-close';
 import { localDay } from '../lib/reports';
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element) {
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const host = (node as unknown as Record<string, Fiber>)[key];
+  for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+  }
+  return [];
+}
+
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const session = { baseUrl: 'https://shop.test', email: 'a@b.c', token: 't0k' };
@@ -24,6 +34,33 @@ const rowIds = () => screen.getAllByTestId(/^earlier-closure-[^-]+$/).map((row) 
 
 beforeEach(() => { fetchImpl.mockReset(); vi.stubGlobal('fetch', fetchImpl); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('skips history offline, loads from the start online, and keeps loaded rows offline', async () => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true }));
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {} };
+  const view = render(<EarlierClosures {...props} online={false} />);
+  expect(fetchImpl).not.toHaveBeenCalled();
+  expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
+  for (const id of ['retry', 'error', 'loading', 'empty', 'more']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
+  view.rerender(<EarlierClosures {...props} online />);
+  await screen.findByTestId('earlier-closure-c12');
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(String(fetchImpl.mock.calls[0][0])).not.toContain('before=');
+  expect(screen.queryByTestId('earlier-closures-offline')).toBeNull();
+  expect(screen.getByTestId('earlier-closures-more')).toBeTruthy();
+  view.rerender(<EarlierClosures {...props} online={false} />);
+  expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();
+  expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
+  expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+it('shows the offline line even when quiet and does not fetch the cashier list', () => {
+  render(<EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx} registerName="Till" cashierNames={{}}
+    online={false} quietWhenEmpty cashierId="user-1" onCashiers={vi.fn()} />);
+  expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
 
 it('reports counts for hidden rows and shows the larger of the list and panel counts', async () => {
   const closures = [{ ...first, correctionsCount: 1 }, { ...second, correctionsCount: 0 }, third,
@@ -117,7 +154,7 @@ it('quietWhenEmpty renders nothing for an empty list but still shows an error', 
   for (const id of ['heading', 'empty', 'loading']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
   cleanup();
   render(quiet);
-  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe("Couldn't load earlier closures.");
+  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe('Could not load closures');
   expect(screen.getByTestId('earlier-closures-retry').textContent).toBe('Retry');
 });
 
@@ -135,8 +172,13 @@ it('a failed load says why and Retry loads again', async () => {
 it('a failed Load more keeps the rows shown', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true })).mockResolvedValueOnce(response({}, 500));
   mount();
-  fireEvent.click(await screen.findByTestId('earlier-closures-more'));
-  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe("Couldn't load earlier closures.");
+  const more = await screen.findByTestId('earlier-closures-more');
+  const moreClasses = classes(more);
+  fireEvent.click(more);
+  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe('Could not load closures');
+  const retryClasses = classes(screen.getByTestId('earlier-closures-retry'));
+  expect(retryClasses).toEqual(expect.arrayContaining(['border', 'border-border', 'rounded-md', 'min-h-11']));
+  expect(retryClasses).toEqual(moreClasses);
   expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();
 });
 
