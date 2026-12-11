@@ -9,6 +9,7 @@ import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
 import { EmptyState } from '../components/empty-state';
+import { ListSkeleton } from '../components/list-skeleton';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
@@ -99,7 +100,7 @@ function CouponsList({ session }: { session: Session }) {
 
   let body: ReactNode = null;
   const allCodes = contract !== null && contract >= COUPON_STATUS_PLUGIN_CONTRACT;
-  if (list.state === 'loading') body = centred(<Text testID="coupons-loading" className="text-sm text-muted-foreground">{LOADING_COUPONS_TEXT}</Text>);
+  if (list.state === 'loading') body = <ListSkeleton testID="coupons-loading" label={LOADING_COUPONS_TEXT} />;
   else if (list.state === 'too-old') body = centred(<Text testID="coupons-too-old" className="text-center text-sm text-muted-foreground">{PLUGIN_TOO_OLD_TEXT}</Text>);
   else if (list.state === 'error') body = centred(<>
     <Text testID="coupons-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>
