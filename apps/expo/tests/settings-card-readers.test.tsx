@@ -241,7 +241,7 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
   it('says where to add readers when the store has none', async () => {
     vi.stubGlobal('fetch', terminalStore({ readers: [], defaultReader: null, lockToDefault: false }));
     await openCardReaders();
-    expect((await screen.findByTestId('settings-card-readers-empty')).textContent).toBe('No card readers are set up for this store. Add them in Medusa Admin.');
+    expect((await screen.findByTestId('settings-card-readers-empty')).textContent).toBe("No card readers are set up for this store. Register them in Stripe, at the store's Terminal location.");
     expect(screen.queryByTestId('settings-card-readers-failed')).toBeNull();
   });
 

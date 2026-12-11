@@ -407,7 +407,7 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
   const resolved = hardware ? resolveReader(hardware, choice) : null;
   return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="Pick the reader this till takes card payments on. Each till keeps its own reader.">
     {hardware?.readers.length === 0 ? <View className="px-4 pb-4">
-      <Text testID="settings-card-readers-empty" className="text-sm text-muted-foreground">No card readers are set up for this store. Add them in Medusa Admin.</Text>
+      <Text testID="settings-card-readers-empty" className="text-sm text-muted-foreground">No card readers are set up for this store. Register them in Stripe, at the store's Terminal location.</Text>
     </View> : null}
     {hardware ? hardware.readers.map((reader, index) => {
       const state = hardware.lockToDefault
