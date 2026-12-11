@@ -41,16 +41,16 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
     const amount = couponAmount(coupon);
     const type = couponTypeLabel(coupon);
     const expires = columns.expires && coupon.endsAt ? `Expires ${formatShortDay(coupon.endsAt)}` : '';
-    const { label } = couponStatus(coupon);
     const usage = columns.usage && couponUsage(coupon);
-    const detail = [label !== 'Active' && label, columns.type && type, expires, usage && `Used ${usage}`].filter(Boolean).join(' · ');
+    const detail = [columns.type && type, columns.amount && amount, expires, usage && `Used ${usage}`].filter(Boolean).join(' · ');
     return <View key={coupon.code} testID={`coupon-row-${coupon.code}`} accessibilityLabel={[coupon.code, amount, type].filter(Boolean).join(', ')}
       className="flex-row items-center gap-3 border-b border-border px-4 py-3">
       <View className="min-w-0 flex-1">
-        <Text testID={`${line}-code`} numberOfLines={1} className="text-foreground">{coupon.code}</Text>
-        {detail ? <Text testID={`${line}-type`} className="text-sm text-muted-foreground">{detail}</Text> : null}
+        <Text testID={`${line}-code`} numberOfLines={1} className="font-semibold text-foreground">{coupon.code}</Text>
+        {columns.description && coupon.label ? <Text testID={`${line}-description`} numberOfLines={1} className="text-sm text-muted-foreground">{coupon.label}</Text> : null}
+        {detail ? <Text testID={`${line}-detail`} numberOfLines={1} className="text-sm text-muted-foreground">{detail}</Text> : null}
       </View>
-      {columns.amount && <Text testID={`${line}-amount`} className="shrink-0 tabular-nums text-foreground">{amount}</Text>}
+      {columns.active && <StatusBadge testID={`${line}-active`} {...couponStatus(coupon)} />}
       {openLink(coupon)}
     </View>;
   })}</View>;
