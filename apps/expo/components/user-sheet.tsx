@@ -13,12 +13,12 @@ import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { defaultStorage, type Session } from '../lib/session';
 import { closureContext } from './register-close';
 
-export function UserSheet({ session, displayName, storeName, currency, online, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, paidMinor }: {
+export function UserSheet({ session, displayName, storeName, currency, online, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
   online: boolean;
   open: boolean; onOpenChange: (open: boolean) => void; onRegister: () => void; onChooseRegister: () => void;
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
-  outbox: SwitchWarningInput['outbox']; parkedSales: number; paidMinor: number;
+  outbox: SwitchWarningInput['outbox']; parkedSales: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
 }) {
   const { register, registerName, boundRegisterId, unbind } = useRegister();
   // Any session, even a closed one with an unfinished closure: unbinding would strand it.
@@ -76,7 +76,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
         onOpen: () => { onOpenChange(false); onRegister(); },
       } : undefined}
       handTo={drawerOpen && online ? {
-        cashiers: cashiers.map(({ email, name }) => ({ id: email, name })),
+        cashiers: cashiers.map(({ email, name }) => ({ id: email, name, openCarts: openCarts.get(email) })),
         onHandTo: (id) => handTo(cashiers.find(({ email }) => email === id)!.name),
         onAnotherAccount: () => handTo('the next cashier'), disabled: signOutLocked,
       } : undefined}

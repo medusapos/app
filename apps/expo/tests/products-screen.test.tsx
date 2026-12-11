@@ -2546,6 +2546,23 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       }
     });
 
+  it('defers a replication 401 until the sale finishes switching', async () => {
+    const { useSale: realUseSale } = await vi.importActual<typeof import('@tallyui/pos')>('@tallyui/pos');
+    let switching = true;
+    vi.mocked(useSale).mockImplementation((...args) => ({ ...realUseSale(...args), switching }));
+    try {
+      const view = await mount();
+      const onUnauthorized = vi.mocked(useReplicatedProducts).mock.lastCall![2];
+      act(() => onUnauthorized());
+      expect(signedOut()).toBe(false);
+      switching = false;
+      await act(async () => { view.rerender(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>); });
+      expect(signedOut()).toBe(true);
+    } finally {
+      vi.mocked(useSale).mockImplementation(realUseSale);
+    }
+  });
+
   it.each(['stored', 'continue'] as const)('is disabled with the lock message during a held save and does nothing, then works once the save settles (%s)', async (settles) => {
     let save!: () => void;
     let fail!: (error: Error) => void;
