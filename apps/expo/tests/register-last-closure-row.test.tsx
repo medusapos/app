@@ -27,15 +27,21 @@ function closure(tender = 'cash'): Closure {
 
 function mount(overrides: Partial<RegisterContextValue['register']> = {}) {
   const fixture = openRegisterFixture();
-  vi.mocked(useRegister).mockReturnValue({ ...fixture, register: {
+  const register = {
     ...fixture.register, session: null, loading: false, lastClosure: closure(), ...overrides,
-  } });
-  render(<>
+  };
+  vi.mocked(useRegister).mockReturnValue({ ...fixture, register });
+  const Gate = () => <>
     <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
       <span>Cart</span>
     </RegisterGate>
     <PortalHost />
-  </>);
+  </>;
+  const { rerender } = render(<Gate />);
+  return (session: typeof register.session) => {
+    vi.mocked(useRegister).mockReturnValue({ ...fixture, register: { ...register, session } });
+    rerender(<Gate />);
+  };
 }
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -77,5 +83,16 @@ describe('the last closure row on the Open register card', () => {
     mount({ session: OPEN_SESSION });
     expect(screen.queryByTestId('open-register-card')).toBeNull();
     expect(screen.queryByTestId('open-register-last-closure')).toBeNull();
+  });
+
+  it('keeps the sheet closed when the row returns after an open session', async () => {
+    const setSession = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the last closure' }));
+    expect(await screen.findByTestId('last-closure-counted-cash')).toBeTruthy();
+    setSession(OPEN_SESSION);
+    expect(screen.queryByTestId('open-register-last-closure')).toBeNull();
+    setSession(null);
+    expect(screen.getByTestId('open-register-last-closure')).toBeTruthy();
+    expect(screen.queryByTestId('last-closure-counted-cash')).toBeNull();
   });
 });

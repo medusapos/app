@@ -266,6 +266,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     const cash = closure.tenders.find((tender) => tender.name === 'cash');
     return `Closure #${register.lastClosure.number}${cash && cash.counted !== '' ? ` · ${cash.counted_display}` : ''}`;
   }, [showLastClosure, register.lastClosure, currency, storeName]);
+  useEffect(() => { if (lastClosureValue === null) setLastClosureOpen(false); }, [lastClosureValue]);
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
