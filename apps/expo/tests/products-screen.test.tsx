@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
-import { SCAN_TOAST_MS } from '../components/scan-toast';
+import { ADDED_TO_CART_TOAST_MS, SCAN_TOAST_MS } from '../components/scan-toast';
 import { storeConfig } from '../lib/config';
 import { formatReceiptDate } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
@@ -503,10 +503,11 @@ describe('ProductsScreen catalogue', () => {
     }
   });
 
-  it('a code typed in the search box and entered shows the Added to cart toast, a tile tap does not (as2)', async () => {
-    const product = (id: string, title: string) => ({ id, title, status: 'published', variants: [{ id: `${id}-one`,
-      title: 'One size', sku: id, prices: [{ amount: 12.5, currency_code: 'eur' }] }] });
-    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [product('zebra', 'Zebra'), product('a', 'Apple')] }));
+  const toastProducts = [['zebra', 'Zebra'], ['a', 'Apple']].map(([id, title]) => ({ id, title, status: 'published',
+    variants: [{ id: `${id}-one`, title: 'One size', sku: id, prices: [{ amount: 12.5, currency_code: 'eur' }] }] }));
+
+  it('a code typed in the search box and entered shows the Added to cart toast, a tile tap shows {name} added to cart (H14)', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: toastProducts }));
     await mount();
     vi.useFakeTimers();
     try {
@@ -520,7 +521,30 @@ describe('ProductsScreen catalogue', () => {
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'app' } });
       fireEvent.click(screen.getByTestId('product-tile-Apple'));
       expect(cartLineCells('Apple')).toEqual(['1', 'Apple', '€12.50', '€12.50']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Apple added to cart');
+      expect(screen.getByTestId('scan-toast').textContent).not.toContain('Added to cart');
+      cleanup();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('counts tile adds in one toast until 4000 ms after the last tap', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: toastProducts }));
+    await mount();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByTestId('product-tile-Zebra'));
+      const toast = screen.getByTestId('scan-toast');
+      expect(toast.textContent).toBe('Zebra added to cart');
+      act(() => { vi.advanceTimersByTime(1_000); });
+      fireEvent.click(screen.getByTestId('product-tile-Apple'));
+      expect(screen.getByTestId('scan-toast')).toBe(toast);
+      expect(toast.textContent).toBe('2 items added to cart');
+      act(() => { vi.advanceTimersByTime(ADDED_TO_CART_TOAST_MS - 1); });
+      expect(screen.getByTestId('scan-toast')).toBe(toast);
+      act(() => { vi.advanceTimersByTime(1); });
       expect(screen.queryByTestId('scan-toast')).toBeNull();
+      fireEvent.click(screen.getByTestId('product-tile-Zebra'));
+      expect(screen.getByTestId('scan-toast').textContent).toBe('Zebra added to cart');
       cleanup();
     } finally { vi.useRealTimers(); }
   });

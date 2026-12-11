@@ -66,6 +66,17 @@ describe('ScanToast', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('names the product on the first tap without an alert', () => {
+    render(<ScanToast toast={{ kind: 'tapped', name: 'Jacket', count: 1 }} />);
+    expect(screen.getByTestId('scan-toast').textContent).toBe('Jacket added to cart');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows only the count after further taps', () => {
+    render(<ScanToast toast={{ kind: 'tapped', name: 'Jacket', count: 3 }} />);
+    expect(screen.getByTestId('scan-toast').textContent).toBe('3 items added to cart');
+  });
+
   it('reads Barcode not found with the code, as an alert', () => {
     render(<ScanToast toast={{ kind: 'not-found', code: 'AB9' }} />);
     const toast = screen.getByRole('alert');
