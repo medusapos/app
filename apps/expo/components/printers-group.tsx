@@ -25,6 +25,15 @@ const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
 const VENDORS: Record<string, string> = { epson: 'Epson', star: 'Star', generic: 'Generic' };
 const NETWORK_FAILED = "Couldn't print. Check the printer's address and that it is on.";
 
+// MedusaPOS's receipt printer page, which v2's "Having trouble?" link opens (pinned by medusapos/web#308).
+export const PRINTER_GUIDE_URL = 'https://medusapos.com/docs/receipt-printers';
+
+function openPrinterGuide(): void {
+  if (Platform.OS === 'web') window.open(PRINTER_GUIDE_URL, '_blank', 'noopener,noreferrer');
+  else void import('expo-linking').then((Linking) => Linking.openURL(PRINTER_GUIDE_URL))
+    .catch((error) => console.warn('Failed to open printer guide URL:', error));
+}
+
 // A network printer's second line: vendor and address, then what it does beyond printing.
 const networkLine = (profile: PrinterProfile) => [VENDORS[profile.vendor ?? 'generic'], profile.address,
   profile.autoOpenDrawer ? 'Opens cash drawer' : null].filter(Boolean).join(' · ');
@@ -140,7 +149,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       </Fragment>;
     })}
     {networkRows.length > 0 ? <Text testID="settings-printers-note" className="px-4 pb-2 text-sm text-muted-foreground">
-      Receipts still print through the print dialog. Network printers open the cash drawer.
+      Pick the printer for each receipt on the paid screen. An ESC/POS printer with Open Cash Drawer on opens the cash drawer.
     </Text> : null}
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
@@ -151,6 +160,11 @@ export function PrintersGroup({ session }: { session: Session }) {
         <Text>Add printer</Text>
       </Button>
     </View> : null}
+    <View className="px-4 pb-4">
+      <Button testID="printing-having-trouble" variant="link" size="sm" role="link" className="h-11 self-start px-0" onPress={openPrinterGuide}>
+        <Text className="text-xs">Having trouble?</Text>
+      </Button>
+    </View>
     {editing ? <Dialog open onOpenChange={(next) => { if (!next) closeForm(); }}>
       <DialogContent side="right" testID="printer-dialog" className="max-w-xl flex-col p-0">
         <View className="flex-row items-start justify-between gap-3 p-4">

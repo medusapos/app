@@ -17,6 +17,7 @@ import { saveSession } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import { SessionProvider } from '../lib/session-context';
 import SettingsScreen from '../app/settings';
+import { PRINTER_GUIDE_URL } from '../components/printers-group';
 import { setWindowWidth } from './window-width';
 
 const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));
@@ -321,6 +322,29 @@ describe('Settings › Printing › Printers', () => {
     expect(group.getAllByTestId(/-default$/)).toHaveLength(1);
   });
 
+  it('opens the receipt printer guide in a new tab from Having trouble?', async () => {
+    const link = within(await openPrinting()).getByTestId('printing-having-trouble');
+    expect(link.textContent).toBe('Having trouble?');
+    expect(PRINTER_GUIDE_URL).toBe('https://medusapos.com/docs/receipt-printers');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      fireEvent.click(link);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(PRINTER_GUIDE_URL, '_blank', 'noopener,noreferrer');
+    } finally { open.mockRestore(); }
+  });
+
+  it('shows Having trouble? on Android', async () => {
+    const original = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      setWindowWidth(390, 844);
+      params.section = 'printing';
+      await mount();
+      expect(screen.getByTestId('printing-having-trouble').textContent).toBe('Having trouble?');
+    } finally { Platform.OS = original; }
+  });
+
   it('Test print prints a test page through the built-in printer and says how it went', async () => {
     saveCachedSettings(localStorage, baseUrl, {
       storeName: 'Corner shop', currency: 'GBP', location: { id: 'loc', name: 'Main', countryCode: 'GB', addressLine: '2 Low Road' },
@@ -474,7 +498,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
     expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
-      .toBe('Receipts still print through the print dialog. Network printers open the cash drawer.');
+      .toBe('Pick the printer for each receipt on the paid screen. An ESC/POS printer with Open Cash Drawer on opens the cash drawer.');
   });
 
   it('shows a refusal in the form and saves nothing', async () => {
