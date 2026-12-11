@@ -88,6 +88,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const showSale = () => { const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href); };
   const onReceipt = (id: string) => { setInitialView('receipt'); setOpenId(id); };
   const [openStoreId, setOpenStoreId] = useState<string | null>(null);
+  const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>('detail');
+  const onOpenStore = (order: StoreOrder) => { setStoreInitialView('detail'); setOpenStoreId(order.id); };
+  const onReceiptStore = (order: StoreOrder) => { setStoreInitialView('receipt'); setOpenStoreId(order.id); };
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
   // to list it: the refund form reads what is left of each line from the store's copy.
   const appliedRefunds = useAppliedRefundCount(refundsCollection(localOrders));
@@ -174,7 +177,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         columns={columns.settings} order={columns.order}
         paymentKinds={store.paymentKinds}
         cashierNames={cashierNames}
-        onOpenStore={(order) => setOpenStoreId(order.id)} billing={store.billing} notes={store.notes} cashiers={store.cashiers} days
+        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} cashiers={store.cashiers} days
         emptyState={firstLoad || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
@@ -202,7 +205,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
-    <StoreOrderDetailSheet order={openStore} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
+    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
       note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
