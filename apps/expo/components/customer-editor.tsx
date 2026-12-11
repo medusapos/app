@@ -189,18 +189,28 @@ function countryMatches(query: string) {
 function CountryPicker({ value, disabled, onChange, testID, accessibilityLabel }: { value: string; disabled: boolean;
   onChange: (code: string) => void; testID: string; accessibilityLabel: string }) {
   const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setSearch('');
+  };
   const picked = value ? { value, label: countryName(value) ?? value } : undefined;
   const matches = search ? countryMatches(search) : COUNTRIES;
-  return <Combobox value={picked} onValueChange={(next) => onChange(next?.value ?? '')} searchValue={search} onSearchValueChange={setSearch}>
+  return <Combobox open={open} onOpenChange={onOpenChange} value={picked} onValueChange={(next) => onChange(next?.value ?? '')}
+    searchValue={search} onSearchValueChange={setSearch}>
     <ComboboxTrigger testID={testID} accessibilityLabel={accessibilityLabel} disabled={disabled} accessibilityState={{ disabled }}
       className={`rounded-lg border-border ${STANDALONE_FIELD} ${disabled ? 'opacity-50' : ''}`}>
       <Text className={`text-sm ${picked ? 'text-foreground' : 'text-muted-foreground'}`}>{picked?.label ?? 'Select a country'}</Text>
     </ComboboxTrigger>
     <ComboboxContent>
       <View className="border-b border-border px-2 py-1.5"><ComboboxInput testID={`${testID}-search`}
-        accessibilityLabel={`${accessibilityLabel} search`} placeholder="Search countries" /></View>
+        accessibilityLabel={`${accessibilityLabel} search`} placeholder="Search countries" onSubmitEditing={() => {
+          if (!search || !matches[0]) return;
+          onChange(matches[0].code);
+          onOpenChange(false);
+        }} /></View>
       <ComboboxList testID={`${testID}-matches`}>
-        {picked && <ComboboxItem testID={`${testID}-none`} value="" label="No country">
+        {picked && !search && <ComboboxItem testID={`${testID}-none`} value="" label="No country">
           <Text className="text-sm text-popover-foreground">No country</Text></ComboboxItem>}
         {matches.map(({ code, name }) => <ComboboxItem key={code} testID={`${testID}-${code}`} value={code} label={name}>
           <Text className="text-sm text-popover-foreground">{name}</Text></ComboboxItem>)}

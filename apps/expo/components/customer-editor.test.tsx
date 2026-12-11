@@ -181,6 +181,33 @@ describe('CustomerEditor billing', () => {
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { country: 'FR' }, undefined);
   });
+  it('picks the first match on Enter', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    render(<><CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} /><PortalHost /></>);
+    changeForm('email@example.com', 'nia@example.com');
+    fireEvent.click(countryTrigger());
+    change('Country search', 'fra');
+    fireEvent.keyDown(input('Country search'), { key: 'Enter' });
+    expect(countryTrigger().textContent).toBe('France');
+    expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { country: 'FR' }, undefined);
+  });
+  it('Enter with no match picks nothing', () => {
+    render(<><CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} /><PortalHost /></>);
+    fireEvent.click(countryTrigger());
+    change('Country search', 'zzz');
+    fireEvent.keyDown(input('Country search'), { key: 'Enter' });
+    expect(screen.getByTestId('customer-billing-country-matches')).toBeTruthy();
+    expect(countryTrigger().textContent).toBe('Select a country');
+  });
+  it('No country hides while searching', () => {
+    render(<><CustomerEditor customer={{ ...ada, billing: stored }} save={vi.fn()} onUnauthorized={vi.fn()} /><PortalHost /></>);
+    fireEvent.click(countryTrigger());
+    expect(screen.getByTestId('customer-billing-country-none')).toBeTruthy();
+    change('Country search', 'fra');
+    expect(screen.queryByTestId('customer-billing-country-none')).toBeNull();
+  });
   it('closing the list without a pick keeps the chosen country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     render(<><CustomerEditor customer={{ ...ada, billing: stored }} save={save} onUnauthorized={vi.fn()} /><PortalHost /></>);
@@ -189,6 +216,11 @@ describe('CustomerEditor billing', () => {
     fireEvent.keyDown(input('Country search'), { key: 'Escape' });
     expect(countryTrigger().textContent).toBe('United Kingdom');
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
+    fireEvent.click(countryTrigger());
+    expect(input('Country search').value).toBe('');
+    expect(matchNames('')).toHaveLength(250);
+    expect(screen.queryByText('No results found.')).toBeNull();
+    fireEvent.keyDown(input('Country search'), { key: 'Escape' });
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, undefined);
   });
