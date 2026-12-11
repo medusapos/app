@@ -11,7 +11,7 @@ import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type 
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { DEFAULT_ORDER_SORT, isOrderSortField, type OrderSort } from '../lib/order-sort';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 import { NoteIcon } from './cart-note';
@@ -333,9 +333,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   <PrinterIcon size={18} className="text-muted-foreground" />
                 </Pressable>}
               </TableCell>;
-              case 'total': return <TableCell key={id} testID={`${row}-total`} className="items-end tabular-nums">
-                <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
-              </TableCell>;
+              case 'total': {
+                const refunded = orderRefundedCell(item);
+                return <TableCell key={id} testID={`${row}-total`} className="items-end tabular-nums">
+                  <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
+                  {refunded !== '' && <Text testID={`${row}-refunded`} className="text-right tabular-nums text-sm text-destructive-text">{refunded}</Text>}
+                </TableCell>;
+              }
               } })}
               <TableCell className="w-10 flex-none items-end"><Text className="text-muted-foreground">›</Text></TableCell>
             </Pressable>

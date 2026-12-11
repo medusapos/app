@@ -59,6 +59,14 @@ export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethod
   };
 }
 
+// Medusa's live total already drops returned goods. A refund line would count them twice
+// until store orders carry an as-sold total.
+export function orderRefundedCell(row: OrdersRow): string {
+  if (row.kind === 'store') return '';
+  const refunded = row.refunds?.reduce((sum, refund) => sum + refund.amountMinor, 0) ?? 0;
+  return refunded > 0 ? `−${formatMoney({ amount: refunded, currency: row.order.currency })}` : '';
+}
+
 // The Billing Address cell, the same rule in both tables: a till's sale reads its own stored address (as its receipt
 // does), else its store order's as the store answered: "—" when it has none, empty while the answer is out. An unsent
 // sale, or one in the offline list, has no store order to read: "—".
