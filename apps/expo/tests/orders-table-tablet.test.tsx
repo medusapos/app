@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreOrder } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
+import { PortalHost } from '@tallyui/primitives';
 import { Text } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OrdersTable } from '../components/orders-table';
@@ -168,7 +169,10 @@ it('a guest or a table without onFilterCustomer draws no chip', () => {
 it('cuts every nonempty column header to one line with an ellipsis', () => {
   renderTable();
   const heads = screen.getAllByRole('columnheader').filter((head) => head.textContent);
-  expect(heads.map((head) => head.textContent)).toEqual(expect.arrayContaining(['Customer', 'Customer Note']));
+  expect(heads.map((head) => head.textContent)).toContain('Customer');
+  const noteHead = screen.getByRole('columnheader', { name: 'Customer Note' });
+  expect(noteHead.textContent).toBe('');
+  expect(classes(noteHead)).toContain('w-[46px]');
   for (const head of heads) {
     const text = within(head).getByText(head.textContent!);
     expect(getComputedStyle(text).whiteSpace).toBe('nowrap');
@@ -213,11 +217,25 @@ it('shows the register only when the Register column is on', () => {
   expect(screen.getByTestId('orders-row-one-register').textContent).toBe('Till 456789');
 });
 
-it('clamps a Customer Note to two lines and shows — for a missing note', () => {
+it('renders the note icon without a button inside the order row button', () => {
   renderTable();
-  const text = within(screen.getByTestId('orders-row-one-note')).getByText('Ring the bell');
-  expect(getComputedStyle(text).webkitLineClamp).toBe('2');
-  expect(screen.getByTestId('orders-row-two-note').textContent).toBe('—');
+  const icon = screen.getByTestId('orders-row-one-note-icon');
+  expect(icon.tagName).not.toBe('BUTTON');
+  expect(icon.querySelector('button')).toBeNull();
+});
+
+it('opens the note tooltip without opening the order and leaves a missing note cell empty', () => {
+  const onOpenStore = vi.fn();
+  renderTable(undefined, onOpenStore);
+  render(<PortalHost />);
+  const icon = within(screen.getByTestId('orders-row-one-note')).getByLabelText('Customer note');
+  expect(icon).toBe(screen.getByTestId('orders-row-one-note-icon'));
+  expect(screen.getByTestId('orders-row-one').textContent).not.toContain('Ring the bell');
+  expect(screen.getByTestId('orders-row-two-note').hasChildNodes()).toBe(false);
+  expect(screen.queryByTestId('orders-row-one-note-text')).toBeNull();
+  fireEvent.click(icon);
+  expect(screen.getByTestId('orders-row-one-note-text').textContent).toBe('Ring the bell');
+  expect(onOpenStore).not.toHaveBeenCalled();
 });
 
 it('the wide table sits in the card and is not a sideways scroll', () => {
@@ -264,13 +282,13 @@ it('with no rows and no emptyState it draws nothing', () => {
   expect(screen.queryByTestId('orders-table-card')).toBeNull();
 });
 
-it("the attention table's empty note cell reads —", () => {
+it('leaves a missing note cell empty with and without onRetry', () => {
   const order: PosOrder = { id: 'local', createdAt: sale.placedAt, updatedAt: sale.placedAt, currency: 'EUR', pricesIncludeTax: false,
     lines: [], payments: [], customer: null, subtotalMinor: 0, discountMinor: 0, taxMinor: 0, totalMinor: 0,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, syncStatus: 'pending', commandId: 'cmd' };
   const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), rows: [{ kind: 'local' as const, key: order.id, order, storeId: 'missing' }] };
   const table = render(<OrdersTable {...props} onRetry={vi.fn()} />);
-  expect(screen.getByTestId('orders-row-local-note').textContent).toBe('—');
+  expect(screen.getByTestId('orders-row-local-note').textContent).toBe('');
   table.rerender(<OrdersTable {...props} />);
   expect(screen.getByTestId('orders-row-local-note').textContent).toBe('');
 });
