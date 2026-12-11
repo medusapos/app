@@ -142,7 +142,7 @@ describe('CustomerEditor billing', () => {
     render(<><CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={async () => ({ billing: stored })} /><PortalHost /></>);
     await waitFor(() => expect(countryTrigger().textContent).toBe('United Kingdom'));
     fireEvent.click(countryTrigger());
-    fireEvent.click(screen.getByTestId('customer-billing-country-none'));
+    fireEvent.click(await screen.findByTestId('customer-billing-country-none'));
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { firstName: 'Ada', address1: '1 Old St',
