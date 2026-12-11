@@ -18,6 +18,12 @@ vi.mock('../lib/session-context', () => ({ useSession: () => ({
 
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
 const stored = { firstName: 'Ada', address1: '1 Old St', city: 'London', postcode: 'N1 1AA', country: 'GB' };
+// RN-web re-enables a Pressable in a passive effect, so a press right after waitFor can hit a still-disabled control.
+const deferredLoad = (addresses: { billing?: CustomerAddress; shipping?: CustomerAddress }) => {
+  let done!: (value: typeof addresses) => void;
+  const load = vi.fn(() => new Promise<typeof addresses>((resolve) => { done = resolve; }));
+  return { load, settle: () => act(async () => { done(addresses); }) };
+};
 const input = (label: string) => screen.getByLabelText(label, { exact: true }) as HTMLInputElement;
 const change = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const changeForm = (placeholder: string, value: string) => fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
@@ -139,10 +145,12 @@ describe('CustomerEditor billing', () => {
   });
   it('saves the address without a country after clearing the country field', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<><CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={async () => ({ billing: stored })} /><PortalHost /></>);
-    await waitFor(() => expect(countryTrigger().textContent).toBe('United Kingdom'));
+    const { load, settle } = deferredLoad({ billing: stored });
+    render(<><CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={load} /><PortalHost /></>);
+    await settle();
+    expect(countryTrigger().textContent).toBe('United Kingdom');
     fireEvent.click(countryTrigger());
-    fireEvent.click(await screen.findByTestId('customer-billing-country-none'));
+    fireEvent.click(screen.getByTestId('customer-billing-country-none'));
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { firstName: 'Ada', address1: '1 Old St',
@@ -290,8 +298,10 @@ describe('CustomerEditor shipping', () => {
   });
   it('sends the stored billing as shipping after Same as billing is pressed', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={loaded({ billing: stored, shipping })} />);
-    await waitFor(() => expect(input('Shipping city').value).toBe('Hull'));
+    const { load, settle } = deferredLoad({ billing: stored, shipping });
+    render(<CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={load} />);
+    await settle();
+    expect(input('Shipping city').value).toBe('Hull');
     fireEvent.click(screen.getByTestId('customer-shipping-same'));
     expect(screen.queryByLabelText('Shipping city')).toBeNull();
     await submit();
