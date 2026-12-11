@@ -233,7 +233,7 @@ describe('AppFrame on a phone', () => {
     expect(screen.queryByTestId('frame-drawer-version')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const version = screen.getByTestId('frame-drawer-version');
-    expect(version.textContent).toBe(`v ${appVersion}`);
+    expect(version.textContent).toBe(`Version ${appVersion}`);
     expect(screen.getByTestId('nav-drawer-footer').contains(version)).toBe(true);
     expect(screen.getByTestId('nav-drawer-panel').contains(version)).toBe(true);
     expect(screen.getByTestId('nav-item-settings').compareDocumentPosition(version) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
