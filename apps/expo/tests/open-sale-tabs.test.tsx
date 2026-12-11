@@ -132,6 +132,34 @@ it('shows no count when nothing is parked, and no header link', async () => {
   expect(screen.queryByText('Parked sales')).toBeNull();
 });
 
+it('shows only the cashier’s and unstamped drafts in the tabs, Open orders and count warning', async () => {
+  overflowTabs();
+  const view = await mount();
+  for (let sale = 0; sale < 3; sale++) { add(); await newSale(); }
+  const [admin, ben, unstamped] = await drafts().find().exec();
+  await act(async () => {
+    for (const [draft, parkedBy] of [[ben, 'ben@store.test'], [unstamped, undefined]] as const) {
+      const snapshot = JSON.parse(draft.get('data') as string);
+      await draft.incrementalPatch({ data: JSON.stringify({ ...snapshot, parkedBy }) });
+    }
+  });
+  await waitFor(() => expect(saleTabs().getAllByRole('tab')).toHaveLength(2));
+  const tabCount = saleTabs().getAllByRole('tab').length;
+  for (const draft of [admin, unstamped]) expect(saleTabs().getByTestId(`open-sale-tab-${draft.id}`)).toBeTruthy();
+  expect(saleTabs().queryByTestId(`open-sale-tab-${ben.id}`)).toBeNull();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  const list = within(await screen.findByTestId('open-orders-list'));
+  for (const draft of [admin, unstamped]) expect(list.getByTestId(`open-orders-row-${draft.id}`)).toBeTruthy();
+  expect(list.queryByTestId(`open-orders-row-${ben.id}`)).toBeNull();
+  fireEvent.click(list.getByTestId('open-orders-close'));
+
+  const fixture = openRegisterFixture();
+  vi.mocked(useRegister).mockReturnValue({ ...fixture, register: { ...fixture.register,
+    session: { ...fixture.register.session!, status: 'counting' } } });
+  await act(async () => { view.rerender(<><ProductsScreen /><PortalHost /></>); });
+  expect((await screen.findByTestId('count-open-carts')).textContent).toContain(`${tabCount} carts still open`);
+});
+
 it('with a parked sale whose tabs fit, no count shows: its tab is the way back', async () => {
   await mount(); add(); await newSale();
   const [draft] = await drafts().find().exec();
