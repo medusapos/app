@@ -81,8 +81,8 @@ export default function SettingsScreen() {
     { id: 'tax', label: 'Tax', element: <TaxSection session={session} /> },
     { id: 'printing', label: 'Printing', element: <PrintingSection session={session} /> },
     { id: 'card-readers', label: 'Card readers', element: <CardReadersSection session={session} /> },
-    ...(available ? [{ id: 'customer-display', label: 'Customer display', detail: paired ? 'Paired' : 'Not paired', element: <CustomerDisplaySection session={session} /> }]
-      : nativeNote ? [{ id: 'customer-display', label: 'Customer display', element: <CustomerDisplayNativeNote /> }] : []),
+    ...(available ? [{ id: 'customer-display', label: 'Customer Display', detail: paired ? 'Paired' : 'Not paired', element: <CustomerDisplaySection session={session} /> }]
+      : nativeNote ? [{ id: 'customer-display', label: 'Customer Display', element: <CustomerDisplayNativeNote /> }] : []),
     { id: 'scanner', label: 'Barcode Scanning', element: <ScannerSection session={session} /> },
     { id: 'theme', label: 'Theme', element: <ThemeSection /> },
     { id: 'register', label: 'Register', element: <RegisterSection session={session} /> },
@@ -213,17 +213,17 @@ function StoreSection({ session }: { session: Session }) {
     <SettingsRow label="Symbol" action={
       <Text testID="settings-currency-symbol" className="max-w-40 text-right text-sm text-foreground">{format ? format.symbol : UNKNOWN}</Text>
     } />
-    <SettingsRow label="Symbol position" divider action={
+    <SettingsRow label="Currency position" divider action={
       <Text testID="settings-currency-position" className="max-w-40 text-right text-sm text-foreground">{format ? (format.symbolPosition === 'left' ? 'Left' : 'Right') : UNKNOWN}</Text>
-    } />
-    <SettingsRow label="Thousands separator" divider action={
-      <Text testID="settings-currency-thousands" className="max-w-40 text-right text-sm text-foreground">{format ? separatorLabel(format.thousandsSeparator) : UNKNOWN}</Text>
     } />
     <SettingsRow label="Decimal separator" divider action={
       <Text testID="settings-currency-decimal" className="max-w-40 text-right text-sm text-foreground">{format ? separatorLabel(format.decimalSeparator) : UNKNOWN}</Text>
     } />
     <SettingsRow label="Number of decimals" divider action={
       <Text testID="settings-currency-decimals" className="max-w-40 text-right text-sm text-foreground">{format ? String(format.decimals) : UNKNOWN}</Text>
+    } />
+    <SettingsRow label="Thousand separator" divider action={
+      <Text testID="settings-currency-thousands" className="max-w-40 text-right text-sm text-foreground">{format ? separatorLabel(format.thousandsSeparator) : UNKNOWN}</Text>
     } />
     <SettingsRow label="Example" divider action={
       <Text testID="settings-currency-example" className="max-w-40 text-right text-sm text-foreground">{format ? format.example : UNKNOWN}</Text>
@@ -397,7 +397,7 @@ function DisplayPageAddress({ url }: { url: string }) {
 function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void; methodName?: string }) {
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
-  return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="Pick the reader this till takes card payments on. Each till keeps its own reader.">
+  return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="The store drives these over the network. This till pays with the selected one.">
     {hardware?.readers.length === 0 ? <View className="px-4 pb-4">
       <Text testID="settings-card-readers-empty" className="text-sm text-muted-foreground">No card readers are set up for this store. Register them in Stripe, at the store's Terminal location.</Text>
     </View> : null}
@@ -554,7 +554,7 @@ const SCALE_LABELS: Record<ScaleChoice, string> = { auto: 'Auto', compact: 'Comp
 function ThemeSection() {
   const { choice, save } = useThemeChoice(defaultStorage());
   const { choice: scale, save: saveScale } = useScaleChoice(defaultStorage());
-  return <SettingsGroup title="Theme" description="Light, dark, follow this device's setting, or a colour theme. Saved on this till only." testID="settings-theme">
+  return <SettingsGroup title="Appearance" description="Choose a theme for the app. Custom themes provide different color schemes. Saved on this till only." testID="settings-theme">
     <View className="gap-3 p-4">
       <Text className="text-sm text-muted-foreground" testID="settings-theme-current">{choice === 'system' ? 'Following system theme' : `Current theme: ${THEME_LABELS[choice]}`}</Text>
       <ThemeTiles choice={choice} choices={THEME_CHOICES} onChoose={(value) => { if (value !== choice) save(value); }} />

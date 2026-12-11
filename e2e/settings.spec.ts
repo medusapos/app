@@ -6,7 +6,7 @@ import { addE2E1, backend, captureCommands, cartLineQuantity, cartTab, classic, 
 // field judges a scan the same way, against the currently saved settings.
 test.use({ viewport: { width: 360, height: 740 } });
 
-const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer display', 'Barcode Scanning', 'Theme', 'Register'];
+const SECTION_LABELS = ['General', 'Tax', 'Printing', 'Card readers', 'Customer Display', 'Barcode Scanning', 'Theme', 'Register'];
 
 // A phone's Settings lists the sections; `section` (its label) opens that section's own page from the list.
 async function openSettings(page: Page, section?: string) {
@@ -63,7 +63,7 @@ test('Customer display: no display polling before pairing, and Pair a display sh
   const requests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/tally/v1/display')) requests.push(request.url()); });
   await signIn(page);
-  await openSettings(page, 'Customer display');
+  await openSettings(page, 'Customer Display');
   expect(requests).toEqual([]);
   await page.getByTestId('pairing-start').click();
   await expect(page.getByTestId('pairing-code')).toBeVisible();
@@ -212,7 +212,7 @@ test('a phone lists the sections, opens each on its own page, and back returns t
   await signIn(page);
   await openSettings(page);
   const list = page.getByTestId('settings-list');
-  await expect(list.getByRole('button')).toHaveText(SECTION_LABELS.map(label => label === 'Customer display' ? 'Customer displayNot paired' : label));
+  await expect(list.getByRole('button')).toHaveText(SECTION_LABELS.map(label => label === 'Customer Display' ? 'Customer DisplayNot paired' : label));
   await list.getByRole('button', { name: 'Tax', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Tax', exact: true })).toBeVisible();
   await expect(page.getByTestId('settings-tax')).toBeVisible();
@@ -370,9 +370,9 @@ test.describe('at 1280 × 800', () => {
     const rows = [['Store name', 'settings-store-name'], ['Currency', 'settings-store-currency'],
       ['Stock location', 'settings-store-location'], ['Sales channel', 'settings-store-sales-channel'],
       ['Default customer', 'settings-default-customer-field'],
-      ['Symbol', 'settings-currency-symbol'], ['Symbol position', 'settings-currency-position'],
-      ['Thousands separator', 'settings-currency-thousands'], ['Decimal separator', 'settings-currency-decimal'],
-      ['Number of decimals', 'settings-currency-decimals'], ['Example', 'settings-currency-example'], ['Send feedback', 'settings-feedback-link']];
+      ['Symbol', 'settings-currency-symbol'], ['Currency position', 'settings-currency-position'],
+      ['Decimal separator', 'settings-currency-decimal'], ['Number of decimals', 'settings-currency-decimals'],
+      ['Thousand separator', 'settings-currency-thousands'], ['Example', 'settings-currency-example'], ['Send feedback', 'settings-feedback-link']];
     for (const [label, value] of rows) {
       const labelBox = (await card.getByText(label, { exact: true }).boundingBox())!;
       const valueBox = (await card.getByTestId(value).boundingBox())!;

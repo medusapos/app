@@ -42,7 +42,7 @@ async function mount(advertised: boolean) {
 it('SC-1: Customer display follows Card readers and one press shows a pairing code', async () => {
   await mount(true);
   const nav = screen.getByTestId('settings-nav-customer-display');
-  expect(within(nav).getByText('Customer display')).toBeTruthy();
+  expect(within(nav).getByText('Customer Display')).toBeTruthy();
   expect(within(nav).getByTestId('settings-nav-customer-display-detail').textContent).toBe('Not paired');
   expect(screen.getByTestId('settings-nav-card-readers').nextElementSibling).toBe(nav);
   fireEvent.click(nav);
@@ -89,7 +89,7 @@ it.each([['SC-2', 'web', false], ['SC-3b', 'ios', false]] as const)('%s: no Cust
   Platform.OS = os;
   await mount(advertised);
   expect(screen.getByTestId('settings-nav-card-readers')).toBeTruthy();
-  expect(screen.queryByText('Customer display')).toBeNull();
+  expect(screen.queryByText('Customer Display')).toBeNull();
 });
 
 it('SC-3: a native till shows the row after Card readers with a note to pair from a web browser', async () => {
