@@ -66,14 +66,14 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   const clientId = commands[0]!.payload.clientOrderId;
   const sale = (await ordersByClientId(token)).find((order) => order.metadata.tally_client_id === clientId);
   expect(sale).toBeDefined();
-  // A till's sale carries the stock location's address as its billing address (the plugin's own rule).
+  // The guest sale keeps the store's billing address in Medusa, but the table shows “—”, as v2 does.
   const saleBilling = await medusaBillingText(sale!.id);
   expect(saleBilling).not.toBe('');
 
   await openArea(page, 'Orders');
   const table = page.getByTestId('orders-table');
   await expect(table.getByTestId(`orders-row-${web.id}-billing`)).toHaveText('Vesterbrogade 12, Copenhagen, 1620, DK');
-  await expect(table.getByTestId(`orders-row-${clientId}-billing`)).toHaveText(saleBilling);
+  await expect(table.getByTestId(`orders-row-${clientId}-billing`)).toHaveText('—');
   // The date cell reads as v2's, "Today · 04:10", even under the Today header.
   for (const id of [clientId, web.id]) await expect(table.getByTestId(`orders-row-${id}-date`)).toHaveText(/^Today · \d{1,2}[:.]\d{2}/);
   await expect(table.getByTestId(`orders-row-${clientId}-pos`)).toBeVisible();
