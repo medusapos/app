@@ -4,7 +4,10 @@ import { authHeaders } from './pos-connector';
 
 /** `capabilities`: the store's `order.create` contract (ADR-062), absent until a read was conclusive. */
 export type Session = { baseUrl: string; email: string; token: string; name?: string; tokenExpiresAt?: number; capabilities?: ServerCapabilities };
-export type LoginErrorCode = 'invalid_credentials' | 'unsupported_account' | 'unreachable' | 'server_error' | 'invalid_url' | 'insecure_url' | 'no_pos_access';
+export type LoginErrorCode = 'invalid_credentials' | 'unsupported_account' | 'unreachable' | 'server_error' | 'invalid_url' | 'insecure_url' | 'no_pos_access' | 'timeout';
+// V2 allows 10 s for discovery; sign-in does more work, so allow 15 s.
+export const SIGN_IN_TIMEOUT_MS = 15_000;
+export const SIGN_IN_TIMEOUT_MESSAGE = 'The backend took too long to respond. Check the server and try again.';
 export const NO_POS_ACCESS_MESSAGE = "This account can't use the POS. Ask the store owner for POS access.";
 export const SESSION_EXPIRED_MESSAGE = 'Session expired — sign in to reconnect to the store.';
 export class LoginError extends Error {
@@ -49,9 +52,19 @@ export function normalizeBaseUrl(input: string): string {
 export async function login(baseUrl: string, email: string, password: string, fetchImpl = globalThis.fetch): Promise<Session> {
   baseUrl = normalizeBaseUrl(baseUrl);
   let result: SignInResult;
+  const controller = new AbortController();
+  let signInTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     // The connector is configured with signIn; the app owns everything around the exchange itself.
-    result = await medusaAdminUserAuth.signIn!(baseUrl, { email, password }, { fetch: fetchImpl });
+    result = await Promise.race([
+      medusaAdminUserAuth.signIn!(baseUrl, { email, password }, { fetch: fetchImpl, signal: controller.signal }),
+      new Promise<never>((_, reject) => {
+        signInTimer = setTimeout(() => {
+          reject(new LoginError('timeout', SIGN_IN_TIMEOUT_MESSAGE));
+          controller.abort();
+        }, SIGN_IN_TIMEOUT_MS);
+      }),
+    ]);
   } catch (error) {
     if (!(error instanceof SignInError)) throw error; // an abort passes through unchanged
     if (error.code === 'invalid_credentials') throw new LoginError('invalid_credentials', 'Incorrect email or password.');
@@ -60,7 +73,7 @@ export async function login(baseUrl: string, email: string, password: string, fe
     if (error.status === undefined) throw new LoginError('server_error', 'The backend could not sign you in.');
     if (error.status >= 200 && error.status < 300) throw new LoginError('server_error', 'The backend returned no token.');
     throw new LoginError('server_error', `The backend could not sign you in (HTTP ${error.status}).`);
-  }
+  } finally { clearTimeout(signInTimer); }
   let probeTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([

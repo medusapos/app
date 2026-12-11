@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { loginErrorMessage } from './login-errors';
 import {
   clearSession, defaultStorage, isPrivateHost, loadSession, login, LoginError, NO_POS_ACCESS_MESSAGE, normalizeBaseUrl,
   REFRESH_WINDOW_MS, refreshSession, saveSession, shouldRefresh, tokenExpiresAt,
@@ -59,6 +60,65 @@ describe('isPrivateHost', () => {
 });
 
 describe('login', () => {
+  const timeoutMessage = 'The backend took too long to respond. Check the server and try again.';
+  const password = 'hunter2-secret';
+  it('aborts a pending sign-in at 15 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn<typeof fetch>((_input, init) => new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }));
+      const result = login(session.baseUrl, session.email, password, fetchImpl);
+      const settled = vi.fn();
+      void result.then(settled, settled);
+      const signal = fetchImpl.mock.calls[0][1]?.signal;
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(settled).not.toHaveBeenCalled();
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).rejects.toMatchObject({ code: 'timeout', message: timeoutMessage });
+      expect(signal?.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+  it('times out without leaking the password when fetch ignores the signal', async () => {
+    vi.useFakeTimers();
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const)
+      .map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+    try {
+      const result = login(session.baseUrl, session.email, password, () => new Promise<Response>(() => {}));
+      const rejection = result.catch((error) => error);
+      await vi.advanceTimersByTimeAsync(15_000);
+      const error = await rejection;
+      expect(error).toBeInstanceOf(LoginError);
+      expect(error).toMatchObject({ code: 'timeout' });
+      expect(error.message).not.toContain(password);
+      expect(JSON.stringify(error)).not.toContain(password);
+      for (const spy of spies) {
+        for (const args of spy.mock.calls) for (const arg of args) expect(String(arg)).not.toContain(password);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+  it('keeps the fast 401 mapping and clears the sign-in timer', async () => {
+    vi.useFakeTimers();
+    try {
+      await expect(login(session.baseUrl, session.email, password, response({}, 401)))
+        .rejects.toMatchObject({ code: 'invalid_credentials' });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it('clears the sign-in timer on success', async () => {
+    vi.useFakeTimers();
+    try {
+      await expect(login(session.baseUrl, session.email, password, response({ token: 'jwt' }))).resolves.toEqual(signedIn);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it('shows the timeout message on the login screen', () => {
+    expect(loginErrorMessage(new LoginError('timeout', 'x'))).toBe(timeoutMessage);
+  });
   it('rejects an info 403 with no_pos_access and never reads the profile', async () => {
     const fetchImpl = response({}, 403)
       .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'jwt' })));
@@ -180,6 +240,7 @@ describe('login', () => {
     await expect(login(session.baseUrl, session.email, 'secret', fetchImpl)).resolves.toEqual({ ...signedIn, name: 'Alex' });
     expect(fetchImpl).toHaveBeenCalledTimes(4);
     expect(fetchImpl).toHaveBeenNthCalledWith(2, `${session.baseUrl}/tally/v1/info`, {
+      signal: expect.any(AbortSignal),
       method: 'GET', headers: { Authorization: 'Bearer jwt' },
     });
   });
@@ -208,6 +269,7 @@ describe('login', () => {
     const fetchImpl = response({ token: 'jwt' });
     await expect(login(` ${session.baseUrl}/ `, session.email, 'secret', fetchImpl)).resolves.toEqual(signedIn);
     expect(fetchImpl).toHaveBeenCalledWith(`${session.baseUrl}/auth/user/emailpass`, {
+      signal: expect.any(AbortSignal),
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: session.email, password: 'secret' }),
     });
