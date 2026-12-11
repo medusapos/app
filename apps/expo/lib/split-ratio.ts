@@ -1,5 +1,8 @@
 import type { SessionStorage } from './session';
 
+// v2's ui-settings/initial-settings.json sets pos-products.width: 60.
+export const DEFAULT_SPLIT_RATIO = 0.6;
+
 // v2 (pos/index.mdx, "Divider"): the POS remembers the width on this device; one ratio per store.
 const PREFIX = 'medusapos.split-ratio.';
 

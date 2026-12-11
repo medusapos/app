@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadSplitRatio, saveSplitRatio } from './split-ratio';
+import { DEFAULT_SPLIT_RATIO, loadSplitRatio, saveSplitRatio } from './split-ratio';
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -14,6 +14,10 @@ function fakeStorage(initial: Record<string, string> = {}) {
 const KEY = 'medusapos.split-ratio.https://a.test';
 
 describe('split-ratio', () => {
+  it('defaults the products share to 60%', () => {
+    expect(DEFAULT_SPLIT_RATIO).toBe(0.6);
+  });
+
   it('round-trips a saved ratio for its store only', () => {
     const storage = fakeStorage();
     saveSplitRatio(storage, 'https://a.test', 0.62);
