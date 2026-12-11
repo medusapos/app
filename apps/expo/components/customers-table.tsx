@@ -16,7 +16,7 @@ type SortField = 'firstName' | 'lastName' | 'email' | 'createdAt';
 export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc' };
 
 // v2's customers table, with a multi-line billing address. Below PHONE_BREAKPOINT it is v2's phone list instead: one row
-// per customer, avatar, name over email, phone at the right, as Products' and Orders' phone rows.
+// per customer, avatar, name over email, billing city and country at the right, as in v2's customers/row.tsx.
 export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS, order = DEFAULT_CUSTOMER_COLUMN_ORDER, emptyState }: {
   emptyState?: ReactNode;
   customers: Customer[]; onOpen?: (customer: Customer) => void; columns?: CustomerColumnSettings; order?: CustomerColumn[];
@@ -32,6 +32,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
   // A phone has no sort headers, so its rows keep the opening order.
   if (phone) return <View testID="customers-phone-list">{rows.map((customer) => {
     const title = customer.name || (columns.email ? customer.email : '') || customer.phone || '';
+    const place = [customer.billing?.city?.trim(), customer.billing?.country?.trim().toUpperCase()].filter(Boolean).join(', ');
     const line = `customer-line-${customer.id}`;
     const body = <>
       {columns.avatar ? <Avatar fallback={avatarInitials(customer.name)} tone="primary" size="md" /> : null}
@@ -40,7 +41,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         {columns.email && customer.email && customer.email !== title
           ? <Text testID={`${line}-email`} numberOfLines={1} className="text-sm text-muted-foreground">{customer.email}</Text> : null}
       </View>
-      {customer.phone && customer.phone !== title ? <Text testID={`${line}-phone`} className="shrink-0 text-sm text-muted-foreground">{customer.phone}</Text> : null}
+      {columns.billing && place ? <Text testID={`${line}-place`} numberOfLines={1} className="max-w-1/3 text-sm text-muted-foreground">{place}</Text> : null}
       {onOpen ? <Text className="text-muted-foreground">›</Text> : null}
     </>;
     const className = 'flex-row items-center gap-3 border-b border-border px-4 py-3';
