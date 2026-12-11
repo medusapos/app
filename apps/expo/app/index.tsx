@@ -97,7 +97,7 @@ import { playScanFeedback } from '../lib/scan-feedback';
 import { forgetDeletedDefaultCustomer, refreshDefaultCustomerAddresses, useDefaultCustomer } from '../lib/default-customer';
 import { forgetDeletedCashierCustomer, useCashierCustomer } from '../lib/cashier-customer';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
-import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
+import { DEFAULT_SPLIT_RATIO, loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { useSession } from '../lib/session-context';
 import { readStoreCoupons } from '../lib/store-coupons';
 import { useReplicatedProducts, type SyncState } from '../lib/use-replicated-products';
@@ -867,7 +867,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   usePaidPrintStyle(sale.stage.kind === 'receipt' && pathname === '/');
   const wide = width >= ROW_BREAKPOINT;
   // v2's divider: the products' (or tender's) share of a wide till, kept per store on this device (au3).
-  const [splitRatio, setSplitRatio] = useState(() => loadSplitRatio(defaultStorage(), session.baseUrl) ?? 0.5);
+  const [splitRatio, setSplitRatio] = useState(() => loadSplitRatio(defaultStorage(), session.baseUrl) ?? DEFAULT_SPLIT_RATIO);
   const changeSplitRatio = (next: number) => { setSplitRatio(next); saveSplitRatio(defaultStorage(), session.baseUrl, next); };
   const paidHeadline = sale.stage.kind === 'receipt';
   // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
