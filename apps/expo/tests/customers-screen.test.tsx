@@ -64,6 +64,37 @@ async function editAda() {
 }
 
 describe('CustomersScreen', () => {
+  it('shows the opened customer record on JSON instead of the editor fields', async () => {
+    await editAda();
+    const editor = within(screen.getByTestId('customer-editor'));
+    expect(editor.getByTestId('customer-editor-tab-view').textContent).toBe('View');
+    const jsonTab = editor.getByTestId('customer-editor-tab-json');
+    expect(jsonTab.textContent).toBe('JSON');
+    fireEvent.click(jsonTab);
+    expect(editor.getByTestId('customer-editor-json')).toBeTruthy();
+    expect(editor.queryAllByRole('textbox')).toHaveLength(0);
+    fireEvent.click(editor.getByTestId('customer-editor-json-mode'));
+    expect(JSON.parse(editor.getByTestId('customer-editor-json-raw').textContent!).id).toBe(ada.id);
+  });
+
+  it('keeps unsaved typing when switching from JSON back to View', async () => {
+    await editAda();
+    changeField('First name', 'Augusta');
+    fireEvent.click(screen.getByTestId('customer-editor-tab-json'));
+    fireEvent.click(screen.getByTestId('customer-editor-tab-view'));
+    expect((screen.getByPlaceholderText('First name') as HTMLInputElement).value).toBe('Augusta');
+  });
+
+  it('reopens the same customer on View after closing on JSON', async () => {
+    await editAda();
+    fireEvent.click(screen.getByTestId('customer-editor-tab-json'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    expect(screen.getByTestId('customer-editor-tab-view').getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByTestId('customer-editor-json')).toBeNull();
+  });
+
   it('opens Ada, saves only the changed phone and replaces the row', async () => {
     await editAda();
     expect(within(screen.getByTestId('customer-editor')).getByText('Edit customer')).toBeTruthy();
@@ -114,6 +145,8 @@ describe('CustomersScreen', () => {
     render(<><CustomersScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('customers-add'));
     expect(within(screen.getByTestId('customer-editor')).getByRole('heading', { name: 'Add Customer' })).toBeTruthy();
+    expect(screen.queryByTestId('customer-editor-tab-view')).toBeNull();
+    expect(screen.queryByTestId('customer-editor-tab-json')).toBeNull();
     expect(within(screen.getByTestId('customer-save')).getByText('Add Customer')).toBeTruthy();
     expect(screen.getByTestId('customer-save').getAttribute('aria-disabled')).toBe('true');
     changeField('email@example.com', 'new@example.com');
