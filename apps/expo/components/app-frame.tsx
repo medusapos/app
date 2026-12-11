@@ -131,11 +131,12 @@ export function FrameMenuButton() {
 
 // v2's version line at the foot of the rail and the drawer. Sidebar ink, not muted: muted-foreground on the rail's
 // tint is 4.3:1, under AA. A press opens About MedusaPOS, as v2's line opens About WCPOS (DEMO 01.1).
-function VersionLine({ testID, className, onPress }: { testID: string; className: string; onPress: () => void }) {
+// The drawer spells out “Version”, as v2's drawer does.
+function VersionLine({ testID, className, onPress, label = 'v' }: { testID: string; className: string; onPress: () => void; label?: 'v' | 'Version' }) {
   return <Pressable testID={`${testID}-button`} accessibilityRole="button" accessibilityLabel="About MedusaPOS"
     onPress={onPress} className="hover:opacity-80">
     <Text testID={testID} className={`text-xs text-sidebar-foreground ${className}`} numberOfLines={1}>
-      {`v ${appVersion}`}
+      {`${label} ${appVersion}`}
     </Text>
   </Pressable>;
 }
@@ -196,7 +197,7 @@ export function AppFrame({ signedIn, fallbackAccount, store = null, children }: 
       <View className="min-w-0 flex-1">{children}</View>
       {/* v2's phone drawer starts on its POS row; the phone header names the store and register (DEMO-PARITY row 17b). */}
       {active && !wide ? <NavDrawer open={menuOpen} onOpenChange={setMenuOpen} items={items} activeId={active}
-        onNavigate={navigate} footer={<VersionLine testID="frame-drawer-version" className="px-5 pb-4" onPress={openAboutFromDrawer} />} /> : null}
+        onNavigate={navigate} footer={<VersionLine testID="frame-drawer-version" label="Version" className="px-5 pb-4" onPress={openAboutFromDrawer} />} /> : null}
       {shortcuts ? <ShortcutsSheet open={helpOpen} onOpenChange={setHelpOpen} /> : null}
       {active ? <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} store={store} /> : null}
     </View>
