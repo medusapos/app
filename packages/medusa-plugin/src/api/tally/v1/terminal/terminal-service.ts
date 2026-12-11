@@ -12,6 +12,7 @@ import {
   readerAllowed, readerListFailure, refusalForReaderError, type IntentDecision, type TerminalRowState,
 } from '../../../../modules/tally-terminal/contract'
 import { TerminalLegBusyError, withTerminalLegLocks } from '../../../../modules/tally-terminal/leg-lock'
+import { readerSettings, withReaderSettings } from '../../../../modules/tally-terminal/reader-settings'
 import type TallyTerminalModuleService from '../../../../modules/tally-terminal/service'
 import type { TallyTerminalPaymentRecord } from '../../../../modules/tally-terminal/service'
 import {
@@ -241,8 +242,11 @@ export async function collectLeg(container: MedusaContainer, body: unknown): Pro
     if (!(await sellsCurrency(container, request.currency))) {
       return refuse('invalid_payload', { message: `The store sells nothing in ${request.currency.toUpperCase()}.` })
     }
+    const settings = await readerSettings(container, ctx.options)
+    if (!settings.ok) return refuse('store_configuration', { message: settings.problem })
+    const options = withReaderSettings(ctx.options, settings.settings)
     let locationReaders: string[] | undefined
-    if (!ctx.options.readerIds && !ctx.options.lockToDefault) {
+    if (!options.readerIds && !options.lockToDefault) {
       try {
         locationReaders = (await ctx.stripe.listReaders(ctx.options.locationId)).map(reader => reader.id)
       } catch (error) {
@@ -252,7 +256,7 @@ export async function collectLeg(container: MedusaContainer, body: unknown): Pro
         return refuse(failure.code, { message: `Stripe did not list the readers (${failure.stripeCode}).` })
       }
     }
-    if (!readerAllowed(ctx.options, request.readerId, locationReaders)) {
+    if (!readerAllowed(options, request.readerId, locationReaders)) {
       return refuse('unknown_reader', { message: 'This reader is not one the store lets tills use.' })
     }
     const created = await ctx.records.createTallyTerminalPayments({
@@ -320,7 +324,9 @@ export async function cancelLeg(container: MedusaContainer, body: unknown): Prom
 export async function listTerminalReaders(container: MedusaContainer) {
   const ctx = context(container)
   if (isAnswer(ctx)) return ctx
-  const { readerIds, defaultReaderId, lockToDefault } = ctx.options
+  const settings = await readerSettings(container, ctx.options)
+  if (!settings.ok) return refuse('store_configuration', { message: settings.problem })
+  const { readerIds, defaultReaderId, lockToDefault } = withReaderSettings(ctx.options, settings.settings)
   let readers
   try {
     readers = await ctx.stripe.listReaders(ctx.options.locationId)

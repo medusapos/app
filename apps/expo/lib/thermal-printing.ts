@@ -61,7 +61,7 @@ export function openCashDrawer(orders: RxCollection<PosOrder> | null): Promise<v
 }
 
 /**
- * Settings' Test print to a network printer: the sample sale as an ESC/POS receipt. Its drawer pulse is left off, so a
+ * Settings' Test print to a network printer: the sample sale as a receipt in the printer's language. Its drawer pulse is left off, so a
  * test print never opens the drawer.
  */
 export function printTestReceipt(profile: PrinterProfile, store: { name: string; address?: string; currency: string }): Promise<void> {

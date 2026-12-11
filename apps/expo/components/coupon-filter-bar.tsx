@@ -1,31 +1,40 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { Calendar, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, XIcon } from '@tallyui/components';
+import { Calendar, InfoCircleIcon, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, XIcon } from '@tallyui/components';
+import { TextClassContext } from '@tallyui/primitives';
 import type { DayRange } from '@tallyui/pos';
 import { COUPON_TYPE_OPTIONS, couponEndDay, type CouponFilters } from '../lib/coupon-filters';
 import { COUPON_STATUS_OPTIONS } from '../lib/coupon-status';
+import { CalendarIcon, PercentageIcon } from './filter-chip-icons';
 
-// Copy of TU's Chip/SelectPill/DatePill from order-filter-bar.tsx and filter-pills.tsx; swap when TU exports them.
+// Copy of TU's Chip/SelectPill/DatePill, including PillIcon, from order-filter-bar.tsx and filter-pills.tsx; swap when TU exports them.
 const chipClass = (on: boolean) => `min-h-11 flex-row items-center gap-1.5 rounded-full border px-3 ${on ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`;
 const TRIGGER_RESET = 'h-auto min-h-11 w-auto justify-start rounded-none border-0 bg-transparent px-0 py-0';
 
-function Chip({ id, on, label, onClear, trigger }: {
+function Chip({ id, on, label, icon, onClear, trigger }: {
+  icon?: ReactNode;
   id: string; on: boolean; label: string; onClear: () => void; trigger: (text: ReactNode) => ReactNode;
 }) {
+  const color = on ? 'text-primary' : 'text-foreground';
+  const labelText = <Text className={`text-sm ${color}`}>{label}</Text>;
   return <View className={chipClass(on)}>
-    {trigger(<Text className={`text-sm ${on ? 'text-primary' : 'text-foreground'}`}>{label}</Text>)}
+    {trigger(icon ? <View className="flex-row items-center gap-1.5">
+      <TextClassContext.Provider value={color}><View testID={`${id}-icon`} className={color} aria-hidden importantForAccessibility="no-hide-descendants">{icon}</View></TextClassContext.Provider>
+      {labelText}</View> : labelText)}
     {on && <Pressable testID={`${id}-remove`} role="button" accessibilityLabel="Remove" hitSlop={8} onPress={onClear}
       className="min-h-11 min-w-8 items-center justify-center text-primary"><XIcon size={14} /></Pressable>}
   </View>;
 }
 
-function SelectPill<Value extends string>({ id, placeholder, options, value, onPick, onClear }: {
+function SelectPill<Value extends string>({ id, placeholder, options, value, icon, onPick, onClear }: {
+  icon?: ReactNode;
   id: string; placeholder: string; options: readonly { value: Value; label: string }[];
   value?: Value; onPick: (value: Value) => void; onClear: () => void;
 }) {
   const selected = options.find(option => option.value === value);
   return <Select value={selected}>
     <Chip id={id} on={!!selected} label={selected?.label ?? placeholder} onClear={onClear}
+      icon={icon}
       trigger={text => <SelectTrigger testID={id} className={TRIGGER_RESET}>{text}</SelectTrigger>} />
     <SelectContent testID={`${id}-menu`}>{options.map(option =>
       <SelectItem key={option.value} testID={`${id}-${option.value.toLowerCase()}`} value={option.value} label={option.label} onPress={() => onPick(option.value)}>
@@ -47,6 +56,7 @@ function DatePill({ value, onPick, onClear }: { value?: DayRange; onPick: (range
   const [draft, setDraft] = useState<DayRange | null>(value ?? null);
   return <Popover open={open} onOpenChange={next => { if (next) setDraft(value ?? null); setOpen(next); }}>
     <Chip id={id} on={!!value} label={value ? rangeLabel(value) : 'Expires'} onClear={onClear}
+      icon={<CalendarIcon size={16} />}
       trigger={text => <PopoverTrigger testID={id} role="button" className="min-h-11 flex-row items-center">{text}</PopoverTrigger>} />
     <PopoverContent testID={`${id}-popover`} align="start" className="w-auto p-2">
       <Calendar testID={`${id}-calendar`} mode="range" value={draft} onChange={setDraft} today={couponEndDay(new Date().toISOString())} />
@@ -62,8 +72,10 @@ export function CouponFilterBar({ value, onChange, showStatus = false }: { value
   return <View testID="coupons-filters" className="flex-row items-center gap-2">
     <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1" contentContainerClassName="flex-row items-center gap-2">
       {showStatus && <SelectPill id="coupons-filter-status" placeholder="Status" options={COUPON_STATUS_OPTIONS.map(label => ({ value: label, label }))}
+        icon={<InfoCircleIcon size={16} />}
         value={value.status} onPick={status => onChange({ ...value, status })} onClear={() => onChange({ ...value, status: undefined })} />}
       <SelectPill id="coupons-filter-type" placeholder="Discount Type" options={COUPON_TYPE_OPTIONS}
+        icon={<PercentageIcon size={16} />}
         value={value.type} onPick={type => onChange({ ...value, type })} onClear={() => onChange({ ...value, type: undefined })} />
       <DatePill value={value.expires} onPick={expires => onChange({ ...value, expires })} onClear={() => onChange({ ...value, expires: undefined })} />
     </ScrollView>
