@@ -76,14 +76,14 @@ function openSheet() {
   fireEvent.click(screen.getByTestId('products-settings-button'));
 }
 
-it('opens a Product Settings sheet with a switch for each optional column, Image first, ID, Type, Barcode, Regular price and Sale price off and the rest on', () => {
+it('opens a Product Settings sheet with a switch for each optional column, Image first, ID, Type, SKU and Barcode off and the rest on', () => {
   openSheet();
   const sheet = screen.getByTestId('products-settings-sheet');
   expect(sheet.textContent).toContain('Product Settings');
   expect(sheet.querySelectorAll('[role="switch"]')).toHaveLength(14);
   const labels = IDS.map((id) => document.getElementById(`products-settings-column-${id}-label`)?.textContent);
   expect(labels).toEqual(['Image', 'ID', 'Type', 'SKU', 'Barcode', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
-  const off = ['id', 'type', 'barcode', 'regularPrice', 'salePrice'];
+  const off = ['id', 'type', 'sku', 'barcode'];
   for (const id of IDS) expect(column(id).getAttribute('aria-checked')).toBe(off.includes(id) ? 'false' : 'true');
   // v2's order: ID, then the Product label with its SKU, Barcode and Attributes sub-switches (all off), then Type.
   expect(screen.getByTestId('products-settings-product').textContent).toBe('Product');
@@ -102,13 +102,14 @@ it("shows v2's Type column right after Product when its switch goes on, each row
   expect(heads()).not.toContain('Type');
   fireEvent.click(column('type'));
   expect(column('type').getAttribute('aria-checked')).toBe('true');
-  expect(heads()).toEqual(['', 'Product', 'Type', 'SKU', 'Stock', 'Stock status', 'Category', 'Price']);
+  expect(heads()).toEqual(['', 'Product', 'Type', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   expect(screen.getByTestId('product-type-p1').textContent).toBe('Hot drinks');
   expect(screen.getByTestId('product-type-p2').textContent).toBe('');
   expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ type: true });
 });
 
 it("adds each Product sub-switch's line under the variant row's name, apart from the SKU and Barcode columns", () => {
+  localStorage.setItem(KEY, JSON.stringify({ sku: true }));
   openSheet();
   const values = { sku: 'TEA-1', barcode: '4006381333931', attributes: 'Size: Large, Leaf: Green' };
   for (const [line] of LINES) {
@@ -123,7 +124,7 @@ it("adds each Product sub-switch's line under the variant row's name, apart from
   expect(screen.getByTestId('product-line-sku-p2').textContent).toBe('COF-1');
   expect(screen.queryByTestId('product-line-attributes-p2')).toBeNull();
   // The standalone columns stay as they were: SKU on, Barcode off.
-  expect(heads()).toEqual(['', 'Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price']);
+  expect(heads()).toEqual(['', 'Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   expect(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
     .toMatchObject({ productSku: true, productBarcode: true, productAttributes: true, sku: true, barcode: false });
   fireEvent.click(subSwitch('barcode'));
@@ -138,10 +139,11 @@ it("adds each Product sub-switch's line under the variant row's name, apart from
 
 // jsdom's react-native-web drops className, so the greying is checked in the browser (e2e/products-area.spec.ts).
 it("shows v2's Regular price and Sale price columns when their switches go on, and saves the choice", () => {
+  localStorage.setItem(KEY, JSON.stringify({ regularPrice: false, salePrice: false }));
   openSheet();
   fireEvent.click(column('regularPrice'));
   fireEvent.click(column('salePrice'));
-  expect(heads()).toEqual(['', 'Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
+  expect(heads()).toEqual(['', 'Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   expect(screen.getByTestId('product-regular-price-p2').textContent).toBe('€2.50');
   expect(screen.getByTestId('product-sale-price-p2').textContent).toBe('€2.00');
   expect(screen.getByTestId('product-regular-price-p1').textContent).toBe('€3.00');
@@ -155,7 +157,7 @@ it('shows the ID and Barcode columns, in v2\'s order, when their switches go on,
   expect(heads()).not.toContain('Barcode');
   fireEvent.click(column('id'));
   fireEvent.click(column('barcode'));
-  expect(heads()).toEqual(['', 'ID', 'Product', 'SKU', 'Barcode', 'Stock', 'Stock status', 'Category', 'Price']);
+  expect(heads()).toEqual(['', 'ID', 'Product', 'Barcode', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   const row = screen.getByTestId('product-row-p1');
   expect(row.textContent).toContain('p1');
   expect(row.textContent).toContain('4006381333931');
@@ -163,6 +165,7 @@ it('shows the ID and Barcode columns, in v2\'s order, when their switches go on,
 });
 
 it('hides the SKU column when its switch goes off, keeps Product, and saves the choice for the store', () => {
+  localStorage.setItem(KEY, JSON.stringify({ sku: true }));
   openSheet();
   expect(heads()).toContain('SKU');
   fireEvent.click(column('sku'));
@@ -178,7 +181,7 @@ it('honours a stored choice on first render, and Restore Default Settings brings
   expect(heads()).not.toContain('Price');
   expect(heads()).not.toContain('Category');
   fireEvent.click(screen.getByTestId('products-settings-restore'));
-  expect(heads()).toEqual(['', 'Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price']);
+  expect(heads()).toEqual(['', 'Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   for (const id of IDS) expect(column(id).getAttribute('aria-checked')).toBe(String(DEFAULT_PRODUCTS_AREA_COLUMNS[id]));
 });
 
@@ -200,7 +203,7 @@ it('hides the image column and its empty head when Image goes off, and saves the
   fireEvent.click(column('image'));
   expect(column('image').getAttribute('aria-checked')).toBe('false');
   expect(screen.getByTestId('products-table').querySelectorAll('[data-testid^="product-image-"]')).toHaveLength(0);
-  expect(heads()).toEqual(['Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price']);
+  expect(heads()).toEqual(['Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ image: false });
 });
 
@@ -237,13 +240,13 @@ it('starts with Variations before Columns, Open in place selected on a new devic
   expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
 });
 
-it('Restore Default Settings puts a switched-off column back on and leaves Expanded rows selected', () => {
+it('Restore Default Settings puts a switched-on column back off and leaves Expanded rows selected', () => {
   openSheet();
   fireEvent.click(choice('popover'));
   fireEvent.click(column('sku'));
-  expect(column('sku').getAttribute('aria-checked')).toBe('false');
-  fireEvent.click(screen.getByTestId('products-settings-restore'));
   expect(column('sku').getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByTestId('products-settings-restore'));
+  expect(column('sku').getAttribute('aria-checked')).toBe('false');
   expect(choice('popover').getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
 });
@@ -265,7 +268,7 @@ it('draws a stored order in the table heads and in the sheet\'s Columns rows, ea
   const order = ['stock', 'image', 'id', 'price', 'name', 'type', 'sku', 'barcode', 'stockStatus', 'category', 'regularPrice', 'salePrice'];
   localStorage.setItem(ORDER_KEY, JSON.stringify(order));
   openSheet();
-  expect(heads()).toEqual(['Stock', '', 'Price', 'Product', 'SKU', 'Stock status', 'Category']);
+  expect(heads()).toEqual(['Stock', '', 'Price', 'Product', 'Stock status', 'Category', 'Regular price', 'Sale price']);
   expect(handles()).toEqual(order);
   expect(screen.getByTestId('products-settings-drag-name').getAttribute('aria-label')).toBe('Drag to move Product');
   expect(screen.getByTestId('products-settings-drag-price').getAttribute('aria-label')).toBe('Drag to move Price');
@@ -300,9 +303,9 @@ it('Restore Default Settings brings back the default head order and the default 
   localStorage.setItem(ORDER_KEY, JSON.stringify(['price', 'stock', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stockStatus', 'category',
     'regularPrice', 'salePrice']));
   openSheet();
-  expect(heads()).toEqual(['Price', 'Stock', '', 'Product', 'SKU', 'Stock status', 'Category']);
+  expect(heads()).toEqual(['Price', 'Stock', '', 'Product', 'Stock status', 'Category', 'Regular price', 'Sale price']);
   fireEvent.click(screen.getByTestId('products-settings-restore'));
-  expect(heads()).toEqual(['', 'Product', 'SKU', 'Stock', 'Stock status', 'Category', 'Price']);
+  expect(heads()).toEqual(['', 'Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price']);
   expect(handles()).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice',
     'salePrice']);
   expect(JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);

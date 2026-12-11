@@ -135,7 +135,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <Text numberOfLines={1}>{row.categories}</Text> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, render: (row) => <Text className="tabular-nums">{row.price}</Text> },
-  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1, render: (row) => <RegularPriceCell row={row} /> },
+  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1.5, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
     <Text className="tabular-nums" testID={`product-sale-price-${row.id}`}>{row.salePrice}</Text> },
 ];

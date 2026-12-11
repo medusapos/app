@@ -17,10 +17,10 @@ export const PRODUCTS_AREA_PRODUCT_LINES: { id: ProductsAreaProductLine; label: 
   { id: 'productSku', label: 'SKU' }, { id: 'productBarcode', label: 'Barcode' }, { id: 'productAttributes', label: 'Attributes' },
 ];
 export type ProductsAreaColumnSettings = Record<ProductsAreaColumn | ProductsAreaProductLine, boolean>;
-// v2's Products table starts with Image on, ID, Type, Barcode, Regular price, Sale price and the Product lines off, the rest on.
+// v2's Products table (initial-settings.json, products/index.mdx) starts with ID, Type, SKU, Barcode and the Product lines off, the rest on.
 export const DEFAULT_PRODUCTS_AREA_COLUMNS: ProductsAreaColumnSettings = {
-  image: true, id: false, type: false, sku: true, barcode: false, stock: true, stockStatus: true, category: true, price: true,
-  regularPrice: false, salePrice: false, productSku: false, productBarcode: false, productAttributes: false,
+  image: true, id: false, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, price: true,
+  regularPrice: true, salePrice: true, productSku: false, productBarcode: false, productAttributes: false,
 };
 const PREFIX = 'medusapos.products-area-columns.';
 

@@ -4,7 +4,15 @@ import { adminToken, backend, cartTab, inventoryLevel, openArea, setInventoryLev
 // The Sale stays mounted beneath the area with its own pill bar, so the area's pills are read inside the area.
 const area = (page: Page) => page.getByRole('main', { name: 'Products' });
 
+// v2 starts with SKU off; these tests find rows by their SKU text.
+async function showSkuColumn(page: Page) {
+  await page.addInitScript((key) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ sku: true }));
+  }, `medusapos.products-area-columns.${backend.replace(/\/+$/, '')}`);
+}
+
 test('the Products area lists the catalogue read-only and finds a variant by SKU', async ({ page }) => {
+  await showSkuColumn(page);
   await signIn(page);
   await openArea(page, 'Products');
   await expect(page).toHaveURL(/\/products$/);
@@ -25,6 +33,7 @@ test('the Products area shows E2E product 4 as one row whose variations toggle o
   const token = await adminToken();
   const defaultId = await variantIdBySku(token, 'E2E-4');
   const bId = await variantIdBySku(token, 'E2E-4B');
+  await showSkuColumn(page);
   await signIn(page);
   await openArea(page, 'Products');
   const rows = page.locator('[data-testid^="product-row-"]');
@@ -84,6 +93,7 @@ test('the Products area narrows E2E product 4 in place by its Variant option chi
 });
 
 test('the Products area narrows by the Category pill and shows each row\'s stock status and category', async ({ page }) => {
+  await showSkuColumn(page);
   await signIn(page);
   await openArea(page, 'Products');
   const category = area(page).getByTestId('filter-chip-category');
@@ -106,6 +116,7 @@ test('the Products area narrows by the Category pill and shows each row\'s stock
 });
 
 test('the Products area loads the catalogue itself when opened without the Sale', async ({ page }) => {
+  await showSkuColumn(page);
   await signIn(page, 'Europe', false);
   // A fresh page load with the saved session: no Sale is mounted beneath the areas.
   await page.goto('/orders');
@@ -249,32 +260,33 @@ test('on a phone the Products area lists two-line rows, not the table, and finds
   await expect(rows.filter({ hasText: 'E2E product 4' })).toHaveCount(1);
 });
 
-test('the Products area\'s settings sheet hides a column, keeps it across a page load, and restores the defaults', async ({ page }) => {
+test('the Products area\'s settings sheet shows a column, keeps it across a page load, and restores the defaults', async ({ page }) => {
   await signIn(page);
   await openArea(page, 'Products');
   const table = page.getByTestId('products-table');
   // A head's text, past the sort arrow the sorted column carries ("Product ▲").
   const head = (name: string) => table.getByRole('columnheader').filter({ hasText: new RegExp(`^${name}( [▲▼])?$`) });
-  await expect(head('SKU')).toBeVisible();
+  await expect(head('SKU')).toHaveCount(0);
   await page.getByTestId('products-settings-button').click();
   await expect(page.getByRole('dialog').getByText('Product Settings', { exact: true })).toBeVisible();
   await page.getByTestId('products-settings-column-sku').click();
-  await expect(page.getByTestId('products-settings-column-sku')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('products-settings-column-sku')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('products-settings-close').click();
   await expect(page.getByTestId('products-settings-sheet')).not.toBeVisible();
   await expect(head('Product')).toBeVisible();
-  await expect(head('SKU')).toHaveCount(0);
+  await expect(head('SKU')).toBeVisible();
   // A fresh page load: the choice is read back from this device's storage.
   await page.reload();
   await expect(head('Product')).toBeVisible();
-  await expect(head('SKU')).toHaveCount(0);
+  await expect(head('SKU')).toBeVisible();
   await page.getByTestId('products-settings-button').click();
   await page.getByTestId('products-settings-restore').click();
   await page.getByTestId('products-settings-close').click();
-  await expect(head('SKU')).toBeVisible();
+  await expect(head('SKU')).toHaveCount(0);
 });
 
 test('the Products area\'s settings sheet shows v2\'s ID and Barcode columns, off until switched on', async ({ page }) => {
+  await showSkuColumn(page);
   await signIn(page);
   await openArea(page, 'Products');
   const table = page.getByTestId('products-table');
@@ -304,6 +316,7 @@ test('the Products area\'s settings sheet shows v2\'s ID and Barcode columns, of
 });
 
 test('the Products area\'s settings sheet lists v2\'s Image switch first, on, and each row shows its image tile', async ({ page }) => {
+  await showSkuColumn(page);
   await signIn(page);
   await openArea(page, 'Products');
   const table = page.getByTestId('products-table');
@@ -325,7 +338,7 @@ test('the Products area\'s settings sheet lists v2\'s Image switch first, on, an
   await page.getByTestId('products-settings-button').click();
   await page.getByTestId('products-settings-restore').click();
   await page.getByTestId('products-settings-close').click();
-  await expect(first.getByTestId(`product-image-placeholder-${id}`)).toBeVisible();
+  await expect(table.getByTestId(`product-image-placeholder-${id}`)).toBeVisible();
 });
 
 test('the Products area\'s settings switches show whole inside the sheet at 1280 wide', async ({ page }) => {
@@ -341,7 +354,7 @@ test('the Products area\'s settings switches show whole inside the sheet at 1280
     if (!r || !t) throw new Error(`no box for ${id}`);
     return { r, t, inside: t.x >= r.x - 0.5 && t.x + t.width <= r.x + r.width + 0.5, offset: t.x + t.width / 2 - (r.x + r.width / 2) };
   };
-  for (const id of ['id', 'barcode']) {
+  for (const id of ['id', 'sku', 'barcode']) {
     await root(id).click();
     await expect(root(id)).toHaveAttribute('aria-checked', 'true');
   }
@@ -380,19 +393,13 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
   expect(created.ok, await created.clone().text()).toBeTruthy();
   const priceListId: string = (await created.json()).price_list.id;
   try {
+    await showSkuColumn(page);
     await signIn(page);
     await openArea(page, 'Products');
     const table = page.getByTestId('products-table');
     // A head's text, past the sort arrow the sorted column carries ("Product ▲").
     const head = (name: string) => table.getByRole('columnheader').filter({ hasText: new RegExp(`^${name}( [▲▼])?$`) });
     await expect(head('Product')).toBeVisible();
-    await expect(head('Regular price')).toHaveCount(0);
-    await expect(head('Sale price')).toHaveCount(0);
-    await page.getByTestId('products-settings-button').click();
-    await page.getByTestId('products-settings-column-regularPrice').click();
-    await page.getByTestId('products-settings-column-salePrice').click();
-    await expect(page.getByTestId('products-settings-column-salePrice')).toHaveAttribute('aria-checked', 'true');
-    await page.getByTestId('products-settings-close').click();
     await expect(head('Regular price')).toBeVisible();
     await expect(head('Sale price')).toBeVisible();
     // E2E product 3 is on sale at €3.00: its €4.25 regular price is greyed, as v2's demo, not struck through.
@@ -410,8 +417,8 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-restore').click();
     await page.getByTestId('products-settings-close').click();
-    await expect(head('Regular price')).toHaveCount(0);
-    await expect(head('Sale price')).toHaveCount(0);
+    await expect(head('Regular price')).toBeVisible();
+    await expect(head('Sale price')).toBeVisible();
   } finally {
     const removed = await fetch(`${backend}/admin/price-lists/${priceListId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     expect(removed.ok, await removed.clone().text()).toBeTruthy();
@@ -429,6 +436,7 @@ test('the Products area\'s On sale chip narrows the rows to a variant on a Medus
   expect(created.ok, await created.clone().text()).toBeTruthy();
   const priceListId: string = (await created.json()).price_list.id;
   try {
+    await showSkuColumn(page);
     await signIn(page);
     await openArea(page, 'Products');
     const rows = page.locator('[data-testid^="product-row-"]');
@@ -473,6 +481,7 @@ async function openProductsWithScanAffixes(page: Page) {
 // v2: "On the Products and Orders screens, a scan goes into that screen's search box instead".
 test('a barcode scan into the Products search, or with nothing focused, becomes the search without its affixes', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await showSkuColumn(page);
   await signIn(page);
   await openProductsWithScanAffixes(page);
   const search = page.getByTestId('products-search');
@@ -526,6 +535,7 @@ test('the Products area\'s Type column and Product SKU and Attributes lines show
     expect(typed.ok, await typed.clone().text()).toBeTruthy();
     const bId = await variantIdBySku(token, 'E2E-4B');
     const firstId = await variantIdBySku(token, 'E2E-1');
+    await showSkuColumn(page);
     await signIn(page);
     await openArea(page, 'Products');
     const table = page.getByTestId('products-table');
@@ -567,8 +577,8 @@ test('the Products area\'s Type column and Product SKU and Attributes lines show
   }
 });
 
-// v2's Columns rows start with a drag handle: dragging Price above SKU moves its column, kept across a load until Restore.
-test('the Products area\'s settings sheet drags the Price row above SKU, moving its column, and Restore puts it back', async ({ page }) => {
+// v2's Columns rows start with a drag handle: dragging Price above Stock moves its column, kept across a load until Restore.
+test('the Products area\'s settings sheet drags the Price row above Stock, moving its column, and Restore puts it back', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
   await openArea(page, 'Products');
@@ -579,17 +589,17 @@ test('the Products area\'s settings sheet drags the Price row above SKU, moving 
     const order = await heads();
     return order.includes(first) && order.includes(second) && order.indexOf(first) < order.indexOf(second);
   };
-  await expect.poll(before('SKU', 'Price')).toBe(true);
+  await expect.poll(before('Stock', 'Price')).toBe(true);
   await page.getByTestId('products-settings-button').click();
   const price = page.getByTestId('products-settings-drag-price');
-  const sku = page.getByTestId('products-settings-drag-sku');
+  const stock = page.getByTestId('products-settings-drag-stock');
   // A touch drag on a handle moves the row, not the sheet.
   await expect(price).toHaveCSS('touch-action', 'none');
   await price.scrollIntoViewIfNeeded();
   const from = await price.boundingBox();
-  const to = await sku.boundingBox();
+  const to = await stock.boundingBox();
   if (!from || !to) throw new Error('drag handles not laid out');
-  // Price's centre to just inside SKU's top: above SKU's centre, below Type's.
+  // Price's centre to just inside Stock's top: above Stock's centre, below Barcode's.
   const x = from.x + from.width / 2;
   await page.mouse.move(x, from.y + from.height / 2);
   await page.mouse.down();
@@ -599,19 +609,19 @@ test('the Products area\'s settings sheet drags the Price row above SKU, moving 
   const rows = page.getByTestId('products-settings-sheet').locator('[data-testid^="products-settings-drag-"]');
   const ids = async () => (await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-testid'))))
     .map((id) => id?.replace('products-settings-drag-', ''));
-  await expect.poll(ids).toEqual(['image', 'id', 'name', 'type', 'price', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'regularPrice',
+  await expect.poll(ids).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'price', 'stock', 'stockStatus', 'category', 'regularPrice',
     'salePrice']);
   await page.getByTestId('products-settings-close').click();
   await expect(page.getByTestId('products-settings-sheet')).not.toBeVisible();
-  await expect.poll(before('Price', 'SKU')).toBe(true);
+  await expect.poll(before('Price', 'Stock')).toBe(true);
   // A fresh page load: the order is read back from this device's storage.
   await page.reload();
   await expect(table).toBeVisible();
-  await expect.poll(before('Price', 'SKU')).toBe(true);
+  await expect.poll(before('Price', 'Stock')).toBe(true);
   await page.getByTestId('products-settings-button').click();
   await page.getByTestId('products-settings-restore').click();
   await page.getByTestId('products-settings-close').click();
-  await expect.poll(before('SKU', 'Price')).toBe(true);
+  await expect.poll(before('Stock', 'Price')).toBe(true);
 });
 
 // Row 78: with RBAC off the e2e admin may edit prices; E2E-4B's Regular price is edited in place and Medusa keeps it.
@@ -637,7 +647,6 @@ test('the Products area edits E2E-4B\'s Regular price in place, Medusa stores it
     await signIn(page);
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
-    await page.getByTestId('products-settings-column-regularPrice').click();
     await expect(page.getByTestId('products-settings-column-regularPrice')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('products-settings-close').click();
     await page.getByTestId('products-search').fill('E2E-4B');
