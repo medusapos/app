@@ -10,8 +10,9 @@ const nia: Customer = { id: 'nia', name: 'Nia', firstName: 'Nia', email: 'nia@ex
 
 afterEach(() => { cleanup(); });
 
-function setup() {
+function setup(defaultCountry?: string) {
   const fakes = {
+    defaultCountry,
     create: vi.fn(async (_input: CustomerInput): Promise<Customer> => nia),
     update: vi.fn(async (id: string, patch: CustomerPatch): Promise<Customer> => ({ ...ada, id, ...patch })),
     onSaved: vi.fn(), onAdded: vi.fn(), onOpenChange: vi.fn(), onUnauthorized: vi.fn(),
@@ -75,6 +76,27 @@ describe('NewCustomerDialog', () => {
     expect(screen.queryByLabelText('Address line 1')).toBeNull();
     fireEvent.click(screen.getByTestId('customer-add-billing'));
     expect(screen.getByLabelText('Address line 1')).toBeTruthy();
+  });
+
+  it('shows and saves the store country when only billing is added', async () => {
+    const { update } = setup('dk');
+    fireEvent.change(screen.getByPlaceholderText('email@example.com'), { target: { value: nia.email } });
+    fireEvent.click(screen.getByTestId('customer-add-billing'));
+    expect(screen.getByTestId('customer-billing-country').textContent).toBe('Denmark');
+    await saveCustomer();
+    expect(update).toHaveBeenCalledExactlyOnceWith(nia.id, { billing: { country: 'DK' } });
+  });
+
+  it('shows the store country when shipping is added first', () => {
+    setup('dk');
+    fireEvent.click(screen.getByTestId('customer-add-shipping'));
+    expect(screen.getByTestId('customer-shipping-country').textContent).toBe('Denmark');
+  });
+
+  it('leaves the billing country empty without a store country', () => {
+    setup();
+    fireEvent.click(screen.getByTestId('customer-add-billing'));
+    expect(screen.getByTestId('customer-billing-country').textContent).toBe('Select a country');
   });
 
   it('reports the final customer to onAdded once, after its billing address is saved', async () => {

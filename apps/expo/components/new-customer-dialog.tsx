@@ -6,7 +6,8 @@ import { CustomerEditor } from './customer-editor';
 import { saveNewCustomer } from '../lib/save-new-customer';
 
 /** v2's cart "+" menu "Add new customer": v2's Add Customer form, the Customers screen's own, in a dialog. */
-export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved, onAdded, onUnauthorized }: {
+export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved, onAdded, onUnauthorized, defaultCountry }: {
+  defaultCountry?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   create: (input: CustomerInput) => Promise<Customer>;
@@ -25,7 +26,8 @@ export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved,
     <DialogContent testID="new-customer-dialog" className="max-h-[90%]">
       <DialogTitle>Add Customer</DialogTitle>
       <ScrollView keyboardShouldPersistTaps="handled">
-        {open && <CustomerEditor customer={null} onUnauthorized={onUnauthorized} saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping) => {
+        {open && <CustomerEditor customer={null} onUnauthorized={onUnauthorized} defaultCountry={defaultCountry}
+          saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping) => {
           const created = session.current!;
           const added = await saveNewCustomer({ create, update }, values, billing, shipping, created, (c) => { if (session.current === created) onSaved(c); });
           if (session.current !== created) return;

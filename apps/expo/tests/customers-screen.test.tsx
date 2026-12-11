@@ -6,7 +6,8 @@ import { PortalHost } from '@tallyui/primitives';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage } from '@tallyui/core';
-import type { Session } from '../lib/session';
+import { defaultStorage, type Session } from '../lib/session';
+import { saveCachedSettings } from '../lib/store-settings';
 import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
@@ -139,6 +140,24 @@ describe('CustomersScreen', () => {
     changeField('Phone number', '+44 2');
     await saveCustomer();
     expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('starts an added billing address with the country cached for this store', () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); },
+    });
+    const baseUrl = 'https://uk-store.test';
+    sessionState.session = { ...sessionState.session!, baseUrl };
+    saveCachedSettings(defaultStorage(), baseUrl, { storeName: 'UK store', currency: 'GBP',
+      location: { id: 'london', name: 'London', countryCode: 'gb' } });
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    fireEvent.click(screen.getByTestId('customer-add-billing'));
+    expect(screen.getByTestId('customer-billing-country').textContent).toBe('United Kingdom');
+    vi.unstubAllGlobals();
   });
 
   it('adds a customer with only the supplied fields and shows the new row', async () => {

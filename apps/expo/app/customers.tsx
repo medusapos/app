@@ -21,6 +21,7 @@ import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
 import { defaultStorage, type Session } from '../lib/session';
+import { loadCachedSettings } from '../lib/store-settings';
 
 export const SEARCH_HINT = 'Search by name, email or phone.';
 // The connector's own cap.
@@ -193,6 +194,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         <ScrollView keyboardShouldPersistTaps="handled" role={editing && editing !== 'new' ? 'tabpanel' : undefined}
           style={editing !== 'new' && tab === 'json' ? { display: 'none' } : undefined}>
         {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
+          defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
             if (editing === 'new') {
