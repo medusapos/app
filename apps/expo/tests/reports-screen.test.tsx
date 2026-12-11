@@ -6,10 +6,11 @@ import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
-import { createOrderBuilder, finalizeOrder, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
+import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
 import ReportsScreen from '../app/reports';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { closureContext } from '../components/register-close';
+import { RegisterStrip } from '../components/register-strip';
 import { StoreSettingsGate } from '../components/till-catalogue-gate';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { dayBefore } from '../lib/closure-history';
@@ -18,7 +19,7 @@ import { openOrderStore, closeOrderStores, registerCollections } from '../lib/or
 import { useOutboxContext } from '../lib/outbox-context';
 import { createPosConnector } from '../lib/pos-connector';
 import { useRegister } from '../lib/register-context';
-import { downloadCsv, localDay } from '../lib/reports';
+import { closureDayLabel, downloadCsv, localDay } from '../lib/reports';
 import { varianceLabel } from '../lib/reports';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
@@ -138,6 +139,66 @@ function closure(overrides: Partial<Closure> = {}): Closure {
 }
 
 describe('register strip', () => {
+  describe('status detail and no-sale note', () => {
+    const now = '2026-12-11T14:30:00Z';
+    const yesterday = '2026-12-11T12:00:00Z';
+    const ctx = { ...closureContext('EUR', { name: 'Test shop' }), timezone: 'Australia/Sydney' };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(now));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([
+      [{ closed_by_name: 'Ben' }, 'Ben'], [{}, 'Cashier'],
+    ] as const)('shows the closed time and cashier for %j', (breakdowns, name) => {
+      const lastClosure = closure({ closed_at: yesterday, breakdowns });
+      render(<RegisterStrip register={{ ...useRegister().register, lastClosure }} ctx={ctx} />);
+      expect(screen.getByTestId('register-strip-since').textContent)
+        .toBe(`Closed ${formatClosureDate(lastClosure.closed_at, ctx).time} · ${name}`);
+    });
+
+    it('omits the closed line without a last closure', () => {
+      render(<RegisterStrip register={useRegister().register} ctx={ctx} />);
+      expect(screen.queryByTestId('register-strip-since')).toBeNull();
+    });
+
+    it.each([yesterday, '2026-12-11T13:15:00Z'])('shows a weekday only for an earlier local day: %s', (openedAt) => {
+      openRegister();
+      const { register } = useRegister();
+      const session = { ...register.session!, opened_at_gmt: openedAt, opened_by: 'Ana' };
+      render(<RegisterStrip register={{ ...register, session }} ctx={ctx} />);
+      const line = screen.getByTestId('register-strip-since').textContent;
+      if (openedAt === yesterday) {
+        const weekday = new Intl.DateTimeFormat(ctx.locale, { weekday: 'short', timeZone: ctx.timezone }).format(new Date(openedAt));
+        expect(line).toBe(`since ${weekday} ${formatClosureDate(openedAt, ctx).time} · Ana`);
+      } else expect(line).toMatch(/^since \d/);
+    });
+
+    it.each([yesterday, '2026-12-08T14:30:00Z'])('labels the last closure by its local day: %s', (closedAt) => {
+      render(<RegisterStrip register={{ ...useRegister().register, lastClosure: closure({ closed_at: closedAt }) }} ctx={ctx} />);
+      const line = screen.getByTestId('register-strip-last-closure').textContent;
+      if (closedAt === yesterday) expect(line).toContain('Yesterday');
+      else {
+        expect(line).toContain(closureDayLabel(formatClosureDate(closedAt, ctx).date_ymd, formatClosureDate(now, ctx).date_ymd, ctx.locale));
+        expect(line).not.toMatch(/Today|Yesterday/);
+      }
+    });
+
+    it.each([
+      [1, false, '1 no-sale'], [2, false, '2 no-sales'], [0, false, null], [2, true, null],
+    ] as const)('shows the no-sale note for count %i, blind %s: %s', (noSales, blind, expected) => {
+      openRegister();
+      const zero = { count: 0, amountMinor: 0 };
+      const terms = { floatMinor: 0, cashSales: zero, cashRefunds: zero, lateCashRefunds: zero, paidIn: zero,
+        paidOut: zero, noSales, otherTenders: {}, sessionSalesMinor: 0, expected: { cash: 0 } };
+      render(<RegisterStrip register={{ ...useRegister().register, terms, blind }} ctx={ctx} />);
+      const note = screen.queryByTestId('register-strip-note');
+      if (expected === null) expect(note).toBeNull();
+      else expect(note?.textContent).toBe(expected);
+    });
+  });
+
   it('shows the open session and formatted drawer equation', () => {
     vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: {
       session: { status: 'open', opened_at_gmt: '2026-09-11T08:00:00Z', opened_by: 'Ana' },
