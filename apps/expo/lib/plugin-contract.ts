@@ -8,6 +8,8 @@ export const MIN_PLUGIN_CONTRACT = 1;
 // The plugin contract that adds POST /tally/v1/device-clear-approvals (#280); only Clear all local data needs it, so
 // MIN_PLUGIN_CONTRACT stays 1 (raising it would lock every store on an older plugin out of the app).
 export const DEVICE_CLEAR_PLUGIN_CONTRACT = 2;
+// GET /tally/v1/orders takes `ids` and `allChannels`; the store-order sheet reads coupon codes from it (A8, TallyUI#1674).
+export const STORE_ORDER_COUPONS_PLUGIN_CONTRACT = 3;
 // The plugin contract that prices and applies order.refund v1 (ADR 0026 decision 8); only Refund needs it.
 export const REFUND_PLUGIN_CONTRACT = 5;
 // The plugin contract that adds `region_id` and `terminal` on GET /tally/v1/payment-providers; only Card readers needs it.
@@ -41,7 +43,7 @@ export const TERMINAL_PLUGIN_CONTRACT = 22;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
-  DEVICE_CLEAR_PLUGIN_CONTRACT, REFUND_PLUGIN_CONTRACT, CARD_READERS_PLUGIN_CONTRACT,
+  DEVICE_CLEAR_PLUGIN_CONTRACT, STORE_ORDER_COUPONS_PLUGIN_CONTRACT, REFUND_PLUGIN_CONTRACT, CARD_READERS_PLUGIN_CONTRACT,
   REFUND_LINES_PLUGIN_CONTRACT, PARTIAL_REFUND_PLUGIN_CONTRACT, COUPON_LIST_PLUGIN_CONTRACT,
   CLOSURE_FLOAT_PLUGIN_CONTRACT, CASH_ROUNDING_REFUND_PLUGIN_CONTRACT, PRODUCT_EDIT_PLUGIN_CONTRACT,
   CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT,
