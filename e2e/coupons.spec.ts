@@ -1,5 +1,5 @@
 import { expect, type Page, type Response } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartTab, cartTaxRow, cartTotalRow, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartTab, cartTaxRow, cartTotalRow, expectSalesSynced, inventoryLevel, openArea, ordersByClientId, setInventoryLevel, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // Till coupons (ADR 0025, parity row 7): the till prices a Medusa promotion code through POST /tally/v1/promotions/preview
@@ -157,6 +157,39 @@ test('a €1.00 coupon typed in lower case prices the cart at €3.75, and Medus
     expect(Math.round(adjustments.reduce((sum, adjustment) => sum + Number(adjustment.amount), 0) * 100)).toBe(100);
   } finally {
     await saleApplied?.catch(() => undefined);
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+  }
+});
+
+// A8 (TallyUI#1674 stopgap): another device has none of this till's pos_orders, so the sale opens there as a store order.
+test('a store order opened on another device shows its coupon code in the Discount chip', async ({ page, browser, baseURL }) => {
+  const token = await adminToken();
+  const level = await inventoryLevel(token, 'E2E-1');
+  const contextB = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  try {
+    const promotion = await createPromotion(token, { code: uniqueCode('E2E-STORE'), amount: 1 });
+    const commands = captureCommands<Sale>(page);
+    await signIn(page);
+    await addE2E1(page);
+    await applyCode(page, promotion.code.toLowerCase());
+    await expect(sheet(page)).toHaveCount(0);
+    await page.getByTestId('cart-checkout').click();
+    await tenderCash(page, 'exact');
+    await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await expectSalesSynced(page);
+    const [order] = (await ordersByClientId(token)).filter((entry) => entry.metadata.tally_client_id === commands[0].payload.clientOrderId);
+    await contextB.addInitScript(() => { localStorage['medusapos.scale'] ??= 'regular'; });
+    const tillB = await contextB.newPage();
+    await signIn(tillB);
+    await openArea(tillB, 'Orders');
+    await tillB.getByRole('button', { name: new RegExp(`^Open order (.* · )?#${order.display_id}$`) }).click();
+    const detail = tillB.getByTestId('store-order-detail-sheet').getByTestId('store-order-detail');
+    await expect(detail).toBeVisible();
+    await expect(tillB.getByTestId('order-detail-sheet')).toHaveCount(0);
+    await expect(detail.getByText(promotion.code.toUpperCase(), { exact: true })).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await contextB.close();
     await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
   }
 });
