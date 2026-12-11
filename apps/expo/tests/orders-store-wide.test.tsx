@@ -987,7 +987,7 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt'].map((id) => `orders-settings-column-${id}`));
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');
@@ -1010,6 +1010,19 @@ describe('Order Settings (row 10.1)', () => {
     expect(heads()).not.toContain('Customer');
     expect(screen.queryByTestId('orders-row-order_1-customer')).toBeNull();
     expect(cell('order_1', 'billing')).toBe('Shop St 1, Copenhagen, DK');
+  });
+
+  it('shows the shipping address under Customer only when enabled and disables its switch without Customer', async () => {
+    billingFetch.mockResolvedValue(billingAnswer([{ ...address('order_1', 'Shop St 1'), shipping_address: { address_1: 'Home St 2', country_code: 'de' } }]));
+    await mount();
+    open();
+    expect(column('customerShipping').getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByTestId('orders-row-order_1-customer-shipping')).toBeNull();
+    fireEvent.click(column('customerShipping'));
+    const customer = within(screen.getByTestId('orders-row-order_1-customer'));
+    expect(customer.getByTestId('orders-row-order_1-customer-shipping').textContent).toBe('Home St 2, DE');
+    fireEvent.click(column('customer'));
+    expect(column('customerShipping').hasAttribute('disabled') || column('customerShipping').getAttribute('aria-disabled') === 'true').toBe(true);
   });
 
   it('reloads a saved choice on remount and restores the defaults', async () => {

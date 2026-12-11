@@ -195,6 +195,15 @@ it('shows the store shipping address only when the Shipping Address column is on
   expect(screen.getByTestId('orders-row-one-shipping').textContent).toBe('Home St 2, DE');
 });
 
+it('shows the store shipping address under Customer only when enabled', () => {
+  const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), shipping: new Map([['one', 'Home St 2, DE']]),
+    rows: [{ kind: 'store' as const, key: sale.id, order: sale }] };
+  const table = render(<OrdersTable {...props} />);
+  expect(screen.queryByTestId('orders-row-one-customer-shipping')).toBeNull();
+  table.rerender(<OrdersTable {...props} columns={{ ...DEFAULT_ORDER_COLUMNS, customerShipping: true }} />);
+  expect(screen.getByTestId('orders-row-one-customer-shipping').textContent).toBe('Home St 2, DE');
+});
+
 it('shows the register only when the Register column is on', () => {
   const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), registers: new Map([['one', 'dev-0123456789']]),
     registerLabel: (id: string) => `Till ${id.slice(-6)}`, rows: [{ kind: 'store' as const, key: sale.id, order: sale }] };
