@@ -96,7 +96,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-default-customer-current').textContent).toBe('Ada Lovelace');
     expect(loadDefaultCustomer(localStorage, baseUrl)).toEqual(ada);
     fireEvent.click(screen.getByTestId('settings-default-customer-field'));
-    fireEvent.click(screen.getByTestId('settings-default-customer-guest'));
+    fireEvent.click(screen.getByTestId('customer-picker-option-guest'));
     expect(screen.queryByTestId('customer-picker-search')).toBeNull();
     expect(screen.getByTestId('settings-default-customer-current').textContent).toBe('Guest');
     expect(loadDefaultCustomer(localStorage, baseUrl)).toBeNull();
@@ -108,16 +108,17 @@ describe('SettingsScreen', () => {
     saveDefaultCustomer(localStorage, baseUrl, { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' });
     await mount(<><SettingsScreen /><PortalHost /></>);
     fireEvent.click(screen.getByRole('button', { name: 'Default customer: Ada Lovelace' }));
-    expect(screen.getByTestId('settings-default-customer-guest').getAttribute('aria-selected')).toBe('false');
-    expect(screen.queryByTestId('settings-default-customer-guest-check')).toBeNull();
+    expect(screen.getByTestId('customer-picker-option-guest').getAttribute('aria-selected')).toBe('false');
   });
 
-  it('with no saved default the dialog\'s Guest shows the check, and its accessible name stays Guest', async () => {
+  it('with no saved default the dialog\'s Guest is selected, and its accessible name stays Guest', async () => {
     params.section = 'store';
     await mount(<><SettingsScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('settings-default-customer-field'));
-    expect(screen.getByTestId('settings-default-customer-guest-check')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Guest' })).toBe(screen.getByTestId('settings-default-customer-guest'));
+    const guest = screen.getByRole('option', { name: 'Guest' });
+    expect(guest).toBe(screen.getByTestId('customer-picker-option-guest'));
+    expect(guest.getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByTestId('settings-default-customer-guest-check')).toBeNull();
   });
 
   it('turns on Default customer is cashier and says which Medusa customer new sales start on', async () => {

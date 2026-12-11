@@ -81,6 +81,26 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     expect(receipt.getByLabelText(`Total: ${formatMoney({ amount: 800, currency: 'EUR' })}`)).toBeTruthy();
   });
 
+  it("a web order paid by Medusa's manual provider reprints Manual payment", async () => {
+    render(sheet(storeOrder({ clientOrderId: undefined, payments: [{ method: 'pp_system_default', amountMinor: 1200 }] })));
+    const receipt = await openReceipt();
+    expect(receipt.getByText('Manual payment')).toBeTruthy();
+    expect(receipt.queryByText(/pp_system_default|Pp system default/i)).toBeNull();
+  });
+
+  it("a provider payment reprints the provider's name", async () => {
+    render(sheet(storeOrder({ clientOrderId: undefined, payments: [{ method: 'pp_stripe_stripe', amountMinor: 1200 }] })));
+    const receipt = await openReceipt();
+    expect(receipt.getByText('Stripe')).toBeTruthy();
+  });
+
+  it("a till sale's kinded payment keeps its own label", async () => {
+    render(sheet(storeOrder({ payments: [{ method: 'pp_system_default', kind: 'cash', amountMinor: 1200 }] })));
+    const receipt = await openReceipt();
+    expect(receipt.getByText('Cash tendered')).toBeTruthy();
+    expect(receipt.queryByText('Manual payment')).toBeNull();
+  });
+
   it('on web with no saved template, the Template and Printer pickers show and Print receipt calls window.print once', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     render(sheet(storeOrder()));

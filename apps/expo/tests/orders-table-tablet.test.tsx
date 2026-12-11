@@ -163,6 +163,15 @@ it('Customer, Cashier and Payment Method are cut to one line', () => {
   }
 });
 
+it('shows the store shipping address only when the Shipping Address column is on', () => {
+  const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), shipping: new Map([['one', 'Home St 2, DE']]),
+    rows: [{ kind: 'store' as const, key: sale.id, order: sale }] };
+  const table = render(<OrdersTable {...props} />);
+  expect(screen.queryByTestId('orders-row-one-shipping')).toBeNull();
+  table.rerender(<OrdersTable {...props} columns={{ ...DEFAULT_ORDER_COLUMNS, shipping: true }} />);
+  expect(screen.getByTestId('orders-row-one-shipping').textContent).toBe('Home St 2, DE');
+});
+
 it('clamps a Customer Note to two lines and shows — for a missing note', () => {
   renderTable();
   const text = within(screen.getByTestId('orders-row-one-note')).getByText('Ring the bell');

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
-export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'billing' | 'note' | 'date' | 'cashier' | 'payment' | 'receipt';
+export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'billing' | 'shipping' | 'note' | 'date' | 'cashier' | 'payment' | 'receipt';
 export const ORDER_COLUMNS: { id: OrderColumn; label: string; parent?: OrderColumn }[] = [
   { id: 'status', label: 'Status' }, { id: 'number', label: 'Order Number' }, { id: 'customer', label: 'Customer' },
   { id: 'customerBilling', label: 'Billing Address', parent: 'customer' }, { id: 'billing', label: 'Billing Address' },
-  { id: 'note', label: 'Customer Note' },
+  { id: 'shipping', label: 'Shipping Address' }, { id: 'note', label: 'Customer Note' },
   { id: 'date', label: 'Date Created' }, { id: 'cashier', label: 'Cashier' }, { id: 'payment', label: 'Payment Method' },
   { id: 'receipt', label: 'Receipt' },
 ];
@@ -14,8 +14,8 @@ export type OrderColumnSettings = Record<OrderColumn, boolean>;
 // v2 shows Billing Address and Customer Note by default, but not the address under Customer.
 export const DEFAULT_ORDER_COLUMNS: OrderColumnSettings = {
   status: true, number: true, customer: true, customerBilling: false, billing: true, note: true, date: true, cashier: true, payment: true,
-  // v2 has Receipt off at first.
-  receipt: false,
+  // v2 has Shipping Address and Receipt off at first.
+  shipping: false, receipt: false,
 };
 const PREFIX = 'medusapos.order-columns.';
 const ORDER_PREFIX = 'medusapos.order-column-order.';

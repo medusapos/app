@@ -97,7 +97,7 @@ test('a sale with the Settings default customer reaches Medusa with the customer
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-store').click();
     await page.getByTestId('settings-default-customer-field').click();
-    await page.getByTestId('settings-default-customer-guest').click();
+    await page.getByTestId('customer-picker-option-guest').click();
     await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Guest');
   } finally {
     try {

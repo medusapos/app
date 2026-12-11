@@ -197,7 +197,6 @@ async function stripeReader(page: Page): Promise<() => Promise<void>> {
   return () => page.unroute(providers);
 }
 
-// Row 15d.1: /info advertises the terminal (contract 22) and the store has two readers, so Settings lists them.
 // Undoes 14b.hand.2's demo switch: the session's own email, and the cashier sign-ins and names as they were.
 async function undoHandOpenCarts(page: Page) {
   await page.evaluate(() => {
@@ -215,7 +214,11 @@ async function undoHandOpenCarts(page: Page) {
   });
 }
 
-async function storeReaders(page: Page): Promise<() => Promise<void>> {
+// Row 15d.1: /info advertises the terminal (contract 22) and the store has two readers, so Settings lists them.
+// The till reads /info once at load, so the stubs only count after a reload.
+async function storeReaders(page: Page, list: { id: string; label: string; status: string; default: boolean }[] = [
+  { id: 'tmr_front', label: 'Front counter', status: 'online', default: true },
+  { id: 'tmr_back', label: 'Back counter', status: 'offline', default: false }]): Promise<() => Promise<void>> {
   const info = (url: URL) => url.pathname.endsWith('/tally/v1/info');
   const terminal = (url: URL) => url.pathname.includes('/tally/v1/terminal/');
   await page.route(info, async (route) => {
@@ -223,9 +226,9 @@ async function storeReaders(page: Page): Promise<() => Promise<void>> {
     await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
   });
   await page.route(terminal, (route) => route.fulfill(new URL(route.request().url()).pathname.endsWith('/readers')
-    ? { json: { readers: [{ id: 'tmr_front', label: 'Front counter', status: 'online', default: true },
-      { id: 'tmr_back', label: 'Back counter', status: 'offline', default: false }], defaultReader: 'tmr_front', lockToDefault: false } }
+    ? { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
     : { json: { ok: false, code: 'reader_offline' } }));
+  await page.reload();
   return async () => { await page.unroute(info); await page.unroute(terminal); };
 }
 
@@ -963,7 +966,7 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-store').click();
     await page.getByTestId('settings-default-customer-field').click();
-    await page.getByTestId('settings-default-customer-guest').click();
+    await page.getByTestId('customer-picker-option-guest').click();
     await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Guest');
   } },
   { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {
@@ -1584,6 +1587,15 @@ export const rows: CaptureRow[] = [
       await settings(page, size, 'card-readers');
       await expect(page.getByTestId('settings-card-reader-tmr_front-state')).toHaveText('Selected');
       await expect(page.getByTestId('settings-card-reader-tmr_back-use')).toBeVisible();
+    } finally {
+      await undo();
+    }
+  } },
+  { id: '15d.2', title: 'Settings, card readers (none set up)', state: 'Settings › Card readers, the store terminal on with no readers: No card readers are set up (v2 cr-1)', only: ['tablet'], reach: async (page, size) => {
+    const undo = await storeReaders(page, []);
+    try {
+      await settings(page, size, 'card-readers');
+      await expect(page.getByTestId('settings-card-readers-empty')).toBeVisible();
     } finally {
       await undo();
     }
