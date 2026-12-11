@@ -9,11 +9,12 @@ import { ClosureTable } from './closure-table';
 
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
-export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen,
+export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
   hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
+  onOpenStore?: (storeClosureId: string, row: ClosureHistoryEntry, local: Closure | null) => void;
   hideIds?: string[]; quietWhenEmpty?: boolean;
   onRecount?: (storeClosureId: string, row: ClosureHistoryEntry) => void;
   onCorrections?: (counts: Record<string, number>) => void;
@@ -103,8 +104,13 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
         const row = rows.find((entry) => entry.closureId === id);
         if (row) onRecount(id, row);
       } : undefined} recountable={() => true}
-      openable={onOpen ? (id) => opened(id) !== null : undefined}
-      onOpen={onOpen ? (id) => { const closure = opened(id); if (closure) onOpen(closure); } : undefined} />
+      openable={!onOpenStore && onOpen ? (id) => opened(id) !== null : undefined}
+      onOpen={onOpenStore ? (id) => {
+        const row = rows.find((entry) => entry.closureId === id);
+        if (!row) return;
+        const local = historyClosure(row, localClosures);
+        onOpenStore(id, row, local?.frozen ? local.closure : null);
+      } : onOpen ? (id) => { const closure = opened(id); if (closure) onOpen(closure); } : undefined} />
     {!loading && rows.length === 0 && !error ? <Text testID="earlier-closures-empty" className="text-foreground">
       {heading === null ? 'No closures in this period' : 'No earlier closures'}</Text> : null}
     {more ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}

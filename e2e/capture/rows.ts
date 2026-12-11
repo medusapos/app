@@ -1365,6 +1365,19 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: /^Open closure #/ }).first().click();
     await expect(page.getByTestId('closure-panel')).toBeVisible();
   } },
+  // A6: another till's closure, listed under Other tills today, opens in the same store panel as this till's own.
+  { id: '13b.10', title: "Closure history: another till's closure detail", state: "Closures view after another till's closure: that closure open in the store's panel (no Print: this till doesn't hold it)",
+    only: ['tablet'], reach: async (page) => {
+    await closeRegister(page);
+    const counter = await openStoreRegister('Counter till');
+    await closeStoreRegister();
+    const last = (await storeRegister()).counters!.lastClosureNumber;
+    const closureId = await submitStoreClosure(counter, last + 1, 'register-1', { tillExpectedMinor: 10000 });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId(`earlier-closure-${closureId}-open`).click();
+    await expect(page.getByTestId('closure-panel')).toBeVisible();
+  } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();
