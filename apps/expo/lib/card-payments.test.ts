@@ -1,6 +1,6 @@
 import { defaultPaymentMethods, paymentMethodOf, type PaymentMethodDescriptor } from '@tallyui/core';
 import { describe, expect, it } from 'vitest';
-import { cardPaymentMode, storePaymentMethods, tillPaymentMethods, TILL_PAYMENT_METHODS } from './card-payments';
+import { cardPaymentMode, settlesLater, storePaymentMethods, tillPaymentMethods, TILL_PAYMENT_METHODS } from './card-payments';
 
 it('applies rounding only to the checkout cash method without changing the defaults', () => {
   const [cash, card] = defaultPaymentMethods();
@@ -43,6 +43,13 @@ describe('storePaymentMethods (ADR 0027)', () => {
   };
   const on = { contract: 22, terminal: { provider: 'stripe', currency: ['eur', 'usd'] }, currency: 'EUR', readers };
 
+  it('settles cash and manual card later, but not a reader payment', () => {
+    const [cash, manualCard] = tillPaymentMethods(rounding);
+    expect(settlesLater(cash)).toBe(true);
+    expect(settlesLater(manualCard)).toBe(true);
+    expect(settlesLater(storePaymentMethods(rounding, on)[1])).toBe(false);
+  });
+
   it.each([
     ['the plugin is below contract 22', { ...on, contract: 21 }],
     ['the plugin is unreachable', { ...on, contract: null }],
@@ -58,6 +65,7 @@ describe('storePaymentMethods (ADR 0027)', () => {
     const methods = storePaymentMethods(rounding, on);
     expect(methods).toEqual([cash, {
       ...card,
+      capabilities: { ...card.capabilities, offline: 'none' },
       capture: { mode: 'server', provider: 'stripe', hardware: { discovery: 'server', ...readers } },
     }]);
     expect(methods).toHaveLength(2);

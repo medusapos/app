@@ -11,7 +11,7 @@ import {
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -59,7 +59,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
-import { storePaymentMethods } from '../lib/card-payments';
+import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
@@ -226,6 +226,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const drafts = draftsCollection(orders);
   const { parked } = useParkedSales(drafts);
   const openCarts = useMemo(() => openCartCounts(parked), [parked]);
+  // v2's open carts wait for their cashier; unstamped drafts stay visible to everyone.
+  const cashierParked = useMemo(() => parkedFor(parked, session.email), [parked, session.email]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
   const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
@@ -237,6 +239,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [noteOpen, setNoteOpen] = useState(false);
   const [metaRefused, setMetaRefused] = useState(false);
   const [filters, setFilters] = useState<ProductFilters>(() => ({ ...DEFAULT_PRODUCT_FILTERS, inStock: loadSaleInStock(defaultStorage(), session.baseUrl) }));
+  const initialInStock = useRef(filters.inStock);
   const setInStock = (on: boolean) => {
     setFilters({ ...filters, inStock: on });
     saveSaleInStock(defaultStorage(), session.baseUrl, on);
@@ -526,6 +529,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useDeviceScans(wedgeActive, onScan);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
+  const [refusedMethod, setRefusedMethod] = useState<string | null>(null);
   const [offlineLegs, setOfflineLegs] = useState<Record<string, ReadonlySet<string>>>({});
   const offlineTakeResolve = useRef<((take: boolean) => void) | null>(null);
   const settleOfflineTake = (take: boolean) => {
@@ -537,10 +541,15 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => () => { offlineTakeResolve.current?.(false); offlineTakeResolve.current = null; }, []);
   const confirmOfflineTake = ({ methodId, amountMinor }: { methodId: string; amountMinor: number }) => {
     offlineTakeResolve.current?.(false);
+    const method = methods.find((entry) => entry.id === methodId);
+    if (method && !settlesLater(method)) {
+      setRefusedMethod(method.title);
+      return Promise.resolve(false);
+    }
     return new Promise<boolean>((resolve) => {
       offlineTakeResolve.current = resolve;
       setOfflineTake({ amount: formatMoney({ amount: amountMinor, currency: pricing.currency }) ?? String(amountMinor),
-        method: methods.find((method) => method.id === methodId)?.title ?? methodId });
+        method: method?.title ?? methodId });
     });
   };
   function requestTenderBack() {
@@ -571,13 +580,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     ? <Text accessibilityRole="alert" className="p-4 text-center text-muted-foreground">{GETTING_READY}</Text>
     // The phone uses the header ✕ for Back.
     // Enable v2's Percent tile and its “Cancel this payment?” confirmation.
-    // v2 marks the tiles and asks before an offline take; the take is held in the outbox until the store is back.
+    // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
         drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
-        offline={!online} beforeTake={online ? undefined : confirmOfflineTake}
+        offline={!online} settlesLater={settlesLater} beforeTake={online ? undefined : confirmOfflineTake}
         pickList={phone ? <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
           picker={tender.picker} orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }} /> : undefined} />
       <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
@@ -585,6 +594,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         title={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method} while offline?` : ''}
         description={OFFLINE_TAKE_DESCRIPTION}
         confirmLabel={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method}` : ''} />
+      {refusedMethod !== null && <AlertDialog open onOpenChange={(open) => { if (!open) setRefusedMethod(null); }}>
+        <AlertDialogContent testID="tender-offline-refused">
+          <AlertDialogHeader><AlertDialogTitle>Needs a connection</AlertDialogTitle>
+            <UiText>{refusedMethod} payments need a connection to the store. Take another method, or wait until the till is back online.</UiText>
+          </AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogAction asChild onPress={() => setRefusedMethod(null)}>
+            <Button><UiText>OK</UiText></Button>
+          </AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
     </>;
   // The register control (ADR 0017): the header state brings up the gate (on a phone, the cart view, even with an empty
   // cart), or the user sheet, the way to the panel, while the session is open.
@@ -637,6 +656,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const picked = useMemo<SavedFilters>(() => ({ categoryId: viewState.categoryId, ...saleFilters }), [viewState.categoryId, saleFilters]);
   const known = useMemo(() => knownPicks(sorted, catalogueTraits, collectionIds), [sorted, catalogueTraits, collectionIds]);
   const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
+  const activeFilterCount = [onSale, labels.tag, labels.collection, productSettings.browse === 'chips' && viewState.categoryId,
+    filters.inStock && !initialInStock.current].filter(Boolean).length;
   const matchNames = (filters: SavedFilters) => matchingProducts(sorted, filters, catalogueTraits, pricing.currency).map((doc) => catalogueTraits.getName(doc));
   // A quick filter's Order by (as24): turning it on remembers the sort before it; turning it off, or applying a
   // button with no Order by, puts that back unless the cashier has changed the sort since.
@@ -725,11 +746,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
       }} termPills={termPills} termPicks={termPicks}
-      filterBarAccessory={<SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
-        picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
-        labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
-        onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
-        onCustomise={() => setProductSettingsOpen(true)} />}
+      filterBarAccessory={<>
+        {/* v2's Clear all resets the filters; the search is TallyUI's own state. */}
+        {activeFilterCount >= 2 && <Button size="sm" variant="link" className="self-center" testID="sale-filter-clear-all" onPress={() => {
+          onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
+          if (filters.inStock !== initialInStock.current) setInStock(initialInStock.current);
+        }}><UiText>Clear all</UiText></Button>}
+        <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
+          picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
+          labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
+          onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}
+          onCustomise={() => setProductSettingsOpen(true)} />
+      </>}
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       tileLayout="poster"
@@ -742,7 +770,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       : <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />}
   </View>;
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
-  const tillSales = openSales(sale.order, parked);
+  const tillSales = openSales(sale.order, cashierParked);
   const openOrdersRow = <OpenOrdersStrip sales={tillSales} currency={pricing.currency} listOpen={ordersListOpen}
     onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)}
     onNew={sale.stage.kind === 'receipt' ? sale.newSale : () => { setOrdersListOpen(false); switchTo(null); }} />;

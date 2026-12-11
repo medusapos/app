@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// v2's offline tender (docs getting-started/offline off-2/off-3): the tiles say "Offline" and a take asks first.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+// v2's offline tender (docs getting-started/offline off-2/off-3): ask before a deferred take, refuse a reader take.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
@@ -77,10 +77,13 @@ async function takeAndAsk() {
   return screen.findByTestId('tender-offline-confirm');
 }
 
-it('offline: the tiles say Offline and a cash take asks first, taking nothing yet', async () => {
+it('offline: cash and manual card say they will be sent later and a cash take asks first, taking nothing yet', async () => {
   await checkout('offline');
-  expect(screen.getByTestId('tender-method-cash-offline')).toBeTruthy();
-  expect(screen.getByTestId('tender-method-external-offline')).toBeTruthy();
+  for (const id of ['cash', 'external']) {
+    const tile = within(screen.getByTestId(`tender-method-${id}`));
+    expect(tile.getByText('Sent when back online')).toBeTruthy();
+    expect(tile.getByText('Store may refuse')).toBeTruthy();
+  }
   const dialog = await takeAndAsk();
   expect(dialog.textContent).toContain('Take €15.00 in Cash while offline?');
   expect(dialog.textContent).toContain(DESCRIPTION);
@@ -88,6 +91,27 @@ it('offline: the tiles say Offline and a cash take asks first, taking nothing ye
   expect(screen.getByTestId('tender-offline-confirm-cancel').textContent).toBe('Cancel');
   expect(tenderLegs()).toEqual([]);
   expect(tenderBalance()).toBe('€15.00');
+}, 15000);
+
+it('offline: a reader take needs a connection, without recording a leg or starting a collect', async () => {
+  const reader = { id: 'tmr_front', label: 'Front counter', status: 'online', default: true };
+  const requests = vi.fn(async (url: string) => url.includes('/tally/v1/terminal/readers')
+    ? Response.json({ readers: [reader], defaultReader: reader.id, lockToDefault: false })
+    : url.includes('/tally/v1/info') ? Response.json({ contracts: {}, pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } })
+      : new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', requests);
+  await checkout('offline');
+  expect(await within(screen.getByTestId('tender-method-external')).findByText('Needs a connection')).toBeTruthy();
+  pickMethod('external');
+  await act(async () => { take(); });
+  const notice = within(await screen.findByTestId('tender-offline-refused'));
+  expect(notice.getByText('Needs a connection')).toBeTruthy();
+  expect(notice.getByText('Card terminal payments need a connection to the store. Take another method, or wait until the till is back online.')).toBeTruthy();
+  expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
+  fireEvent.click(notice.getByRole('button', { name: 'OK' }));
+  await waitFor(() => expect(screen.queryByTestId('tender-offline-refused')).toBeNull());
+  expect(tenderLegs()).toEqual([]);
+  expect(requests.mock.calls.some(([url]) => url.includes('/terminal/collect'))).toBe(false);
 }, 15000);
 
 it('offline: Cancel closes the question and takes nothing', async () => {
