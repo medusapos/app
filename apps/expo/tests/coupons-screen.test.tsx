@@ -112,6 +112,25 @@ describe('CouponsScreen', () => {
     expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-LIVE']);
   });
 
+  it('shows Clear all only after a second filter is set and restores both pills and the list', async () => {
+    contract17();
+    const liveFixed = { ...inactive, ...flat5, id: 'promo_2', status: 'active', usable: true, endsAt: null };
+    await mount(() => json(listBody([inactive, liveFixed])));
+    fireEvent.click(screen.getByTestId('coupons-filter-type'));
+    fireEvent.click(screen.getByTestId('coupons-filter-type-fixed'));
+    expect(screen.queryByTestId('coupons-filter-clear-all')).toBeNull();
+    fireEvent.click(screen.getByTestId('coupons-filter-status'));
+    fireEvent.click(screen.getByTestId('coupons-filter-status-inactive'));
+    expect(rows()).toEqual([]);
+    const clear = screen.getByTestId('coupons-filter-clear-all');
+    expect(clear.textContent).toBe('Clear all');
+    fireEvent.click(clear);
+    expect(screen.getByTestId('coupons-filter-type').textContent).toBe('Discount Type');
+    expect(screen.getByTestId('coupons-filter-status').textContent).toBe('Status');
+    expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+    expect(screen.queryByTestId('coupons-filter-clear-all')).toBeNull();
+  });
+
   it('on contract 17 the area asks for all=true and lists inactive and expired codes with their status and usage', async () => {
     contract17();
     await mount(() => json(listBody([inactive, { ...inactive, code: 'ENDED', id: 'promo_2', status: 'active', usage: { used: 5, limit: 5 } }])));
