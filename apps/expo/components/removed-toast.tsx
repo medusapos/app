@@ -10,7 +10,9 @@ type Sale = ReturnType<typeof useSale>;
 export const REMOVED_TOAST_MS = 4_000;
 // v2: pos.removed_from_cart (core.json:1136)
 export const removedFromCartText = (name: string): string => `${name} removed from cart`;
-export type RemovedToastState = { kind: 'removed'; name: string; removal: SaleRemoval } | { kind: 'refused'; text: string };
+export const DISCOUNT_REMOVED_TEXT = 'Discount removed'; // v2 core.json:1191
+export const COUPON_REMOVED_TEXT = 'Coupon removed'; // v2 core.json:1186
+export type RemovedToastState = { kind: 'removed'; name: string; removal: SaleRemoval } | { kind: 'refused'; text: string } | { kind: 'message'; text: string };
 
 export function useRemovedFromCart(sale: Sale) {
   const [toast, setToast] = useState<RemovedToastState | null>(null);
@@ -35,6 +37,16 @@ export function useRemovedFromCart(sale: Sale) {
       remove: (id) => track('line', id, () => sale.remove(id)),
       removeFee: (id) => track('fee', id, () => sale.removeFee(id)),
       removeShipping: (id) => track('shipping', id, () => sale.removeShipping(id)),
+      removeDiscount: (id) => {
+        const hadDiscount = sale.order.discounts.some(discount => discount.id === id);
+        sale.removeDiscount(id);
+        if (hadDiscount) setToast({ kind: 'message', text: DISCOUNT_REMOVED_TEXT });
+      },
+      removeCoupon: (code) => {
+        const refusal = sale.removeCoupon(code);
+        if (refusal === null) setToast({ kind: 'message', text: COUPON_REMOVED_TEXT });
+        return refusal;
+      },
       setQuantity: (id, quantity) => quantity <= 0 ? track('line', id, () => sale.setQuantity(id, quantity)) : sale.setQuantity(id, quantity),
     };
   }, [sale]);
@@ -49,10 +61,11 @@ export function useRemovedFromCart(sale: Sale) {
 
 export function RemovedToast({ toast, onUndo, onClose }: { toast: RemovedToastState; onUndo: () => void; onClose: () => void }) {
   const removed = toast.kind === 'removed';
-  return <Toast testID="removed-toast" accessibilityLiveRegion={removed ? 'polite' : undefined} accessibilityRole={removed ? undefined : 'alert'}
-    className={`max-w-md gap-3 bg-background p-3 pr-10 ${removed ? 'border-success' : 'border-warning'}`}>
-    <View pointerEvents="none" className={`absolute inset-0 ${removed ? 'bg-success/15' : 'bg-warning/15'}`} />
-    {removed ? <View className="text-success"><CheckCircleIcon size={24} /></View> : <View className="text-warning"><WarningIcon size={24} /></View>}
+  const success = toast.kind !== 'refused';
+  return <Toast testID="removed-toast" accessibilityLiveRegion={success ? 'polite' : undefined} accessibilityRole={success ? undefined : 'alert'}
+    className={`max-w-md gap-3 bg-background p-3 pr-10 ${success ? 'border-success' : 'border-warning'}`}>
+    <View pointerEvents="none" className={`absolute inset-0 ${success ? 'bg-success/15' : 'bg-warning/15'}`} />
+    {success ? <View className="text-success"><CheckCircleIcon size={24} /></View> : <View className="text-warning"><WarningIcon size={24} /></View>}
     <View className="flex-1"><ToastTitle className="text-foreground">{removed ? removedFromCartText(toast.name) : toast.text}</ToastTitle></View>
     {removed && <Button size="sm" variant="default" testID="removed-toast-undo" onPress={onUndo}><Text>Undo</Text></Button>}
     <ToastClose accessibilityLabel="Close" testID="removed-toast-close" onPress={onClose} />

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { RESTORE_STALE, type SaleRemoval, type useSale } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { REMOVED_TOAST_MS, removedFromCartText, useRemovedFromCart } from './removed-toast';
+import { REMOVED_TOAST_MS, RemovedToast, removedFromCartText, useRemovedFromCart } from './removed-toast';
 
 type Sale = ReturnType<typeof useSale>;
 function setup() {
@@ -13,7 +13,9 @@ function setup() {
   ];
   const drop = (id: string) => { rows = rows.filter(row => row.id !== id); };
   const fake = {
-    order: { id: 'first' },
+    order: { id: 'first', discounts: [{ id: 'd1' }] },
+    removeDiscount: vi.fn<Sale['removeDiscount']>(),
+    removeCoupon: vi.fn<Sale['removeCoupon']>(() => null),
     removal: vi.fn((kind: SaleRemoval['kind'], id: string) => rows.find(row => row.kind === kind && row.id === id) ?? null),
     remove: vi.fn(drop),
     removeFee: (id: string) => { drop(id); return 'fee result'; },
@@ -97,4 +99,40 @@ it('closes on a different order id', () => {
   expect(result.current.toast).not.toBeNull();
   rerender({ ...sale, order: { ...sale.order, id: 'next' } });
   expect(result.current.toast).toBeNull();
+});
+
+it('announces an order discount only if it was present', () => {
+  const { fake, result } = setup();
+  act(() => result.current.sale.removeDiscount('missing'));
+  expect(fake.removeDiscount).toHaveBeenCalledWith('missing');
+  expect(result.current.toast).toBeNull();
+  act(() => result.current.sale.removeDiscount('d1'));
+  expect(fake.removeDiscount).toHaveBeenCalledWith('d1');
+  expect(result.current.toast).toEqual({ kind: 'message', text: 'Discount removed' });
+});
+
+it('announces a removed coupon for four seconds without allowing undo', () => {
+  const { fake, result } = setup();
+  act(() => { expect(result.current.sale.removeCoupon('save5')).toBeNull(); });
+  expect(fake.removeCoupon).toHaveBeenCalledWith('save5');
+  expect(result.current.toast).toEqual({ kind: 'message', text: 'Coupon removed' });
+  act(result.current.undo);
+  expect(fake.restore).not.toHaveBeenCalled();
+  act(() => { vi.advanceTimersByTime(REMOVED_TOAST_MS - 1); });
+  expect(result.current.toast).not.toBeNull();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(result.current.toast).toBeNull();
+});
+
+it('returns a coupon removal refusal without announcing success', () => {
+  const { fake, result } = setup();
+  fake.removeCoupon.mockReturnValue('Cannot remove coupon');
+  act(() => { expect(result.current.sale.removeCoupon('save5')).toBe('Cannot remove coupon'); });
+  expect(result.current.toast).toBeNull();
+});
+
+it('renders the message text without an Undo button', () => {
+  const { getByText, queryByTestId } = render(<RemovedToast toast={{ kind: 'message', text: 'Coupon removed' }} onUndo={vi.fn()} onClose={vi.fn()} />);
+  expect(getByText('Coupon removed')).toBeTruthy();
+  expect(queryByTestId('removed-toast-undo')).toBeNull();
 });
