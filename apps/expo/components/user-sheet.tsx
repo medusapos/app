@@ -69,15 +69,18 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
       description={[session.email !== displayName && session.email, storeName, registerName, since && `since ${since}`, duration].filter(Boolean).join(' · ')}
       salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
-      drawer={drawerOpen ? {
+      drawer={!boundRegisterId ? undefined : drawerOpen ? {
         state: drawerStatus,
         figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
         openedAt: since ?? '—', opener: opener ? { name: opener } : undefined, registerName: registerName ?? undefined,
         countingSince: register.session?.counting_started_at_gmt
           ? formatClosureDate(register.session.counting_started_at_gmt, closureContext(currency, { name: storeName })).time : undefined,
         onOpen: () => { onOpenChange(false); onRegister(); },
+      } : register.lastClosure ? {
+        state: 'closed', lastClosure: register.lastClosure.number,
+        onOpen: () => { onOpenChange(false); onRegister(); },
       } : undefined}
-      handTo={drawerOpen && online ? {
+      handTo={online ? {
         counting: drawerStatus === 'counting',
         cashiers: cashiers.map(({ email, name }) => ({ id: email, name, openCarts: openCarts.get(email) })),
         onHandTo: (id) => handTo(cashiers.find(({ email }) => email === id)!.name),
