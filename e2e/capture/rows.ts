@@ -818,7 +818,7 @@ export const rows: CaptureRow[] = [
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(32);
   } },
-  { id: '10.1e', title: 'Orders, empty store, in the card', state: 'Orders for a store with no orders (the list read answered empty): "No orders yet." in the card body under its heads', only: ['tablet'], reach: async (page) => {
+  { id: '10.1e', title: 'Orders, empty store, in the card', state: 'Orders for a store with no orders (the list read answered empty): "No orders yet" in the card body under its heads', only: ['tablet'], reach: async (page) => {
     const orders = '**/admin/orders?**';
     await page.route(orders, route => route.request().method() === 'GET'
       ? route.fulfill({ status: 200, json: { orders: [], count: 0, offset: 0, limit: 20 } })
@@ -826,7 +826,7 @@ export const rows: CaptureRow[] = [
     try {
       await openArea(page, 'Orders');
       const card = page.getByTestId('orders-table-card');
-      await expect(card.getByTestId('orders-table-empty').getByTestId('orders-empty')).toHaveText('No orders yet.');
+      await expect(card.getByTestId('orders-table-empty').getByTestId('orders-empty')).toHaveText('No orders yet');
       const cardBox = await card.boundingBox();
       const footerBox = await page.getByTestId('orders-footer').boundingBox();
       if (!cardBox || !footerBox) throw new Error('Orders card or footer not laid out');

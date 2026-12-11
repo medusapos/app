@@ -47,7 +47,7 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
   return { ...actual, createPosConnector: () => ({ ...actual.createPosConnector(), listOrders }) };
 });
 
-const emptyText = 'No orders yet.';
+const emptyText = 'No orders yet';
 
 type Fiber = { type: unknown; memoizedProps?: { className?: string; contentContainerClassName?: string }; return: Fiber | null };
 function classes(node: Element, prop: 'className' | 'contentContainerClassName' = 'className') {

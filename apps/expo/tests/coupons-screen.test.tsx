@@ -152,10 +152,11 @@ describe('CouponsScreen', () => {
     expect([cell('ENDED', 'active'), cell('ENDED', 'usage')]).toEqual(['Expired', '5 / 5']);
   });
 
-  it('on contract 17 an empty store says No coupons.', async () => {
+  it('on contract 17 an empty store says No coupons yet', async () => {
     contract17();
     await mount(() => json(listBody([])));
-    expect(screen.getByTestId('coupons-empty').textContent).toBe('No coupons.');
+    expect(screen.getByTestId('coupons-empty').textContent).toBe('No coupons yet');
+    expect(screen.getByTestId('coupons-empty-description').textContent).toBe('Coupons you create in Medusa Admin will appear here.');
   });
 
   it('on contract 8 the area still reads the till list with no › and no usage', async () => {
@@ -261,6 +262,7 @@ describe('CouponsScreen', () => {
   it('says so when the store has no active codes', async () => {
     await mount(() => json(listBody([])));
     expect(screen.getByTestId('coupons-empty').textContent).toBe(NO_COUPONS_TEXT);
+    expect(screen.getByTestId('coupons-empty-description').textContent).toBe('Coupons you create in Medusa Admin will appear here.');
     expect(screen.queryByTestId('coupons-filters')).toBeNull();
   });
 

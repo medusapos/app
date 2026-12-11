@@ -185,6 +185,7 @@ describe('ProductsAreaScreen', () => {
     publishCatalogue(sale({ products: [] }));
     mount();
     expect(screen.getByText(PRODUCTS_EMPTY)).toBeTruthy();
+    expect(screen.getByTestId('products-empty-description').textContent).toBe('Products you add to the store will appear here.');
     expect(screen.queryByTestId('products-clear-filters')).toBeNull();
     expect(screen.queryByText(/No products match/)).toBeNull();
   });
