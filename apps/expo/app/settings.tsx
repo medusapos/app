@@ -556,7 +556,7 @@ function ThemeSection() {
   const { choice: scale, save: saveScale } = useScaleChoice(defaultStorage());
   return <SettingsGroup title="Theme" description="Light, dark, follow this device's setting, or a colour theme. Saved on this till only." testID="settings-theme">
     <View className="gap-3 p-4">
-      <Text className="text-sm text-muted-foreground" testID="settings-theme-current">Current Theme: {THEME_LABELS[choice]}</Text>
+      <Text className="text-sm text-muted-foreground" testID="settings-theme-current">{choice === 'system' ? 'Following system theme' : `Current theme: ${THEME_LABELS[choice]}`}</Text>
       <ThemeTiles choice={choice} choices={THEME_CHOICES} onChoose={(value) => { if (value !== choice) save(value); }} />
     </View>
     <View className="border-t border-border p-4 gap-2" testID="settings-scale">

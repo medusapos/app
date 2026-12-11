@@ -296,28 +296,48 @@ describe('on a phone', () => {
     expect(within(screen.getByTestId('customer-row-ada')).getByText('›')).toBeTruthy();
   });
 
-  it('lists rows, not the table: name, email and phone, and a press opens the customer', () => {
+  it('lists rows with name and email, keeps the phone in the label, and opens the customer on press', () => {
     const onOpen = vi.fn();
     render(<CustomersTable customers={[ada]} onOpen={onOpen} />);
     const list = screen.getByTestId('customers-phone-list');
     expect(screen.queryByTestId('customers-table')).toBeNull();
     const row = within(list).getByTestId('customer-row-ada');
-    for (const text of ['Ada Lovelace', 'ada@example.com', '+44 1', '›', 'AL']) expect(within(row).getByText(text)).toBeTruthy();
-    expect(within(row).getByTestId('customer-line-ada-phone').textContent).toBe('+44 1');
+    for (const text of ['Ada Lovelace', 'ada@example.com', '›', 'AL']) expect(within(row).getByText(text)).toBeTruthy();
+    expect(row.textContent).not.toContain('+44 1');
     expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 1')).toBe(row);
     expect(row.getAttribute('role')).toBe('button');
     fireEvent.click(row);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
   });
 
-  it('shows the email once for a customer with no name, and no phone text without a phone', () => {
+  it.each([
+    [{ city: 'London', country: 'gb' }, 'London, GB'],
+    [{ city: ' London ' }, 'London'],
+    [{ country: ' gb ' }, 'GB'],
+  ] as const)('formats billing %o as %s', (billing, expected) => {
+    render(<CustomersTable customers={[{ ...ada, billing }]} />);
+    expect(screen.getByTestId('customer-line-ada-place').textContent).toBe(expected);
+  });
+
+  it('omits the place when city and country are blank', () => {
+    render(<CustomersTable customers={[{ ...ada, billing: { city: ' ', country: ' ' } }]} />);
+    expect(screen.queryByTestId('customer-line-ada-place')).toBeNull();
+  });
+
+  it('omits the place when the Billing column is off', () => {
+    render(<CustomersTable customers={[{ ...ada, billing: { city: 'London', country: 'gb' } }]}
+      columns={{ ...DEFAULT_CUSTOMER_COLUMNS, billing: false }} />);
+    expect(screen.queryByTestId('customer-line-ada-place')).toBeNull();
+  });
+
+  it('shows the email once for a customer with no name, and no place without billing', () => {
     render(<CustomersTable customers={[noName, noPhone]} />);
     expect(screen.getAllByText('solo@example.com')).toHaveLength(1);
     expect(screen.getByTestId('customer-line-nn-name').textContent).toBe('solo@example.com');
     expect(screen.queryByTestId('customer-line-nn-email')).toBeNull();
     expect(screen.getByTestId('customer-line-np-name').textContent).toBe('Nia Park');
     expect(screen.getByTestId('customer-line-np-email').textContent).toBe('nia@example.com');
-    expect(screen.queryByTestId('customer-line-np-phone')).toBeNull();
+    expect(screen.queryByTestId('customer-line-np-place')).toBeNull();
     expect(screen.getByTestId('customer-row-nn').textContent).toBe('solo@example.com');
     expect(screen.getByTestId('customer-row-np').textContent).toBe('NPNia Parknia@example.com');
     expect(screen.queryByText('›')).toBeNull();
@@ -326,14 +346,14 @@ describe('on a phone', () => {
   it('uses the phone as the title without repeating it when name and email are missing', () => {
     render(<CustomersTable customers={[{ id: 'p', name: '', phone: '+1 555' }]} />);
     expect(screen.getByTestId('customer-line-p-name').textContent).toBe('+1 555');
-    expect(screen.queryByTestId('customer-line-p-phone')).toBeNull();
+    expect(screen.getAllByText('+1 555')).toHaveLength(1);
   });
 
   it('titles a nameless customer by phone when the Email column is off', () => {
     const customer: Customer = { id: 'ne', name: '', email: 'ne@example.com', phone: '+1 777' };
     render(<CustomersTable customers={[customer]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, email: false }} />);
     expect(screen.getByTestId('customer-line-ne-name').textContent).toBe('+1 777');
-    expect(screen.queryByTestId('customer-line-ne-phone')).toBeNull();
+    expect(screen.getAllByText('+1 777')).toHaveLength(1);
     expect(screen.queryByTestId('customer-line-ne-email')).toBeNull();
     expect(screen.getByTestId('customer-row-ne').textContent).not.toContain('ne@example.com');
   });

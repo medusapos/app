@@ -106,9 +106,15 @@ describe('SettingsScreen Theme section', () => {
 
   it('prints the current theme and follows a choice', async () => {
     await mount();
-    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current Theme: Light');
+    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current theme: Light');
     fireEvent.click(screen.getByRole('button', { name: 'Paper till' }));
-    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current Theme: Paper till');
+    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current theme: Paper till');
+  });
+
+  it('shows that the theme follows the system when System is chosen', async () => {
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'System' }));
+    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Following system theme');
   });
 
   it('pressing the pressed choice again changes nothing', async () => {

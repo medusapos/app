@@ -1,8 +1,8 @@
 import { Fragment, useContext, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
-import { Circle, Line, Rect } from 'react-native-svg';
+import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger, ExternalLinkIcon, IconButton, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
@@ -19,6 +19,8 @@ type PrintStatus = 'printing' | 'sent' | 'failed';
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
+const PencilIcon = createSvgIcon('PencilIcon', () => <>
+  <Path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><Path d="m15 5 4 4" /></>);
 const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
   <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
 </>);
@@ -98,6 +100,13 @@ export function PrintersGroup({ session }: { session: Session }) {
     setDeleting(null);
     if (collection) deletePrinter(collection, profile.id).catch((error: unknown) => console.warn('Could not delete the printer:', error));
   };
+  const setDefault = async (profile: PrinterProfile) => {
+    if (!collection) return;
+    try {
+      const refusal = await savePrinter(collection, { ...profile, isDefault: true }, profile.id);
+      if (refusal !== null) console.warn('Could not set the default printer:', refusal);
+    } catch (error) { console.warn('Could not set the default printer:', error); }
+  };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
   const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
   return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
@@ -123,6 +132,9 @@ export function PrintersGroup({ session }: { session: Session }) {
             </Button> : <Text testID={`${id}-status`} className="text-right text-sm text-muted-foreground">
               {android && profile.connectionType === 'network' ? 'Not available on Android yet' : 'Not available on this device'}
             </Text>}
+            {network ? <Button variant="outline" size="sm" testID={`${id}-edit`} accessibilityLabel={`Edit ${profile.name}`} onPress={() => openForm(profile)}>
+              <View className="text-foreground"><PencilIcon size={16} /></View><Text>Edit</Text>
+            </Button> : null}
             {networkable && networkRows.length > 0 ? <View className="w-9">{network && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton size="sm" testID={`${id}-menu`} accessibilityLabel={`More actions for ${profile.name}`}>
@@ -130,10 +142,12 @@ export function PrintersGroup({ session }: { session: Session }) {
                 </IconButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem testID={`${id}-edit`} onPress={() => openForm(profile)}><Text>Edit printer</Text></DropdownMenuItem>
-                <DropdownMenuSeparator />
+                {profile.isDefault !== true ? <>
+                  <DropdownMenuItem testID={`${id}-set-default`} onPress={() => setDefault(profile)}><Text>Set Default</Text></DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </> : null}
                 <DropdownMenuItem testID={`${id}-delete`} onPress={() => setDeleting(profile)}>
-                  <Text className="text-destructive">Delete printer</Text>
+                  <Text className="text-destructive">Delete</Text>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>}</View> : null}
@@ -184,7 +198,10 @@ export function PrintersGroup({ session }: { session: Session }) {
     </Dialog> : null}
     {deleting ? <AlertDialog open onOpenChange={(next) => { if (!next) setDeleting(null); }}>
       <AlertDialogContent testID="printer-delete-dialog">
-        <AlertDialogHeader><AlertDialogTitle>{`Delete ${deleting.name}?`}</AlertDialogTitle></AlertDialogHeader>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{`Delete ${deleting.name}?`}</AlertDialogTitle>
+          <AlertDialogDescription testID="printer-delete-description">Receipts routed to it print with the print dialog instead.</AlertDialogDescription>
+        </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel asChild onPress={() => setDeleting(null)}>
             <Button variant="outline" testID="printer-delete-cancel"><Text>Cancel</Text></Button>
