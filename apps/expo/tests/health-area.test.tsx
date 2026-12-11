@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppFrame } from '../components/app-frame';
 import { HealthRailBadge } from '../components/health-rail-badge';
 import HealthScreen from '../app/health';
+import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import * as collections from '../lib/health-collections';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { PLUGIN_SUMMARY_REFRESH_MS, resetPluginSummary } from '../lib/plugin-summary';
+import { createPosConnector } from '../lib/pos-connector';
 import type { Session } from '../lib/session';
 import { setWindowWidth } from './window-width';
 
@@ -28,6 +30,8 @@ vi.mock('expo-router', () => ({
       data-has-header-title={String('headerTitle' in options)}>{options.headerLeft?.()}</div> },
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
+vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: ({ Leaf }: { Leaf: React.ComponentType }) => <Leaf /> }));
+vi.mock('../components/catalogue-read', () => ({ CatalogueRead: ({ owner }: { owner: string }) => <span data-testid="catalogue-read" data-owner={owner} /> }));
 vi.mock('../lib/outbox-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/outbox-context')>(),
   useOutboxContext: () => ({ state: outboxes.sales }),
@@ -55,6 +59,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  withdrawCatalogue('sale');
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -125,6 +130,16 @@ describe('the Health rail badge', () => {
 });
 
 describe('the /health area', () => {
+  it('mounts a hidden Health catalogue read until the Sale holds the store', async () => {
+    await act(async () => { render(<HealthScreen />); });
+    const read = screen.getByTestId('catalogue-read');
+    expect(read.dataset.owner).toBe('health');
+    expect(read.parentElement?.style.display).toBe('none');
+    act(() => publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: [], traits: createPosConnector().traits.product,
+      currency: 'EUR', status: 'ready' }));
+    expect(screen.queryByTestId('catalogue-read')).toBeNull();
+  });
+
   it('renders the readiness banner in the area titled Store health', async ({ onTestFinished }) => {
     const unknown = { device: null, server: null, size: null };
     const spy = vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ products: { ...unknown, device: 3 },

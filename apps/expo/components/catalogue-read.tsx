@@ -5,7 +5,7 @@ import type { TillCatalogueLeafProps } from './till-catalogue-gate';
 
 // The area's own catalogue read, while no Sale holds one: the Sale's replication over the same cache, read-only.
 // It publishes what it reads and renders nothing.
-export function CatalogueRead({ session, connector, syncContext, onUnauthorized, pricing, owner, retry }: TillCatalogueLeafProps & { owner: 'products' | 'reports'; retry: () => void }) {
+export function CatalogueRead({ session, connector, syncContext, onUnauthorized, pricing, owner, retry }: TillCatalogueLeafProps & { owner: 'products' | 'reports' | 'health'; retry: () => void }) {
   const { products, state, error, lastSyncedAt, stockOverlay, syncNow, clearAndRefresh } = useReplicatedProducts(connector, syncContext, onUnauthorized);
   const catalogue = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, connector, stockOverlay]);
   const status = catalogueStatus(products.length, state);
