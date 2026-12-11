@@ -187,14 +187,49 @@ it('disables sign-out in the phone sheet while a save locks it', async () => {
   expect(localStorage.getItem('medusapos.session')).not.toBeNull();
 });
 
-it('omits the drawer without an open session and skips an empty register name', async () => {
+it('skips an empty register name and opening details without a session', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: null, register: { ...useRegister().register, session: null } });
   await mount(); open();
-  expect(screen.queryByTestId('cashier-sheet-drawer')).toBeNull();
-  expect(screen.queryByTestId('cashier-sheet-another-account')).toBeNull();
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe('Test shop');
   expect(screen.getByTestId('cashier-sheet-description').textContent).not.toContain('since');
   expect(screen.queryByTestId('cashier-sheet-drawer-opener')).toBeNull();
+});
+
+it('omits the drawer without a session or last closure', async () => {
+  noSession();
+  await mount(); open();
+  expect(screen.queryByTestId('cashier-sheet-drawer')).toBeNull();
+});
+
+it.each([true, false])('shows the last closure door only for a bound register (bound: %s)', (bound) => {
+  const { register, boundRegisterId } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), boundRegisterId: bound ? boundRegisterId : null,
+    register: { ...register, session: null, lastClosure: { number: 7 } as NonNullable<typeof register.lastClosure> } });
+  const onOpenChange = vi.fn(), onRegister = vi.fn();
+  const empty = { pending: 0, rejected: 0, stuck: 0 };
+  render(<><UserSheet session={{ baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' }}
+    displayName="Admin" initials="A" storeName="Test shop" currency="EUR" online paying={false} open
+    openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} paidMinor={0}
+    onOpenChange={onOpenChange} onRegister={onRegister} onChooseRegister={vi.fn()} signOut={vi.fn()} signOutLocked={false} lockMessage="" /><PortalHost /></>);
+  if (!bound) {
+    expect(screen.queryByTestId('cashier-sheet-drawer')).toBeNull();
+    return;
+  }
+  const door = screen.getByTestId('cashier-sheet-drawer');
+  expect(within(door).getByText('Register closed · last closure 7')).toBeTruthy();
+  expect(within(door).getByText('Last closure · Open register')).toBeTruthy();
+  fireEvent.click(door);
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(onRegister).toHaveBeenCalledTimes(1);
+});
+
+it('shows hand-to cashiers and Another account online without a session', async () => {
+  noSession(); seedHandToCashiers();
+  await mount(); open();
+  const handTo = within(screen.getByTestId('cashier-sheet-hand-to'));
+  expect(handTo.getByText('Ana Silva')).toBeTruthy();
+  expect(handTo.getByText('Ben')).toBeTruthy();
+  expect(handTo.getByTestId('cashier-sheet-another-account').textContent).toBe('Another account…');
 });
 
 it('shows no opening time for a closed session', async () => {
