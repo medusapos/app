@@ -1019,6 +1019,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         signOut={signOut} signOutLocked={signOutLocked} lockMessage={lockMessage} />
       <RegisterClosedSheet currency={pricing.currency} store={receiptStore} />
       {connector.createCustomer && <NewCustomerDialog open={newCustomerOpen && sale.stage.kind === 'cart'} onOpenChange={setNewCustomerOpen}
+        defaultCountry={settings.location.countryCode}
         create={(input) => connector.createCustomer!(syncContext, input)}
         update={connector.updateCustomer && ((id, patch) => connector.updateCustomer!(syncContext, id, patch))}
         onSaved={(c) => { customerGeneration.current++; sale.setCustomer(saleCustomer(c)); }}

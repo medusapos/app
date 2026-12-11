@@ -21,7 +21,9 @@ const openBlocks = ({ billing, shipping }: Addresses) => {
 };
 
 export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, layout, saveLabel = 'Save customer',
-  optionalDetails, taxIds }: {
+  optionalDetails, taxIds, defaultCountry }: {
+  /** The store's country, filled into an address block the cashier adds. */
+  defaultCountry?: string;
   taxIds?: CustomerFormProps['taxIds'];
   customer: Customer | null;
   save: (values: CustomerFormValues, billing: CustomerAddress | undefined, shipping: CustomerAddress | undefined) => Promise<void>;
@@ -135,8 +137,13 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       {([['billing', 'Billing Address'], ['shipping', 'Shipping Address']] as const).filter(([block]) => !open[block])
         .map(([block, label]) => <Button key={block} variant="outline" testID={`customer-add-${block}`}
           disabled={billingStatus !== 'ready'} onPress={() => {
+            const country = defaultCountry && /^[a-z]{2}$/i.test(defaultCountry) ? defaultCountry.toUpperCase() : '';
+            if (block === 'billing' && country && !fields.country) setFields({ ...fields, country });
             // Shipping added with no billing on screen opens its own fields: there is no billing to be the same as.
-            if (block === 'shipping' && !open.billing) setSameAsBilling(false);
+            if (block === 'shipping' && !open.billing) {
+              setSameAsBilling(false);
+              if (country && !shippingFields.country) setShippingFields({ ...shippingFields, country });
+            }
             setOpen((current) => ({ ...current, [block]: true }));
           }}>
           <View className="text-foreground"><PlusIcon size={14} /></View>
