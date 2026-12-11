@@ -7,6 +7,12 @@ import { formatShortDay } from '../lib/format-date';
 import type { CouponListing } from '../lib/store-coupons';
 import { setWindowWidth } from './window-width';
 
+vi.mock('../components/app-text', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/app-text')>();
+  return { ...actual, AppText: (props: Parameters<typeof actual.AppText>[0]) =>
+    <actual.AppText {...props} {...{ dataSet: { class: props.className } }} /> };
+});
+
 const endsAt = '2026-12-31T00:00:00.000Z';
 const active = { id: null, status: 'active', startsAt: null, usage: null, usable: true } as const;
 const coupons: CouponListing[] = [
@@ -53,10 +59,11 @@ it('the Usage column switch hides the Usage cell', () => {
   expect(screen.queryByTestId('coupon-open-OFF')).toBeNull();
 });
 
-it('phone rows lead with a non-Active status, add Used n / m and keep the ›', () => {
+it('shows Inactive in the phone badge, not in the detail line', () => {
   setWindowWidth(390, 844);
   render(<CouponsTable coupons={[inactive]} onOpen={vi.fn()} />);
-  expect(screen.getByTestId('coupon-line-OFF-type').textContent).toBe(`Inactive · Percentage · Expires ${formatShortDay(endsAt)} · Used 1 / 100`);
+  expect(screen.getByTestId('coupon-line-OFF-active').textContent).toBe('Inactive');
+  expect(screen.getByTestId('coupon-line-OFF-detail').textContent).toBe(`Percentage · 10% · Expires ${formatShortDay(endsAt)} · Used 1 / 100`);
   expect(screen.getByRole('link', { name: 'Open OFF in Medusa Admin' })).toBe(screen.getByTestId('coupon-open-OFF'));
 });
 
@@ -81,37 +88,47 @@ describe('CouponsTable', () => {
     expect(screen.queryByTestId('coupons-table')).toBeNull();
   });
 
-  it('shows phone rows in route order with their type, expiry and amount', () => {
+  it('shows phone rows in route order with a code, optional description, details and badge', () => {
     setWindowWidth(390, 844);
-    render(<CouponsTable coupons={coupons} />);
+    render(<CouponsTable coupons={[{ ...coupons[0], id: 'promo_save10', usage: inactive.usage }, coupons[1]]} onOpen={vi.fn()} />);
     const list = within(screen.getByTestId('coupons-phone-list'));
     expect(screen.queryByTestId('coupons-table')).toBeNull();
     const rows = list.getAllByTestId(/^coupon-row-/);
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
     const save = within(rows[0]);
     const flat = within(rows[1]);
-    expect(save.getByTestId('coupon-line-SAVE10-code').textContent).toBe('SAVE10');
-    expect(save.getByTestId('coupon-line-SAVE10-type').textContent).toBe(`Percentage · Expires ${formatShortDay(endsAt)}`);
-    expect(save.getByTestId('coupon-line-SAVE10-amount').textContent).toBe('10%');
-    expect(flat.getByTestId('coupon-line-FLAT5-type').textContent).toBe('Fixed amount');
-    expect(flat.getByTestId('coupon-line-FLAT5-amount').textContent).toBe('€5.00');
-    expect(list.queryByText('Active')).toBeNull();
+    const code = save.getByTestId('coupon-line-SAVE10-code');
+    expect(code.textContent).toBe('SAVE10');
+    expect(code.getAttribute('data-class')?.split(' ')).toContain('font-semibold');
+    expect(save.getByTestId('coupon-line-SAVE10-description').textContent).toBe('Ten off');
+    expect(save.getByTestId('coupon-line-SAVE10-detail').textContent).toBe(`Percentage · 10% · Expires ${formatShortDay(endsAt)} · Used 1 / 100`);
+    expect(save.getByTestId('coupon-line-SAVE10-active').textContent).toBe('Active');
+    expect(save.getByRole('link', { name: 'Open SAVE10 in Medusa Admin' })).toBe(save.getByTestId('coupon-open-SAVE10'));
+    expect(flat.queryByTestId('coupon-line-FLAT5-description')).toBeNull();
+    expect(flat.getByTestId('coupon-line-FLAT5-detail').textContent).toBe('Fixed amount · €5.00');
+    expect(list.queryAllByTestId(/^coupon-line-.*-amount$/)).toHaveLength(0);
   });
 
-  it('shows only the coupon type on the detail line when Expires is off', () => {
+  it('shows only the coupon type when amount and expiry are hidden', () => {
     setWindowWidth(390, 844);
-    render(<CouponsTable coupons={coupons} columns={{ ...DEFAULT_COUPON_COLUMNS, expires: false }} />);
-    expect(screen.getByTestId('coupon-line-SAVE10-type').textContent).toBe('Percentage');
-    expect(screen.getByTestId('coupon-line-FLAT5-type').textContent).toBe('Fixed amount');
+    render(<CouponsTable coupons={coupons} columns={{ ...DEFAULT_COUPON_COLUMNS, amount: false, expires: false }} />);
+    expect(screen.getByTestId('coupon-line-SAVE10-detail').textContent).toBe('Percentage');
+    expect(screen.getByTestId('coupon-line-FLAT5-detail').textContent).toBe('Fixed amount');
     expect(screen.queryByText(/Expires/)).toBeNull();
   });
 
-  it('shows only the expiry when amount and type are hidden', () => {
+  it('hides the type, description and badge independently of the amount and expiry', () => {
     setWindowWidth(390, 844);
-    render(<CouponsTable coupons={coupons} columns={{ ...DEFAULT_COUPON_COLUMNS, amount: false, type: false }} />);
-    expect(screen.queryAllByTestId(/^coupon-line-.*-amount$/)).toHaveLength(0);
-    expect(screen.getByTestId('coupon-line-SAVE10-type').textContent).toBe(`Expires ${formatShortDay(endsAt)}`);
-    expect(screen.queryByTestId('coupon-line-FLAT5-type')).toBeNull();
+    render(<CouponsTable coupons={coupons} columns={{ ...DEFAULT_COUPON_COLUMNS, type: false, active: false, description: false }} />);
+    expect(screen.getByTestId('coupon-line-SAVE10-detail').textContent).toBe(`10% · Expires ${formatShortDay(endsAt)}`);
+    expect(screen.queryByTestId('coupon-line-SAVE10-description')).toBeNull();
+    expect(screen.queryByTestId('coupon-line-SAVE10-active')).toBeNull();
+  });
+
+  it('omits the detail line when all its columns are hidden', () => {
+    setWindowWidth(390, 844);
+    render(<CouponsTable coupons={[inactive]} columns={{ ...DEFAULT_COUPON_COLUMNS, type: false, amount: false, expires: false, usage: false }} />);
+    expect(screen.queryByTestId('coupon-line-OFF-detail')).toBeNull();
   });
 
   it('shows the table instead of phone rows on a wide window', () => {
