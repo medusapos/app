@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError } from '@tallyui/core';
 import { RECEIPT_EMAIL_FAILED } from './receipt-email';
 import { drainReceiptEmailQueue, enqueueReceiptEmail, loadReceiptEmailQueue, paidEmailNotice, receiptEmailQueueKey,
-  RECEIPT_EMAIL_QUEUE_LIMIT, retryableReceiptEmailError } from './receipt-email-queue';
+  RECEIPT_EMAIL_QUEUE_LIMIT, removeQueuedReceiptEmail, retryQueuedReceiptEmail, retryableReceiptEmailError } from './receipt-email-queue';
 
 const baseUrl = 'https://store.test';
 const address = 'buyer@example.com';
@@ -67,6 +67,55 @@ function fixture() {
     load: () => loadReceiptEmailQueue(storage, baseUrl),
     drain: () => drainReceiptEmailQueue({ baseUrl, storage, now, send, resolveOrderId, onSent, onUnauthorized }) };
 }
+
+it('resets only a stored failed row for retry', () => {
+  const { storage, load } = fixture();
+  storage.setItem(receiptEmailQueueKey(baseUrl), JSON.stringify([{ ...failed, attempts: 4, nextAttemptAt: 3000 }]));
+  expect(retryQueuedReceiptEmail(storage, baseUrl, pending)).toBe(true);
+  expect(load()).toEqual([pending]);
+  const write = vi.spyOn(storage, 'setItem');
+  expect(retryQueuedReceiptEmail(storage, baseUrl, failed)).toBe(false);
+  expect(retryQueuedReceiptEmail(storage, baseUrl, { ...failed, queuedAt: 0 })).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(load()).toEqual([pending]);
+});
+
+it('removes only the matching sale, email and queue time', () => {
+  const { storage, load } = fixture();
+  const others = [{ ...pending, saleId: 'two' }, { ...pending, email: sent.email }, { ...pending, queuedAt: 5 }];
+  storage.setItem(receiptEmailQueueKey(baseUrl), JSON.stringify([pending, ...others]));
+  expect(removeQueuedReceiptEmail(storage, baseUrl, pending)).toBe('removed');
+  expect(load()).toEqual(others);
+  expect(removeQueuedReceiptEmail(storage, baseUrl, pending)).toBe('missing');
+});
+
+it('refuses removal during send and releases the failed row after rejection', async () => {
+  const { enqueue, send, storage, load, drain } = fixture();
+  const [row] = enqueue();
+  let rejectSend!: (error: Error) => void;
+  send.mockImplementationOnce(() => new Promise((_, reject) => { rejectSend = reject; }));
+  const running = drain();
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  expect(removeQueuedReceiptEmail(storage, baseUrl, row)).toBe('in-flight');
+  expect(load()).toEqual([row]);
+  rejectSend(new Error('x'));
+  await running;
+  expect(load()[0].status).toBe('failed');
+  expect(removeQueuedReceiptEmail(storage, baseUrl, row)).toBe('removed');
+});
+
+it('refuses removal during order lookup and releases the unresolved row', async () => {
+  const { enqueue, resolveOrderId, storage, drain } = fixture();
+  const [row] = enqueue();
+  let finishLookup!: (id: undefined) => void;
+  resolveOrderId.mockImplementationOnce(() => new Promise(resolve => { finishLookup = resolve; }));
+  const running = drain();
+  await vi.waitFor(() => expect(resolveOrderId).toHaveBeenCalled());
+  expect(removeQueuedReceiptEmail(storage, baseUrl, row)).toBe('in-flight');
+  finishLookup(undefined);
+  await running;
+  expect(removeQueuedReceiptEmail(storage, baseUrl, row)).toBe('removed');
+});
 
 it('Q1: writes a trimmed pending row under the store key and loads it after reload', () => {
   const { enqueue, storage } = fixture();

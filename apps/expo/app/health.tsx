@@ -15,12 +15,12 @@ const HEALTH_SPLIT_MIN_WIDTH = 768; // Matches Settings' split width.
 
 // v2 keeps the read-only health pages in their own rail area.
 export default function HealthScreen() {
-  const { session } = useSession();
+  const { session, reportUnauthorized } = useSession();
   if (!session) return <Redirect href="/login" />;
-  return <HealthArea session={session} />;
+  return <HealthArea session={session} onUnauthorized={reportUnauthorized} />;
 }
 
-function HealthArea({ session }: { session: Session }) {
+function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const overview = useHealthOverview(session);
   const phonePageHeaderTitle = usePhonePageHeaderTitle();
   const { section } = useLocalSearchParams<{ section?: string }>();
@@ -42,7 +42,7 @@ function HealthArea({ session }: { session: Session }) {
       <SettingsRow label={label} action={<View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>} />
     </Pressable>)}
   </ScrollView>;
-  const body = <HealthPage id={page.id} session={session} overview={overview} />;
+  const body = <HealthPage id={page.id} session={session} overview={overview} onUnauthorized={onUnauthorized} />;
   const card = <Card testID="health-section-card" className="w-full">
     <View className="border-b border-border px-4 py-3">
       <Text testID="health-section-title" accessibilityRole="header" className="text-lg font-semibold text-card-foreground">{page.label}</Text>
