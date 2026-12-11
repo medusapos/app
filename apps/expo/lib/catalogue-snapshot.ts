@@ -3,9 +3,9 @@ import type { ProductEdit, ProductTraits, SyncContext, TallyConnector } from '@t
 import { withStockOverlay } from '@tallyui/pos';
 import type { SyncState } from './use-replicated-products';
 
-// For one store, sale takes precedence over products, then reports; each owner withdraws only its own snapshot.
+// For one store, sale takes precedence over products, then reports, then health; each owner withdraws only its own snapshot.
 export type CatalogueSnapshot = {
-  owner: 'sale' | 'products' | 'reports'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
+  owner: 'sale' | 'products' | 'reports' | 'health'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
   // The owner's sync arrow: a sync, a Clear and Refresh, and whether a pull is running.
   sync?: () => void; clearAndRefresh?: () => void; syncing?: boolean;
@@ -23,10 +23,11 @@ function set(snapshot: CatalogueSnapshot | null): void {
   for (const listener of listeners) listener();
 }
 
-/** For the same store, Sale takes precedence over Products, and Products over Reports. */
+const rank = { sale: 3, products: 2, reports: 1, health: 0 };
+
+/** For the same store, precedence is Sale, then Products, then Reports, then Health. */
 export function publishCatalogue(snapshot: CatalogueSnapshot): void {
-  if (current?.baseUrl === snapshot.baseUrl && current.owner !== snapshot.owner
-    && (current.owner === 'sale' || snapshot.owner === 'reports')) return;
+  if (current?.baseUrl === snapshot.baseUrl && rank[current.owner] > rank[snapshot.owner]) return;
   set(snapshot);
 }
 

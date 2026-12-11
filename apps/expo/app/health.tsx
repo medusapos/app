@@ -1,11 +1,14 @@
-import { useContext, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Card, ChevronLeftIcon, ChevronRightIcon, SettingsLayout } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, HEALTH_AREA_LABEL, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
+import { CatalogueRead } from '../components/catalogue-read';
 import { HEALTH_PAGES, HealthPage, useHealthOverview } from '../components/health-section';
 import { StripHeightContext } from '../components/store-refused';
+import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import type { Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { SettingsFlatContext, SettingsRow } from '../lib/settings-layout';
@@ -21,6 +24,16 @@ export default function HealthScreen() {
 }
 
 function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
+  const { signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
+  const snapshot = useCatalogueSnapshot();
+  const loaded = snapshot?.baseUrl === session.baseUrl ? snapshot : null;
+  const [read, setRead] = useState(0);
+  const retry = useCallback(() => setRead((count) => count + 1), []);
+  const Leaf = useMemo(() => (props: TillCatalogueLeafProps) => <CatalogueRead owner="health" key={read} {...props} retry={retry} />, [read, retry]);
+  const catalogueRead = (!loaded || loaded.owner === 'health') && <View style={{ display: 'none' }}>
+    <StoreSettingsGate hidden key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
+      onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />
+  </View>;
   const overview = useHealthOverview(session);
   const phonePageHeaderTitle = usePhonePageHeaderTitle();
   const { section } = useLocalSearchParams<{ section?: string }>();
@@ -37,6 +50,7 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
   if (!page) return <ScrollView testID="health-area" className="flex-1 bg-background" role="main" aria-label={HEALTH_AREA_LABEL}
     contentContainerClassName="pb-6" contentContainerStyle={{ paddingTop: 8 + topInset }}>
     {header}
+    {catalogueRead}
     {HEALTH_PAGES.map(({ id, label }) => <Pressable key={id} testID={`health-list-${id}`} accessibilityRole="button" accessibilityLabel={label}
       onPress={() => router.push({ pathname: '/health', params: { section: id } })} className="min-h-11 justify-center px-2">
       <SettingsRow label={label} action={<View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>} />
@@ -52,6 +66,7 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
   </Card>;
   if (split) return <>
     {header}
+    {catalogueRead}
     <SettingsLayout layout="split" testID="health-area" role="main" aria-label={HEALTH_AREA_LABEL} navSlot={
       <View testID="health-nav" className="gap-1 px-2 pb-2" style={{ paddingTop: 8 + topInset }}>
         {HEALTH_PAGES.map((entry) => <Pressable key={entry.id} testID={`health-nav-${entry.id}`} accessibilityRole="button"
@@ -66,6 +81,7 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
   return <ScrollView testID="health-area" className="flex-1 bg-background" role="main" aria-label={HEALTH_AREA_LABEL}
     contentContainerClassName="px-6 pb-6" contentContainerStyle={{ paddingTop: 24 + topInset }}>
     <Stack.Screen options={{ title: page.label, ...phonePageHeaderTitle, headerShown: true, headerLeft: () => <HealthBackButton />, headerRight }} />
+    {catalogueRead}
     {card}
   </ScrollView>;
 }

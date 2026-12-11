@@ -96,7 +96,7 @@ test.describe('Health in the rail at 1280 × 800', () => {
     await expect(page).toHaveURL(/\/health$/);
     await expect(page.getByRole('main', { name: 'Store health' })).toBeVisible();
     await expect(page.getByTestId('health-area')).toBeVisible();
-    await expect(page.getByTestId('settings-health-ready-title')).toHaveText(/^(Ready to sell|Needs a look)$/);
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText(/^(Ready to sell|Preparing…)$/);
     await expect(page.getByTestId('nav-item-health')).toHaveAttribute('aria-current', 'page');
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
@@ -135,7 +135,7 @@ test.describe('Health in the rail at 1280 × 800', () => {
     await expect(badge).toHaveCount(0);
   });
 
-  test('no dot once the banner reads Ready to sell; a dot when /info fails', async ({ page }) => {
+  test('no dot while the store answers; a dot and the reason when /info fails, still Ready to sell', async ({ page }) => {
     await signIn(page);
     await rail(page).getByRole('button', { name: 'Store health', exact: true }).click();
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
@@ -143,7 +143,9 @@ test.describe('Health in the rail at 1280 × 800', () => {
 
     await page.route('**/tally/v1/info', (route) => route.fulfill({ status: 503 }));
     await page.reload();
-    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Needs a look');
+    await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
+    await expect(page.getByTestId('settings-health-ready-reason').first())
+      .toHaveText('The store did not answer. Sales are kept on this device and send when it does.');
     const dot = page.getByTestId('nav-item-health-warning');
     await expect(dot).toBeVisible();
     await expect(dot).toHaveAttribute('aria-label', 'Needs a look');
@@ -163,6 +165,19 @@ test.describe('Health in the rail at 1280 × 800', () => {
     expect(colours.dot).not.toBe('rgba(0, 0, 0, 0)');
     await openArea(page, 'Orders');
     await expect(dot).toBeVisible();
+  });
+
+  test("offline: v2's offline notice under the strip, still Ready to sell", async ({ page }) => {
+    await signIn(page);
+    await rail(page).getByRole('button', { name: 'Store health', exact: true }).click();
+    const title = page.getByTestId('settings-health-ready-title');
+    const notice = page.getByTestId('settings-health-offline');
+    await expect(title).toHaveText('Ready to sell');
+    await page.context().setOffline(true);
+    await expect(notice).toHaveText("You're offline. Sales keep working — anything you make is stored here and delivered when your store is back.");
+    await expect(title).toHaveText('Ready to sell');
+    await page.context().setOffline(false);
+    await expect(notice).toHaveCount(0);
   });
 });
 

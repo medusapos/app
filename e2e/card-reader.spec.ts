@@ -25,7 +25,8 @@ async function storeTerminal(page: Page, { currency = ['eur'], lockToDefault = f
   const info = (url: URL) => url.pathname.endsWith('/tally/v1/info');
   const terminal = (url: URL) => url.pathname.includes('/tally/v1/terminal/');
   const mock: Mock = { collects: [], statuses: [], cancels: [], requests: [],
-    undo: async () => { await page.unroute(info); await page.unroute(terminal); } };
+    // unroute would auto-continue /info during route.fetch(), so the later route.fulfill() would throw (#1229).
+    undo: async () => { await page.unrouteAll({ behavior: 'wait' }); } };
   await page.route(info, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
