@@ -8,6 +8,7 @@ import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { storeOrderTenders } from '../lib/refund';
+import { useStoreOrderCouponCodes } from '../lib/store-order-coupons';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
@@ -42,6 +43,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'json'>('view');
   const [reprint, setReprint] = useState(false);
+  const couponCodes = useStoreOrderCouponCodes(session, order);
   useEffect(() => { setTab('view'); setReprint(initialView === 'receipt'); }, [order?.id, initialView]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const ownPayment = !!order && !order.clientOrderId && (session?.capabilities?.pluginContract ?? 0) >= OWN_PAYMENT_REFUND_PLUGIN_CONTRACT;
@@ -79,7 +81,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         {...storeOrderDetailFigures(order)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
         metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
-        couponCodes={order.coupons?.map((coupon) => coupon.code).join(', ') || undefined}
+        couponCodes={couponCodes}
         shippingMethod={[...new Set(order.shipping?.map((line) => line.name).filter(Boolean))].join(', ') || undefined}
         onReopen={onReopen ? () => onReopen(order) : undefined}
         // The empty slot only makes TallyUI draw the rule between the meta line and Items, as on the till sheet and in v2.
