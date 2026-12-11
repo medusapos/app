@@ -50,8 +50,15 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;
   // Unless the store's copy carries the sale's rounding, refuse if cached regions are missing or any region rounds cash.
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
-  const receipt = reprint && order ? buildReceiptDataFromStoreOrder(order, { storeName: settings?.storeName ?? '',
+  const builtReceipt = reprint && order ? buildReceiptDataFromStoreOrder(order, { storeName: settings?.storeName ?? '',
     storeAddress: settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS, ...(cashier && cashier !== '—' ? { cashier } : {}) }) : null;
+  // The reprint names a kindless payment as the sheet does (Manual payment, not pp_system_default).
+  const receipt = builtReceipt && order ? { ...builtReceipt, payments: builtReceipt.payments.map((payment, index) => {
+    const source = order.payments[index];
+    if (source.kind) return payment;
+    const label = storeOrderPaymentLabel(order, source, tillKind);
+    return label ? { ...payment, method: label, methodTitle: label } : payment;
+  }) } : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
   const { onRefund, refundedMinor, pendingRefunds, refusal, overlays } = useOrderRefundFlow({ storeOrder: refundable, refunds,
     tenders: refundable ? storeOrderTenders(refundable) : undefined, resetKey: order?.id, roundingUnknown, ownPayment });
