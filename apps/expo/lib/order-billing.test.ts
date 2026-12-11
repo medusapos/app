@@ -165,10 +165,20 @@ describe('loadOrderRowDetails', () => {
     expect([...tendered]).toEqual([['good', { tenderedMinor: 2000, changeMinor: 450 }], ['kindOnly', null], ['noMetadata', null]]);
   });
 
+  it('reads valid tax IDs and records null for absent or all-invalid lists', async () => {
+    const vat = { type: 'eu_vat', value: 'DE123456789', country: 'DE' };
+    const other = { type: 'other', value: '42' };
+    const orders = [{ id: 'mixed', metadata: { tally_customer_tax_ids: [vat, { type: 5, value: 'bad' }, { ...other, country: false }] } },
+      { id: 'absent', metadata: {} }, { id: 'invalid', metadata: { tally_customer_tax_ids: [null, [], { type: 'other', value: '' }, { type: '', value: '42' }] } }];
+    const { context } = contextWith(json({ orders }));
+    const { taxIds } = await loadOrderRowDetails(context, orders.map(order => order.id));
+    expect([...taxIds]).toEqual([['mixed', [vat, other]], ['absent', null], ['invalid', null]]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      shipping: new Map(), registers: new Map(), tendered: new Map() });
+      shipping: new Map(), registers: new Map(), taxIds: new Map(), tendered: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

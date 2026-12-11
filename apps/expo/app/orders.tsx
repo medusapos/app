@@ -24,7 +24,7 @@ import { useOrderColumns } from '../lib/order-columns';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
-import { orderBillingCell, storeOrderTableCells } from '../lib/orders-table';
+import { orderBillingCell, orderShippingCell, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { requestReopen } from '../lib/reopen-order';
@@ -211,11 +211,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       refundStamps={tillRefundStamps}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
+      shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       refundStamps={storeRefundStamps}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
+      shipping={openStore ? orderShippingCell({ kind: 'store', key: openStore.id, order: openStore }, store.shipping) : undefined}
+      taxIds={openStore ? store.taxIds.get(openStore.id) ?? undefined : undefined}
       note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
       cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}
       tillKind={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names a single kind.
