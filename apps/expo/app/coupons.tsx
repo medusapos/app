@@ -1,10 +1,10 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
-import { Path } from 'react-native-svg';
-import { Button, Card, createSvgIcon, ExternalLinkIcon, IconButton, PlusIcon, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Card, ExternalLinkIcon, IconButton, PlusIcon, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
+import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
@@ -31,10 +31,6 @@ export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
-// lucide refresh-cw, as the catalogue's sync button draws it.
-const RefreshIcon = createSvgIcon('RefreshIcon', () => <><Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
-  <Path d="M21 3v5h-5" /><Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><Path d="M8 16H3v5" /></>);
-
 type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: CouponListing[]; truncated: boolean };
 
 // v2's read-only Coupons area lists all store codes on contract 17 and till-usable codes on older plugins.
@@ -55,6 +51,7 @@ function CouponsList({ session }: { session: Session }) {
   const columns = useCouponColumns(defaultStorage(), session.baseUrl);
   const [contract, setContract] = useState<number | null>(session.capabilities?.pluginContract ?? null);
   const [list, setList] = useState<List>({ state: 'loading' });
+  const [refreshing, setRefreshing] = useState(false);
   const [reads, setReads] = useState(0);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<CouponFilters>({});
@@ -81,9 +78,11 @@ function CouponsList({ session }: { session: Session }) {
     if (contract < COUPON_LIST_PLUGIN_CONTRACT) { setList({ state: 'too-old' }); return; }
     const current = ++request.current;
     // A refresh keeps the loaded list on screen until the new one arrives.
+    setRefreshing(list.state === 'ready');
     setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
     readCouponListing(session, contract).then((answer) => {
       if (current !== request.current) return;
+      setRefreshing(false);
       setList(answer ? { state: 'ready', ...answer } : { state: 'error' });
     });
     return () => { ++request.current; };
@@ -141,7 +140,9 @@ function CouponsList({ session }: { session: Session }) {
       </View>
       <Text testID="coupons-count" className="text-sm text-muted-foreground">
         {`Showing ${shown.length} of ${loaded.length}${list.truncated ? '+' : ''}`}</Text>
-      <IconButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" onPress={readAgain}><RefreshIcon /></IconButton>
+      <CatalogueSyncButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" syncing={refreshing}
+        menuTestIDs={{ sync: 'coupons-sync-now', clear: 'coupons-clear-refresh' }} onSync={readAgain}
+        onClearAndRefresh={() => { setQuery(''); setFilters({}); readAgain(); }} />
     </View>}
   </View>;
 }

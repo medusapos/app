@@ -436,11 +436,24 @@ describe('with searchCustomersPage', () => {
     await debounce();
     expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
     expect(screen.getAllByTestId(/^customer-row-/)).toHaveLength(3);
+    expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).toBe('true');
     await act(async () => { resolveRefresh({ customers: [ada], total: 18 }); });
+    expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).not.toBe('true');
     expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada')]);
     expect(count()).toBe('Showing 1 of 18');
     await loadMore();
     expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 2 });
+  });
+
+  it('clears the busy indicator when a refresh rejects', async () => {
+    render(<CustomersScreen />);
+    await debounce();
+    searchCustomersPage.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByTestId('customers-refresh'));
+    expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).toBe('true');
+    await debounce();
+    expect(screen.getByTestId('customers-retry')).toBeTruthy();
+    expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).not.toBe('true');
   });
 
   it.each(['ada', ''])('Clear and Refresh replaces query "%s" with one empty first-page read', async (query) => {
