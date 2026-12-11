@@ -115,6 +115,13 @@ describe('loadOrderRowDetails', () => {
     expect([...shipping]).toEqual([['pos', 'Home St 2, DE'], ['guest', null], ['web', 'Web St 3, 75001, FR']]);
   });
 
+  it('reads each order\'s register from metadata.tally_register_id, null when absent or blank', async () => {
+    const orders = [{ id: 'pos', metadata: { tally_register_id: 'dev-1' } }, { id: 'blank', metadata: { tally_register_id: '  ' } }, { id: 'web' }];
+    const { context } = contextWith(json({ orders }));
+    const { registers } = await loadOrderRowDetails(context, ['pos', 'blank', 'web']);
+    expect([...registers]).toEqual([['pos', 'dev-1'], ['blank', null], ['web', null]]);
+  });
+
   it('reads trimmed string notes and records null for answered orders without one', async () => {
     const orders = [{ id: 'text', metadata: { tally_note: ' Ring the bell ' } }, { id: 'number', metadata: { tally_note: 3 } },
       { id: 'object', metadata: { tally_note: {} } }, { id: 'array', metadata: { tally_note: ['note'] } },
@@ -146,7 +153,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      shipping: new Map(), tendered: new Map() });
+      shipping: new Map(), registers: new Map(), tendered: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

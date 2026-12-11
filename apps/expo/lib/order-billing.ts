@@ -43,9 +43,10 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const kinds = new Map<string, PaymentMethodKind | null>();
   const notes = new Map<string, string | null>();
   const shipping = new Map<string, string | null>();
+  const registers = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
-  if (ids.length === 0) return { billing, kinds, notes, shipping, cashiers, tendered };
+  if (ids.length === 0) return { billing, kinds, notes, shipping, registers, cashiers, tendered };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), ...BILLING_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
     'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
@@ -60,7 +61,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
   for (const order of body.orders as { id?: unknown; billing_address?: unknown; shipping_address?: Record<string, unknown>;
-    metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown } }[]) {
+    metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
     const kind = storeOrderTillKind(order);
@@ -70,6 +71,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     const cashier = order.metadata?.tally_cashier_ref;
     cashiers.set(order.id, typeof cashier === 'string' ? cashier.trim() || null : null);
+    const register = order.metadata?.tally_register_id;
+    registers.set(order.id, typeof register === 'string' ? register.trim() || null : null);
     billing.set(order.id, stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored as Record<string, unknown>)) : null);
     const customerShipping = order.metadata?.tally_customer_shipping;
     shipping.set(order.id, customerShipping && typeof customerShipping === 'object' && !Array.isArray(customerShipping)
@@ -77,5 +80,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
       : order.metadata?.tally_client_id == null && order.shipping_address && typeof order.shipping_address === 'object'
         ? formatOrderAddress(mapAddress(order.shipping_address)) : null);
   }
-  return { billing, kinds, notes, shipping, cashiers, tendered };
+  return { billing, kinds, notes, shipping, registers, cashiers, tendered };
 }

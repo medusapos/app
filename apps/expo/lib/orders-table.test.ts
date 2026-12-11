@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
@@ -198,6 +198,23 @@ describe('orderShippingCell', () => {
     expect(orderShippingCell(store(storeOrder('one')), shipping)).toBe('Store answer');
     expect(orderShippingCell(store(storeOrder('two')), shipping)).toBe('—');
     expect(orderShippingCell(store(storeOrder('three')), shipping)).toBe('');
+  });
+});
+
+describe('orderRegisterCell', () => {
+  const registers = new Map<string, string | null>([['one', 'xyz'], ['two', null]]);
+  const registerLabel = (id: string) => `Till ${id}`;
+
+  it('prefers the local register, falling back to the linked store order or —', () => {
+    expect(orderRegisterCell(local(sale(['cash'], { registerId: 'abc' }), 'one'), registers, registerLabel)).toBe('Till abc');
+    expect(orderRegisterCell(local(sale(), 'one'), registers, registerLabel)).toBe('Till xyz');
+    expect(orderRegisterCell(local(sale()), registers, registerLabel)).toBe('—');
+  });
+
+  it('shows nothing while unread, — without a register, and the label for a known register', () => {
+    expect(orderRegisterCell(store(storeOrder('three')), registers, registerLabel)).toBe('');
+    expect(orderRegisterCell(store(storeOrder('two')), registers, registerLabel)).toBe('—');
+    expect(orderRegisterCell(store(storeOrder('one')), registers, registerLabel)).toBe('Till xyz');
   });
 });
 
