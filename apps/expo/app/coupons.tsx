@@ -113,6 +113,7 @@ function CouponsList({ session }: { session: Session }) {
     </Button>
   </>);
   const table = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
+    onFilterType={type => setFilters(current => ({ ...current, type }))}
     onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} /></ScrollView>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">

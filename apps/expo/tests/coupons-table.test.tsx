@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CouponsTable, couponStatus, couponUsage } from '../components/coupons-table';
 import { DEFAULT_COUPON_COLUMNS } from '../lib/coupon-columns';
@@ -68,6 +68,17 @@ it('shows Inactive in the phone badge, not in the detail line', () => {
 });
 
 describe('CouponsTable', () => {
+  it('pressing the fixed type chip requests the fixed filter once', () => {
+    setWindowWidth(1024, 768);
+    const onFilterType = vi.fn();
+    render(<CouponsTable coupons={coupons} onFilterType={onFilterType} />);
+    const chip = screen.getByTestId('coupon-cell-FLAT5-type-chip');
+    expect(screen.getByLabelText('Filter coupons by Fixed amount')).toBe(chip);
+    fireEvent.click(chip);
+    expect(onFilterType).toHaveBeenCalledTimes(1);
+    expect(onFilterType).toHaveBeenCalledWith('fixed');
+  });
+
   it('keeps the heads and shows emptyState under them when there are no rows', () => {
     setWindowWidth(1024, 768);
     render(<CouponsTable coupons={[]} emptyState={<span>No coupons</span>} />);
@@ -135,6 +146,7 @@ describe('CouponsTable', () => {
     setWindowWidth(1024, 768);
     render(<CouponsTable coupons={coupons} />);
     expect(screen.getByTestId('coupons-table')).toBeTruthy();
+    expect(screen.queryAllByTestId(/-type-chip$/)).toHaveLength(0);
     expect(screen.queryByTestId('coupons-phone-list')).toBeNull();
   });
 });
