@@ -12,6 +12,8 @@ import { version as appVersion } from '../package.json';
 import { setWindowWidth } from './window-width';
 
 const push = vi.hoisted(() => vi.fn());
+const network = vi.hoisted(() => ({ online: true }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => network.online }));
 vi.mock('expo-router', () => ({ router: { push } }));
 vi.mock('../components/app-text', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/app-text')>();
@@ -37,6 +39,7 @@ const info = (body: unknown, status = 200) => vi.fn(async () => new Response(JSO
 const writeText = vi.fn(async (_text: string) => {});
 
 beforeEach(() => {
+  network.online = true;
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   installLogSinks();
@@ -72,15 +75,18 @@ async function mount() {
 const text = (testID: string) => screen.getByTestId(testID).textContent;
 
 describe('Store health pages', () => {
+  const unknown = { device: null, server: null, size: null };
+  const otherCollections = { variants: { ...unknown, device: 50 }, orders: { ...unknown, device: 2 },
+    refunds: { ...unknown, device: 1 }, customers: unknown };
+
   it('shows Ready to sell, device records, storage and zero waiting in the strip', async () => {
     vi.stubGlobal('fetch', info({ pluginContract: CURRENT_PLUGIN_CONTRACT, contracts: {} }));
-    const unknown = { device: null, server: null, size: null };
-    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ products: { ...unknown, device: 1234 },
-      variants: { ...unknown, device: 50 }, orders: { ...unknown, device: 2 },
-      refunds: { ...unknown, device: 1 }, customers: unknown });
+    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ ...otherCollections, products: { ...unknown, device: 1234 } });
     await mount();
     const strip = within(screen.getByTestId('settings-health-strip'));
     await waitFor(() => expect(strip.getByTestId('settings-health-ready-title').textContent).toBe('Ready to sell'));
+    expect(strip.getByText('catalogue on this device')).toBeTruthy();
+    expect(screen.queryByTestId('settings-health-offline')).toBeNull();
     expect(strip.getByTestId('settings-health-records').textContent).toBe((1237).toLocaleString());
     expect(strip.getByTestId('settings-health-storage').textContent).toBe('24 MB');
     expect(strip.getByTestId('settings-health-waiting').textContent).toBe('0');
@@ -91,21 +97,40 @@ describe('Store health pages', () => {
     expect(screen.queryAllByTestId('settings-health-ready-reason')).toHaveLength(0);
   });
 
-  it('lists why the till is not ready', async () => {
+  it('Ready to sell with products on the device, and still lists what needs a look', async () => {
+    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ ...otherCollections, products: { ...unknown, device: 3 } });
     outboxes.sales = { pending: 2, sending: false, rejected: 1 };
     outboxes.till = { pending: 1, sending: false };
     await mount();
-    await waitFor(() => expect(text('settings-health-ready-title')).toBe('Needs a look'));
-    expect(screen.getAllByTestId('settings-health-ready-reason').map((line) => line.textContent)).toEqual([
+    await waitFor(() => expect(screen.getAllByTestId('settings-health-ready-reason').map((line) => line.textContent)).toEqual([
       "The store's plugin is older than this app expects. Update it to use every feature.",
       '1 change needs attention.', '3 changes waiting to send.',
-    ]);
+    ]));
+    expect(text('settings-health-ready-title')).toBe('Ready to sell');
   });
 
-  it('checking while /info is still being read', async () => {
+  it('Preparing… while no products are on this device, even while /info is read', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(() => {})));
+    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ ...otherCollections, products: { ...unknown, device: 0 } });
     await mount();
-    expect(text('settings-health-ready-title')).toBe('Checking the store…');
+    expect(text('settings-health-ready-title')).toBe('Preparing…');
+    expect(screen.queryAllByTestId('settings-health-ready-reason')).toHaveLength(0);
+  });
+
+  it("offline: v2's notice under the strip, and the headline stays Ready to sell", async () => {
+    network.online = false;
+    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ ...otherCollections, products: { ...unknown, device: 3 } });
+    await mount();
+    expect(text('settings-health-offline')).toBe("You're offline. Sales keep working — anything you make is stored here and delivered when your store is back.");
+    expect(text('settings-health-ready-title')).toBe('Ready to sell');
+  });
+
+  it("offline while preparing: v2's setting-up notice", async () => {
+    network.online = false;
+    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ ...otherCollections, products: { ...unknown, device: 0 } });
+    await mount();
+    expect(text('settings-health-offline')).toBe("You're offline and still setting up — this till can't sell until its catalogue finishes downloading.");
+    expect(text('settings-health-ready-title')).toBe('Preparing…');
   });
 
   it('shows the store URL, the plugin contract from /info, the app version and the storage used', async () => {

@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { summarizeOutboxHealth } from '@tallyui/pos';
-import { CheckIcon } from '@tallyui/components';
+import { CheckIcon, Notice } from '@tallyui/components';
 import { AppText as Text } from './app-text';
 import { HealthCollections } from './health-collections';
 import { HealthLogs } from './health-logs';
 import { HealthPerformance } from './health-performance';
-import { WarningIcon } from './warning-icon';
 import { version as appVersion } from '../package.json';
 import { deviceRecordCount, useHealthCollections } from '../lib/health-collections';
 import { healthReadiness } from '../lib/health-readiness';
@@ -17,8 +16,7 @@ import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { SettingsGroup, SettingsRow } from '../lib/settings-layout';
 import { formatBytes, storageUsageBytes } from '../lib/storage-usage';
-
-const readinessTitle = { checking: 'Checking the store…', ready: 'Ready to sell', warning: 'Needs a look' };
+import { useNetworkOnline } from '../lib/use-network-online';
 
 function Value({ testID, children }: { testID: string; children: string | number }) {
   return <Text testID={testID} className="text-sm text-foreground">{String(children)}</Text>;
@@ -52,7 +50,8 @@ export function useHealthOverview(session: Session) {
 type Overview = ReturnType<typeof useHealthOverview>;
 type HealthProps = { session: Session; overview: Overview };
 
-function HealthStrip({ overview: { readiness, health, storage }, records }: { overview: Overview; records: number | null }) {
+function HealthStrip({ overview: { readiness, health, storage }, records, products }: { overview: Overview; records: number | null; products: number | null }) {
+  const ready = (products ?? 0) > 0;
   const waiting = health.sales.pending + health.tillUpdates.pending;
   const figures = [
     ['records', 'records on this device', records?.toLocaleString() ?? '—', 'text-foreground'],
@@ -64,13 +63,12 @@ function HealthStrip({ overview: { readiness, health, storage }, records }: { ov
       <View testID="settings-health-strip" className="flex-row flex-wrap items-center gap-x-6 gap-y-3 border-b border-border pb-3">
         <View testID="settings-health-ready" accessibilityLiveRegion="polite" aria-live="polite">
           <View className="flex-row items-center gap-2">
-            {readiness.state === 'ready' && <CheckIcon size={16} className="text-success" />}
-            {readiness.state === 'warning' && <WarningIcon size={16} />}
-            <Text testID="settings-health-ready-title" className={`text-lg font-semibold ${readiness.state === 'ready' ? 'text-success' : 'text-foreground'}`}>
-              {readinessTitle[readiness.state]}
+            {ready && <CheckIcon size={16} className="text-success" />}
+            <Text testID="settings-health-ready-title" className={`text-lg font-semibold ${ready ? 'text-success' : 'text-foreground'}`}>
+              {ready ? 'Ready to sell' : 'Preparing…'}
             </Text>
           </View>
-          <Text className="text-xs text-muted-foreground">this till, right now</Text>
+          <Text className="text-xs text-muted-foreground">catalogue on this device</Text>
         </View>
         {figures.map(([id, label, value, color]) => value !== null && <View key={id}>
           <Text testID={`settings-health-${id}`} className={`text-lg font-semibold ${color}`}>{value}</Text>
@@ -116,8 +114,12 @@ function ThisDevice({ health, salesAttention }: Overview) {
 
 function DatabasePage({ session, overview }: HealthProps) {
   const counts = useHealthCollections(session);
+  const online = useNetworkOnline();
   return <>
-    <HealthStrip overview={overview} records={deviceRecordCount(counts)} />
+    <HealthStrip overview={overview} records={deviceRecordCount(counts)} products={counts.products.device} />
+    {!online && <Notice tone="warning" testID="settings-health-offline" title={(counts.products.device ?? 0) > 0
+      ? "You're offline. Sales keep working — anything you make is stored here and delivered when your store is back."
+      : "You're offline and still setting up — this till can't sell until its catalogue finishes downloading."} />}
     <StoreConnection session={session} overview={overview} />
     <ThisDevice {...overview} />
     <SettingsGroup divider title="Collections" description="What this till keeps on this device, beside what the store holds.">
