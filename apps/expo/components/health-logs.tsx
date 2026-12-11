@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { Platform, Pressable, Share, useWindowDimensions, View } from 'react-native';
 import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
-import { filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
+import { debugInfo, filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
 import { formatLogLine, recentLogs, subscribeRecentLogs } from '../lib/logging';
 import { markLogsSeen } from '../lib/logs-seen';
+import type { PluginSummary } from '../lib/plugin-summary';
+import { useNetworkOnline } from '../lib/use-network-online';
+import { version as appVersion } from '../package.json';
 import { AppText as Text } from './app-text';
 
 // Health and Settings switch to their split layout at this width.
@@ -26,7 +29,10 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function HealthLogs({ baseUrl, email, waiting }: { baseUrl: string; email: string; waiting: number }) {
+export function HealthLogs({ baseUrl, email, waiting, plugin }: {
+  baseUrl: string; email: string; waiting: number; plugin: PluginSummary | null;
+}) {
+  const online = useNetworkOnline();
   const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
   const [logs, setLogs] = useState(recentLogs);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
@@ -42,7 +48,13 @@ export function HealthLogs({ baseUrl, email, waiting }: { baseUrl: string; email
   }, [baseUrl, email]);
   const onCopy = () => {
     setCopyStatus(null);
-    copyText(logs.map(formatLogLine).join('\n')).then(() => setCopyStatus('Copied'), () => setCopyStatus('Could not copy'));
+    copyText(debugInfo({
+      generatedAt: new Date().toISOString(), appVersion, online,
+      platform: Platform.OS === 'web' ? Platform.OS : `${Platform.OS} ${Platform.Version}`,
+      medusaVersion: plugin?.medusaVersion ?? null, pluginVersion: plugin?.version ?? null,
+      pluginContract: plugin?.contract ?? null, eventsToday, errorsToday, stuckRecords, waiting,
+      lines: logs.map(formatLogLine),
+    })).then(() => setCopyStatus('Debug info copied'), () => setCopyStatus("Couldn't copy debug info"));
   };
   const now = Date.now();
   const { eventsToday, errorsToday, stuckRecords } = logCounts(logs, now);
@@ -60,8 +72,8 @@ export function HealthLogs({ baseUrl, email, waiting }: { baseUrl: string; email
         <Text className="text-xs text-muted-foreground">{label}</Text>
       </View>)}
       <View className="ml-auto items-end">
-        <Button variant="outline" testID="settings-health-copy" className="min-h-11" disabled={logs.length === 0} onPress={onCopy}>
-          <TallyText>Copy logs</TallyText>
+        <Button variant="outline" testID="settings-health-copy" className="min-h-11" onPress={onCopy}>
+          <TallyText>{Platform.OS === 'web' ? 'Copy debug info' : 'Share debug info'}</TallyText>
         </Button>
         <Text testID="settings-health-copy-status" accessibilityLiveRegion="polite" aria-live="polite" className="text-sm text-muted-foreground">{copyStatus ?? ''}</Text>
       </View>

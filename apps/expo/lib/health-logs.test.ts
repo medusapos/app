@@ -1,6 +1,6 @@
 import type { LogEntry } from '@tallyui/pos';
 import { describe, expect, it } from 'vitest';
-import { filterLogs, logCounts, logStatus, logTime } from './health-logs';
+import { debugInfo, filterLogs, logCounts, logStatus, logTime } from './health-logs';
 
 const now = new Date(2026, 3, 5, 12).getTime();
 const yesterday = new Date(2026, 3, 4, 23, 55).getTime();
@@ -48,4 +48,51 @@ it('shows the sync outcome or a dash', () => {
   expect(logStatus(refused)).toBe('failed');
   expect(logStatus({ ...refused, syncRecord: { ...refused.syncRecord!, outcome: 'pending' } })).toBe('pending');
   expect(logStatus(warning)).toBe('—');
+});
+
+describe('debugInfo', () => {
+  const input = {
+    generatedAt: '2026-04-05T12:00:00.000Z', appVersion: '1.2.0', platform: 'ios 18.2',
+    medusaVersion: '2.1', pluginVersion: '0.3.0', pluginContract: 5, online: true,
+    eventsToday: 2, errorsToday: 1, stuckRecords: 3, waiting: 4, lines: ['first', 'second'],
+  };
+
+  it('formats the support header followed by the unchanged lines in order', () => {
+    expect(debugInfo(input)).toBe(`MedusaPOS debug info — 2026-04-05T12:00:00.000Z
+App version: 1.2.0
+Platform: ios 18.2
+Medusa: 2.1
+Plugin: 0.3.0
+Plugin contract: 5
+Connectivity: online
+Events today: 2
+Errors today: 1
+Stuck records: 3
+Changes waiting to send: 4
+
+Logs (2):
+first
+second`);
+  });
+
+  it('redacts actor emails and URL credentials while keeping the surrounding log text', () => {
+    const lines = [
+      'INFO [register-session] Opened {"actor":{"id":"ana@shop.test","name":"ana@shop.test"}}',
+      'Requests: https://user:secret@store/admin, https://user:secret@store.example/admin',
+      'WARN [sale] Drawer warning',
+    ];
+    expect(debugInfo({ ...input, lines }).split('\n').slice(-4)).toEqual([
+      'Logs (3):', 'INFO [register-session] Opened {"actor":{"id":"[email]","name":"[email]"}}',
+      'Requests: https://store/admin, https://store.example/admin', 'WARN [sale] Drawer warning',
+    ]);
+  });
+
+  it('reports unknown versions and contract and offline connectivity', () => {
+    expect(debugInfo({ ...input, medusaVersion: null, pluginVersion: null, pluginContract: null, online: false }))
+      .toContain('Medusa: unknown\nPlugin: unknown\nPlugin contract: unknown\nConnectivity: offline');
+  });
+
+  it('marks an empty log explicitly', () => {
+    expect(debugInfo({ ...input, lines: [] })).toMatch(/\nLogs \(0\):\n  none$/);
+  });
 });
