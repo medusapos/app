@@ -15,6 +15,7 @@ export default function LoginScreen() {
   const [baseUrl, setBaseUrl] = useState(signedOutAs?.baseUrl ?? storeConfig.defaultBaseUrl);
   const [email, setEmail] = useState(signedOutAs?.email ?? '');
   const [password, setPassword] = useState('');
+  const [initialFocus] = useState(() => !baseUrl ? 'url' : !email ? 'email' : 'password');
   const passwordRef = useRef<TextInput>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,16 +44,19 @@ export default function LoginScreen() {
       <Stack.Screen options={{ title: 'Sign in' }} />
       <View className="w-full max-w-md self-center gap-3 rounded-md border border-border bg-card p-6">
         <Text className="text-foreground">Backend URL</Text>
-        <InputField accessibilityLabel="Backend URL" value={baseUrl} onChangeText={setBaseUrl}
+        <InputField accessibilityLabel="Backend URL" value={baseUrl} autoFocus={initialFocus === 'url'}
+          onChangeText={(value) => { setBaseUrl(value); setError(null); }}
           autoCapitalize="none" autoCorrect={false} keyboardType="url"
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         <Text className="text-foreground">Email</Text>
-        <InputField accessibilityLabel="Email" value={email} onChangeText={setEmail}
+        <InputField accessibilityLabel="Email" value={email} autoFocus={initialFocus === 'email'}
+          onChangeText={(value) => { setEmail(value); setError(null); }}
           autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
           returnKeyType="next" blurOnSubmit={false} onSubmitEditing={() => passwordRef.current?.focus()}
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         <Text className="text-foreground">Password</Text>
-        <InputField accessibilityLabel="Password" value={password} onChangeText={setPassword}
+        <InputField accessibilityLabel="Password" value={password} autoFocus={initialFocus === 'password'}
+          onChangeText={(value) => { setPassword(value); setError(null); }}
           ref={passwordRef} returnKeyType="go" onSubmitEditing={submit}
           secureTextEntry autoCapitalize="none" autoCorrect={false}
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
