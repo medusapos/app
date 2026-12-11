@@ -6,6 +6,7 @@ import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, useP
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { closureContext } from '../components/register-close';
+import { UserSheet } from '../components/user-sheet';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { localDayStartIso } from '../lib/reports';
@@ -414,6 +415,9 @@ it('lists the other cashiers recorded on this device for this store, newest firs
   expect(within(section).getByText('Hand the till to')).toBeTruthy();
   const rows = within(section).getAllByRole('button');
   expect(rows).toEqual(['ana@store.test', 'ben@store.test'].map((email) => within(section).getByTestId(`cashier-sheet-hand-to-${email}`)).concat(within(section).getByTestId('cashier-sheet-another-account')));
+  expect(screen.queryByTestId('cashier-sheet-hold')).toBeNull();
+  expect(screen.queryByTestId('cashier-sheet-count-hold')).toBeNull();
+  for (const row of rows) expect(row.getAttribute('aria-disabled')).not.toBe('true');
   expect(within(rows[0]).getByText('Ana Silva')).toBeTruthy();
   expect(within(rows[1]).getByText('Ben')).toBeTruthy();
   expect(section.textContent).not.toMatch(/admin|zed|@/i);
@@ -460,6 +464,37 @@ it('shows only the heading and Another account… when no other cashier is recor
   await mount(); open();
   expect(within(screen.getByTestId('cashier-sheet-hand-to')).getAllByRole('button')).toEqual([screen.getByTestId('cashier-sheet-another-account')]);
   expect(screen.getByTestId('cashier-sheet-hand-to').textContent).toBe('Hand the till toAnother account…');
+});
+
+it('holds hand-over and sign-out while a payment is in progress', () => {
+  seedHandToCashiers();
+  const signOut = vi.fn();
+  const empty = { pending: 0, rejected: 0, stuck: 0 };
+  render(<><UserSheet session={{ baseUrl: 'https://store.test', email: 'admin@store.test', token: 'token' }}
+    displayName="Admin" initials="A" storeName="Test shop" currency="EUR" online paying open
+    openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} paidMinor={0}
+    onOpenChange={vi.fn()} onRegister={vi.fn()} onChooseRegister={vi.fn()} signOut={signOut} signOutLocked={false} lockMessage="" /><PortalHost /></>);
+  expect(screen.getByTestId('cashier-sheet-hold').textContent).toBe('Finish the payment first');
+  expect(screen.queryByTestId('user-sheet-locked')).toBeNull();
+  for (const id of ['cashier-sheet-hand-to-ana@store.test', 'cashier-sheet-hand-to-ben@store.test', 'cashier-sheet-another-account', 'cashier-sheet-sign-out']) {
+    const button = screen.getByTestId(id);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+  }
+  expect(signOut).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('switch-confirm')).toBeNull();
+});
+
+it('holds hand-over but allows sign-out while counting', async () => {
+  seedHandToCashiers();
+  const register = useRegister().register;
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, status: 'counting' } } });
+  await mount(); open();
+  expect(screen.getByTestId('cashier-sheet-count-hold').textContent).toBe('Finish or abandon the count first');
+  for (const id of ['cashier-sheet-hand-to-ana@store.test', 'cashier-sheet-hand-to-ben@store.test', 'cashier-sheet-another-account']) {
+    expect(screen.getByTestId(id).getAttribute('aria-disabled')).toBe('true');
+  }
+  expect(screen.getByTestId('cashier-sheet-sign-out').getAttribute('aria-disabled')).not.toBe('true');
 });
 
 it('disables hand-over and sign-out while a save locks sign-out', async () => {

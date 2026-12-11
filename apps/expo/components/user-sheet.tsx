@@ -13,9 +13,9 @@ import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { defaultStorage, type Session } from '../lib/session';
 import { closureContext } from './register-close';
 
-export function UserSheet({ session, displayName, storeName, currency, online, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, openCarts, paidMinor }: {
+export function UserSheet({ session, displayName, storeName, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
-  online: boolean;
+  online: boolean; paying: boolean;
   open: boolean; onOpenChange: (open: boolean) => void; onRegister: () => void; onChooseRegister: () => void;
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
   outbox: SwitchWarningInput['outbox']; parkedSales: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
@@ -40,7 +40,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
     loadCashierNames(defaultStorage(), session.baseUrl), session.email) : [], [open, session.baseUrl, session.email]);
   const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string } | null>(null);
   const handTo = (targetName: string) => {
-    if (signOutLocked) return;
+    if (signOutLocked || paying || drawerStatus === 'counting') return;
     onOpenChange(false);
     setConfirm({ kind: 'cashier', targetName });
   };
@@ -64,7 +64,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
   // The signed-in cashier's own sales: the app records every local order with cashierRef = session.email.
   const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
   return <>
-    {open && <CashierSheet cashier={{ name: displayName }}
+    {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
       description={[session.email !== displayName && session.email, storeName, registerName, since && `since ${since}`, duration].filter(Boolean).join(' · ')}
       salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
       drawer={drawerOpen ? {
@@ -76,6 +76,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
         onOpen: () => { onOpenChange(false); onRegister(); },
       } : undefined}
       handTo={drawerOpen && online ? {
+        counting: drawerStatus === 'counting',
         cashiers: cashiers.map(({ email, name }) => ({ id: email, name, openCarts: openCarts.get(email) })),
         onHandTo: (id) => handTo(cashiers.find(({ email }) => email === id)!.name),
         onAnotherAccount: () => handTo('the next cashier'), disabled: signOutLocked,
@@ -94,9 +95,9 @@ export function UserSheet({ session, displayName, storeName, currency, online, o
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
       </>}
-      showClose showHeaderClose signOutDisabled={signOutLocked} onOpenChange={onOpenChange}
+      showClose showHeaderClose signOutDisabled={signOutLocked || paying} onOpenChange={onOpenChange}
       onSignOut={() => {
-        if (signOutLocked) return;
+        if (signOutLocked || paying) return;
         if (switchWarnings({ kind: 'signOut', ...warningInput }).warnings.length === 0) signOut();
         // As v2: the confirm opens over the sheet, so Cancel returns to it.
         else setConfirm({ kind: 'signOut' });
