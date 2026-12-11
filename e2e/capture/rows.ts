@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { captureCommands, expectSalesSynced, openRegister, productTiles } from '../helpers';
-import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
+import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
 export type CaptureRow = {
@@ -1102,6 +1102,14 @@ export const rows: CaptureRow[] = [
     const sheet = page.getByTestId('order-detail-sheet');
     await expect(sheet.getByTestId('order-detail-receipt-view')).toBeVisible();
     await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
+  }, after: clearOrderColumns },
+  { id: '10.13.3', title: "Orders reprint from a store order's Receipt button", state: "A web order's printer button pressed: the store order's sheet opens on its reprint, as v2's Receipt on every row (A3)", only: ['tablet'], reach: async (page, size) => {
+    const web = await placeWebOrder(await adminToken(), 'E2E-2');
+    await rows.find(row => row.id === '10.13.1')!.reach(page, size);
+    const button = page.getByTestId('orders-table-card').getByTestId(`orders-row-${web.id}-receipt-button`);
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    await button.click();
+    await expect(page.getByTestId('store-order-detail-sheet').getByTestId('store-order-receipt-view')).toBeVisible();
   }, after: clearOrderColumns },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
