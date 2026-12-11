@@ -28,6 +28,14 @@ function fill(email: string, firstName: string) {
 const saveCustomer = () => act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
 
 describe('NewCustomerDialog', () => {
+  it('shows an email error without creating a customer for a malformed address', async () => {
+    const { create } = setup();
+    fill('ada@example', 'Ada');
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe('Invalid email address');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('a save that settles after the dialog closed reports nothing', async () => {
     const { create, onSaved, onAdded, onOpenChange, rerender } = setup();
     fill(ada.email!, 'Ada');

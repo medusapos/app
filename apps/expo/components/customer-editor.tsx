@@ -7,6 +7,7 @@ import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type C
 import { billingAddress, billingChanged, billingCountryValid, billingFields, hasBilling, BillingNotSavedError,
   BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
 import { COUNTRIES, countryName } from '../lib/countries';
+import { EMAIL_SHAPE } from '../lib/email-shape';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
@@ -44,6 +45,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     lastName: customer?.lastName ?? '', email: customer?.email ?? '', phone: customer?.phone ?? '',
     company: customer?.company ?? '', address: '' });
   const [saving, setSaving] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [stored, setStored] = useState(customer && !loadAddresses ? customer.billing : undefined);
   const [fields, setFields] = useState(() => billingFields(stored));
@@ -75,6 +77,10 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   }, []);
   async function submit() {
     if (saving || values.email.trim() === '' || !countryValid || !shippingCountryValid) return;
+    if (!EMAIL_SHAPE.test(values.email.trim())) {
+      setEmailError('Invalid email address');
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -101,7 +107,10 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
     }
   }
   const form = <>
-    <CustomerForm values={values} onChangeField={(field, value) => setValues((current) => ({ ...current, [field]: value }))}
+    <CustomerForm values={values} emailError={emailError ?? undefined} onChangeField={(field, value) => {
+      setValues((current) => ({ ...current, [field]: value }));
+      if (field === 'email') setEmailError(null);
+    }}
       showAddress={false} showCompany taxIds={taxIds} />
     {optionalDetails && <View className="gap-3 px-4 pt-4">
       <Text className="text-sm font-medium text-muted-foreground">Addresses and other optional details</Text>
