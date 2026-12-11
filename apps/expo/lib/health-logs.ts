@@ -32,3 +32,39 @@ export function logTime(timestamp: number, now: number): string {
 export function logStatus(entry: LogEntry): string {
   return entry.syncRecord?.outcome ?? '—';
 }
+
+export type DebugInfoInput = {
+  generatedAt: string;
+  appVersion: string;
+  platform: string;
+  medusaVersion: string | null;
+  pluginVersion: string | null;
+  pluginContract: number | null;
+  online: boolean;
+  eventsToday: number; errorsToday: number; stuckRecords: number; waiting: number;
+  lines: readonly string[];
+};
+
+// Shared support threads must not expose credentials from logged request URLs.
+const urlUserinfo = /([a-z][a-z\d+.-]*:\/\/)[^\s"/@]*@/gi;
+// Shared support threads must not expose the actor's email from log data.
+const emailAddress = /[^\s"@/,]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)+/gu;
+
+/** Like v2's buildDebugInfo, formats a support report; the input carries no session. */
+export function debugInfo(input: DebugInfoInput): string {
+  const lines = input.lines.map(line => line.replace(urlUserinfo, '$1').replace(emailAddress, '[email]'));
+  return [
+    `MedusaPOS debug info — ${input.generatedAt}`,
+    `App version: ${input.appVersion}`,
+    `Platform: ${input.platform}`,
+    `Medusa: ${input.medusaVersion ?? 'unknown'}`,
+    `Plugin: ${input.pluginVersion ?? 'unknown'}`,
+    `Plugin contract: ${input.pluginContract ?? 'unknown'}`,
+    `Connectivity: ${input.online ? 'online' : 'offline'}`,
+    `Events today: ${input.eventsToday}`,
+    `Errors today: ${input.errorsToday}`,
+    `Stuck records: ${input.stuckRecords}`,
+    `Changes waiting to send: ${input.waiting}`,
+    '', `Logs (${lines.length}):`, ...(lines.length ? lines : ['  none']),
+  ].join('\n');
+}

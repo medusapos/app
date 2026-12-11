@@ -116,7 +116,8 @@ function CollectionsGroup({ title, session, overview: { salesAttention, storage 
 }
 
 export function HealthPage({ id, session, overview }: HealthProps & { id: HealthPageId }) {
-  if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
+  if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.plugin}
+    waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
   if (id === 'performance') return <HealthPerformance baseUrl={session.baseUrl} attention={overview.readiness.state === 'warning'} />;
   return <>
     <ReadinessBanner readiness={overview.readiness} />

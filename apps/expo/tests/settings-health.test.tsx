@@ -161,13 +161,17 @@ describe('Store health pages', () => {
     expect(screen.queryByTestId('settings-health-attention-link')).toBeNull();
   });
 
-  it('logs: empty text and a disabled Copy, then live lines newest first, copied with their data', async () => {
+  it('logs: empty text and an enabled Copy debug info, then live lines newest first, copied with their data', async () => {
     await mount();
     expect(text('settings-health-logs-empty')).toBe('Nothing logged on this device yet.');
     const copy = screen.getByTestId('settings-health-copy');
-    expect(copy.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(copy);
-    expect(writeText).not.toHaveBeenCalled();
+    expect(copy.getAttribute('aria-disabled')).not.toBe('true');
+    expect(copy.textContent).toBe('Copy debug info');
+    await act(async () => { fireEvent.click(copy); });
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(writeText.mock.calls[0]![0]).toMatch(/^MedusaPOS debug info — /);
+    expect(writeText.mock.calls[0]![0]).toContain('Logs (0):');
+    expect(text('settings-health-copy-status')).toBe('Debug info copied');
     act(() => { saleLogger.warn('x', { a: 1 }); });
     act(() => { saleLogger.error('y'); });
     const lines = screen.getAllByTestId('settings-health-log-line');
@@ -181,12 +185,21 @@ describe('Store health pages', () => {
     expect(screen.queryByTestId('settings-health-logs-empty')).toBeNull();
     expect(copy.getAttribute('aria-disabled')).not.toBe('true');
     await act(async () => { fireEvent.click(copy); });
-    expect(writeText).toHaveBeenCalledOnce();
-    const copied = writeText.mock.calls[0]![0].split('\n');
-    expect(copied).toHaveLength(2);
-    expect(copied[0]).toMatch(/ WARN \[sale\] x \{"a":1\}$/);
-    expect(copied[1]).toMatch(/ ERROR \[sale\] y$/);
-    expect(text('settings-health-copy-status')).toBe('Copied');
+    expect(writeText).toHaveBeenCalledTimes(2);
+    const copied = writeText.mock.calls[1]![0].split('\n');
+    expect(copied).toEqual(expect.arrayContaining(['Plugin: 0.3.0', 'Plugin contract: 5', 'Events today: 2', 'Errors today: 1']));
+    expect(copied[copied.length - 2]).toMatch(/ WARN \[sale\] x \{"a":1\}$/);
+    expect(copied[copied.length - 1]).toMatch(/ ERROR \[sale\] y$/);
+    expect(text('settings-health-copy-status')).toBe('Debug info copied');
+  });
+
+  it('omits the session token, cashier email and store URL from debug info', async () => {
+    saleLogger.warn('Drawer warning', { actor: { id: session.email } });
+    await mount();
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
+    const copied = writeText.mock.calls[0]![0];
+    for (const secret of [session.token, session.email, session.baseUrl]) expect(copied).not.toContain(secret);
+    expect(copied).toContain('[email]');
   });
 
   it('logs stack on a phone and keep the table on a wide window', async () => {
@@ -240,11 +253,11 @@ describe('Store health pages', () => {
     expect(text('settings-health-logs-showing')).toBe('Showing 0 of 3');
   });
 
-  it('a clipboard that refuses shows Could not copy', async () => {
+  it("a clipboard that refuses shows Couldn't copy debug info", async () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     await mount();
     act(() => { saleLogger.warn('x', { a: 1 }); });
     await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
-    expect(text('settings-health-copy-status')).toBe('Could not copy');
+    expect(text('settings-health-copy-status')).toBe("Couldn't copy debug info");
   });
 });
