@@ -147,8 +147,9 @@ test('the cart customer chip\'s address button edits the customer\'s billing add
   await dialog.getByLabel('Address line 1', { exact: true }).fill('1 Market St');
   await dialog.getByLabel('City', { exact: true }).fill('Leeds');
   await dialog.getByLabel('Postal code', { exact: true }).fill('LS1 1AA');
-  await dialog.getByTestId('customer-billing-country').fill('gb');
-  await dialog.getByTestId('customer-billing-country-GB').click();
+  await dialog.getByTestId('customer-billing-country').click();
+  await page.getByTestId('customer-billing-country-search').fill('gb');
+  await page.getByTestId('customer-billing-country-GB').click();
   await dialog.getByTestId('customer-save').click();
   await expect(dialog).not.toBeVisible();
   const response = await fetch(`${backend}/admin/customers?q=${encodeURIComponent(email)}&fields=*addresses`, { headers: { Authorization: `Bearer ${token}` } });

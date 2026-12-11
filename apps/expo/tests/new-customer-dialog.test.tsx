@@ -87,7 +87,8 @@ describe('NewCustomerDialog', () => {
     change('Address line 1', '1 Market St');
     change('City', 'Leeds');
     change('Postal code', 'LS1 1AA');
-    change('Country', 'gb');
+    fireEvent.click(screen.getByTestId('customer-billing-country'));
+    change('Country search', 'gb');
     fireEvent.click(screen.getByTestId('customer-billing-country-GB'));
     await saveCustomer();
     expect(create).toHaveBeenCalledOnce();

@@ -26,7 +26,8 @@ test('the Customers area saves a different shipping address beside the stored bi
   await page.getByLabel('Shipping address line 1', { exact: true }).fill('2 Dock Rd');
   await page.getByLabel('Shipping city', { exact: true }).fill('Hull');
   await page.getByLabel('Shipping postal code', { exact: true }).fill('HU1 1AA');
-  await page.getByTestId('customer-shipping-country').fill('gb');
+  await page.getByTestId('customer-shipping-country').click();
+  await page.getByTestId('customer-shipping-country-search').fill('gb');
   await page.getByTestId('customer-shipping-country-GB').click();
   await page.getByTestId('customer-save').click();
   await expect(page.getByTestId('customer-editor')).not.toBeVisible();
@@ -79,7 +80,8 @@ const fillDifferentShippingAndSave = async (page: Page) => {
   await page.getByLabel('Shipping address line 1', { exact: true }).fill('2 Dock Rd');
   await page.getByLabel('Shipping city', { exact: true }).fill('Hull');
   await page.getByLabel('Shipping postal code', { exact: true }).fill('HU1 1AA');
-  await page.getByTestId('customer-shipping-country').fill('gb');
+  await page.getByTestId('customer-shipping-country').click();
+  await page.getByTestId('customer-shipping-country-search').fill('gb');
   await page.getByTestId('customer-shipping-country-GB').click();
   await page.getByTestId('customer-save').click();
   await expect(page.getByTestId('customer-editor')).not.toBeVisible();

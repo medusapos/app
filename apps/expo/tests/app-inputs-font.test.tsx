@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FontProvider } from '@tallyui/components';
+import { PortalHost } from '@tallyui/primitives';
 import LoginScreen from '../app/login';
 import SettingsScreen from '../app/settings';
 import { CustomerEditor } from '../components/customer-editor';
@@ -62,8 +63,15 @@ describe('Sign in again: Password', () => {
   });
 });
 
-describe.each(['Address line 1', 'Country'])('Customer editor: %s', (label) => {
+describe.each(['Address line 1'])('Customer editor: %s', (label) => {
   checkFace(<CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} />, () => screen.getByLabelText(label));
+});
+
+describe('Customer editor: Country search', () => {
+  checkFace(<><CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} /><PortalHost /></>, () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Country' }));
+    return screen.getByLabelText('Country search');
+  });
 });
 
 describe('Products: Regular price', () => {

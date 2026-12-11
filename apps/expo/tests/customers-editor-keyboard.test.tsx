@@ -43,7 +43,7 @@ const editorScrollTaps = () =>
   within(screen.getByTestId('customer-editor')).getAllByTestId('scroll-view')[0].getAttribute('data-keyboard-should-persist-taps');
 
 describe('Customers editor keyboard taps', () => {
-  it("the new-customer editor's scroll view keeps taps for the country matches", () => {
+  it("the new-customer editor's scroll view keeps taps", () => {
     render(<><CustomersScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('customers-add'));
     expect(within(screen.getByTestId('customer-editor')).getByRole('heading', { name: 'Add Customer' })).toBeTruthy();
