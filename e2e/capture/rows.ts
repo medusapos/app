@@ -978,6 +978,9 @@ export const rows: CaptureRow[] = [
   // A4: a sale another till rang (a second browser context, so another device with no pos_orders of its own) is a store
   // order on this till, with the till's client id: its payment reads Paid, then Paid in full, as the till sale's sheet.
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
+    // Till B opens register-1 at the store, so this till closes its own session first (as 13b.8) and B's is closed
+    // after; the next row's reset opens this till's register again.
+    await closeRegister(page);
     const other = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin, viewport: { width: 1280, height: 800 } });
     try {
       const tillB = await other.newPage();
@@ -986,6 +989,7 @@ export const rows: CaptureRow[] = [
       await expectSalesSynced(tillB);
     } finally {
       await other.close();
+      await closeStoreRegister();
     }
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
