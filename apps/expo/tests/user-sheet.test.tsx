@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
+import { rememberCashierSignIn } from '../lib/cashiers';
 import { printHandoverSlip } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -48,8 +49,10 @@ vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
 
-// A shift 1 h 43 min old, as v2's demo; only the clock and intervals are faked, so act and RTL keep their timeouts.
+// Only the clock and intervals are faked, so act and RTL keep their timeouts.
 const SHIFT_NOW = Date.parse(OPEN_SESSION.opened_at_gmt) + (60 + 43) * 60_000;
+const SIGN_IN = '2026-09-28T08:15:00.000Z';
+const seedSignIn = (email = 'admin@store.test') => rememberCashierSignIn(localStorage, 'https://store.test', email, new Date(SIGN_IN));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
@@ -87,6 +90,7 @@ async function mount(name?: string) {
 const open = () => fireEvent.click(screen.getByTestId('user-menu'));
 // Computed as the sheet does, never a literal hour, so the suite passes in any machine time zone.
 const openedAt = formatClosureDate(OPEN_SESSION.opened_at_gmt, closureContext('EUR', { name: 'Test shop' })).time;
+const signedInAt = formatClosureDate(SIGN_IN, closureContext('EUR', { name: 'Test shop' })).time;
 
 function todayOrders(rows: readonly (readonly [number, string, string, string | undefined])[]): PosOrder[] {
   return rows.map(([amount, registerId, currency, cashierRef]) => {
@@ -139,6 +143,7 @@ it('subscribes only while open and unsubscribes when closed', async () => {
 
 it.each([['Alex Smith', 'AS', 1280], [undefined, 'A', 1280], ['Alex Smith', 'AS', 360], ['Alex Smith', 'AS', 1024]] as const)(
   'shows the account identity for %s (%s) at %i px', async (name, initials, width) => {
+    seedSignIn();
     setWindowWidth(width, 800);
     await mount(name);
     const displayName = name ?? 'admin@store.test';
@@ -149,7 +154,7 @@ it.each([['Alex Smith', 'AS', 1280], [undefined, 'A', 1280], ['Alex Smith', 'AS'
     expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     open();
     expect(within(screen.getByTestId('cashier-sheet')).getByText(displayName)).toBeTruthy();
-    expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`${name ? 'admin@store.test · ' : ''}Test shop · Register 1 · since ${openedAt} · 1 h 43 m`);
+    expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`${name ? 'admin@store.test · ' : ''}Test shop · Register 1 · since ${signedInAt} · 1 h 28 m`);
     expect(screen.getByTestId('user-sheet-admin').querySelector('svg')).not.toBeNull();
   });
 
@@ -241,12 +246,27 @@ it('shows no opening time for a closed session', async () => {
 });
 
 it('shows when and by whom the drawer was opened, naming the signed-in opener', async () => {
+  seedSignIn();
   const register = useRegister().register;
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, opened_by: 'admin@store.test' } } });
   await mount('Alex Smith'); open();
   expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt} by`);
   expect(within(screen.getByTestId('cashier-sheet-drawer')).getByText('AS')).toBeTruthy();
-  expect(screen.getByTestId('cashier-sheet-description').textContent).toMatch(new RegExp(` · since ${openedAt} · 1 h 43 m$`));
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toMatch(new RegExp(` · since ${signedInAt} · 1 h 28 m$`));
+});
+
+it('shows separate cashier sign-in and drawer opening times', async () => {
+  seedSignIn();
+  await mount(); open();
+  expect(signedInAt).not.toBe(openedAt);
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toContain(`since ${signedInAt} · 1 h 28 m`);
+  expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt}`);
+});
+
+it('omits the shift when only another cashier has signed in', async () => {
+  seedSignIn('other@store.test');
+  await mount(); open();
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe('Test shop · Register 1');
 });
 
 it('names another cashier who opened the drawer by the stored id', async () => {
@@ -266,20 +286,22 @@ it('shows the opened time alone when the session records no opener', async () =>
 });
 
 it('shows opening and counting times while counting', async () => {
+  seedSignIn();
   const register = useRegister().register;
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, status: 'counting', counting_started_at_gmt: new Date(SHIFT_NOW).toISOString() } } });
   await mount(); open();
-  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${openedAt} · 1 h 43 m`);
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${signedInAt} · 1 h 28 m`);
   expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt}`);
   const countingAt = formatClosureDate(new Date(SHIFT_NOW).toISOString(), closureContext('EUR', { name: 'Test shop' })).time;
   expect(screen.getByTestId('cashier-sheet-drawer-verbs').textContent).toBe(`Counting since ${countingAt} · back to the count`);
 });
 
 it('starts the opened line with the time when the register has no name', async () => {
+  seedSignIn();
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: null });
   await mount(); open();
   expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`opened ${openedAt}`);
-  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · since ${openedAt} · 1 h 43 m`);
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · since ${signedInAt} · 1 h 28 m`);
 });
 
 it.each(['open', 'counting'] as const)('shows expected cash while %s and opens the register panel', async (status) => {
@@ -310,18 +332,21 @@ it('shows the register session’s sales count instead of cash while blind', asy
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open. Close it first?');
 });
 
-it('counts the shift duration from the opening time while the sheet is open', async () => {
-  vi.setSystemTime(Date.parse(OPEN_SESSION.opened_at_gmt));
+it.each(['open', 'closed', null] as const)('ticks from cashier sign-in with register session %s', async (status) => {
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: status ? { ...register.session!, status } : null } });
+  seedSignIn();
+  vi.setSystemTime(Date.parse(SIGN_IN));
   await mount(); open();
   const context = () => screen.getByTestId('cashier-sheet-description').textContent;
-  expect(context()).toBe(`Test shop · Register 1 · since ${openedAt} · 0 m`);
+  expect(context()).toBe(`Test shop · Register 1 · since ${signedInAt} · 0 m`);
   act(() => { vi.advanceTimersByTime(60_000); });
-  expect(context()).toBe(`Test shop · Register 1 · since ${openedAt} · 1 m`);
+  expect(context()).toBe(`Test shop · Register 1 · since ${signedInAt} · 1 m`);
   act(() => { vi.advanceTimersByTime(44 * 60_000); });
-  expect(context()).toBe(`Test shop · Register 1 · since ${openedAt} · 45 m`);
+  expect(context()).toBe(`Test shop · Register 1 · since ${signedInAt} · 45 m`);
 });
 
-it('shows no shift duration for a closed session', async () => {
+it('shows no shift duration without a recorded sign-in', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: null, register: { ...useRegister().register, session: null } });
   await mount(); open();
   const context = screen.getByTestId('cashier-sheet-description').textContent;
@@ -331,6 +356,7 @@ it('shows no shift duration for a closed session', async () => {
 });
 
 it('stops the shift clock when the sheet closes and shows the current duration on reopening', async () => {
+  seedSignIn();
   await mount();
   const before = vi.getTimerCount();
   open();
@@ -339,7 +365,7 @@ it('stops the shift clock when the sheet closes and shows the current duration o
   expect(vi.getTimerCount()).toBe(before);
   vi.setSystemTime(SHIFT_NOW + 10 * 60_000);
   open();
-  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${openedAt} · 1 h 53 m`);
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${signedInAt} · 1 h 38 m`);
 });
 
 it('opens Medusa Admin and closes the sheet', async () => {
