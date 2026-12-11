@@ -217,6 +217,16 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
 });
 
 describe('Orders lists the whole store (row 10)', () => {
+  it('saves the tapped sort for this store and restores it on remount', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-sort-total'));
+    expect(JSON.parse(localStorage.getItem('medusapos.order-sort.' + context.baseUrl) ?? 'null')).toEqual({ field: 'total', dir: 'asc' });
+    view.unmount();
+    await mount();
+    expect(screen.getByTestId('orders-sort-total').textContent).toBe('Total ▲');
+  });
+
   it('lists the store\'s orders in the store\'s order with their cells; a guest reads Guest, the cashier —', async () => {
     const newer = storeOrder(2, { status: 'requires_action' });
     const guest = storeOrder(1, { customer: null });

@@ -105,7 +105,7 @@ const localDay = (date: Date) =>
 
 // v2's day headers: the rows by the device's local calendar day (yyyy-mm-dd) of their shown date, newest day first, each
 // day's rows in the order given. Rows whose date can't be read come last, under no day. Every row is in one group.
-export function groupOrderRowsByDay(rows: OrdersRow[]): { day: string | null; rows: OrdersRow[] }[] {
+export function groupOrderRowsByDay(rows: OrdersRow[], dir: 'asc' | 'desc' = 'desc'): { day: string | null; rows: OrdersRow[] }[] {
   const days = new Map<string, OrdersRow[]>();
   const undated: OrdersRow[] = [];
   for (const row of rows) {
@@ -114,6 +114,6 @@ export function groupOrderRowsByDay(rows: OrdersRow[]): { day: string | null; ro
     else if (days.has(localDay(date))) days.get(localDay(date))!.push(row);
     else days.set(localDay(date), [row]);
   }
-  const groups = [...days].sort(([a], [b]) => b.localeCompare(a)).map(([day, dayRows]) => ({ day, rows: dayRows }));
+  const groups = [...days].sort(([a], [b]) => dir === 'asc' ? a.localeCompare(b) : b.localeCompare(a)).map(([day, dayRows]) => ({ day, rows: dayRows }));
   return undated.length > 0 ? [...groups, { day: null, rows: undated }] : groups;
 }

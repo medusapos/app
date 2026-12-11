@@ -25,9 +25,9 @@ test('dragging Date Created above Status reorders Orders until Restore Default S
     .toEqual(['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'cashier', 'register', 'payment', 'receipt']);
   const close = page.getByTestId('orders-settings-close');
   await close.click();
-  await expect(first).toHaveText('Date Created');
+  await expect(first).toHaveText('Date Created ▼');
   await page.reload();
-  await expect(first).toHaveText('Date Created');
+  await expect(first).toHaveText('Date Created ▼');
   await settings.click();
   await page.getByTestId('orders-settings-restore').click();
   await close.click();

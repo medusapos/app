@@ -21,6 +21,7 @@ import { useTillName } from '../lib/till-name';
 import { formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
+import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
@@ -62,6 +63,7 @@ function useKeptWhileOpen(id: string | null, found: StoreOrder | null): StoreOrd
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const networkOnline = useNetworkOnline();
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
+  const [sort, setSort] = useOrderSort(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
   const { recent, requeue, flush, markAttentionHandled, state, orders: localOrders } = useOutboxContext();
   const connector = useMemo(() => createPosConnector(), []);
@@ -177,6 +179,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
       </View> : null}
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt}
+        sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
         columns={columns.settings} order={columns.order}

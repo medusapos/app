@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { OrdersTable } from '../components/orders-table';
+import { DEFAULT_ORDER_COLUMNS } from '../lib/order-columns';
+import { DEFAULT_ORDER_SORT, type OrderSort } from '../lib/order-sort';
+import type { OrdersRow } from '../lib/store-orders';
+import { setWindowWidth } from './window-width';
+
+const store = (reference: string, placedAt: string, totalMinor: number): OrdersRow => ({ kind: 'store', key: reference,
+  order: { id: reference, reference, placedAt, totalMinor, status: 'completed', currency: 'EUR', customer: null, pricesIncludeTax: false,
+    lines: [], fees: [], shipping: [], coupons: [], taxLines: [], discountMinor: 0, discountTaxMinor: 0, taxMinor: 0, payments: [], refunds: [] } });
+const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+builder.addLine({ productId: 'hat', variantId: 'red', name: 'Hat', unitPrice: { amount: 1200, currency: 'EUR' } });
+builder.addPayment({ method: 'cash', amountMinor: 1200 });
+const pinned: OrdersRow = { kind: 'local', key: 'till', order: { ...finalizeOrder(builder.getSnapshot()), createdAt: '2026-11-23T12:00:00' } };
+const rows = [pinned, store('10', '2026-11-24T11:00:00', 100000), store('9', '2026-11-24T13:00:00', 900), store('8', '2026-11-23T10:00:00', 1200)];
+const onSortChange = vi.fn();
+const table = (sort?: OrderSort, columns = DEFAULT_ORDER_COLUMNS) => <OrdersTable testID="orders" rows={rows} days formatDate={String}
+  onOpen={vi.fn()} columns={columns} sort={sort} onSortChange={onSortChange} />;
+const displayed = () => screen.getAllByRole('row').flatMap((row) => row.dataset.testid?.replace('orders-row-', '') ?? []);
+const newest = ['day-2026-11-24', '9', '10', 'day-2026-11-23', 'till', '8'];
+beforeEach(() => { setWindowWidth(1280, 800); onSortChange.mockClear(); });
+afterEach(cleanup);
+
+it('sorts days and rows newest first, then oldest first when Date Created is tapped', () => {
+  const view = render(table(DEFAULT_ORDER_SORT));
+  const head = screen.getByRole('columnheader', { name: /^Date Created/ });
+  expect(head.textContent).toBe('Date Created ▼');
+  expect(head.getAttribute('aria-sort')).toBe('descending');
+  expect(displayed()).toEqual(newest);
+  fireEvent.click(screen.getByRole('button', { name: 'Sort by Date Created' }));
+  expect(onSortChange).toHaveBeenCalledWith({ field: 'date', dir: 'asc' });
+  view.rerender(table({ field: 'date', dir: 'asc' }));
+  expect(head.textContent).toBe('Date Created ▲');
+  expect(head.getAttribute('aria-sort')).toBe('ascending');
+  expect(displayed()).toEqual(['day-2026-11-23', 'till', '8', 'day-2026-11-24', '10', '9']);
+});
+
+it('sorts Total by minor units after unsent rows, without day headings; switching back to Date starts descending', () => {
+  const view = render(table(DEFAULT_ORDER_SORT));
+  fireEvent.click(screen.getByTestId('orders-sort-total'));
+  expect(onSortChange).toHaveBeenCalledWith({ field: 'total', dir: 'asc' });
+  view.rerender(table({ field: 'total', dir: 'asc' }));
+  expect(displayed()).toEqual(['till', '9', '8', '10']);
+  fireEvent.click(screen.getByTestId('orders-sort-date'));
+  expect(onSortChange).toHaveBeenLastCalledWith(DEFAULT_ORDER_SORT);
+});
+
+it('sorts order numbers numerically', () => {
+  render(table({ field: 'number', dir: 'asc' }));
+  expect(displayed()).toEqual(['till', '8', '9', '10']);
+});
+
+it('displays the default sort without changing a hidden sort choice', () => {
+  render(table({ field: 'number', dir: 'asc' }, { ...DEFAULT_ORDER_COLUMNS, number: false }));
+  expect(screen.getByTestId('orders-sort-date').textContent).toBe('Date Created ▼');
+  expect(displayed()).toEqual(newest);
+  expect(onSortChange).not.toHaveBeenCalled();
+});
+
+it('keeps plain heads and the given within-day order without a sort', () => {
+  render(table());
+  expect(screen.queryAllByRole('button', { name: /^Sort by / })).toHaveLength(0);
+  expect(displayed()).toEqual(['day-2026-11-24', '10', '9', 'day-2026-11-23', 'till', '8']);
+});
