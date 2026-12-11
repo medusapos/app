@@ -18,6 +18,7 @@ import { registerTillReopen, tillReopenText } from '../lib/till-reopen';
 import { formatPaidDate } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
+import { orderPillIcon } from '../components/filter-chip-icons';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
@@ -150,6 +151,13 @@ describe('a barcode scan (Orders)', () => {
 });
 
 describe('OrdersScreen', () => {
+  it('supplies a glyph for every order pill except register', () => {
+    for (const pill of ['status', 'paymentMethod', 'customer', 'cashier', 'store', 'date'] as const) {
+      expect(orderPillIcon(pill)).not.toBeNull();
+    }
+    expect(orderPillIcon('register')).toBeNull();
+  });
+
   it('shows TallyUI\'s single empty state when the till has no sales (#195, TallyUI 3.0.2)', async () => {
     await mount();
     expect(screen.getAllByText(emptyText)).toHaveLength(1);
@@ -424,6 +432,13 @@ describe('orders table (row 10.1)', () => {
   const refusal = "The online store refused this sale. Ask the store owner to look at the till's sync log.";
   // These are the table's tests; below 600 px Orders draws phone rows (row 10.5, below).
   beforeEach(() => { setWindowWidth(1024, 768); });
+
+  it('shows glyphs on the Medusa status, customer and date pills', async () => {
+    withSales(sold());
+    await mount();
+    const bar = within(screen.getByTestId('orders-filter-bar'));
+    for (const pill of ['status', 'customer', 'date']) expect(bar.getByTestId(`pill-icon-${pill}`)).toBeTruthy();
+  });
 
   it('a synced sale is only in the table, with v2\'s columns, its own words, and no notices or Retry', async () => {
     const order = sold();
