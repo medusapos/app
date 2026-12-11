@@ -237,6 +237,11 @@ describe('groupOrderRowsByDay', () => {
   const at = (...parts: [number, number, number, number, number]) => new Date(...parts).toISOString();
   const groups = (rows: OrdersRow[]) => groupOrderRowsByDay(rows).map(({ day, rows: dayRows }) => [day, dayRows.map((row) => row.key)]);
 
+  it('puts the oldest day first when ascending', () => {
+    const rows = [store(storeOrder('new', at(2026, 10, 25, 9, 0))), store(storeOrder('old', at(2026, 10, 24, 9, 0)))];
+    expect(groupOrderRowsByDay(rows, 'asc').map(({ day }) => day)).toEqual(['2026-11-24', '2026-11-25']);
+  });
+
   it('newest local day first, one group per day, each day\'s rows in the order given; an unsent sale of yesterday under today\'s rows', () => {
     const unsentYesterday = sale(['cash'], { createdAt: at(2026, 10, 24, 18, 0), syncStatus: 'pending' });
     const mineToday = sale(['cash'], { createdAt: at(2026, 10, 25, 8, 0) });

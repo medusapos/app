@@ -127,7 +127,7 @@ test('pressing a Completed badge filters out the pending web order without openi
   await expect(pending).toHaveCount(0);
   await expect(page.getByTestId('order-detail-close')).not.toBeVisible();
   await expect(page.getByTestId('store-order-detail-sheet')).not.toBeVisible();
-  const statuses = card.getByTestId(/-status$/).filter({ visible: true });
+  const statuses = card.getByTestId(/^orders-row-.*-status$/).filter({ visible: true });
   await expect(statuses.first()).toHaveText('Completed');
   for (const cell of await statuses.all()) await expect(cell).toHaveText('Completed');
 });

@@ -1,15 +1,16 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   PrinterIcon, Text as TableText, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
-import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
+import { sortProducts, storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
+import { DEFAULT_ORDER_SORT, isOrderSortField, type OrderSort } from '../lib/order-sort';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
@@ -46,10 +47,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
-  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
+  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, sort, onSortChange,
   billing = NO_BILLING, notes = NO_NOTES, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
+  sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
   shipping?: ReadonlyMap<string, string | null>;
@@ -88,7 +90,28 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     for (const id of handling.current) if (!items.some(({ kind, order }) => kind === 'local' && order.id === id)) handling.current.delete(id);
     setHandlingIds(new Set(handling.current));
   }, [items]);
-  const groups = useMemo(() => days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }], [days, items]);
+  const cellsFor = useCallback((item: OrdersRow) => item.kind === 'local'
+    ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
+    : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false },
+  [cashierNames, paymentKinds, cashiers]);
+  const active = phone || !sort ? undefined : sort.field === 'total' || columns[sort.field] ? sort : DEFAULT_ORDER_SORT;
+  const groups = useMemo(() => {
+    if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
+    const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
+    const sorted = sortProducts(items.filter((item) => !pinned(item)), active, (item) => {
+      if (active.field === 'total') return item.order.totalMinor;
+      if (active.field === 'date') return Date.parse(orderRowDate(item));
+      const cells = cellsFor(item);
+      switch (active.field) {
+        case 'status': return cells.status === 'canceled' ? 'cancelled' : cells.status.replace('-', ' ');
+        case 'number': { const digits = cells.number.replace(/\D/g, ''); return digits ? Number(digits) : cells.number; }
+        case 'customer': return cells.customer;
+        case 'payment': return cells.payment === '—' ? undefined : cells.payment;
+      }
+    });
+    const ordered = [...items.filter(pinned), ...sorted];
+    return active.field === 'date' ? groupOrderRowsByDay(ordered, active.dir) : [{ day: null, rows: ordered }];
+  }, [active, days, items, cellsFor]);
   const ids = useMemo(() => groups.flatMap((group) => group.rows.map((item) => item.key)), [groups]);
   const keyboard = useRowKeyboard(ids, (id) => {
     const item = items.find((item) => item.key === id);
@@ -118,10 +141,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const dayLabel = (group: (typeof groups)[number]) => formatDayHeader(orderRowDate(group.rows[0]!));
   const line = (item: OrdersRow) => {
     const row = `${rowTestID}-${item.key}`;
-    const cells = item.kind === 'local'
-      ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order),
-        date: item.order.createdAt }
-      : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false };
+    const cells = cellsFor(item);
     const status = onFilterStatus && orderRowFilterStatus(item);
     const badge = <OrderStatusBadge status={cells.status} />;
     const statusBadge = onFilterStatus && status ? <Pressable testID={`${row}-status-chip`}
@@ -218,17 +238,25 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const visible: (OrderedColumn | 'total')[] = order.filter((id) => columns[id]);
   // v2 puts Receipt after Total when Receipt is the last visible column.
   visible.splice(visible[visible.length - 1] === 'receipt' ? visible.length - 1 : visible.length, 0, 'total');
-  const heads = visible.map((id) => id === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === id)!.label);
   return <Card testID={`${testID}-card`} className={items.length === 0 ? 'overflow-hidden flex-1' : 'overflow-hidden'}>
     <Table testID={testID} className="w-full">
       <TableHeader><TableRow>
-        {heads.map((label) => <TableHead key={label} className={HEAD_CLASS[label]}>
-          <TableText numberOfLines={1} className={label === 'Total' ? 'text-right' : undefined}>{label}</TableText>
-        </TableHead>)}
+        {visible.map((field) => {
+          const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
+          const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
+          if (!active || !isOrderSortField(field)) return <TableHead key={field} className={HEAD_CLASS[label]}>{text}</TableHead>;
+          const dir = active.field === field ? active.dir : null;
+          return <TableHead key={field} className={HEAD_CLASS[label]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`} className="min-w-0 shrink flex-row items-center"
+              onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
+              {text}{dir && <TableText className="shrink-0">{dir === 'asc' ? ' ▲' : ' ▼'}</TableText>}
+            </Pressable>
+          </TableHead>;
+        })}
         <TableHead className="w-10 flex-none" />
       </TableRow></TableHeader>
       <TableBody {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>{items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
-        {group.day ? <TableRow testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50">
+        {days && group.day ? <TableRow testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50">
           <TableCell className="py-2"><Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">
             {dayLabel(group)}</Text></TableCell>
         </TableRow> : null}
