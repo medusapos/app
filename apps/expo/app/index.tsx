@@ -11,7 +11,7 @@ import {
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -225,6 +225,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const counting = register.session?.status === 'counting' || register.closing;
   const drafts = draftsCollection(orders);
   const { parked } = useParkedSales(drafts);
+  const openCarts = useMemo(() => openCartCounts(parked), [parked]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
   const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
@@ -350,7 +351,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // also wait for the receipt to clear. Released on unmount without running a pending sign-out: whichever release
   // next leaves both holds clear runs it, if the token is unchanged — the next sale screen's, or OutboxProvider's
   // for the saves hold (see ADR 0015, "When the sale screen unmounts for another reason").
-  const saleHold = sale.saving ? 'saving' : sale.stage.kind === 'receipt' ? 'receipt' : null;
+  const saleHold = sale.saving ? 'saving' : sale.switching ? 'switching' : sale.stage.kind === 'receipt' ? 'receipt' : null;
   useEffect(() => setSaleHold(saleHold), [saleHold, setSaleHold]);
   useEffect(() => () => setSaleHold(null, false), [setSaleHold]);
   // After every render, so a refused add (a locked sale, a cart error) never leaves the hold on.
@@ -983,7 +984,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       ) }} />
       <RegisterPanelSheet currency={pricing.currency} store={receiptStore} online={online} open={panelOpen} onOpenChange={setPanelOpen} />
       <UserSheet session={session} displayName={displayName} initials={initials} storeName={receiptStore.name} currency={pricing.currency}
-        online={online}
+        online={online} openCarts={openCarts}
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
         open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={() => setPanelOpen(true)}
         onChooseRegister={sheetFromArea ? () => { router.dismissTo('/'); openGate(); } : openGate}

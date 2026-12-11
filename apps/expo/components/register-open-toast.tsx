@@ -7,7 +7,7 @@ import { createSvgIcon, Toast, ToastTitle } from '@tallyui/components';
 // How long the open toast stays (the scan toast's wait).
 export const REGISTER_OPEN_TOAST_MS = 3_000;
 /** The shown float (formatted), or null; `show` replaces it and restarts the wait. */
-export function useRegisterOpenToast(): { float: string | null; show: (float: string) => void } {
+export function useRegisterOpenToast(): { float: string | null; show: (float: string) => void; hide: () => void } {
   const [float, setFloat] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const show = useCallback((next: string) => {
@@ -15,8 +15,9 @@ export function useRegisterOpenToast(): { float: string | null; show: (float: st
     setFloat(next);
     timer.current = setTimeout(() => setFloat(null), REGISTER_OPEN_TOAST_MS);
   }, []);
+  const hide = useCallback(() => { clearTimeout(timer.current); setFloat(null); }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
-  return { float, show };
+  return { float, show, hide };
 }
 const CheckCircleIcon = createSvgIcon('CheckCircleIcon', () => <><Circle cx="12" cy="12" r="10" /><Path d="m9 12 2 2 4-4" /></>);
 export function RegisterOpenToast({ float }: { float: string }) {
