@@ -457,7 +457,7 @@ describe('with searchCustomersPage', () => {
 
   it('shows the footer and refresh while a message shows', () => {
     render(<CustomersScreen />);
-    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByLabelText(LOADING_CUSTOMERS_TEXT)).toBe(screen.getByTestId('customers-loading'));
     const footer = within(screen.getByTestId('customers-footer'));
     expect(footer.getByRole('button', { name: 'Refresh customers' })).toBe(footer.getByTestId('customers-refresh'));
     expect(footer.queryByTestId('customers-count')).toBeNull();
@@ -465,7 +465,7 @@ describe('with searchCustomersPage', () => {
 
   it('loads the first page on open with the store count', async () => {
     render(<CustomersScreen />);
-    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByLabelText(LOADING_CUSTOMERS_TEXT)).toBe(screen.getByTestId('customers-loading'));
     expect(screen.queryByTestId('customers-empty-description')).toBeNull();
     await debounce();
     expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: 50, page: 1 });
@@ -485,7 +485,7 @@ describe('with searchCustomersPage', () => {
     expect(retry.textContent).toBe('Retry');
     fireEvent.click(retry);
     expect(screen.queryByTestId('customers-retry')).toBeNull();
-    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByLabelText(LOADING_CUSTOMERS_TEXT)).toBe(screen.getByTestId('customers-loading'));
     await debounce();
     expect(searchCustomersPage).toHaveBeenCalledTimes(2);
     expect(searchCustomersPage).toHaveBeenNthCalledWith(2, context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });

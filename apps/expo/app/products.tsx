@@ -2,7 +2,7 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, u
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import {
-  Button, Card, ChevronDownIcon, Loader, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { Cashier, ProductEdit } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
@@ -11,6 +11,7 @@ import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/
 import { CatalogueRead } from '../components/catalogue-read';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
+import { ListSkeleton } from '../components/list-skeleton';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { EditableRegularPrice } from '../components/products-edit-price-cell';
 import { EditableStockCount } from '../components/products-edit-stock-cell';
@@ -430,9 +431,8 @@ export default function ProductsAreaScreen() {
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
     </View> : null}
-    {loaded?.status === 'loading' ? <View className="flex-1 items-center justify-center gap-3 px-4" testID="products-loading">
-      <Loader />
-      <Text className="text-center text-muted-foreground">{PRODUCTS_LOADING}</Text>
+    {loaded?.status === 'loading' ? <View className="flex-1" testID="products-loading">
+      <ListSkeleton label={PRODUCTS_LOADING} />
     </View> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
       <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>
