@@ -23,5 +23,5 @@
     "swc": true
   },
   "include": ["src/**/*", "integration-tests/**/*"],
-  "exclude": ["node_modules", ".medusa"]
+  "exclude": ["node_modules", ".medusa", "src/admin"]
 }

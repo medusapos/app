@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Configure allowed card readers, the default reader and the checkout lock on the Medusa Admin Store settings page.
+
 ## 0.3.0 — 2026-12-09
 
 ### Upgrading from 0.2.4

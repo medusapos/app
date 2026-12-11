@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "target": "ESNext",
+    "lib": ["DOM", "ESNext"],
+    "types": ["vite/client", "jest"],
+    "skipLibCheck": true,
+    "strictNullChecks": true
+  },
+  "include": ["."],
+  "exclude": ["**/__tests__/**"]
+}
