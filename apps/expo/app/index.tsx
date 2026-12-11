@@ -524,6 +524,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const added = add(entry);
     const typed = catalogueQuery.trim() ? findEntryByCode(entries, catalogueQuery) : undefined;
     if (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id) showAdded(entry, added);
+    else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
   useWedgeScan(wedgeActive, scannerSettings, onScan);

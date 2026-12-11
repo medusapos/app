@@ -9,8 +9,11 @@ import { WarningIcon } from './offline-toast';
 
 // How long a scan toast stays; a new scan replaces it and restarts the wait.
 export const SCAN_TOAST_MS = 3_000;
+// v2's ADDED_TO_CART_DURATION for product tile taps.
+export const ADDED_TO_CART_TOAST_MS = 4_000;
 
 export type ScanToastState = { kind: 'added'; description: string } | { kind: 'not-found'; code: string }
+  | { kind: 'tapped'; name: string; count: number }
   | { kind: 'scanned'; code: string; count: number };
 
 /**
@@ -24,18 +27,21 @@ export function scanAddedDescription(name: string, variant: VariantSummary, vari
   return label ? `${name} · ${label}` : name;
 }
 
-/** The scan toast's state: `show` replaces it and restarts the SCAN_TOAST_MS wait; `clear` hides it at once. */
-export function useScanToast(): { toast: ScanToastState | null; show: (next: ScanToastState) => void; clear: () => void } {
+/** `show` replaces the current toast and restarts its wait; `clear` hides it at once. */
+export function useScanToast() {
   const [toast, setToast] = useState<ScanToastState | null>(null);
+  const tapCount = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const clear = useCallback(() => { clearTimeout(timer.current); timer.current = undefined; setToast(null); }, []);
+  const clear = useCallback(() => { clearTimeout(timer.current); tapCount.current = 0; setToast(null); }, []);
   const show = useCallback((next: ScanToastState) => {
     clearTimeout(timer.current);
+    tapCount.current = next.kind === 'tapped' ? next.count : 0;
     setToast(next);
-    timer.current = setTimeout(() => { timer.current = undefined; setToast(null); }, SCAN_TOAST_MS);
-  }, []);
+    timer.current = setTimeout(clear, next.kind === 'tapped' ? ADDED_TO_CART_TOAST_MS : SCAN_TOAST_MS);
+  }, [clear]);
+  const tapped = (name: string) => show({ kind: 'tapped', name, count: tapCount.current + 1 });
   useEffect(() => () => clearTimeout(timer.current), []);
-  return { toast, show, clear };
+  return { toast, show, clear, tapped };
 }
 
 const CheckCircleIcon = createSvgIcon('CheckCircleIcon', () => <>
@@ -44,16 +50,18 @@ const CheckCircleIcon = createSvgIcon('CheckCircleIcon', () => <>
 </>);
 
 export function ScanToast({ toast }: { toast: ScanToastState }) {
-  const success = toast.kind === 'added' || (toast.kind === 'scanned' && toast.count > 0);
+  const pointerEvents = toast.kind === 'tapped' ? 'none' : undefined;
+  const success = toast.kind === 'tapped' || toast.kind === 'added' || (toast.kind === 'scanned' && toast.count > 0);
   // An opaque surface with a tone layer on it, as the offline toast: it floats over the till, which must not show through.
   return <Toast testID="scan-toast" {...(success ? { accessibilityLiveRegion: 'polite' as const } : { accessibilityRole: 'alert' as const })}
-    className={`max-w-md gap-3 bg-background p-3 ${success ? 'border-success' : 'border-warning'}`}>
+    pointerEvents={pointerEvents} className={`max-w-md gap-3 bg-background p-3 ${success ? 'border-success' : 'border-warning'} ${toast.kind === 'tapped' ? 'pointer-events-none' : ''}`}>
     <View pointerEvents="none" className={`absolute inset-0 ${success ? 'bg-success/15' : 'bg-warning/15'}`} />
-    {success ? <View className="text-success"><CheckCircleIcon size={24} /></View>
+    {success ? <View pointerEvents={pointerEvents} className="text-success"><CheckCircleIcon pointerEvents={pointerEvents} size={24} /></View>
       : <View className="text-warning"><WarningIcon size={24} /></View>}
-    <View className="flex-1">
-      <ToastTitle className="text-foreground">{toast.kind === 'scanned' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
-      <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count) : toast.kind === 'added' ? toast.description : `${toast.code} — not in this store`}</ToastDescription>
+    <View pointerEvents={pointerEvents} className="flex-1">
+      <ToastTitle pointerEvents={pointerEvents} className="text-foreground">{toast.kind === 'tapped' ? (toast.count <= 1 ? `${toast.name} added to cart` : `${toast.count} items added to cart`)
+        : toast.kind === 'scanned' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
+      {toast.kind !== 'tapped' && <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count) : toast.kind === 'added' ? toast.description : `${toast.code} — not in this store`}</ToastDescription>}
     </View>
   </Toast>;
 }
