@@ -29,7 +29,7 @@ export const madeAtTill = (item: OrdersRow): boolean => item.kind === 'local' ||
 
 // v2's POS source badge marks orders made at a till.
 export function PosSourceBadge({ testID }: { testID: string }) {
-  return <View testID={testID} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-muted-foreground">
+  return <View testID={testID} accessibilityRole="image" accessibilityLabel="Made at the POS" className="text-foreground">
     <CashRegisterIcon size={16} />
   </View>;
 }
@@ -40,7 +40,7 @@ export function PosSourceBadge({ testID }: { testID: string }) {
 // store orders' addresses, notes and cashier refs by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 // `onHandled` (the attention table only) adds v2's Handled beside Retry: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
-  onHandled, onReceipt, onReopen, onResume,
+  onHandled, onReceipt, onReceiptStore, onReopen, onResume,
   onFilterCustomer,
   onFilterStatus,
   cashierNames,
@@ -60,6 +60,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onReopen?: (order: PosOrder, options?: { withoutCoupons: true }) => Promise<void>;
   onResume?: (order: PosOrder) => void;
   onReceipt?: (orderId: string) => void;
+  onReceiptStore?: (order: StoreOrder) => void;
   onFilterCustomer?: (customerId: string) => void;
   onFilterStatus?: (status: string) => void;
 }) {
@@ -256,10 +257,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
               case 'payment': return <TableCell key={id} testID={`${row}-payment`}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
               case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={HEAD_CLASS.Receipt}>
-                {item.kind === 'local' && onReceipt && <Pressable testID={`${row}-receipt-button`}
+                {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Pressable testID={`${row}-receipt-button`}
                   accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
                   accessibilityLabel={`Print receipt for order ${cells.number}`}
-                  onPress={(event) => { event.stopPropagation?.(); onReceipt(item.order.id); }}>
+                  onPress={(event) => { event.stopPropagation?.(); item.kind === 'local' ? onReceipt?.(item.order.id) : onReceiptStore?.(item.order); }}>
                   <PrinterIcon size={18} className="text-muted-foreground" />
                 </Pressable>}
               </TableCell>;
