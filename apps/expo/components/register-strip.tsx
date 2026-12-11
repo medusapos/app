@@ -5,7 +5,7 @@ import { ChevronRightIcon, IconButton } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import type { RegisterContextValue } from '../lib/register-context';
 import { registerStripEquation } from '../lib/register-strip';
-import { closureVarianceMinor, varianceLabel } from '../lib/reports';
+import { closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/reports';
 import { RegisterPanelSheet } from './register';
 
 
@@ -29,6 +29,12 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: 
   const active = open || session?.status === 'counting';
   const equation = active && terms && blind !== true ? registerStripEquation(terms) : null;
   const closedAt = lastClosure ? formatClosureDate(lastClosure.closed_at, ctx) : null;
+  const today = formatClosureDate(new Date().toISOString(), ctx).date_ymd;
+  const openedAt = active && session ? formatClosureDate(session.opened_at_gmt, ctx) : null;
+  const closedBy = lastClosure?.breakdowns.closed_by_name;
+  const statusDetail = openedAt && session
+    ? `since ${openedAt.date_ymd < today ? `${openedAt.weekday_short} ` : ''}${openedAt.time}${session.opened_by ? ` · ${session.opened_by}` : ''}`
+    : closedAt ? `Closed ${closedAt.time} · ${typeof closedBy === 'string' && closedBy ? closedBy : 'Cashier'}` : null;
   const variance = lastClosure ? closureVarianceMinor(lastClosure) : 0;
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
 
@@ -41,12 +47,10 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: 
           <Text className="font-semibold text-foreground">Register</Text>
           <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted'}`} />
           <Text testID="register-strip-status" className="text-foreground">{open ? 'Open' : active ? 'Counting' : 'Closed'}</Text>
-          {active && session ? <Text testID="register-strip-since" className="text-muted-foreground">
-            {`since ${formatClosureDate(session.opened_at_gmt, ctx).time}${session.opened_by ? ` · ${session.opened_by}` : ''}`}
-          </Text> : null}
+          {statusDetail ? <Text testID="register-strip-since" className="text-muted-foreground">{statusDetail}</Text> : null}
         </View>
         {lastClosure && closedAt ? <Text testID="register-strip-last-closure" className="text-sm text-muted-foreground">
-          {`Last closure #${lastClosure.number} · ${closedAt.date === formatClosureDate(new Date().toISOString(), ctx).date ? 'Today' : closedAt.date} ${closedAt.time} · `}
+          {`Last closure #${lastClosure.number} · ${closureDayLabel(closedAt.date_ymd, today, ctx.locale)} ${closedAt.time} · `}
           <Text className={variance === 0 ? 'text-muted-foreground' : variance < 0 ? 'text-destructive' : 'text-success'}>
             {varianceLabel(variance, ctx)}
           </Text>
@@ -74,6 +78,9 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: 
         <Text className="text-primary-foreground">{ctx.formatMoney(minorToDecimal(equation.expectedMinor, ctx.exponent))}</Text>
       </View>
     </View> : null}
+    {equation && terms && terms.noSales > 0 ? <Text testID="register-strip-note" className="text-right text-sm text-muted-foreground">
+      {`${terms.noSales} ${terms.noSales === 1 ? 'no-sale' : 'no-sales'}`}
+    </Text> : null}
   </View>
   {/* Reports has no connection state of its own; the re-approval dialog checks the store is reachable itself. */}
   {showPanel ? <RegisterPanelSheet currency={panel.currency} store={panel.store} online open={panelOpen}
