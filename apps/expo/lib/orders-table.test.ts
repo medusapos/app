@@ -56,6 +56,9 @@ describe('ordersTableCells', () => {
       .toBe(true);
     expect(ordersTableCells(sale(['cash'], { syncStatus: 'rejected', error: { code: 'idempotency_mismatch', message: 'Refused' } })).retryable)
       .toBe(false);
+    for (const code of ['underpaid', 'invalid_quantity']) {
+      expect(ordersTableCells(sale(['cash'], { syncStatus: 'rejected', error: { code, message: 'Refused' } })).retryable).toBe(false);
+    }
     expect(ordersTableCells(sale(['cash'], { syncStatus: 'applied' })).retryable).toBe(false);
     expect(ordersTableCells(sale(['cash'], { syncStatus: 'pending' })).retryable).toBe(false);
   });

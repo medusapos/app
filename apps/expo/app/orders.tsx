@@ -6,6 +6,7 @@ import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
 import { RefreshIcon } from '../components/catalogue-sync-button';
+import { orderPillIcon } from '../components/filter-chip-icons';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
@@ -144,6 +145,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View>
     <View className="px-4 pb-2">
       <OrderFilterBar value={filters} onChange={setFilters} fields={store.filterFields}
+        pillIcon={orderPillIcon}
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>
     <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4">
