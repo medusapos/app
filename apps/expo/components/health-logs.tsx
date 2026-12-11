@@ -59,18 +59,24 @@ export function HealthLogs({ baseUrl, email, waiting, plugin }: {
   const now = Date.now();
   const { eventsToday, errorsToday, stuckRecords } = logCounts(logs, now);
   const filtered = filterLogs(logs, pill, query);
+  // Match v2's Stat onPress: stuck opens Sync because stuck records can be warnings.
   const figures = [
-    ['events', 'events today', eventsToday, 'text-foreground'],
-    ['errors', 'errors today', errorsToday, errorsToday > 0 ? 'text-destructive' : 'text-foreground'],
-    ['stuck', 'stuck records', stuckRecords, stuckRecords > 0 ? 'text-destructive' : 'text-foreground'],
-    ['waiting', 'changes waiting to send', waiting, waiting === 0 ? 'text-success' : 'text-foreground'],
+    ['events', 'events today', eventsToday, 'text-foreground', 'all'],
+    ['errors', 'errors today', errorsToday, errorsToday > 0 ? 'text-destructive' : 'text-foreground', 'errors'],
+    ['stuck', 'stuck records', stuckRecords, stuckRecords > 0 ? 'text-destructive' : 'text-success', 'sync'],
+    ['waiting', 'changes waiting to send', waiting, waiting > 0 ? 'text-destructive' : 'text-success', null],
   ] as const;
   return <View className="gap-3 px-4 py-3">
     <View className="flex-row flex-wrap items-center gap-3">
-      {figures.map(([id, label, count, color]) => <View key={id}>
-        <Text testID={`settings-health-logs-${id}`} className={`text-lg font-semibold ${color}`}>{count}</Text>
-        <Text className="text-xs text-muted-foreground">{label}</Text>
-      </View>)}
+      {figures.map(([id, label, count, color, filter]) => {
+        const content = <>
+          <Text testID={`settings-health-logs-${id}`} className={`text-lg font-semibold ${color}`}>{count}</Text>
+          <Text className="text-xs text-muted-foreground">{label}</Text>
+        </>;
+        return filter === null ? <View key={id}>{content}</View> :
+          <Pressable key={id} role="button" className="min-h-11 justify-center" testID={`settings-health-logs-${id}-filter`}
+            accessibilityLabel={`${count} ${label}`} onPress={() => setPill(filter)}>{content}</Pressable>;
+      })}
       <View className="ml-auto items-end">
         <Button variant="outline" testID="settings-health-copy" className="min-h-11" onPress={onCopy}>
           <TallyText>{Platform.OS === 'web' ? 'Copy debug info' : 'Share debug info'}</TallyText>

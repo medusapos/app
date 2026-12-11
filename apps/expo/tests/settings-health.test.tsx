@@ -302,6 +302,37 @@ describe('Store health pages', () => {
     expect(text('settings-health-logs-showing')).toBe('Showing 0 of 3');
   });
 
+  it('logs: figures select their pills and keep stuck warnings visible under Sync', async () => {
+    saleLogger.warn('Sync delayed', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o1', outcome: 'failed' } });
+    saleLogger.error('Sale refused');
+    await mount();
+    fireEvent.click(screen.getByTestId('settings-health-logs-errors-filter'));
+    expect(screen.getByTestId('settings-health-logs-pill-errors').getAttribute('aria-pressed')).toBe('true');
+    expect(text('settings-health-log-event')).toBe('Sale refused');
+    fireEvent.click(screen.getByTestId('settings-health-logs-stuck-filter'));
+    expect(screen.getByTestId('settings-health-logs-pill-sync').getAttribute('aria-pressed')).toBe('true');
+    expect(text('settings-health-log-event')).toBe('Sync delayed');
+    fireEvent.click(screen.getByTestId('settings-health-logs-events-filter'));
+    expect(screen.getByTestId('settings-health-logs-pill-all').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByTestId('settings-health-logs-waiting-filter')).toBeNull();
+  });
+
+  it('logs: positive stuck and waiting figures use the destructive tone', async () => {
+    saleLogger.warn('Sync delayed', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o1', outcome: 'failed' } });
+    outboxes.sales = { pending: 1, sending: false };
+    await mount();
+    for (const id of ['stuck', 'waiting']) {
+      expect(screen.getByTestId(`settings-health-logs-${id}`).getAttribute('data-class')).toContain('text-destructive');
+    }
+  });
+
+  it('logs: zero stuck and waiting figures use the success tone', async () => {
+    await mount();
+    for (const id of ['stuck', 'waiting']) {
+      expect(screen.getByTestId(`settings-health-logs-${id}`).getAttribute('data-class')).toContain('text-success');
+    }
+  });
+
   it("a clipboard that refuses shows Couldn't copy debug info", async () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     await mount();
