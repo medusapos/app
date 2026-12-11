@@ -321,7 +321,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
     fireEvent.click(screen.getByRole('switch', { name: 'Use camera to scan barcodes' }));
     expect(screen.getByTestId('settings-scanner-error').textContent).toMatch(/whole number/);
-    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ camera: true, avgKeyMs: 24 });
+    expect(loadScannerSettings(localStorage, baseUrl)).toMatchObject({ camera: false, avgKeyMs: 24 });
   });
 
   it('B7 the message stays until both refused count fields save', async () => {
@@ -353,7 +353,7 @@ describe('SettingsScreen', () => {
 
   it('B9 reset clears a refused threshold and restores scanning defaults without changing sound or camera settings', async () => {
     params.section = 'scanner';
-    const expected = { ...DEFAULT_SCANNER_SETTINGS, playSound: true, camera: true, cameraHeight: 240 };
+    const expected = { ...DEFAULT_SCANNER_SETTINGS, playSound: true, camera: false, cameraHeight: 240 };
     saveScannerSettings(localStorage, baseUrl, { ...expected, prefix: '#', minChars: 6, suffix: '!' });
     await mount();
     const thresholdLabel = 'Barcode Average Time Input Threshold (ms)';
@@ -427,6 +427,7 @@ describe('SettingsScreen', () => {
   it('the Use camera switch saves camera on, and a threshold saved afterwards keeps it on', async () => {
     params.section = 'scanner';
     supportedBrowser();
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, camera: false });
     await mount();
     fireEvent.click(screen.getByRole('switch', { name: 'Use camera to scan barcodes' }));
     expect(loadScannerSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_SCANNER_SETTINGS, camera: true });

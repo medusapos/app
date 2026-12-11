@@ -3030,7 +3030,7 @@ describe('ProductsScreen search scanner prefix and suffix', () => {
   });
 });
 
-// v2's camera scan (web): the Use camera setting (off by default) draws TU's camera button beside the search.
+// v2's camera scan (web): the Use camera setting (on by default) draws TU's camera button beside the search.
 // It needs a camera API and a BarcodeDetector (jsdom has neither, so a supported browser is stubbed), and it is drawn
 // only while the Sale's cart is in front, so the camera stops under an area.
 describe('ProductsScreen camera scan', () => {
@@ -3076,8 +3076,16 @@ describe('ProductsScreen camera scan', () => {
     });
   });
 
-  it('with the camera setting off (the default) the Sale draws no camera button', async () => {
+  it('with nothing saved, the Sale shows the camera button on a supported browser', async () => {
     supportedBrowser();
+    await mount();
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+    expect(screen.getByTestId('camera-scan-button')).toBeTruthy();
+  });
+
+  it('with the camera setting saved off, the Sale draws no camera button', async () => {
+    supportedBrowser();
+    saveScannerSettings(localStorage, 'https://store.test', { ...DEFAULT_SCANNER_SETTINGS, camera: false });
     await mount();
     expect(screen.getByRole('searchbox')).toBeTruthy();
     expect(screen.queryByTestId('camera-scan-button')).toBeNull();
