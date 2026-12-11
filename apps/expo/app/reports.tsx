@@ -7,6 +7,7 @@ import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyu
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
 import { ClosuresView } from '../components/closures-view';
+import { OfflineMark } from '../components/offline-mark';
 import { FittedReceiptFrame } from '../components/receipt-pickers';
 import { ReportSheet } from '../components/report-sheet';
 import { canPrintHtml, closureContext, printClosure } from '../components/register-close';
@@ -23,6 +24,7 @@ import { useReportStoreRefunds } from '../lib/report-refunds';
 import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 
 // What a printed summary says when the store's refunds were not read in full: its Refunded row may be short or missing.
@@ -90,6 +92,7 @@ export default function ReportsScreen() {
   // v2's Reports has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   const account = useFrameAccount();
+  const networkOnline = useNetworkOnline();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
@@ -129,7 +132,10 @@ export default function ReportsScreen() {
     </View>}
     <Stack.Screen options={{ title: 'Reports', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     {/* v2's avatar ends the window's top row, so it sits outside the centred column; Closures' header carries its own. */}
-    {view === 'sales' && !openMenu && account && <View className="flex-row justify-end"><AreaAccountButton /></View>}
+    {view === 'sales' && (!networkOnline || (!openMenu && account)) && <View className="flex-row justify-end">
+      <OfflineMark testID="reports-offline" className="mr-auto pl-4" />
+      {!openMenu && account && <AreaAccountButton />}
+    </View>}
     <View className="w-full max-w-5xl gap-4 self-center">
       {view === 'sales' && ctx && boundRegisterId ? <>
         <RegisterStrip register={register} ctx={ctx} onOpenClosures={showClosures}

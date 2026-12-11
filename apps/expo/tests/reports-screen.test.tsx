@@ -24,7 +24,10 @@ import { varianceLabel } from '../lib/reports';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
+
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
@@ -76,6 +79,7 @@ let n = 0;
 let baseUrl: string;
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 beforeEach(async () => {
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   listOrders.mockReset();
   getOrders.mockReset();
   baseUrl = `https://reports-${++n}.test`;
@@ -348,6 +352,18 @@ describe('register strip', () => {
 });
 
 describe('ReportsScreen', () => {
+  it('shows the Offline mark on sales without an account button while offline', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    mount();
+    expect((await screen.findByTestId('reports-offline')).textContent).toBe('Offline');
+  });
+
+  it('hides the Offline mark on sales while online', async () => {
+    mount();
+    await screen.findByTestId('sales-room');
+    expect(screen.queryByTestId('reports-offline')).toBeNull();
+  });
+
   it('keeps its catalogue gate mounted after its own snapshot is published', async () => {
     gate.publishOnce = true;
     mount();

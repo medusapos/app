@@ -8,6 +8,7 @@ import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { orderPillIcon } from '../components/filter-chip-icons';
+import { OFFLINE_MARK, OfflineMark } from '../components/offline-mark';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
@@ -43,7 +44,7 @@ export const ORDERS_EMPTY_TEXT = 'No orders yet';
 export const ORDERS_EMPTY_DESCRIPTION = 'Sales you take will appear here.';
 export const ORDERS_NO_MATCH_TEXT = 'No orders match these filters';
 export const ORDERS_OFFLINE_TEXT = "Can't reach the store. Showing this till's sales.";
-export const ORDERS_OFFLINE_MARK = 'Offline';
+export const ORDERS_OFFLINE_MARK = OFFLINE_MARK;
 export const ORDERS_FAILED_TEXT = "Couldn't load the store's orders. Showing this till's sales.";
 
 export default function OrdersScreen() {
@@ -152,10 +153,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       {/* v2 or-7: the Offline mark comes before the search. */}
-      {!networkOnline && <View testID="orders-offline" className="shrink-0 flex-row items-center gap-2" accessibilityLabel="Offline">
-        <View className="h-2 w-2 rounded-full bg-warning" />
-        <Text className="text-sm text-foreground">{ORDERS_OFFLINE_MARK}</Text>
-      </View>}
+      <OfflineMark testID="orders-offline" />
       <SearchInput className="flex-1" value={search} onChangeText={setSearch} placeholder="Search Orders"
         accessibilityLabel="Search Orders" testID="orders-search" onKeyPress={onSearchKeyPress} />
       {width >= PHONE_BREAKPOINT && <OrderColumnsButton {...columns} />}

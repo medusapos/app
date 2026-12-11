@@ -12,6 +12,7 @@ import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-edito
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable } from '../components/customers-table';
 import { EmptyState } from '../components/empty-state';
+import { OfflineMark } from '../components/offline-mark';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { RecordJsonView } from '../components/record-json-view';
 import { StripHeightContext } from '../components/store-refused';
@@ -145,6 +146,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const noMatch = !failed && query.trim() !== '' && message === NO_MATCH_TEXT(query);
   const toolbar = (
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
+      <OfflineMark testID="customers-offline" />
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
         accessibilityLabel="Search customers" testID="customers-search" autoFocus />
       {connector.createCustomer && <IconButton testID="customers-add" accessibilityLabel="Add customer"

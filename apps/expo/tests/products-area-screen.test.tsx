@@ -18,12 +18,15 @@ import { fetchStoreSettings, loadSettingsChoice, type StoreSettings } from '../l
 import { playScanTone } from '../lib/scan-beep';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { useProductSettings } from '../lib/product-settings';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import ProductsAreaScreen from '../app/products';
 import { SCAN_TOAST_MS } from '../components/scan-toast';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
+
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 
 const { sessionState } = vi.hoisted(() => ({ sessionState: {
   session: null as Session | null, signOut: () => {}, reportUnauthorized: () => {}, reportNoPosAccess: () => {},
@@ -114,6 +117,7 @@ const stubExpandedRows = () => {
 };
 
 beforeEach(() => {
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   stubExpandedRows();
   capabilities.mockResolvedValue(undefined);
   vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
@@ -131,6 +135,23 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
+  it('shows the Offline mark before the search while offline', () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    const mark = screen.getByTestId('products-offline');
+    expect(mark.textContent).toBe('Offline');
+    expect(mark.compareDocumentPosition(screen.getByTestId('products-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('hides the Offline mark while online', () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(screen.queryByTestId('products-offline')).toBeNull();
+  });
+
   it('redirects to /login with no session', () => {
     mount();
     expect(screen.getByText('redirect:/login')).toBeTruthy();

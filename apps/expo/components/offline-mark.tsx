@@ -1,0 +1,14 @@
+import type { JSX } from 'react';
+import { Text, View } from 'react-native';
+import { useNetworkOnline } from '../lib/use-network-online';
+
+export const OFFLINE_MARK = 'Offline';
+
+// v2's useBarStatus() Offline badge.
+export function OfflineMark({ testID, className }: { testID: string; className?: string }): JSX.Element | null {
+  if (useNetworkOnline()) return null;
+  return <View testID={testID} className={`shrink-0 flex-row items-center gap-2${className ? ` ${className}` : ''}`} accessibilityLabel="Offline">
+    <View className="h-2 w-2 rounded-full bg-warning" />
+    <Text className="text-sm text-foreground">{OFFLINE_MARK}</Text>
+  </View>;
+}

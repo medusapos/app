@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { setWindowWidth } from './window-width';
 import CouponsScreen, { ADMIN_NOTE_TEXT, COUPONS_ERROR_TEXT, LOADING_COUPONS_TEXT, NO_COUPONS_TEXT, NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, PLUGIN_TOO_OLD_TEXT } from '../app/coupons';
 
@@ -13,6 +14,7 @@ vi.mock('expo-router', () => ({
   Stack: { Screen: () => null },
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 
 const save10 = { code: 'SAVE10', label: 'Ten off', type: 'percentage', value: 10, currency: null, endsAt: null };
 const flat5 = { code: 'FLAT5', label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: '2026-12-31T00:00:00.000Z' };
@@ -27,6 +29,7 @@ const promotionCalls = () => calls().filter((path) => path === '/tally/v1/promot
 
 beforeEach(() => setWindowWidth(1024, 768));
 beforeEach(() => {
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   promotions = [];
   info = () => json({ contracts: {}, pluginContract: 8 });
   fetchStub.mockReset().mockImplementation(async (url) => {
@@ -53,6 +56,19 @@ const footer = () => screen.getByTestId('coupons-count').textContent;
 const search = (value: string) => fireEvent.change(screen.getByTestId('coupons-search'), { target: { value } });
 
 describe('CouponsScreen', () => {
+  it('shows the Offline mark before the search while offline', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await mount();
+    const mark = screen.getByTestId('coupons-offline');
+    expect(mark.textContent).toBe('Offline');
+    expect(mark.compareDocumentPosition(screen.getByTestId('coupons-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('hides the Offline mark while online', async () => {
+    await mount();
+    expect(screen.queryByTestId('coupons-offline')).toBeNull();
+  });
+
   it('puts the table in a bordered card on a wide window', async () => {
     await mount(() => json(listBody([save10])));
     const card = within(screen.getByTestId('coupons-table-card'));
