@@ -799,7 +799,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useShortcut('cart.next', tillKeys && !sale.saving && next !== null ? () => { setOrdersListOpen(false); switchTo(next); } : null);
   useShortcut('sale.void', tillKeys && voidOffered && !sale.saving && !ordersListOpen && (!phone || cartOpen) ? () => setVoidOpen(true) : null);
   const noteRow = <CartNoteRow note={sale.order.note ?? ''} onPress={() => setNoteOpen(true)} />;
-  const appliedCoupons = couponsEnabled(session.capabilities) ? <AppliedCoupons key={sale.order.id} sale={cartSale} /> : null;
+  const appliedCoupons = couponsEnabled(session.capabilities) ? <AppliedCoupons key={sale.order.id} sale={removedToast.sale} /> : null;
   // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
   const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}>
     {cartSettings.settings.openOrders === 'top' && openOrdersRow}
@@ -837,7 +837,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     <Cart sale={removedToast.sale} orderActions={false} orderDiscountChips={false} showTotal={false} taxLabel={taxLabel} canEditPrice lineEditor="popover" lineCommit="close" checkout={checkout}
       chargeTaxSwitch={sale.capabilities?.chargeTaxMode === true}
       quickDiscounts={cartSettings.settings.quickDiscounts} columns={cartSettings.settings.columns}
-      afterSubtotal={<><OrderDiscountRow sale={cartSale} />{appliedCoupons}</>}
+      afterSubtotal={<><OrderDiscountRow sale={removedToast.sale} />{appliedCoupons}</>}
       couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}
       onPriceChange={(change) => saleLogger.info('Price changed', change)} />
     </>}
