@@ -17,9 +17,9 @@ export function FontPicker() {
     void loadFontFaces(families).catch(() => { /* A failed preview just shows the fallback face. */ });
   }, []);
   return <View testID="settings-font" className="gap-2 border-t border-border p-4">
-    <Text className="text-base font-semibold text-foreground">Font</Text>
+    <Text className="text-base font-semibold text-foreground">Fonts</Text>
     <Text className="text-sm text-muted-foreground">The typeface this till's text uses. Saved on this till only.</Text>
-    <Text className="text-sm text-muted-foreground">Current font: {FONT_LABELS[choice]}</Text>
+    <Text className="text-sm text-muted-foreground">Current fonts: {FONT_LABELS[choice]}</Text>
     <RadioGroup value={choice} aria-label="Font" className="gap-0"
       onValueChange={(value) => { if (isFontChoice(value) && value !== choice) save(value); }}>
       {FONT_CHOICES.map((id) => <View key={id} className="min-h-11 flex-row items-center gap-3 py-2">

@@ -189,6 +189,13 @@ describe('SettingsScreen Store section', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('shows the currency and number labels in order', async () => {
+    await mountSection('store');
+    const currency = within(screen.getByTestId('settings-currency'));
+    const labels = ['Symbol', 'Currency position', 'Decimal separator', 'Number of decimals', 'Thousand separator', 'Example'];
+    expect(currency.getAllByText(text => labels.includes(text)).map(row => row.textContent)).toEqual(labels);
+  });
+
   it("shows the till's currency format under Store, read-only", async () => {
     saveCachedSettings(localStorage, baseUrl, held);
     saveCachedPricing(localStorage, baseUrl, pricing);

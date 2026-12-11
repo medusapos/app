@@ -12,7 +12,7 @@ async function openSettings(page: Page, section: string) {
 
 async function pairAndShowCart(page: Page, snapshotOnly: boolean) {
   await signIn(page, 'Europe', false);
-  await openSettings(page, 'Customer display');
+  await openSettings(page, 'Customer Display');
   await page.getByTestId('pairing-start').click();
   const code = await page.getByTestId('pairing-code').innerText();
   const display = await page.context().newPage();
@@ -47,7 +47,7 @@ async function pairAndShowCart(page: Page, snapshotOnly: boolean) {
 
 test('CD-E1: a second page pairs, shows the live cart and loses its token when forgotten', async ({ page }) => {
   const display = await pairAndShowCart(page, false);
-  await openSettings(page, 'Customer display');
+  await openSettings(page, 'Customer Display');
   expect(await display.evaluate((url) => localStorage.getItem(`medusapos.display.${url}`), backend)).toMatch(/./s);
   await page.getByTestId(/^forget-/).click();
   await page.getByTestId(/^forget-confirm-/).click();
