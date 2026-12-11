@@ -234,7 +234,7 @@ it('starts with Variations before Columns, Open in place selected on a new devic
   fireEvent.click(choice('popover'));
   expect(choice('popover').getAttribute('aria-pressed')).toBe('true');
   expect(choice('list').getAttribute('aria-pressed')).toBe('false');
-  expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+  expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
 });
 
 it('Restore Default Settings puts a switched-off column back on and leaves Expanded rows selected', () => {
@@ -245,7 +245,7 @@ it('Restore Default Settings puts a switched-off column back on and leaves Expan
   fireEvent.click(screen.getByTestId('products-settings-restore'));
   expect(column('sku').getAttribute('aria-checked')).toBe('true');
   expect(choice('popover').getAttribute('aria-pressed')).toBe('true');
-  expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+  expect(JSON.parse(localStorage.getItem(SALE_KEY) ?? 'null')).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
 });
 
 it('closes the sheet on Close', () => {

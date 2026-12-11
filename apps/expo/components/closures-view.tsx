@@ -180,6 +180,8 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
+      onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
+        scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` }) : undefined}
       cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
       onCorrections={mergeCorrections} correctionCounts={correctionCounts}
       onRecount={recount ? (id, row, closure) => {

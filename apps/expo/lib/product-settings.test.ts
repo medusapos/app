@@ -45,7 +45,17 @@ describe('product-settings', () => {
     expect(tiles).toEqual({ ...DEFAULT_PRODUCT_SETTINGS, browse: 'tiles' });
     saveProductSettings(storage, 'https://a.test', tiles);
     expect(loadProductSettings(storage, 'https://a.test').browse).toBe('tiles');
-    expect(loadProductSettings(storage, 'https://b.test').browse).toBe('chips');
+    expect(loadProductSettings(storage, 'https://b.test').browse).toBe('tiles');
+  });
+
+  it('opens a new device on category tiles and keeps the chips start a stored device had (D3)', () => {
+    const storage = fakeStorage();
+    const key = 'medusapos.product-settings.https://a.test';
+    expect(loadProductSettings(storage, 'https://a.test').browse).toBe('tiles');
+    for (const [raw, browse] of [['not json', 'tiles'], ['{"variations":"popover"}', 'chips'], ['{"browse":"chips"}', 'chips'], ['{"browse":"tiles"}', 'tiles']]) {
+      storage.setItem(key, raw);
+      expect(loadProductSettings(storage, 'https://a.test').browse).toBe(browse);
+    }
   });
 
   it('loads a value saved before Columns with its other fields and v2\'s column defaults', () => {
@@ -92,11 +102,17 @@ describe('product-settings', () => {
     expect(loadProductSettings(storage, 'https://a.test')).toEqual({ ...DEFAULT_PRODUCT_SETTINGS, browse: 'tiles' });
   });
 
-  it.each([null, 'not json', '{}', 'null', '[]', '"popover"', '{"variations":"unknown"}', '{"tileFields":[]}', '{"tileFields":"x"}', '{"browse":"x"}', '{"browse":true}', '{"tableColumns":[]}', '{"tableColumns":"x"}'])('defaults on missing, corrupt or unknown data: %s', (raw) => {
+  it.each([null, 'not json', 'null', '[]', '"popover"'])('defaults on missing or corrupt data: %s', (raw) => {
     const storage = fakeStorage();
     if (raw !== null) storage.setItem('medusapos.product-settings.https://a.test', raw);
     expect(loadProductSettings(storage, 'https://a.test')).toEqual(DEFAULT_PRODUCT_SETTINGS);
     expect(loadProductSettings(null, 'https://a.test')).toEqual(DEFAULT_PRODUCT_SETTINGS);
+  });
+
+  it.each(['{}', '{"variations":"unknown"}', '{"tileFields":[]}', '{"tileFields":"x"}', '{"browse":"x"}', '{"browse":true}', '{"tableColumns":[]}', '{"tableColumns":"x"}'])('defaults each unknown field of a stored object, on the chips start: %s', (raw) => {
+    const storage = fakeStorage();
+    storage.setItem('medusapos.product-settings.https://a.test', raw);
+    expect(loadProductSettings(storage, 'https://a.test')).toEqual({ ...DEFAULT_PRODUCT_SETTINGS, browse: 'chips' });
   });
 
   it('saves and resets every mounted reader', () => {
@@ -109,5 +125,6 @@ describe('product-settings', () => {
     expect(first.result.current.settings).toEqual(DEFAULT_PRODUCT_SETTINGS);
     expect(second.result.current.settings).toEqual(DEFAULT_PRODUCT_SETTINGS);
     expect(loadProductSettings(storage, 'https://a.test')).toEqual(DEFAULT_PRODUCT_SETTINGS);
+    expect(loadProductSettings(storage, 'https://a.test').browse).toBe('tiles');
   });
 });

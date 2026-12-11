@@ -47,22 +47,26 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
   }
   const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt: timestamp, closedAt: timestamp,
     businessDay, periodSalesTotalMinor: 0, tillExpected: { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
+  const yesterday = dayBefore(today);
+  const held = { ...earlier, closureId: 'past-store', businessDay: yesterday, openedAt: `${yesterday}T09:00:00Z`, closedAt: `${yesterday}T18:00:00Z` };
+  await registerCollections(store.orders).closures.bulkUpsert([{ ...local, id: 'past-local', server_closure_id: held.closureId,
+    business_day: yesterday, number: held.number, opened_at: held.openedAt, closed_at: held.closedAt }]);
   const firstCorrection = { id: 1, correctionId: 'first', type: 'recount', createdAt: timestamp, actor: { id: 'admin', name: 'Admin' },
     approver: null, reason: 'First count', figures: { counted: { cash: 1000 }, variance: { cash: 0 } } };
   const corrections = alreadyCorrected ? [firstCorrection] : [];
   const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
     if (String(url).startsWith(`${session.baseUrl}/tally/v1/registers/reg/closures?`)) {
       if (historyDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, historyDelayMs));
-      return Response.json({ closures: [earlier], more: false });
+      return Response.json({ closures: [earlier, held], more: false });
     }
     const root = `${session.baseUrl}/tally/v1/closures/`;
     const closureId = String(url).slice(root.length).split('/')[0];
-    if (!['stored', 'applied', 'earlier'].includes(closureId)) return Response.json({}, { status: 404 });
+    if (!['stored', 'applied', 'earlier', held.closureId].includes(closureId)) return Response.json({}, { status: 404 });
     if (String(url) === `${root}${closureId}/recount` && init?.method === 'POST') {
       const { counted, reason, correctionId } = JSON.parse(String(init.body));
       corrections.push({ ...firstCorrection, id: corrections.length + 1, correctionId, reason, figures: { counted, variance: { cash: 125 } } });
     } else if (String(url) !== `${root}${closureId}`) return Response.json({}, { status: 404 });
-    return Response.json({ closure: { ...earlier, closureId, number: closureId === 'applied' ? 4 : closureId === 'stored' ? 2 : 1,
+    return Response.json({ closure: { ...(closureId === held.closureId ? held : earlier), closureId, number: closureId === 'applied' ? 4 : closureId === 'stored' ? 2 : 1,
       correctionsCount: corrections.length, corrections } });
   });
   vi.stubGlobal('fetch', fetchImpl);
@@ -108,6 +112,29 @@ it('opens the same stored row in the local sheet on contract 15 and the printabl
 it("offline, a held row opens the till's own sheet", async () => {
   await mount(16, false);
   fireEvent.click(screen.getByTestId('closure-row-local-open'));
+  expect(await screen.findByTestId('closure-sheet')).toBeTruthy();
+  expect(screen.queryByTestId('closure-panel')).toBeNull();
+});
+
+it('opens an earlier row by its store id and offers Print only for a locally held closure', async () => {
+  const fetchImpl = await mount(16);
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-open'));
+  expect(await screen.findByTestId('closure-panel')).toBeTruthy();
+  await screen.findByTestId('closure-panel-figures');
+  expect(fetchImpl.mock.calls.map(([url]) => url)).toContain('https://recount.test/tally/v1/closures/earlier');
+  expect(screen.getByTestId('closure-panel-scope').textContent).toBe('Closure 1 · Till');
+  expect(screen.queryByTestId('closure-sheet')).toBeNull();
+  expect(screen.queryByTestId('closure-panel-print')).toBeNull();
+  fireEvent.click(screen.getByTestId('closure-panel-close'));
+  fireEvent.click(screen.getByTestId('earlier-closure-past-store-open'));
+  await screen.findByTestId('closure-panel-figures');
+  fireEvent.click(screen.getByTestId('closure-panel-print'));
+  expect(printClosure).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'past-local' }), 'EUR', { name: 'Shop', address: undefined });
+});
+
+it('offline, pressing the locally held earlier row opens the frozen sheet instead', async () => {
+  await mount(16, false);
+  fireEvent.click(screen.getByTestId('earlier-closure-past-store-open'));
   expect(await screen.findByTestId('closure-sheet')).toBeTruthy();
   expect(screen.queryByTestId('closure-panel')).toBeNull();
 });
