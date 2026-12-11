@@ -55,7 +55,7 @@ test.describe('at 390 × 844', () => {
     await expect(menu(page)).toHaveCount(0);
     await expect(page.getByTestId('cart-add-menu-overlay')).toHaveCount(0);
     await expect(cartTab(page)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('heading', { name: 'Checkout Order', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /^Checkout Order/ })).toHaveCount(0);
     await expect(lines(page)).toHaveCount(1);
   });
 });

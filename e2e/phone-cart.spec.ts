@@ -16,7 +16,7 @@ test('the phone tender is titled Checkout Order and its close returns to the car
   await addE2E1(page);
   await cartTab(page).click();
   await page.getByTestId('cart-checkout').click();
-  await expect(page.getByRole('heading', { name: 'Checkout Order', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Checkout Order \S+/ })).toBeVisible();
   await expect(page.getByTestId('frame-menu')).toHaveCount(0);
   await expect(page.getByTestId('user-menu')).toHaveCount(0);
   const close = page.getByTestId('tender-close');
