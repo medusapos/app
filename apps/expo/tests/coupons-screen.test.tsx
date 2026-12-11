@@ -273,6 +273,31 @@ describe('CouponsScreen', () => {
     expect(bar.textContent).toBe('Discount TypeExpires');
   });
 
+  it('keeps expiry presets in draft until Done applies the range', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 0, 15));
+      await mount(() => json(listBody([save10, flat5])));
+      const id = 'coupons-filter-expires';
+      const pill = screen.getByTestId(id);
+      fireEvent.click(pill);
+      const chips = await screen.findAllByTestId(/^coupons-filter-expires-preset-/);
+      expect(chips.map(chip => chip.textContent)).toEqual(['Today', 'Yesterday', 'This Week', 'Last Week', 'This Month', 'Last Month']);
+      expect(chips.every(chip => chip.getAttribute('aria-selected') === 'false')).toBe(true);
+      fireEvent.click(screen.getByTestId(`${id}-preset-thisWeek`));
+      expect(chips.map(chip => chip.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false']);
+      expect(pill.textContent).toBe('Expires');
+      expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);
+      fireEvent.click(screen.getByTestId(`${id}-done`));
+      expect(pill.textContent).toBe('28–31 Dec');
+      expect(rows()).toEqual(['coupon-row-FLAT5']);
+      fireEvent.click(pill);
+      fireEvent.click(await screen.findByTestId(`${id}-preset-today`));
+      fireEvent.click(screen.getByTestId(`${id}-done`));
+      expect(pill.textContent).toBe('Today');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('filters to fixed codes and restores the list when the pill is cleared', async () => {
     await mount(() => json(listBody([save10, flat5])));
     fireEvent.click(screen.getByTestId('coupons-filter-type'));

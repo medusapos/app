@@ -178,6 +178,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           else setOpened({ closure, frozen: true });
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
+      online={online}
       registerName={registerNames[chosenRegister] ?? ''} cashierNames={cashierNames}
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,

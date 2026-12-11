@@ -61,10 +61,10 @@ it('maps 401, 403, other statuses, a network error and a bad body to its errors'
   const cases = [
     { status: 401, body: {}, code: 'unauthorized', message: 'Please sign in again.' },
     { status: 403, body: {}, code: 'forbidden', message: NO_POS_ACCESS_MESSAGE },
-    { status: 500, body: {}, code: 'failed', message: "Couldn't load earlier closures." },
-    { status: 200, body: { closures: 'x', more: false }, code: 'failed', message: "Couldn't load earlier closures." },
+    { status: 500, body: {}, code: 'failed', message: 'Could not load closures' },
+    { status: 200, body: { closures: 'x', more: false }, code: 'failed', message: 'Could not load closures' },
     { status: 200, body: { closures: [{ ...entry, number: '3' }], more: false },
-      code: 'failed', message: "Couldn't load earlier closures." },
+      code: 'failed', message: 'Could not load closures' },
   ];
   for (const { status, body, code, message } of cases) {
     const fetchImpl = vi.fn<typeof fetch>(async () => response(body, status));
@@ -74,7 +74,7 @@ it('maps 401, 403, other statuses, a network error and a bad body to its errors'
   }
   const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline'));
   await expect(fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, fetchImpl))
-    .rejects.toMatchObject({ code: 'failed', message: "Couldn't reach the backend." });
+    .rejects.toMatchObject({ code: 'failed', message: 'Could not load closures' });
 });
 
 it('dayBefore steps back one calendar day', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { activeCouponFilters, couponEndDay, filterCoupons } from '../lib/coupon-filters';
+import { DATE_PRESETS } from '@tallyui/pos';
+import { activeCouponFilters, COUPON_DATE_PRESET_LABELS, couponEndDay, expiresPillLabel, filterCoupons } from '../lib/coupon-filters';
 import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
 
 const percentage: StoreCoupon = { code: 'SAVE10', type: 'percentage', label: null, value: 10, currency: null, endsAt: null };
@@ -8,6 +9,21 @@ const expires = { from: '2026-12-30', to: '2026-12-31' };
 
 describe('coupon filters', () => {
   const active: CouponListing = { ...percentage, id: 'promo_1', usable: true, status: 'active', startsAt: null, usage: null };
+
+  it('labels expiry ranges relative to the device day', () => {
+    const now = new Date(2026, 11, 11, 0, 15);
+    const label = (from: string, to = from) => expiresPillLabel({ from, to }, now);
+    expect(label('2026-12-11')).toBe('Today');
+    expect(label('2026-12-10')).toBe('Yesterday');
+    expect(label('2026-12-09')).toBe('9 Dec');
+    expect(label('2026-12-01', '2026-12-11')).toBe('1–11 Dec');
+    expect(label('2026-11-28', '2026-12-03')).toBe('28 Nov – 3 Dec');
+  });
+
+  it('lists expiry preset labels in DATE_PRESETS order', () => {
+    expect(Object.keys(COUPON_DATE_PRESET_LABELS)).toEqual(DATE_PRESETS);
+    expect(Object.values(COUPON_DATE_PRESET_LABELS)).toEqual(['Today', 'Yesterday', 'This Week', 'Last Week', 'This Month', 'Last Month']);
+  });
 
   it('keeps only listings whose status badge matches, and no plain store coupon', () => {
     const now = Date.parse('2026-01-01T00:00:00Z');

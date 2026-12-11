@@ -3,14 +3,21 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { saleLogger } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthPage, useHealthOverview } from '../components/health-section';
+import * as collections from '../lib/health-collections';
 import { clearRecentLogs, installLogSinks } from '../lib/logging';
 import { CURRENT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
+import * as storageUsage from '../lib/storage-usage';
 import { version as appVersion } from '../package.json';
 import { setWindowWidth } from './window-width';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('expo-router', () => ({ router: { push } }));
+vi.mock('../components/app-text', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/app-text')>();
+  return { ...actual, AppText: (props: Parameters<typeof actual.AppText>[0]) =>
+    <actual.AppText {...props} {...{ dataSet: { class: props.className } }} /> };
+});
 
 // The outbox and register hooks give the two outboxes' states; each test sets them.
 const { outboxes } = vi.hoisted(() => ({ outboxes: { sales: { pending: 0 } as object, till: { pending: 0 } as object } }));
@@ -65,15 +72,26 @@ async function mount() {
 const text = (testID: string) => screen.getByTestId(testID).textContent;
 
 describe('Store health pages', () => {
-  it('Ready to sell when the store answers with the current contract and nothing waits', async () => {
+  it('shows Ready to sell, device records, storage and zero waiting in the strip', async () => {
     vi.stubGlobal('fetch', info({ pluginContract: CURRENT_PLUGIN_CONTRACT, contracts: {} }));
+    const unknown = { device: null, server: null, size: null };
+    vi.spyOn(collections, 'useHealthCollections').mockReturnValue({ products: { ...unknown, device: 1234 },
+      variants: { ...unknown, device: 50 }, orders: { ...unknown, device: 2 },
+      refunds: { ...unknown, device: 1 }, customers: unknown });
     await mount();
-    await waitFor(() => expect(text('settings-health-ready-title')).toBe('Ready to sell'));
+    const strip = within(screen.getByTestId('settings-health-strip'));
+    await waitFor(() => expect(strip.getByTestId('settings-health-ready-title').textContent).toBe('Ready to sell'));
+    expect(strip.getByTestId('settings-health-records').textContent).toBe((1237).toLocaleString());
+    expect(strip.getByTestId('settings-health-storage').textContent).toBe('24 MB');
+    expect(strip.getByTestId('settings-health-waiting').textContent).toBe('0');
+    expect(strip.getByTestId('settings-health-waiting').dataset.class?.split(' ')).toContain('text-success');
+    expect(screen.queryByTestId('settings-health-sales-pending')).toBeNull();
+    expect(screen.queryByTestId('settings-health-till-pending')).toBeNull();
     expect(text('settings-health-ready-detail')).toBe('The store answers, its plugin is current and nothing is waiting to send.');
     expect(screen.queryAllByTestId('settings-health-ready-reason')).toHaveLength(0);
   });
 
-  it('the banner lists why the till is not ready', async () => {
+  it('lists why the till is not ready', async () => {
     outboxes.sales = { pending: 2, sending: false, rejected: 1 };
     outboxes.till = { pending: 1, sending: false };
     await mount();
@@ -106,6 +124,12 @@ describe('Store health pages', () => {
     expect(text('health-collections-storage-note')).toContain('24 MB');
   });
 
+  it('hides the storage figure when the estimate is unknown', async () => {
+    vi.spyOn(storageUsage, 'storageUsageBytes').mockResolvedValue(null);
+    await mount();
+    expect(screen.queryByTestId('settings-health-storage')).toBeNull();
+  });
+
   it('shows Unknown plugin version for a plugin from before the field', async () => {
     vi.stubGlobal('fetch', info({ contracts: {}, pluginContract: 5 }));
     await mount();
@@ -130,12 +154,12 @@ describe('Store health pages', () => {
     expect(text('settings-health-ready-reason')).toBe('The store did not answer. Sales are kept on this device and send when it does.');
   });
 
-  it('shows the sales and till updates waiting to send, and those that need attention', async () => {
+  it('sums waiting sales and till updates in red and shows sales needing attention', async () => {
     outboxes.sales = { pending: 2, sending: false, rejected: 1 };
     outboxes.till = { pending: 1, sending: false };
     await mount();
-    expect(text('settings-health-sales-pending')).toBe('2');
-    expect(text('settings-health-till-pending')).toBe('1');
+    expect(text('settings-health-waiting')).toBe('3');
+    expect(screen.getByTestId('settings-health-waiting').dataset.class?.split(' ')).toContain('text-destructive');
     expect(text('settings-health-attention')).toBe('1 sale needs attention · Review in Orders ›');
   });
 

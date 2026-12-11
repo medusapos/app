@@ -1,4 +1,4 @@
-import type { DayRange, StoreDay } from '@tallyui/pos';
+import { presetRange, type DatePreset, type DayRange, type StoreDay } from '@tallyui/pos';
 import { couponStatus, type CouponStatusLabel } from './coupon-status';
 import type { CouponListing, StoreCoupon } from './store-coupons';
 
@@ -6,6 +6,23 @@ export type CouponFilters = { status?: CouponStatusLabel; type?: StoreCoupon['ty
 export const COUPON_TYPE_OPTIONS: readonly { value: StoreCoupon['type']; label: string }[] = [
   { value: 'percentage', label: 'Percentage' }, { value: 'fixed', label: 'Fixed amount' },
 ];
+
+// Copy of TU's PRESET_LABELS; swap when TU exports it.
+export const COUPON_DATE_PRESET_LABELS: Record<DatePreset, string> = {
+  today: 'Today', yesterday: 'Yesterday', thisWeek: 'This Week',
+  lastWeek: 'Last Week', thisMonth: 'This Month', lastMonth: 'Last Month',
+};
+
+export function expiresPillLabel({ from, to }: DayRange, now: Date = new Date()): string {
+  const format = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  if (from === to) {
+    if (from === presetRange('today', now, 'device').from) return COUPON_DATE_PRESET_LABELS.today;
+    if (from === presetRange('yesterday', now, 'device').from) return COUPON_DATE_PRESET_LABELS.yesterday;
+    return format(from);
+  }
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${format(to)}`;
+  return `${format(from)} – ${format(to)}`;
+}
 
 export function couponEndDay(endsAt: string): StoreDay {
   const date = new Date(endsAt);

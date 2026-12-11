@@ -140,7 +140,7 @@ describe('the /health area', () => {
       .toEqual(['health-nav-database', 'health-nav-performance', 'health-nav-logs']);
     expect(screen.getByTestId('health-nav-database').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('health-section-title').textContent).toBe('Database');
-    expect(screen.getByTestId('health-section-description').textContent).toBe('The store this till talks to, and what it keeps on this device.');
+    expect(screen.getByTestId('health-section-description').textContent).toBe('Your store, on this device — sales keep working even if your server does not.');
   });
 
   it('shows only the chosen page when switching to Performance and Logs', async () => {
