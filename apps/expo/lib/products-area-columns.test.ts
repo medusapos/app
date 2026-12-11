@@ -14,18 +14,18 @@ function fakeStorage(initial: Record<string, string> = {}) {
 }
 
 const KEY = 'medusapos.products-area-columns.https://a.test';
-// Type and the Product sub-switches, all off.
-const NEW_OFF = { type: false, productSku: false, productBarcode: false, productAttributes: false };
+// Type, Tags and the Product sub-switches, all off.
+const NEW_OFF = { type: false, tags: false, productSku: false, productBarcode: false, productAttributes: false };
 
 describe('products-area-columns', () => {
   it("lists the switches in v2's order", () => {
     expect(PRODUCTS_AREA_COLUMNS.map((column) => column.id))
-      .toEqual(['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice', 'salePrice']);
+      .toEqual(['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice']);
   });
 
-  it('starts with ID, Type, SKU, Barcode and the Product lines off, and the rest on, as v2', () => {
+  it('starts with ID, Type, SKU, Barcode, Tags and the Product lines off, and the rest on, as v2', () => {
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS)
-      .toEqual({ image: true, id: false, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, price: true,
+      .toEqual({ image: true, id: false, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, tags: false, price: true,
         regularPrice: true, salePrice: true, productSku: false, productBarcode: false, productAttributes: false });
   });
 
@@ -49,7 +49,7 @@ describe('products-area-columns', () => {
   it('round-trips a saved value, every column off included', () => {
     const storage = fakeStorage();
     const settings = { image: true, id: true, sku: false, barcode: true, stock: true, stockStatus: false, category: true, price: false,
-      regularPrice: true, salePrice: false, type: true, productSku: false, productBarcode: true, productAttributes: true };
+      regularPrice: true, salePrice: false, type: true, tags: true, productSku: false, productBarcode: true, productAttributes: true };
     saveProductsAreaColumns(storage, 'https://a.test', settings);
     expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual(settings);
     const none = { image: false, id: false, sku: false, barcode: false, stock: false, stockStatus: false, category: false, price: false,
@@ -80,7 +80,12 @@ describe('products-area-columns', () => {
       regularPrice: true, salePrice: true };
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test')).toEqual({ ...old, ...NEW_OFF });
     const on = { ...old, type: true, productSku: true, productBarcode: false, productAttributes: true };
-    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(on) }), 'https://a.test')).toEqual(on);
+    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(on) }), 'https://a.test')).toEqual({ ...on, tags: false });
+  });
+
+  it('keeps pre-Tags switch settings and leaves Tags off', () => {
+    const { tags, ...old } = { ...DEFAULT_PRODUCTS_AREA_COLUMNS, image: false, productSku: true };
+    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test')).toEqual({ ...old, tags: false });
   });
 
   it('keeps the other defaults for a partial stored value', () => {
@@ -110,11 +115,11 @@ const ORDER_KEY = 'medusapos.products-area-column-order.https://a.test';
 describe('products-area column order', () => {
   it("starts in v2's order, Product after ID", () => {
     expect(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER)
-      .toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice', 'salePrice']);
+      .toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice']);
   });
 
   it('reads a saved order back for its store and not for another store', () => {
-    const order = ['price', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'regularPrice', 'salePrice'];
+    const order = ['price', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice'];
     const storage = fakeStorage({ [ORDER_KEY]: JSON.stringify(order) });
     expect(loadProductsAreaColumnOrder(storage, 'https://a.test')).toEqual(order);
     expect(loadProductsAreaColumnOrder(storage, 'https://b.test')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
@@ -122,13 +127,19 @@ describe('products-area column order', () => {
 
   it('drops unknown ids and duplicates, and puts a missing id back at its default place', () => {
     // Stock first, Price before Product; 'variations' is unknown, SKU repeats, Barcode is missing.
-    const stored = ['stock', 'variations', 'image', 'id', 'price', 'name', 'sku', 'type', 'sku', 'stockStatus', 'category', 'regularPrice', 'salePrice'];
+    const stored = ['stock', 'variations', 'image', 'id', 'price', 'name', 'sku', 'type', 'sku', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice'];
     expect(loadProductsAreaColumnOrder(fakeStorage({ [ORDER_KEY]: JSON.stringify(stored) }), 'https://a.test'))
-      .toEqual(['stock', 'image', 'id', 'price', 'name', 'barcode', 'sku', 'type', 'stockStatus', 'category', 'regularPrice', 'salePrice']);
+      .toEqual(['stock', 'image', 'id', 'price', 'name', 'barcode', 'sku', 'type', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice']);
     // An order saved before Regular price and Sale price existed: both come back at their default places, the end.
     const older = ['price', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category'];
     expect(loadProductsAreaColumnOrder(fakeStorage({ [ORDER_KEY]: JSON.stringify(older) }), 'https://a.test'))
-      .toEqual([...older, 'regularPrice', 'salePrice']);
+      .toEqual([...older.slice(0, 9), 'tags', 'category', 'regularPrice', 'salePrice']);
+  });
+
+  it('inserts Tags at its default index without moving the pre-Tags columns relative to each other', () => {
+    const old = ['category', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'price', 'regularPrice', 'salePrice'];
+    expect(loadProductsAreaColumnOrder(fakeStorage({ [ORDER_KEY]: JSON.stringify(old) }), 'https://a.test'))
+      .toEqual([...old.slice(0, 9), 'tags', ...old.slice(9)]);
   });
 
   it.each([
@@ -144,9 +155,9 @@ describe('products-area column order', () => {
   it('moves a column up, down, and clamps the target to the list', () => {
     const order = DEFAULT_PRODUCTS_AREA_COLUMN_ORDER;
     expect(moveProductsAreaColumn(order, 'price', 3))
-      .toEqual(['image', 'id', 'name', 'price', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'regularPrice', 'salePrice']);
+      .toEqual(['image', 'id', 'name', 'price', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice']);
     expect(moveProductsAreaColumn(order, 'image', 2))
-      .toEqual(['id', 'name', 'image', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice', 'salePrice']);
+      .toEqual(['id', 'name', 'image', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice']);
     expect(moveProductsAreaColumn(order, 'sku', -4)[0]).toBe('sku');
     expect(moveProductsAreaColumn(order, 'sku', 99)[order.length - 1]).toBe('sku');
     expect(moveProductsAreaColumn(order, 'sku', 99)).toHaveLength(order.length);
