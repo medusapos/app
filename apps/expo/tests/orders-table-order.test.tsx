@@ -89,7 +89,7 @@ it('a column choice and order saved before Receipt existed load with Receipt off
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(dateFirst));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.settings).toEqual({ ...saved, shipping: false, register: false, receipt: false });
+  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, register: false, receipt: false });
   expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'cashier', 'register', 'payment', 'receipt']);
 });
 
@@ -117,5 +117,5 @@ it('draws one grip per ordered column and keeps the Customer billing switch with
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
   expect(sheet.getAllByTestId(/^orders-settings-drag-/).map((grip) => grip.dataset.testid)).toEqual(order.map((id) => `orders-settings-drag-${id}`));
   expect(sheet.getAllByTestId(/^orders-settings-column-/).map((node) => node.dataset.testid))
-    .toEqual([...order, 'customerBilling'].map((id) => `orders-settings-column-${id}`));
+    .toEqual([...order, 'customerBilling', 'customerShipping'].map((id) => `orders-settings-column-${id}`));
 });

@@ -237,6 +237,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
         const cellText = (value: string) => value || (onRetry ? '—' : '');
         const address = orderBillingCell(item, billing);
+        const shippingAddress = columns.customerShipping ? orderShippingCell(item, shipping) : '';
         const billingText = cellText(address);
         const customerId = item.order.customer?.id;
         const focused = keys?.focusId === item.key;
@@ -258,6 +259,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
                 {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
+                {shippingAddress !== '' && <Text testID={`${row}-customer-shipping`} className="text-sm text-muted-foreground" numberOfLines={2}>{shippingAddress}</Text>}
               </TableCell>;
               case 'billing': return <TableCell key={id} testID={`${row}-billing`} className="flex-[2]"><Text numberOfLines={2} className={muted(billingText)}>{billingText}</Text></TableCell>;
               case 'shipping': {
