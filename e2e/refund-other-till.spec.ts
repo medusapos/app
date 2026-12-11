@@ -8,10 +8,10 @@ test.use({ viewport: { width: 1280, height: 800 } });
 
 const minorOf = (text: string | null) => Number((text ?? '').replace(/\D/g, ''));
 
-test("Another till's cash sale refunds in full from the store order's sheet; no second refund", async ({ page, browser, baseURL }) => {
+test("Another till's cash sale refunds in full from the store order's sheet; no second refund", async ({ page, browser, baseURL, storageState }) => {
   const token = await adminToken();
   const start = await inventoryLevel(token, 'E2E-1');
-  const contextB = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  const contextB = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, storageState });
   try {
     await signIn(page);
     const totalMinor = Math.round(await sellBySku(page, ['E2E-1'], 'exact') * 100);

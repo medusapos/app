@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartTab, closeStoreRegister, credentials, expectSalesSynced, inventoryLevel, nextStoreClosure, openArea, openRegisterPanel, openStoreRegister, ordersByClientId, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, test, type PostedCommand } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartTab, chipsSeed, closeStoreRegister, credentials, expectSalesSynced, inventoryLevel, nextStoreClosure, openArea, openRegisterPanel, openStoreRegister, ordersByClientId, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, test, type PostedCommand } from './helpers';
 
 // The store's closure history row for `sessionId`'s closure (closure-history.ts), read with the e2e admin token.
 async function storeClosure(sessionId: string): Promise<{ sessionId: string; number: number; approvalVerified: boolean } | undefined> {
@@ -541,7 +541,7 @@ test('a till that lost its local state opens Register 1 again and resumes its st
   expect(deviceId).toBeTruthy();
   await page.close();
   const context = await browser.newContext({ baseURL, storageState: { cookies: [],
-    origins: [{ origin: new URL(baseURL!).origin, localStorage: [{ name: 'medusapos.register_id', value: deviceId! }] }] } });
+    origins: [{ origin: new URL(baseURL!).origin, localStorage: [{ name: 'medusapos.register_id', value: deviceId! }, chipsSeed] }] } });
   try {
     const till = await context.newPage();
     const reopens = captureCommands<{ sessionId: string }>(till, 'register.session.open');
