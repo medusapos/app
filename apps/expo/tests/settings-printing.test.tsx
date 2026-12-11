@@ -448,6 +448,26 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(row.queryByTestId('settings-printer-counter-default')).toBeNull();
   });
 
+  it('Set Default saves both printers and moves the default badge', async () => {
+    const kitchen = { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false };
+    await printers.bulkInsert([counter, kitchen]);
+    const group = within(await openPrinting());
+    expect(await group.findByTestId('settings-printer-counter-default')).toBeTruthy();
+    expect(group.queryByTestId('settings-printer-kitchen-default')).toBeNull();
+    const counterMenu = group.getByRole('button', { name: 'More actions for Counter' });
+    fireEvent.click(counterMenu);
+    expect(screen.getByTestId('settings-printer-counter-delete')).toBeTruthy();
+    expect(screen.queryByTestId('settings-printer-counter-set-default')).toBeNull();
+    fireEvent.click(counterMenu);
+    fireEvent.click(group.getByRole('button', { name: 'More actions for Kitchen' }));
+    const setDefault = screen.getByTestId('settings-printer-kitchen-set-default');
+    expect(setDefault.textContent).toBe('Set Default');
+    fireEvent.click(setDefault);
+    expect(await group.findByTestId('settings-printer-kitchen-default')).toBeTruthy();
+    expect(group.queryByTestId('settings-printer-counter-default')).toBeNull();
+    expect(await saved()).toEqual(expect.arrayContaining([{ ...counter, isDefault: false }, { ...kitchen, isDefault: true }]));
+  });
+
   it('each receipt template chooses its own printer, kept per store for the paid screen', async () => {
     await printers.insert(counter);
     await openPrinting();
@@ -537,8 +557,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await printers.insert(counter);
     const group = within(await openPrinting());
     const row = within(await group.findByTestId('settings-printer-counter'));
-    fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
-    fireEvent.click(screen.getByTestId('settings-printer-counter-edit'));
+    fireEvent.click(row.getByRole('button', { name: 'Edit Counter' }));
     const sheet = within(await screen.findByTestId('printer-dialog'));
     fireEvent.click(sheet.getByTestId('printer-form-drawer-pin5'));
     fireEvent.click(sheet.getByRole('button', { name: 'Close panel' }));
@@ -551,10 +570,9 @@ describe('Settings › Printing › Printers, network printers', () => {
     await openPrinting();
     const row = within(await screen.findByTestId('settings-printer-counter'));
     expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
-    fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
-    const edit = screen.getByTestId('settings-printer-counter-edit');
-    expect(edit.textContent).toBe('Edit printer');
-    expect(screen.getByTestId('settings-printer-counter-delete').textContent).toBe('Delete printer');
+    const edit = row.getByRole('button', { name: 'Edit Counter' });
+    expect(edit).toBe(row.getByTestId('settings-printer-counter-edit'));
+    expect(edit.textContent).toBe('Edit');
     fireEvent.click(edit);
     const dialog = within(await screen.findByTestId('printer-dialog'));
     expect(dialog.getByText('Edit printer')).toBeTruthy();
@@ -564,9 +582,12 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(await saved()).toEqual([{ ...counter, drawerConnector: 'pin5' }]);
 
     fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
-    fireEvent.click(screen.getByTestId('settings-printer-counter-delete'));
+    const deleteItem = screen.getByTestId('settings-printer-counter-delete');
+    expect(deleteItem.textContent).toBe('Delete');
+    fireEvent.click(deleteItem);
     const ask = within(await screen.findByTestId('printer-delete-dialog'));
     expect(ask.getByText('Delete Counter?')).toBeTruthy();
+    expect(ask.getByTestId('printer-delete-description').textContent).toBe('Receipts routed to it print with the print dialog instead.');
     await act(async () => { fireEvent.click(ask.getByTestId('printer-delete-cancel')); });
     expect(await saved()).toHaveLength(1);
     fireEvent.click(row.getByRole('button', { name: 'More actions for Counter' }));
