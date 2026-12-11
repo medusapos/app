@@ -13,7 +13,7 @@ import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMo
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
-  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
+  reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
 } from '@tallyui/pos';
 
@@ -531,6 +531,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
   const [refusedMethod, setRefusedMethod] = useState<string | null>(null);
   const [offlineLegs, setOfflineLegs] = useState<Record<string, ReadonlySet<string>>>({});
+  const legNote = (leg: Payment) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null;
   const offlineTakeResolve = useRef<((take: boolean) => void) | null>(null);
   const settleOfflineTake = (take: boolean) => {
     const resolve = offlineTakeResolve.current;
@@ -583,7 +584,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
-        drivers={drivers} onOpenReaderSettings={openReaderSettings}
+        legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} settlesLater={settlesLater} beforeTake={online ? undefined : confirmOfflineTake}
@@ -993,8 +994,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
       <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
-        tenderLedger={{ methods, drivers, confirmVoid: true, readOnlyLines: true,
-          legNote: (leg) => offlineLegs[sale.order.id]?.has(leg.id) ? 'Recorded offline' : null }} />
+        tenderLedger={{ methods, drivers, confirmVoid: true, readOnlyLines: true, legNote }} />
     </View>}
   </View>;
   return (
