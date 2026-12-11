@@ -960,7 +960,7 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Settings');
     await page.getByTestId('settings-nav-store').click();
     await page.getByTestId('settings-default-customer-field').click();
-    await page.getByTestId('settings-default-customer-guest').click();
+    await page.getByTestId('customer-picker-option-guest').click();
     await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Guest');
   } },
   { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {

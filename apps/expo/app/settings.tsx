@@ -3,7 +3,7 @@ import { Linking, Platform, Pressable, ScrollView, View, useWindowDimensions, ty
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
@@ -318,16 +318,8 @@ function DefaultCustomerSection({ session }: { session: Session }) {
     {available && <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent testID="settings-default-customer-dialog"><DialogTitle>Default customer</DialogTitle>
         <ScrollView contentContainerClassName="gap-3">
-          <Pressable testID="settings-default-customer-guest" accessibilityRole="button" aria-selected={!customer}
-            accessibilityState={{ selected: !customer }} onPress={() => { save(null); setOpen(false); }}
-            // Chosen Guest wears the TallyUI customer select's chosen look, with a check after the label.
-            className={customer ? 'items-center rounded-lg border border-border px-4 py-3'
-              : 'flex-row items-center justify-center gap-2 rounded-lg border border-primary bg-primary/5 px-4 py-3'}>
-            <Text className="text-sm font-semibold text-foreground">Guest</Text>
-            {!customer && <View testID="settings-default-customer-guest-check" className="text-primary" aria-hidden
-              importantForAccessibility="no-hide-descendants"><CheckIcon size={18} /></View>}
-          </Pressable>
-          <CustomerPicker selected={customer}
+          {/* v2's Guest row is TallyUI's (`withGuest`); choosing it saves no default customer. */}
+          <CustomerPicker withGuest selected={customer}
             // Settings has no sync state; the picker reports a failed search itself.
             online={true} search={(q) => connector.searchCustomers!(context, q)}
             onSelect={(c) => { save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null); setOpen(false); }}
