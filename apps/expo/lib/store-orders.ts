@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderDetailLineItem, OrderDetailTaxLine, OrderStatus } from '@tallyui/components';
-import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type SyncContext } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
 import { loadOrderRowDetails, type StoreOrderTenderedChange } from './order-billing';
 import { receiptDetailFigures } from './order-detail';
@@ -16,7 +16,7 @@ export const STORE_ORDERS_SEARCH_DEBOUNCE_MS = 250;
 
 // One row of the Orders table: a sale this till holds (`storeId` when it stands for that store order), or an order only
 // the store has.
-export type OrdersRow = { kind: 'local'; key: string; order: PosOrder; storeId?: string }
+export type OrdersRow = { kind: 'local'; key: string; order: PosOrder; storeId?: string; refunds?: StoreOrderRefund[] }
   | { kind: 'store'; key: string; order: StoreOrder };
 
 // The badge for Medusa's own order status word; a word the app doesn't know reads as pending.
@@ -38,7 +38,7 @@ export function mergeOrderRows(unsent: PosOrder[], recent: PosOrder[], store: St
   const local = new Map(recent.map((order) => [order.id, order]));
   for (const order of store) {
     const mine = order.clientOrderId ? local.get(order.clientOrderId) : undefined;
-    const row: OrdersRow = mine ? { kind: 'local', key: mine.id, order: mine, storeId: order.id } : { kind: 'store', key: order.id, order };
+    const row: OrdersRow = mine ? { kind: 'local', key: mine.id, order: mine, storeId: order.id, refunds: order.refunds } : { kind: 'store', key: order.id, order };
     if (seen.has(row.key)) continue;
     seen.add(row.key);
     rows.push(row);

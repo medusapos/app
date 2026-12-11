@@ -37,6 +37,25 @@ function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.f
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} onFilterStatus={onFilterStatus} />);
 }
 
+it('shows a red refund sum under Total for partial and multiple refunds, and no line without refunds', () => {
+  const partial = { ...local, id: 'partial', totalMinor: 1000 };
+  const twice = { ...local, id: 'twice', totalMinor: 1000 };
+  const refund = { id: 'r1', amountMinor: 350 };
+  render(<OrdersTable testID="orders" rows={[
+    { kind: 'local', key: partial.id, order: partial, storeId: 's1', refunds: [refund] },
+    { kind: 'local', key: twice.id, order: twice, storeId: 's2', refunds: [refund, { id: 'r2', amountMinor: 200 }] },
+    { kind: 'local', key: local.id, order: local, storeId: 's3', refunds: [] },
+    { kind: 'store', key: guest.id, order: { ...guest, refunds: [refund] } },
+  ]} formatDate={String} onOpen={vi.fn()} />);
+  for (const [id, expected] of [['partial', '−€3.50'], ['twice', '−€5.50']]) {
+    const refunded = within(screen.getByTestId(`orders-row-${id}-total`)).getByTestId(`orders-row-${id}-refunded`);
+    expect(refunded.textContent).toBe(expected);
+    expect(classes(refunded)).toContain('text-destructive-text');
+  }
+  expect(screen.queryByTestId(`orders-row-${local.id}-refunded`)).toBeNull();
+  expect(screen.queryByTestId(`orders-row-${guest.id}-refunded`)).toBeNull();
+});
+
 it.each([
   { moves: ['ArrowDown'], expected: sale },
   { moves: ['ArrowDown', 'ArrowDown'], expected: guest },

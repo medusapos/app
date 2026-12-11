@@ -30,8 +30,9 @@ describe('mergeOrderRows', () => {
 
   it('a store order the till created renders as the till\'s sale, keyed by its id, once', () => {
     const mine = sale('2026-11-24T08:00:00.000Z');
-    const rows = mergeOrderRows([], [mine], [storeOrder('order_9', { clientOrderId: mine.id }), storeOrder('order_8')]);
-    expect(rows).toEqual([{ kind: 'local', key: mine.id, order: mine, storeId: 'order_9' },
+    const refunds = [{ id: 'refund_1', amountMinor: 150 }];
+    const rows = mergeOrderRows([], [mine], [storeOrder('order_9', { clientOrderId: mine.id, refunds }), storeOrder('order_8')]);
+    expect(rows).toEqual([{ kind: 'local', key: mine.id, order: mine, storeId: 'order_9', refunds },
       { kind: 'store', key: 'order_8', order: storeOrder('order_8') }]);
   });
 
@@ -41,6 +42,7 @@ describe('mergeOrderRows', () => {
     expect(rows.map((row) => row.key)).toEqual([pending.id, 'order_7']);
     // Listed where the unsent sales are, it is not the store's row and names no store order.
     expect(rows[0]).toEqual({ kind: 'local', key: pending.id, order: pending });
+    expect(rows[0]).not.toHaveProperty('refunds');
   });
 
   it('a store order whose clientOrderId names no sale on this till is the store\'s row', () => {

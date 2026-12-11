@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
@@ -88,6 +88,28 @@ const storeOrder = (id: string, placedAt = '2026-11-24T09:00:00.000Z'): StoreOrd
 });
 const local = (order: PosOrder, storeId?: string): OrdersRow => ({ kind: 'local', key: order.id, order, ...(storeId ? { storeId } : {}) });
 const store = (order: StoreOrder): OrdersRow => ({ kind: 'store', key: order.id, order });
+
+describe('orderRefundedCell', () => {
+  it.each([
+    { amounts: [], expected: '' }, { amounts: [0], expected: '' },
+    { amounts: [350], expected: '−€3.50' }, { amounts: [350, 200], expected: '−€5.50' },
+    { amounts: [1000], expected: '−€10.00' },
+  ])('formats matched local refunds $amounts as "$expected"', ({ amounts, expected }) => {
+    const order = sale(['cash'], { totalMinor: 1000 });
+    const refunds = amounts.map((amountMinor, index) => ({ id: String(index), amountMinor }));
+    expect(orderRefundedCell({ kind: 'local', key: order.id, order, storeId: 'one', refunds })).toBe(expected);
+  });
+
+  it('shows nothing for a store row with refunds', () => {
+    expect(orderRefundedCell(store({ ...storeOrder('one'), refunds: [{ id: 'r1', amountMinor: 350 }] }))).toBe('');
+  });
+
+  it('uses the matched store refunds on a till sale and shows nothing on an unsent sale', () => {
+    const order = sale();
+    expect(orderRefundedCell({ kind: 'local', key: order.id, order, storeId: 'one', refunds: [{ id: 'one', amountMinor: 150 }] })).toBe('−€1.50');
+    expect(orderRefundedCell(local(sale(['cash'], { syncStatus: 'pending' })))).toBe('');
+  });
+});
 
 describe('storePaymentLabel', () => {
   it('uses the till kind ahead of the title or provider', () => {
