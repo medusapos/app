@@ -2365,6 +2365,12 @@ describe('ProductsScreen network offline header', () => {
     expect(statusLine()).toContain('Up to date');
   });
 
+  it('wide: an online till shows the sale awaiting store after a failed send', async () => {
+    vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), state: { pending: 1, sending: false, nextAttemptAt: Date.now() + 5000 } });
+    await mount();
+    expect(within(screen.getByTestId('wide-header-register')).getByTestId('header-register-state').textContent).toBe('1 sale awaiting store');
+  });
+
   it('phone: going offline with nothing to send shows Offline in the header', async () => {
     setWindowWidth(360);
     await mount();

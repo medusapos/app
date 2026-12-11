@@ -49,7 +49,7 @@ import { PAID_PANE_PRINT_MARK, usePaidPrintStyle } from '../lib/paid-print-style
 import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
-import { HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
+import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
@@ -634,7 +634,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useFrameAccountOpenRequest(openUserSheet);
   const openRegister = () => { if (registerStatus === 'open') openUserSheet(); else setPanelOpen(true); };
   // v2's phone has no register row (row 17a): every state the wide header names shows in the phone header instead.
-  const headerRegisterState = phone && sale.stage.kind !== 'tender' ? wideRegisterState(boundRegisterId, online, register) : null;
+  const awaitingStore = awaitingStoreCount(online, outboxState);
+  const headerRegisterState = phone && sale.stage.kind !== 'tender' ? wideRegisterState(boundRegisterId, online, register, awaitingStore) : null;
   // v2's pills beside In Stock, Medusa's way: sale price lists, product tags and product collections; no Featured or Brand.
   // Picks are kept per store on this device. Catalogue draws and applies the pills from `getTerms` and `termPicks`.
   // A stored pick whose term no product has is kept but not applied.
@@ -970,8 +971,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidColumnHeader = wide && sale.stage.kind === 'receipt';
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
   const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
-    {!phone && <WideHeaderRegister online={online} salesToSend={outboxState.pending} onOpenPanel={openRegister} onGate={openGate} />}
-    {headerRegisterState && <HeaderRegisterState label={headerRegisterState} salesToSend={outboxState.pending}
+    {!phone && <WideHeaderRegister online={online} awaitingStore={awaitingStore} onOpenPanel={openRegister} onGate={openGate} />}
+    {headerRegisterState && <HeaderRegisterState label={headerRegisterState}
       onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
     {!phoneTender && <AccountButton testID="user-menu" displayName={displayName} initials={initials}
       onPress={openUserSheet} />}
