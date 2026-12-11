@@ -25,8 +25,9 @@ import { SummaryPaymentRow } from './summary-payments';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds }: {
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
+  initialView?: 'detail' | 'receipt';
   /** The Billing Address the order's table row shows ('—' when it has none). */
   billing?: string;
   /** The order's note, and its cashier as its table row names them ('—' when it has none). */
@@ -42,7 +43,7 @@ export function StoreOrderDetailSheet({ order, onClose, formatDate, billing, not
   const { session } = useSession();
   const [tab, setTab] = useState<'view' | 'json'>('view');
   const [reprint, setReprint] = useState(false);
-  useEffect(() => { setTab('view'); setReprint(false); }, [order?.id]);
+  useEffect(() => { setTab('view'); setReprint(initialView === 'receipt'); }, [order?.id, initialView]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const ownPayment = !!order && !order.clientOrderId && (session?.capabilities?.pluginContract ?? 0) >= OWN_PAYMENT_REFUND_PLUGIN_CONTRACT;
   const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;

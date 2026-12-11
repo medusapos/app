@@ -334,13 +334,39 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-receipt-view')).toBeTruthy();
   });
 
-  it("with Receipt on, a store order's row has no printer button", async () => {
+  it("the Receipt column's printer button opens the store order's sheet on its reprint", async () => {
     saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
     listOrders.mockResolvedValue(page([storeOrder(1)]));
     await mount();
     const row = within(screen.getByTestId('orders-row-order_1'));
-    expect(row.getByTestId('orders-row-order_1-receipt')).toBeTruthy();
-    expect(row.queryByTestId(/-receipt-button$/)).toBeNull();
+    fireEvent.click(row.getByTestId('orders-row-order_1-receipt-button'));
+    await settle();
+    expect(within(screen.getByTestId('store-order-detail-sheet')).getByTestId('store-order-receipt-view')).toBeTruthy();
+  });
+
+  it("pressing the store order's row opens its detail view instead of its reprint", async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_1')).getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(within(screen.getByTestId('store-order-detail-sheet')).queryByTestId('store-order-receipt-view')).toBeNull();
+  });
+
+  it('returns to detail when the same store order is reopened by its row after a reprint', async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, receipt: true });
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-receipt-button'));
+    await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getByTestId('store-order-receipt-view')).toBeTruthy();
+    fireEvent.click(sheet.getByTestId('store-order-dismiss'));
+    await settle();
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_1')).getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    expect(within(screen.getByTestId('store-order-detail-sheet')).queryByTestId('store-order-receipt-view')).toBeNull();
   });
 
   it("pressing a till sale's status chip in Needs attention sets the status filter", async () => {
