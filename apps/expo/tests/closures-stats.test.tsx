@@ -8,8 +8,10 @@ import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
 import ReportsScreen from '../app/reports';
 import { useFrameMenu } from '../components/app-frame';
+import { ClosuresStats } from '../components/closures-stats';
 import { closureContext } from '../components/register-close';
 import { dayBefore } from '../lib/closure-history';
+import type { ClosureStats } from '../lib/closure-stats';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -17,7 +19,9 @@ import { localDay } from '../lib/reports';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
+import { useNetworkOnline } from '../lib/use-network-online';
 
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
@@ -73,6 +77,7 @@ beforeEach(async () => {
     requeue: vi.fn().mockResolvedValue(0), discard: vi.fn(), markAttentionHandled: vi.fn().mockResolvedValue(true), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn().mockResolvedValue(false),
   });
   openRegister();
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   vi.mocked(useFrameMenu).mockReturnValue(undefined);
 });
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
@@ -109,11 +114,43 @@ async function mountClosures() {
 }
 const follows = (first: HTMLElement, second: HTMLElement) =>
   !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
-const { formatMoney } = closureContext('EUR', { name: 'Test shop' });
+const ctx = closureContext('EUR', { name: 'Test shop' });
+const { formatMoney } = ctx;
+const balanced: ClosureStats = { sessions: 2, open: 0, closed: 2, floatsMinor: 2000, floatsKnown: 2,
+  activityMinor: 0, activityKnown: 2, countedMinor: 2000, counts: 2, varianceMinor: 0, short: 1, over: 1, exact: 0 };
 const value = (id: string) => screen.getByTestId(`closures-stat-${id}-value`);
 const detail = (id: string) => screen.getByTestId(`closures-stat-${id}-detail`).textContent;
 
 describe('Closures stat cards', () => {
+  it('shows a dash for offsetting variances but signs zero cash activity', () => {
+    render(<ClosuresStats stats={balanced} ctx={ctx} online />);
+    expect(value('discrepancy').textContent).toBe('—');
+    expect(detail('discrepancy')).toBe('1 short · 1 over');
+    expect(value('activity').textContent).toBe(`+${formatMoney('0.00')}`);
+  });
+
+  it('omits absent kinds between short and exact', () => {
+    const stats = { ...balanced, sessions: 6, closed: 6, counts: 6, varianceMinor: -500, short: 5, over: 0, exact: 1 };
+    render(<ClosuresStats stats={stats} ctx={ctx} online />);
+    expect(detail('discrepancy')).toBe('5 short · 1 exact');
+  });
+
+  it('hides all figures, details and discrepancy tone offline', () => {
+    const stats = { ...balanced, varianceMinor: -100, activityMinor: 100 };
+    render(<ClosuresStats stats={stats} ctx={ctx} online={false} />);
+    for (const id of ['discrepancy', 'sessions', 'cash-open', 'activity', 'cash-close']) {
+      expect(value(id).textContent).toBe('—');
+      expect(detail(id)).toBe('');
+    }
+    expect(value('discrepancy').getAttribute('data-class')).not.toContain('text-destructive');
+  });
+
+  it('shows a dash for sessions when the Closures screen is offline', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await mountClosures();
+    expect(value('sessions').textContent).toBe('—');
+  });
+
   it('Today lists another till\'s closure from the store once and not the till\'s own twice', async () => {
     const own = closure({ server_closure_id: 'srv-c1' });
     const today = own.business_day;
@@ -161,7 +198,7 @@ describe('Closures stat cards', () => {
     expect(detail('cash-close')).toBe('1 count');
     expect(value('discrepancy').textContent).toBe(`−${formatMoney('2.00')}`);
     expect(value('discrepancy').getAttribute('data-class')).toContain('text-destructive');
-    expect(detail('discrepancy')).toBe('1 short · 0 over · 0 exact');
+    expect(detail('discrepancy')).toBe('1 short');
   });
 
   it('on a tablet, Discrepancy leads the strip, larger than the rest', async () => {
@@ -199,9 +236,10 @@ describe('Closures stat cards', () => {
     fireEvent.click(screen.getByTestId('closures-tab-open'));
     await waitFor(() => expect(detail('sessions')).toBe('1 open · 0 closed'));
     expect(value('sessions').textContent).toBe('1');
-    expect(value('cash-close').textContent).toBe(formatMoney('0.00'));
-    expect(detail('cash-close')).toBe('0 counts');
-    expect(detail('discrepancy')).toBe('0 short · 0 over · 0 exact');
+    expect(value('cash-close').textContent).toBe('—');
+    expect(detail('cash-close')).toBe('nothing closed yet');
+    expect(value('discrepancy').textContent).toBe('—');
+    expect(detail('discrepancy')).toBe('');
   });
 
   it('choosing another cashier drops the open session from the cards', async () => {

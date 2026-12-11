@@ -194,7 +194,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
 
   return <View testID="closures-view" className="gap-4">
     {header}
-    {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} /> : null}
+    {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} online={online} /> : null}
     {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
     {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
       onPrint={Platform.OS === 'web' && panelTarget.closure
