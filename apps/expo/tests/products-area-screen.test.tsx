@@ -1696,7 +1696,7 @@ describe('the Variations choice', () => {
     expect(screen.getByTestId('products-settings-variations-list').getAttribute('aria-pressed')).toBe('true');
     press('products-settings-variations-popover');
     expect(screen.getByTestId('products-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
-    expect(JSON.parse(data.get('medusapos.product-settings.https://store.test')!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+    expect(JSON.parse(data.get('medusapos.product-settings.https://store.test')!)).toEqual({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     press('products-settings-close');
     expect(screen.queryByTestId('products-place')).toBeNull();
     expect(rowIds()).toEqual(['v1', 'p4']);
@@ -1723,7 +1723,7 @@ describe('the Variations choice', () => {
     storage();
     show();
     const { result } = renderHook(() => useProductSettings(localStorage, session.baseUrl));
-    expect(result.current.settings).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+    expect(result.current.settings).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     act(() => result.current.save({ variations: 'popover', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } }));
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     press('products-settings-button');

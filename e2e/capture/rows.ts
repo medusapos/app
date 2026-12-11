@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, expectSalesSynced, openRegister, productTiles } from '../helpers';
+import { captureCommands, chipsSeed, expectSalesSynced, openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -233,16 +233,21 @@ async function customer(email: string) {
   return createAdminCustomer(await adminToken(), email, 'Ada', 'Lovelace');
 }
 
-// Picks Browse by: Categories in the sheet. Rows share this page's storage and the shot is taken after reach
-// returns, so the next load (the next row's reset) drops this store's product settings once, as 02d.4 does.
+// Rows share this page's storage and the shot is taken after reach returns, so the next load (the next row's reset)
+// puts back the config's seeded product settings once: the stored chips choice (D3), so later rows keep the chips start.
+async function restoreProductSettings(page: Page, flag: string) {
+  await page.addInitScript(([flag, seed]) => {
+    if (sessionStorage.getItem(flag)) return; sessionStorage.setItem(flag, '1');
+    localStorage.setItem(seed.name, seed.value);
+  }, [flag, chipsSeed] as const);
+}
+
+// Picks Browse by: Categories in the sheet; the next load restores the seeded settings.
 async function browseByCategories(page: Page, id: string) {
   await page.getByTestId('product-settings-button').click();
   await page.getByTestId('product-settings-browse-tiles').click();
   await expect(page.getByTestId('product-settings-browse-tiles')).toHaveAttribute('aria-selected', 'true');
-  await page.addInitScript((flag) => {
-    if (sessionStorage.getItem(flag)) return; sessionStorage.setItem(flag, '1');
-    for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
-  }, `capture-${id}-browse-restored`);
+  await restoreProductSettings(page, `capture-${id}-browse-restored`);
 }
 
 const skip = (id: string, title: string, reason: string): CaptureRow => ({ id, title, state: '—', skip: reason, reach: nothing });
@@ -385,12 +390,7 @@ export const rows: CaptureRow[] = [
     await sku.click();
     await expect(sku).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('product-settings-close').click();
-    // As 02d.4: the next load (the next row's reset) drops this store's product settings once, back to the defaults.
-    await page.addInitScript(() => {
-      if (sessionStorage.getItem('capture-02b.2-restored')) return;
-      sessionStorage.setItem('capture-02b.2-restored', '1');
-      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
-    });
+    await restoreProductSettings(page, 'capture-02b.2-restored');
     await page.getByTestId('view-toggle-table').click();
     await expect(page.getByTestId('product-table-sort-sku')).toHaveText('SKU');
   } },
@@ -425,13 +425,7 @@ export const rows: CaptureRow[] = [
   } },
   { id: '02d.4', title: 'Tile fields', state: 'Price off and SKU on in Product settings; grid tiles show name, SKU and stock', reach: async (page) => {
     const field = (name: string) => page.getByTestId(`product-settings-tile-field-${name}`);
-    // Rows share this page's storage, and the shot is taken after reach returns, so the next load (the next row's
-    // reset) drops this store's product settings once: the defaults that Restore Default Settings would give.
-    await page.addInitScript(() => {
-      if (sessionStorage.getItem('capture-02d.4-restored')) return;
-      sessionStorage.setItem('capture-02d.4-restored', '1');
-      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
-    });
+    await restoreProductSettings(page, 'capture-02d.4-restored');
     await page.getByTestId('product-settings-button').click();
     for (const [name, on] of [['price', 'false'], ['sku', 'true']] as const) {
       await field(name).click();
