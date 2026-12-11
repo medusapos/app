@@ -361,7 +361,7 @@ it("a reopen request parks the open sale and starts a new tab with the order's l
 });
 
 it('keeps refreshed default addresses off a reopened order for the same customer', async () => {
-  const order = storeOrder([['Shirt', 'blue', 2]]);
+  const order = { ...storeOrder([['Shirt', 'blue', 2]]), billingAddress: { city: 'Copenhagen' }, shippingAddress: { city: 'Aarhus' } };
   saveDefaultCustomer(localStorage, useSession().session!.baseUrl, { id: 'ada', name: 'Ada Lovelace' });
   let resolve!: (addresses: Awaited<ReturnType<typeof loadCustomerAddresses>>) => void;
   vi.mocked(loadCustomerAddresses).mockReturnValue(new Promise((done) => { resolve = done; }));
@@ -372,7 +372,9 @@ it('keeps refreshed default addresses off a reopened order for the same customer
   await act(async () => { resolve({ billing: { city: 'London' }, shipping: { city: 'York' } }); });
   await newSale();
   const [reopened] = await drafts().find().exec();
-  expect(JSON.parse(reopened.data).customer).toStrictEqual(order.customer);
+  expect(JSON.parse(reopened.data).customer).toStrictEqual({
+    ...order.customer, billing: order.billingAddress, shipping: order.shippingAddress,
+  });
 });
 
 it('a refused reopen shows why and keeps the open sale', async () => {

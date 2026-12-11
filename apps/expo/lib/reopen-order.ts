@@ -1,16 +1,18 @@
 import { useSyncExternalStore } from 'react';
 import type { StoreOrder } from '@tallyui/core';
+import type { CustomerSummary } from '@tallyui/pos';
 
-/** The cart a reopened store order starts: its lines' catalogue entries and quantities, in order, and its customer. */
+/** The reopened cart keeps the lines in order and the order's own customer addresses, which the new sale sends at order.create. */
 export type ReopenCart<Entry> = {
   lines: { entry: Entry; quantity: number }[];
-  customer: { id: string; name: string; email?: string } | null;
+  customer: CustomerSummary | null;
 };
 
 /**
  * Orders' Reopen, Medusa's way: a new sale carrying the store order's lines and customer, priced from the till's
  * catalogue as any added product is; the placed order is never edited. A line without a variant (a custom line), or
  * whose variant the catalogue no longer sells, refuses the whole order, naming the first such line.
+ * The reopened sale keeps the order's own customer addresses and sends them at order.create.
  */
 export function buildReopenCart<Entry>(order: StoreOrder, lookup: (variantId: string) => Entry | undefined): ReopenCart<Entry> | string {
   const lines: ReopenCart<Entry>['lines'] = [];
@@ -20,8 +22,15 @@ export function buildReopenCart<Entry>(order: StoreOrder, lookup: (variantId: st
     lines.push({ entry, quantity: line.quantity });
   }
   const { id, name, email } = order.customer ?? {};
+  // A till order's shipping_address is the store's location (plugin plan.ts, desk S1 = a); equal billing is the same fallback.
+  const storeBilling = order.clientOrderId !== undefined && order.billingAddress && order.shippingAddress &&
+    JSON.stringify(order.billingAddress, Object.keys(order.billingAddress).sort()) === JSON.stringify(order.shippingAddress, Object.keys(order.shippingAddress).sort());
   // A customer the store gave no id is a guest here: setCustomer names a store customer by its id.
-  const customer = id ? { id, name: name || email || '', ...(email ? { email } : {}) } : null;
+  const customer = id ? {
+    id, name: name || email || '', ...(email ? { email } : {}),
+    ...(order.billingAddress && !storeBilling ? { billing: order.billingAddress } : {}),
+    ...(order.shippingAddress && order.clientOrderId === undefined ? { shipping: order.shippingAddress } : {}),
+  } : null;
   return { lines, customer };
 }
 
