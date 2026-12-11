@@ -4,7 +4,7 @@ import { Circle, Line } from 'react-native-svg';
 import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Input, Label, Select, SelectContent, SelectItem,
   SelectTrigger, SelectValue, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import type { CartColumnId } from '@tallyui/components';
-import { CART_COLUMN_SHOWN, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
+import { CART_COLUMN_SHOWN, QUICK_DISCOUNT_SLOTS, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
 import { DEFAULT_PRINTING_SETTINGS, type PrintingSettings } from '../lib/printing-settings';
 import { useFrameRail } from '../lib/frame-rail';
 import { sheetEdge, sheetEdgeClass } from '../lib/sheet-edge';
@@ -39,13 +39,19 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   // Enter and then blur both land here; the second call finds no key open and does nothing.
   function commit() {
     if (editing === null) return;
-    const list = settings.quickDiscounts.map((value, i) => (i === editing ? Number(draft.trim()) : value));
-    try { save({ ...settings, quickDiscounts: list }); setError(null); }
+    const value = Number(draft.trim());
+    const list = [...settings.quickDiscounts];
+    if (value === 0) list.splice(editing, 1);
+    else list.splice(editing, 1, value);
+    try {
+      if (value !== 0 || editing < settings.quickDiscounts.length) save({ ...settings, quickDiscounts: list });
+      setError(null);
+    }
     catch (err) { setError((err as Error).message); }
     setEditing(null);
   }
   function edit(i: number) {
-    commit(); setDraft(String(settings.quickDiscounts[i])); setEditing(i);
+    commit(); setDraft(String(settings.quickDiscounts[i] ?? '')); setEditing(i);
   }
   function onReset() {
     reset(); setEditing(null); setError(null);
@@ -93,19 +99,20 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         <Text>Quick Discounts</Text>
         {/* v2's joined row (cart-8): a tapped key becomes its field in the same cell. */}
         <View testID="cart-settings-discounts" className="flex-row items-stretch rounded-md border border-input overflow-hidden">
-          {settings.quickDiscounts.map((value, i) => <View key={i} className={`flex-1 min-h-11${i > 0 ? ' border-l border-input' : ''}`}>
+          {Array.from({ length: QUICK_DISCOUNT_SLOTS }, (_, i) => settings.quickDiscounts[i]).map((value, i) => <View key={i} className={`flex-1 min-h-11${i > 0 ? ' border-l border-input' : ''}`}>
             {editing === i
             ? <Input className="flex-1 rounded-none border-0"><Input.Field accessibilityLabel={`Quick discount ${i + 1}`}
                 keyboardType="number-pad" autoFocus selectTextOnFocus value={draft} onChangeText={setDraft}
                 onSubmitEditing={commit} onBlur={commit} /></Input>
             : <Pressable testID={`cart-settings-discount-${i + 1}`} accessibilityRole="button"
-                accessibilityLabel={`Edit quick discount ${i + 1} (${value}%)`} onPress={() => edit(i)}
+                accessibilityLabel={value === undefined ? `Add quick discount ${i + 1}` : `Edit quick discount ${i + 1} (${value}%)`} onPress={() => edit(i)}
                 className="px-3 py-2 items-center justify-center flex-1 bg-card">
-                <Text className="text-primary">{`−${value}%`}</Text>
+                {value !== undefined && <Text className="text-primary">{`−${value}%`}</Text>}
               </Pressable>}
           </View>)}
         </View>
-        <Text className="text-muted-foreground">As the cashier sees them on the price keypad. Tap a key to change it.</Text>
+        <Text testID="cart-settings-discounts-help" className="text-muted-foreground">{settings.quickDiscounts.length === 0
+          ? 'No quick keys. The price keypad shows the digits only.' : 'As the cashier sees them on the price keypad. Tap a key to change it.'}</Text>
         {error ? <Text className="text-destructive" accessibilityRole="alert">{error}</Text> : null}
         <View className="flex-row items-center gap-2">
           {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so

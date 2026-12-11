@@ -1558,18 +1558,62 @@ describe('ProductsScreen cart settings', () => {
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('rejects zero as a quick discount and keeps the keypad keys unchanged', async () => {
+  it('a typed 0 empties a quick discount key', async () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(screen.getByTestId('cart-settings-button'));
     fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
     fireEvent.change(screen.getByLabelText('Quick discount 1'), { target: { value: '0' } });
     fireEvent.keyDown(screen.getByLabelText('Quick discount 1'), { key: 'Enter' });
-    expect(screen.getByRole('alert').textContent).toBe('Quick discounts must be three whole numbers from 1 to 100.');
-    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([10, 15]);
+    const row = within(screen.getByTestId('cart-settings-discounts'));
+    expect(row.getAllByTestId(/^cart-settings-discount-/).map((key) => key.textContent)).toEqual(['−10%', '−15%', '']);
+    expect(row.getByLabelText('Add quick discount 3')).toBe(row.getByTestId('cart-settings-discount-3'));
     fireEvent.click(screen.getByTestId('cart-settings-close'));
     fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
-    expect(screen.getAllByTestId(/^price-discount-/).map((key) => key.textContent)).toEqual(['−5%', '−10%', '−15%']);
+    expect(screen.getAllByTestId(/^price-discount-/).map((key) => key.textContent)).toEqual(['−10%', '−15%']);
+  });
+
+  it('clears all quick discount keys and leaves the price keypad without discounts', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    for (const slot of [3, 2, 1]) {
+      fireEvent.click(screen.getByTestId(`cart-settings-discount-${slot}`));
+      const field = screen.getByLabelText(`Quick discount ${slot}`);
+      fireEvent.change(field, { target: { value: '' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+    }
+    expect(screen.getByTestId('cart-settings-discounts-help').textContent).toBe('No quick keys. The price keypad shows the digits only.');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([]);
+    fireEvent.click(screen.getByTestId('cart-settings-close'));
+    fireEvent.click(within(cartLine('Shirt')).getByTestId('price-popover-trigger'));
+    expect(screen.queryAllByTestId(/^price-discount-/)).toHaveLength(0);
+  });
+
+  it('appends a quick discount typed in an empty slot', async () => {
+    saveCartSettings(localStorage, 'https://store.test', { ...DEFAULT_CART_SETTINGS, quickDiscounts: [10, 15] });
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByLabelText('Add quick discount 3'));
+    const field = screen.getByLabelText('Quick discount 3') as HTMLInputElement;
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: '25' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([10, 15, 25]);
+  });
+
+  it('refuses 101 and keeps the stored quick discount unchanged', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
+    const field = screen.getByLabelText('Quick discount 1');
+    fireEvent.change(field, { target: { value: '101' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
+    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 15]);
   });
 
   it('draws the quick discounts as one joined row', async () => {
