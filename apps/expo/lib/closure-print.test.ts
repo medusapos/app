@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildClosureDocument, buildXReportDocument, formatClosureDate, TAX_ROUNDING_MIXED_NOTE, type Closure, type ClosureContext, type RegisterSession, type SalesFigures } from '@tallyui/pos';
+import { buildClosureDocument, buildXReportDocument, formatClosureDate, handoverSlip, TAX_ROUNDING_MIXED_NOTE, type Closure, type ClosureContext, type RegisterSession, type SalesFigures } from '@tallyui/pos';
 import {
   closureReportHtml, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
   SUMMARY_PRINT_FAILED, X_PRINT_FAILED, type SalesSummaryInput,
+  handoverSlipHtml, printHandoverSlip, HANDOVER_PRINT_FAILED,
 } from './closure-print';
 
 function row(overrides: Partial<Closure> = {}): Closure {
@@ -197,6 +198,49 @@ describe('xReportHtml', () => {
   });
 });
 
+const handoverInput = {
+  session: session(), registerName: 'Main register', cashier: { name: 'Ana' }, openedByName: 'Ben',
+  salesCount: 2, expected: { cash: 1500 }, blind: false, context,
+  outbox: { sales: { pending: 0, rejected: 0, stuck: 0 }, tillUpdates: { pending: 0, rejected: 0, stuck: 0 } },
+};
+
+describe('handoverSlipHtml', () => {
+  it('prints the hand-over details and expected cash from the document', () => {
+    const slip = handoverSlip(handoverInput);
+    const page = parse(handoverSlipHtml(slip));
+    expect(page.querySelector('main.handover-slip h2')?.textContent).toBe('Hand-over slip');
+    const rows = Array.from(page.querySelectorAll('tr'), (tr) => [tr.cells[0].textContent, tr.cells[1].textContent]);
+    expect(rows).toEqual([['Register', 'Main register'], ['Opened', slip.document.closure.opened_at.datetime],
+      ['Opened by', 'Ben'], ['Handed over by', 'Ana'], ['Sales', '2 sales'],
+      ['Opening float', slip.document.closure.breakdowns.opening_float.counted_display], ['Expected', slip.document.closure.tenders[0].expected_display]]);
+    expect(page.querySelector('section.tender h3')?.textContent).toBe('Cash');
+    expect(page.querySelector('.warning')).toBeNull();
+  });
+
+  it('omits expected figures and tender sections when blind', () => {
+    const slip = handoverSlip({ ...handoverInput, blind: true, session: session({ counted: { cash: 1500 } }) });
+    expect(slip.document.closure.tenders).toHaveLength(1);
+    const page = parse(handoverSlipHtml(slip));
+    expect(page.querySelector('section.tender')).toBeNull();
+    expect(page.body.textContent).not.toContain('Expected');
+  });
+
+  it('warns about unsent sales and till updates', () => {
+    const slip = handoverSlip({ ...handoverInput, outbox: { sales: { ...handoverInput.outbox.sales, pending: 1 },
+      tillUpdates: { ...handoverInput.outbox.tillUpdates, pending: 3 } } });
+    expect(Array.from(parse(handoverSlipHtml(slip)).querySelectorAll('p.warning'), (line) => line.textContent))
+      .toEqual(['1 unsent sale', '3 unsent till updates']);
+  });
+
+  it('escapes the store and cashier names', () => {
+    const slip = handoverSlip({ ...handoverInput, context: { ...context, store: { name: '<b>Shop</b>' } }, cashier: { name: '<b>Ana</b>' } });
+    const body = parse(handoverSlipHtml(slip)).body;
+    expect(body.querySelector('b')).toBeNull();
+    expect(body.querySelector('h1')?.textContent).toBe('<b>Shop</b>');
+    expect(body.textContent).toContain('<b>Ana</b>');
+  });
+});
+
 describe('printHtml', () => {
   afterEach(() => {
     document.getElementById(PRINT_FRAME_ID)?.remove();
@@ -252,6 +296,21 @@ describe('printHtml', () => {
     const secondFrame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
     vi.spyOn(secondFrame.contentWindow!, 'print').mockImplementation(() => { throw new Error('boom'); });
     await expect(failed).rejects.toThrow(X_PRINT_FAILED);
+  });
+
+  it('prints the hand-over slip with its own title and failure message', async () => {
+    const done = printHandoverSlip(handoverInput);
+    const frame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
+    expect(frame.title).toBe('Hand-over slip');
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await done;
+    expect(print).toHaveBeenCalledOnce();
+    expect(frame.contentDocument!.querySelector('h2')?.textContent).toBe('Hand-over slip');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failed = printHandoverSlip(handoverInput);
+    const secondFrame = document.getElementById(PRINT_FRAME_ID) as HTMLIFrameElement;
+    vi.spyOn(secondFrame.contentWindow!, 'print').mockImplementation(() => { throw new Error('boom'); });
+    await expect(failed).rejects.toThrow(HANDOVER_PRINT_FAILED);
   });
 });
 

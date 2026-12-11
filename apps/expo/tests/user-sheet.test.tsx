@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
+import { printHandoverSlip } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { localDayStartIso } from '../lib/reports';
@@ -27,6 +28,9 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/product-cache', () => ({ clearProductCache: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../lib/closure-print', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/closure-print')>(), printHandoverSlip: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/register-context', async (importOriginal) => ({
@@ -78,7 +82,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clear
 async function mount(name?: string) {
   saveSession(localStorage, { baseUrl: 'https://store.test', email: 'admin@store.test', name,
     token: `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 86400 }))}.signature` });
-  await act(async () => { render(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>); });
+  return act(async () => render(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>));
 }
 const open = () => fireEvent.click(screen.getByTestId('user-menu'));
 // Computed as the sheet does, never a literal hour, so the suite passes in any machine time zone.
@@ -321,6 +325,7 @@ it.each(['confirm', 'cancel', 'close-register'])('confirms sign-out with an open
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expectConfirmOverSheet();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open at €100.00. Close it first?');
+  expect(screen.queryByTestId('switch-confirm-handover')).toBeNull();
   expect(localStorage.getItem('medusapos.session')).not.toBeNull();
   fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
@@ -395,10 +400,38 @@ it.each(['confirm', 'cancel'])('hands the open till to the next cashier: %s', as
   expect(screen.getByTestId('switch-confirm')).toBeTruthy();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to the next cashier?');
   expect(screen.getByTestId('switch-confirm-description').textContent).toBe('The drawer stays open on Register 1.');
-  expect(screen.queryByTestId('switch-confirm-handover')).toBeNull();
+  expect(screen.getByTestId('switch-confirm-handover')).toBeTruthy();
   fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
   expect(localStorage.getItem('medusapos.session') === null).toBe(action === 'confirm');
+});
+
+it('prints for the signed-in cashier without closing the confirm', async () => {
+  await mount('Ana'); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  fireEvent.click(screen.getByTestId('switch-confirm-handover'));
+  expect(printHandoverSlip).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cashier: { name: 'Ana' }, blind: false }));
+  expect(screen.getByTestId('switch-confirm')).toBeTruthy();
+});
+
+it('omits the slip on a blind cashier confirm', async () => {
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, blind: true } });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.getByTestId('switch-confirm')).toBeTruthy();
+  expect(screen.queryByTestId('switch-confirm-handover')).toBeNull();
+});
+
+it('omits the slip if counting starts with the cashier confirm open', async () => {
+  const { rerender } = await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.getByTestId('switch-confirm-handover')).toBeTruthy();
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...register, session: { ...register.session!, status: 'counting' } } });
+  rerender(<SessionProvider><ProductsScreen /><PortalHost /></SessionProvider>);
+  expect(screen.getByTestId('switch-confirm')).toBeTruthy();
+  expect(screen.queryByTestId('switch-confirm-handover')).toBeNull();
 });
 
 function seedHandToCashiers() {
