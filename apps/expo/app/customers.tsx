@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
@@ -11,6 +11,7 @@ import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-edito
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable } from '../components/customers-table';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
+import { RecordJsonView } from '../components/record-json-view';
 import { StripHeightContext } from '../components/store-refused';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { useCustomerColumns } from '../lib/customer-columns';
@@ -62,6 +63,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
+  const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef(false);
   const createdCustomer = useRef<Customer | null>(null);
@@ -159,7 +161,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>) : null;
   const list = (
     <ScrollView testID="customers-list" className="flex-1">
-      <CustomersTable customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setEditing(customer); } : undefined} />
+      <CustomersTable customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setTab('view'); setEditing(customer); } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
@@ -181,7 +183,15 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
       <DialogContent testID="customer-editor" className="max-h-[90%]">
         <DialogTitle>{editing === 'new' ? 'Add Customer' : 'Edit customer'}</DialogTitle>
-        <ScrollView keyboardShouldPersistTaps="handled">
+        <Tabs value={tab} onValueChange={setTab}>
+        {editing && editing !== 'new' && <View className="flex-row">
+          <TabsList className="flex-1 flex-row">
+            <TabsTrigger value="view" testID="customer-editor-tab-view" className="flex-1"><ButtonText>View</ButtonText></TabsTrigger>
+            <TabsTrigger value="json" testID="customer-editor-tab-json" className="flex-1"><ButtonText>JSON</ButtonText></TabsTrigger>
+          </TabsList>
+        </View>}
+        <ScrollView keyboardShouldPersistTaps="handled" role={editing && editing !== 'new' ? 'tabpanel' : undefined}
+          style={editing !== 'new' && tab === 'json' ? { display: 'none' } : undefined}>
         {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
@@ -205,6 +215,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             setEditing(null);
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
         </ScrollView>
+        {editing && editing !== 'new' && <TabsContent value="json" asChild>
+          <ScrollView><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
+        </TabsContent>}
+        </Tabs>
       </DialogContent>
     </Dialog>
     {toast.name && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center px-2">
