@@ -104,6 +104,21 @@ describe('loadOrderRowDetails', () => {
     expect(billing.has('order_nobody_asked_for')).toBe(false);
   });
 
+  it('hides store billing only for till sales and prefers customer billing metadata', async () => {
+    const shipping_address = { address_1: 'Store St 1', country_code: 'dk' };
+    const metadata = { tally_client_id: 'sale1' };
+    const orders = [
+      { id: 'guest', shipping_address, metadata, billing_address: { address_1: ' Store St 1 ', address_2: ' ', country_code: ' DK ' } },
+      { id: 'customer', shipping_address, metadata, billing_address: { ...shipping_address, address_1: 'Home St 2' } },
+      { id: 'metadata', shipping_address, billing_address: shipping_address,
+        metadata: { ...metadata, tally_customer_billing: { address1: 'Other St 3', postcode: '75001', country: 'fr' } } },
+      { id: 'web', shipping_address, billing_address: shipping_address },
+    ];
+    const { context } = contextWith(json({ orders }));
+    const { billing } = await loadOrderRowDetails(context, orders.map(order => order.id));
+    expect([...billing]).toEqual([['guest', null], ['customer', 'Home St 2, DK'], ['metadata', 'Other St 3, 75001, FR'], ['web', 'Store St 1, DK']]);
+  });
+
   it('reads POS shipping from customer metadata only, and web shipping from the order address', async () => {
     const shipping_address = { address_1: 'Store St 1', country_code: 'dk' };
     const { context } = contextWith(json({ orders: [

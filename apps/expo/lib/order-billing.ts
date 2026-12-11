@@ -60,8 +60,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const body = await response.json();
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
-  for (const order of body.orders as { id?: unknown; billing_address?: unknown; shipping_address?: Record<string, unknown>;
-    metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
+  for (const order of body.orders as { id?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
+    metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_billing?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
     const kind = storeOrderTillKind(order);
@@ -73,7 +73,18 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     cashiers.set(order.id, typeof cashier === 'string' ? cashier.trim() || null : null);
     const register = order.metadata?.tally_register_id;
     registers.set(order.id, typeof register === 'string' ? register.trim() || null : null);
-    billing.set(order.id, stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored as Record<string, unknown>)) : null);
+    const customerBilling = order.metadata?.tally_customer_billing;
+    if (customerBilling && typeof customerBilling === 'object' && !Array.isArray(customerBilling)) {
+      billing.set(order.id, formatOrderAddress(customerBilling as OrderAddress));
+    } else {
+      // Customer billing identical to the store's address also shows “—” on a till sale.
+      const storeBilling = order.metadata?.tally_client_id != null && BILLING_FIELDS.every(field => {
+        const bill = String(stored?.[field] ?? '').trim();
+        const ship = String(order.shipping_address?.[field] ?? '').trim();
+        return field === 'country_code' ? bill.toUpperCase() === ship.toUpperCase() : bill === ship;
+      });
+      billing.set(order.id, !storeBilling && stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored)) : null);
+    }
     const customerShipping = order.metadata?.tally_customer_shipping;
     shipping.set(order.id, customerShipping && typeof customerShipping === 'object' && !Array.isArray(customerShipping)
       ? formatOrderAddress(customerShipping as OrderAddress)
