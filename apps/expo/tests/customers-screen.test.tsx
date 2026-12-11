@@ -368,6 +368,21 @@ describe('with searchCustomersPage', () => {
     expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 2 });
   });
 
+  it.each(['ada', ''])('Clear and Refresh replaces query "%s" with one empty first-page read', async (query) => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    if (query) typeQuery(query);
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenLastCalledWith(context, query, { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    searchCustomersPage.mockClear();
+    fireEvent.contextMenu(screen.getByTestId('customers-refresh'));
+    fireEvent.click(screen.getByTestId('customers-clear-refresh'));
+    expect(screen.getByTestId<HTMLInputElement>('customers-search').value).toBe('');
+    expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+    await debounce();
+    expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
+  });
+
   it('a failed refresh shows the error and Retry in the card and drops the count and Load more', async () => {
     render(<CustomersScreen />);
     await debounce();

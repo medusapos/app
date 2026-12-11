@@ -19,13 +19,16 @@ type TriggerHandle = View & { open?: () => void };
  * v2's catalogue sync arrow: a tap syncs; a press and hold (or a right click on web) opens Sync and Clear and Refresh.
  * The menu is fully controlled: the trigger's own open on a tap is ignored, so only a long press opens it.
  */
-export function CatalogueSyncButton({ onSync, onClearAndRefresh, syncing }: {
+export function CatalogueSyncButton({ onSync, onClearAndRefresh, syncing, testID = 'catalogue-sync', disabled = false,
+  accessibilityLabel = 'Sync products', menuTestIDs = { sync: 'catalogue-sync-now', clear: 'catalogue-clear-refresh' } }: {
   onSync: () => void; onClearAndRefresh: () => void; syncing: boolean;
+  testID?: string; menuTestIDs?: { sync: string; clear: string }; accessibilityLabel?: string; disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<TriggerHandle>(null);
   const opening = useRef(false);
   const openMenu = () => {
+    if (disabled) return;
     opening.current = true;
     trigger.current?.open?.();
     opening.current = false;
@@ -33,18 +36,18 @@ export function CatalogueSyncButton({ onSync, onClearAndRefresh, syncing }: {
   // react-native-web forwards onContextMenu; RN's Pressable types do not name it.
   const contextMenu = { onContextMenu: (event: { preventDefault(): void }) => { event.preventDefault(); openMenu(); } };
   return <DropdownMenu open={open} onOpenChange={(next) => { if (!next || opening.current) setOpen(next); }}>
-    <DropdownMenuTrigger ref={trigger} asChild onPress={onSync}>
-      <IconButton testID="catalogue-sync" accessibilityLabel="Sync products" accessibilityHint="Press and hold for more options"
+    <DropdownMenuTrigger ref={trigger} asChild disabled={disabled} onPress={onSync}>
+      <IconButton testID={testID} accessibilityLabel={accessibilityLabel} accessibilityHint="Press and hold for more options"
         aria-busy={syncing} delayLongPress={400} onLongPress={openMenu} {...contextMenu}>
         <View className="text-muted-foreground" style={{ opacity: syncing ? 0.5 : 1 }}><RefreshIcon size={16} /></View>
       </IconButton>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      <DropdownMenuItem testID="catalogue-sync-now" className="gap-2" onPress={onSync}>
+      <DropdownMenuItem testID={menuTestIDs.sync} className="gap-2" onPress={onSync}>
         <View className="text-foreground"><RefreshIcon size={16} /></View><Text>Sync</Text>
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem testID="catalogue-clear-refresh" className="gap-2" onPress={onClearAndRefresh}>
+      <DropdownMenuItem testID={menuTestIDs.clear} className="gap-2" onPress={onClearAndRefresh}>
         <View className="text-destructive"><TrashIcon size={16} /></View><Text className="text-destructive">Clear and Refresh</Text>
       </DropdownMenuItem>
     </DropdownMenuContent>

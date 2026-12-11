@@ -12,9 +12,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function mount() {
-  render(<><CatalogueSyncButton onSync={onSync} onClearAndRefresh={onClearAndRefresh} syncing={false} /><PortalHost /></>);
-  return screen.getByTestId('catalogue-sync');
+function mount(props: Partial<React.ComponentProps<typeof CatalogueSyncButton>> = {}) {
+  render(<><CatalogueSyncButton onSync={onSync} onClearAndRefresh={onClearAndRefresh} syncing={false} {...props} /><PortalHost /></>);
+  return screen.getByTestId(props.testID ?? 'catalogue-sync');
 }
 
 // A held mouse press, as react-native-web's responder sees it: down, held past the 400 ms delay, up, then the click.
@@ -32,6 +32,24 @@ it('a tap syncs once and opens no menu', () => {
   expect(onSync).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId('catalogue-sync-now')).toBeNull();
   expect(screen.queryByTestId('catalogue-clear-refresh')).toBeNull();
+});
+
+it('uses the supplied trigger id, label and menu item ids', () => {
+  const button = mount({ testID: 'custom-refresh', accessibilityLabel: 'Refresh orders', menuTestIDs: { sync: 'sync', clear: 'clear' } });
+  expect(screen.getByRole('button', { name: 'Refresh orders' })).toBe(button);
+  fireEvent.contextMenu(button);
+  expect(screen.getByRole('menuitem', { name: 'Sync' })).toBe(screen.getByTestId('sync'));
+  expect(screen.getByRole('menuitem', { name: 'Clear and Refresh' })).toBe(screen.getByTestId('clear'));
+});
+
+it('ignores a tap and a right click while disabled', () => {
+  const button = mount({ disabled: true });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  fireEvent.contextMenu(button);
+  expect(screen.queryByRole('menuitem')).toBeNull();
+  expect(onSync).not.toHaveBeenCalled();
+  expect(onClearAndRefresh).not.toHaveBeenCalled();
 });
 
 it('a long press opens Sync and Clear and Refresh; each calls its handler once and closes the menu', async () => {

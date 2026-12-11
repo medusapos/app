@@ -150,6 +150,37 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
     expect(screen.getByTestId('orders-count').textContent).toBe('Showing 25 of 40');
   });
 
+  it('Sync in the footer menu reads again', async () => {
+    listOrders.mockResolvedValue(page([], { total: 0 }));
+    await mount();
+    listOrders.mockClear();
+    fireEvent.contextMenu(screen.getByTestId('orders-refresh'));
+    fireEvent.click(screen.getByTestId('orders-sync-now'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+  });
+
+  it.each([true, false])('Clear and Refresh rereads the unfiltered first page (filters active: %s)', async (active) => {
+    listOrders.mockResolvedValue(page([], { total: 0 }));
+    await mount();
+    const search = screen.getByTestId<HTMLInputElement>('orders-search');
+    if (active) {
+      fireEvent.change(search, { target: { value: 'ada' } });
+      fireEvent.click(screen.getByTestId('order-filter-status'));
+      fireEvent.click(screen.getByTestId('order-filter-status-pending'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada', status: 'pending' });
+    }
+    const reads = listOrders.mock.calls.length;
+    fireEvent.contextMenu(screen.getByTestId('orders-refresh'));
+    fireEvent.click(screen.getByTestId('orders-clear-refresh'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(search.value).toBe('');
+    expect(screen.getByTestId('order-filter-status').textContent).toContain('Status');
+    expect(listOrders.mock.calls.length).toBeGreaterThan(reads);
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25 });
+  });
+
   it('⟳ is disabled while a read is out', async () => {
     listOrders.mockResolvedValueOnce(firstPage);
     await mount();
