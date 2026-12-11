@@ -901,17 +901,17 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     online={online} defaultEmail={paid?.customer?.email
       ?? (paid?.customer && paid.customer.id === defaultCustomer?.id ? defaultCustomer?.email : undefined)}
     send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
-  const thermalArgs = sale.stage.kind === 'receipt' && paper ? { paper, order: sale.stage.order,
+  const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order,
     posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
-  // The thermal page shows in an HTML frame, so on the web alone; an iOS till shows the receipt and prints the template.
-  const thermalPage = thermalArgs && Platform.OS === 'web' ? thermalPaidPage(thermalArgs) : undefined;
+  const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
+  const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
+    : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
   const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
   // A native till sends the chosen template's page to the OS print dialog (at2b), while it shows the Standard receipt.
-  const nativeArgs = nativePrintHtml && sale.stage.kind === 'receipt' ? { order: sale.stage.order, posOrder: paidPosOrder,
-    paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
+  const nativeArgs = nativePrintHtml ? paidArgs : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
     : nativeArgs ? () => printSalePage(receiptPrintPage(receiptTemplateId, paidReceiptData(nativeArgs)))
-    : thermalPage !== undefined ? () => printSalePage(thermalPage) : printWindow;
+    : page !== undefined ? () => printSalePage(page) : printWindow;
   // v2's auto-print: the paid screen prints each finished sale's receipt once, never a reprint from Orders.
   // v2's "Automatically show receipt after checkout" off skips the paid screen; an auto-print still prints from it first.
   const footerKey = `${receiptTemplateId}:${networkPrinter?.id ?? 'system'}`;
@@ -921,7 +921,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const downloadPdf = Platform.OS === 'web' && sale.stage.kind === 'receipt' ? (() => {
     const fileName = receiptPdfFileName(paidReceiptData({ order: sale.stage.order, posOrder: paidPosOrder, store: receiptStore,
       cashier: session.name || session.email, registerId, paymentMethods: methods }).header.orderNumber);
-    return () => downloadReceiptPdf(thermalPage !== undefined ? { html: thermalPage }
+    return () => downloadReceiptPdf(page !== undefined ? { html: page }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
   const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
@@ -939,7 +939,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </View>}
       {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
         printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
-      <ReceiptZoom>{thermalPage !== undefined ? <ThermalPaidReceipt page={thermalPage} />
+      <ReceiptZoom>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} paymentMethods={methods} actions={false}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}

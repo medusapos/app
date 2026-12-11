@@ -25,11 +25,11 @@ describe('ReceiptPickers', () => {
     expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
   });
 
-  it('lists the three templates and picks the 80mm one', () => {
+  it('lists the four templates and picks the 80mm one', () => {
     const onTemplateChange = mount();
     fireEvent.click(screen.getByTestId('receipt-template-select'));
     expect(screen.getAllByTestId(/^receipt-template-option-/).map((item) => item.textContent))
-      .toEqual(['Standard Receipt', 'Thermal Receipt (80mm)', 'Thermal Receipt (58mm)']);
+      .toEqual(['Standard Receipt', 'Thermal Receipt (80mm)', 'Thermal Receipt (58mm)', 'Gift Receipt']);
     fireEvent.click(screen.getByTestId('receipt-template-option-thermal-80mm'));
     expect(onTemplateChange).toHaveBeenCalledWith('thermal-80mm');
   });

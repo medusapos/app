@@ -3,17 +3,18 @@ import { formatMoney } from '@tallyui/core';
 import { renderReceiptHtml, SYSTEM_PRINT_TIMING, type PrintJob, type PrintTransport } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatReceiptDate } from './format-date';
-import { printReceiptPage, RECEIPT_TEMPLATES, receiptTemplatePage, sampleReceipt, standardReceiptPage } from './receipt-templates';
+import { giftReceiptData, giftReceiptPage, printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, receiptTemplatePage, sampleReceipt, standardReceiptPage } from './receipt-templates';
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const store = { name: 'Test shop', address: '1 High Street', currency: 'EUR' };
 
 describe('RECEIPT_TEMPLATES', () => {
-  it("lists Standard, then TallyUI's two thermal templates", () => {
+  it('lists Standard, both thermal templates, then Gift', () => {
     expect(RECEIPT_TEMPLATES).toEqual([
       { id: 'standard', name: 'Standard Receipt', tag: 'Sales' },
-      { id: 'thermal-80mm', name: 'Thermal Receipt (80mm)', tag: 'Thermal 80mm', paper: '80mm' },
-      { id: 'thermal-58mm', name: 'Thermal Receipt (58mm)', tag: 'Thermal 58mm', paper: '58mm' },
+      { id: 'thermal-80mm', name: 'Thermal Receipt (80mm)', tag: 'Thermal 80mm', paper: '80mm', page: true },
+      { id: 'thermal-58mm', name: 'Thermal Receipt (58mm)', tag: 'Thermal 58mm', paper: '58mm', page: true },
+      { id: 'gift', name: 'Gift Receipt', tag: 'Gift', page: true },
     ]);
   });
 });
@@ -53,6 +54,51 @@ describe('standardReceiptPage', () => {
       expect(text).toContain(expected);
     }
     expect(text).toContain(formatMoney({ amount: 1750, currency: 'EUR' }));
+  });
+});
+
+describe('Gift Receipt', () => {
+  const receipt = sampleReceipt({ ...store, address: '1 High Street\n Suite B ' });
+  Object.assign(receipt.header, { orderNumber: 'G123', customer: 'Ada', cashier: 'Sam' });
+  Object.assign(receipt.lineItems[0]!, { attributes: { Size: 'M' }, sku: 'TS-M', unitPriceMinor: 1234 });
+  receipt.totals.totalMinor = 4321;
+  receipt.footer.note = 'Happy birthday, Ada!';
+
+  it('shows the items, gift message and return policy without money', () => {
+    const page = parse(giftReceiptPage(receipt));
+    expect(page.title).toBe('Gift receipt');
+    expect(page.body.firstElementChild?.getAttribute('style')).toContain('width: 360px');
+    const text = page.body.textContent ?? '';
+    for (const expected of ['Gift Receipt', 'Test shop', '1 High Street', 'Suite B', '#G123', formatReceiptDate(receipt.header.date),
+      'Cashier Sam', 'Customer Ada', 'Items may be returned or exchanged within 30 days with this receipt.']) expect(text).toContain(expected);
+    expect(text).toMatch(/A message for you\s*Happy birthday, Ada!/);
+    expect(Array.from(page.querySelectorAll('th'), cell => cell.textContent)).toEqual(['Item', 'SKU', 'Qty']);
+    expect(Array.from(page.querySelectorAll('tbody tr'), row => Array.from(row.querySelectorAll('td'), cell => cell.textContent)))
+      .toEqual([['Sample itemSize: M', 'TS-M', '2'], ['Another item', '', '1']]);
+    expect(text).not.toMatch(/12[.,]34|43[.,]21|€|\b(?:Total|Subtotal|Tax|Change|Cash)\b/i);
+  });
+
+  it('omits an absent gift message and labels a till session Till', () => {
+    const page = giftReceiptPage({ ...receipt, footer: {}, header: { ...receipt.header, cashierKind: 'till' } });
+    expect(page).not.toContain('A message for you');
+    expect(parse(page).body.textContent).toContain('Till Sam');
+  });
+
+  it('keeps money fields out of the gift data at every depth', () => {
+    function checkKeys(value: unknown) {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        expect(key).not.toMatch(/^(?:amount|detail|total|subtotal|payments|change|taxes|discounts)$|minor$/i);
+        checkKeys(child);
+      }
+    }
+    checkKeys(giftReceiptData(receipt));
+  });
+
+  it('routes gift, Standard and thermal pages to the appropriate renderer', () => {
+    expect(receiptPrintPage('gift', receipt)).toBe(giftReceiptPage(receipt));
+    expect(receiptHtmlPage('standard', receipt)).toBeUndefined();
+    expect(receiptHtmlPage('thermal-80mm', receipt)).toBe(receiptTemplatePage('80mm', receipt));
   });
 });
 

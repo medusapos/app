@@ -10,7 +10,7 @@ import { printWindow } from '../lib/printing-settings';
 import { downloadReceiptPdf, receiptPdfFileName } from '../lib/receipt-pdf';
 import { RECEIPT_ZOOM_PRINT_RULES } from '../lib/receipt-zoom';
 import { nativePrintHtml } from '../lib/native-print';
-import { printSalePage, RECEIPT_TEMPLATES, receiptPrintPage, receiptTemplatePage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
+import { printSalePage, RECEIPT_TEMPLATES, receiptHtmlPage, receiptPrintPage, useReceiptPrinter, useReceiptTemplate } from '../lib/receipt-templates';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { offersReceiptPickers, printReceiptToNetwork } from '../lib/thermal-printing';
@@ -46,8 +46,7 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   const { printerId, save: savePrinter } = useReceiptPrinter(defaultStorage(), session?.baseUrl ?? '', templateId);
   const pickers = offersReceiptPickers(printers);
   const paper = pickers ? RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper : undefined;
-  // The thermal page shows in an HTML frame, so on the web alone; a native till shows the receipt and prints the template.
-  const page = paper && Platform.OS === 'web' ? receiptTemplatePage(paper, receipt) : null;
+  const page = pickers && Platform.OS === 'web' ? receiptHtmlPage(templateId, receipt) : undefined;
   const networkPrinter = paper ? chosenNetworkPrinter(templateId, printers, printerId) : undefined;
   const printNetwork = paper && networkPrinter ? () => printReceiptToNetwork(networkPrinter, receipt, paper) : undefined;
   // A native till sends the chosen template's page to the OS print dialog (at2b).
