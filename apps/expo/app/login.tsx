@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Platform, Pressable, type TextInput, View } from 'react-native';
 import { InputField } from '@tallyui/components';
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
@@ -15,11 +15,13 @@ export default function LoginScreen() {
   const [baseUrl, setBaseUrl] = useState(signedOutAs?.baseUrl ?? storeConfig.defaultBaseUrl);
   const [email, setEmail] = useState(signedOutAs?.email ?? '');
   const [password, setPassword] = useState('');
+  const passwordRef = useRef<TextInput>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const disabled = signingIn || !baseUrl.trim() || !email.trim() || !password;
 
   async function submit() {
+    if (disabled) return;
     setSigningIn(true);
     setError(null);
     try {
@@ -47,15 +49,18 @@ export default function LoginScreen() {
         <Text className="text-foreground">Email</Text>
         <InputField accessibilityLabel="Email" value={email} onChangeText={setEmail}
           autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
+          returnKeyType="next" blurOnSubmit={false} onSubmitEditing={() => passwordRef.current?.focus()}
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         <Text className="text-foreground">Password</Text>
         <InputField accessibilityLabel="Password" value={password} onChangeText={setPassword}
+          ref={passwordRef} returnKeyType="go" onSubmitEditing={submit}
           secureTextEntry autoCapitalize="none" autoCorrect={false}
           className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
         {error ?? signOutNotice ? <Text className="text-sm text-destructive">{error ?? signOutNotice}</Text> : null}
         <Pressable accessibilityRole="button" disabled={disabled} onPress={submit}
+          accessibilityState={{ disabled, busy: signingIn }} aria-busy={signingIn}
           className={`rounded-md bg-primary px-4 py-3 ${disabled ? 'opacity-50' : ''}`}>
-          <Text className="text-center font-semibold text-primary-foreground">Sign in</Text>
+          <Text className="text-center font-semibold text-primary-foreground">{signingIn ? 'Signing in…' : 'Sign in'}</Text>
         </Pressable>
         {storeConfig.demo ? <Pressable accessibilityRole="link" onPress={() => router.push('/demo')} className="min-h-11 justify-center">
           <Text className="text-center text-sm text-muted-foreground">Try the demo</Text>
