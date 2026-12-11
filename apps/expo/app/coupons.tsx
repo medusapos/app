@@ -10,6 +10,7 @@ import { CouponFilterBar } from '../components/coupon-filter-bar';
 import { CouponsTable } from '../components/coupons-table';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
+import { OfflineMark } from '../components/offline-mark';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
@@ -120,6 +121,7 @@ function CouponsList({ session }: { session: Session }) {
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
+      <OfflineMark testID="coupons-offline" />
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search coupons"
         accessibilityLabel="Search coupons" testID="coupons-search" />
       <IconButton testID="coupons-add" accessibilityLabel="Add coupon in Medusa Admin"

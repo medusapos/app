@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { PortalHost } from '@tallyui/primitives';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNetworkOnline } from '../lib/use-network-online';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage } from '@tallyui/core';
 import { defaultStorage, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -38,10 +39,12 @@ vi.mock('../lib/pos-connector', () => ({
   authHeaders: () => ({ Authorization: 'Bearer t' }),
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 
 const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '+44 1' };
 const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
 beforeEach(() => {
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   // The table, not the phone rows, unless a test narrows the window.
   setWindowWidth(1024, 768);
   vi.useFakeTimers();
@@ -72,6 +75,19 @@ function classes(node: Element): string[] {
 }
 
 describe('CustomersScreen', () => {
+  it('shows the Offline mark before the search while offline', () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    render(<CustomersScreen />);
+    const mark = screen.getByTestId('customers-offline');
+    expect(mark.textContent).toBe('Offline');
+    expect(mark.compareDocumentPosition(screen.getByTestId('customers-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('hides the Offline mark while online', () => {
+    render(<CustomersScreen />);
+    expect(screen.queryByTestId('customers-offline')).toBeNull();
+  });
+
   it('opens Add Customer in the right sheet and starts fresh after Close', () => {
     render(<><CustomersScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('customers-add'));
