@@ -6,6 +6,7 @@ import { Path } from 'react-native-svg';
 import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
+import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
@@ -35,8 +36,6 @@ const errorText = (error: unknown) => error instanceof CustomerServiceError && e
 // v2's add-customer glyph, tabler's `user-plus`.
 const UserPlusIcon = createSvgIcon('UserPlusIcon', () => <><Path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
   <Path d="M16 19h6" /><Path d="M19 16v6" /><Path d="M6 21v-2a4 4 0 0 1 4 -4h4" /></>);
-const RefreshIcon = createSvgIcon('RefreshIcon', () => <><Path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
-  <Path d="M21 3v5h-5" /><Path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><Path d="M8 16H3v5" /></>);
 
 export default function CustomersScreen() {
   const { session, reportUnauthorized } = useSession();
@@ -174,11 +173,12 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
         {`Showing ${customers.length} of ${total}`}</Text>}
-      <IconButton testID="customers-refresh" accessibilityLabel="Refresh customers" onPress={() => {
+      <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={false}
+        menuTestIDs={{ sync: 'customers-sync-now', clear: 'customers-clear-refresh' }} onSync={() => {
         if (!connector.searchCustomersPage && !query.trim()) return;
         keepListOnRead.current = !message || total !== undefined;
         setAttempt((previous) => previous + 1);
-      }}><RefreshIcon /></IconButton>
+      }} onClearAndRefresh={() => { setQuery(''); setAttempt((previous) => previous + 1); }} />
     </View>
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { createdCustomer.current = null; setEditing(null); } }}>
       <DialogContent testID="customer-editor" className="max-h-[90%]">

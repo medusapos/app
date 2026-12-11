@@ -1,11 +1,11 @@
 import { useCallback, useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
-import { Button, IconButton, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../components/app-frame';
-import { RefreshIcon } from '../components/catalogue-sync-button';
+import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { orderPillIcon } from '../components/filter-chip-icons';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
@@ -199,9 +199,9 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     {/* v2 or-1: the count and refresh stay below the scrolling list. */}
     {!fallback && store.total !== undefined ? <View testID="orders-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       <Text testID="orders-count" className="text-sm text-muted-foreground tabular-nums">{`Showing ${store.orders.length} of ${store.total}`}</Text>
-      <IconButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} aria-busy={store.loading} onPress={store.retry}>
-        <View className="text-muted-foreground"><RefreshIcon size={16} /></View>
-      </IconButton>
+      <CatalogueSyncButton testID="orders-refresh" accessibilityLabel="Refresh orders" disabled={store.loading} syncing={store.loading}
+        menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
+        onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
