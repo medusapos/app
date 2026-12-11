@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import { InputField } from '@tallyui/components';
 import { STANDALONE_FIELD } from './standalone-field';
 import { AppText as Text } from './app-text';
+import { loginErrorMessage } from '../lib/login-errors';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useSession } from '../lib/session-context';
 
@@ -47,7 +48,7 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
       await signIn(session.baseUrl, session.email, password);
       setShouldFlush(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(loginErrorMessage(err));
     } finally {
       setSigningIn(false);
     }
@@ -59,13 +60,15 @@ export function SignInAgain({ header }: { header?: { setOptions: (options: { hea
     <Text accessibilityRole="header" className="font-semibold text-foreground">Sign in again</Text>
     <Text className="text-foreground">Your sign-in has expired, so {state.pending === 1 ? '1 sale is' : `${state.pending} sales are`} waiting to be sent. Enter the password for {session.email} to send them.</Text>
     <Text className="text-foreground">Password</Text>
-    <InputField accessibilityLabel="Password" value={password} onChangeText={setPassword}
+    <InputField accessibilityLabel="Password" value={password} autoFocus
+      onChangeText={(value) => { setPassword(value); setError(null); }}
       secureTextEntry autoCapitalize="none" autoCorrect={false} onSubmitEditing={submit}
       className={`rounded-md border border-border px-3 py-2 text-foreground ${STANDALONE_FIELD}`} />
     {error ? <Text accessibilityRole="alert" className="text-sm text-destructive">{error}</Text> : null}
     <Pressable accessibilityRole="button" disabled={disabled} onPress={submit}
+      accessibilityState={{ disabled, busy: signingIn }} aria-busy={signingIn}
       className={`rounded-md bg-primary px-4 py-2 ${disabled ? 'opacity-50' : ''}`}>
-      <Text className="text-center font-semibold text-primary-foreground">Sign in</Text>
+      <Text className="text-center font-semibold text-primary-foreground">{signingIn ? 'Signing in…' : 'Sign in'}</Text>
     </Pressable>
     <Pressable accessibilityRole="button" onPress={() => setExpanded(false)}>
       <Text className="text-center text-primary">Later</Text>

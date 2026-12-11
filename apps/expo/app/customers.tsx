@@ -12,6 +12,7 @@ import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-edito
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { CustomersTable } from '../components/customers-table';
 import { EmptyState } from '../components/empty-state';
+import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { RecordJsonView } from '../components/record-json-view';
@@ -167,6 +168,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         <Button variant="outline" testID="customers-retry" accessibilityLabel="Retry loading customers"
           onPress={() => setAttempt((previous) => previous + 1)}><ButtonText>Retry</ButtonText></Button>
       </View> : message === NO_CUSTOMERS_TEXT ? <EmptyState testID="customers-empty" title={NO_CUSTOMERS_TEXT} description={NO_CUSTOMERS_DESCRIPTION} />
+        : message === LOADING_CUSTOMERS_TEXT ? <ListSkeleton testID="customers-loading" label={LOADING_CUSTOMERS_TEXT} />
         : <Text className="text-sm text-muted-foreground">{message}</Text>}
     </View>) : null;
   const list = (

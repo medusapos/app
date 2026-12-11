@@ -217,7 +217,7 @@ describe('ProductsAreaScreen', () => {
     const view = await mountRead();
     expect(useReplicatedProducts).toHaveBeenCalled();
     expect(vi.mocked(useReplicatedProducts).mock.calls.at(-1)![1]).toMatchObject({ baseUrl: session.baseUrl });
-    expect(within(screen.getByTestId('products-loading')).getByText(PRODUCTS_LOADING)).toBeTruthy();
+    expect(within(screen.getByTestId('products-loading')).getByLabelText(PRODUCTS_LOADING)).toBeTruthy();
     expect(screen.queryByTestId('products-table')).toBeNull();
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: medusaProducts, state: 'synced' }));
     act(() => view.rerender(<ProductsAreaScreen />));

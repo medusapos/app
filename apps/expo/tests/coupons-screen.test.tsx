@@ -374,7 +374,7 @@ describe('CouponsScreen', () => {
     sessionState.session!.capabilities = undefined;
     promotions.push(() => json(listBody([save10])));
     render(<CouponsScreen />);
-    expect(screen.getByTestId('coupons-loading').textContent).toBe(LOADING_COUPONS_TEXT);
+    expect(screen.getByLabelText(LOADING_COUPONS_TEXT)).toBe(screen.getByTestId('coupons-loading'));
     await settle();
     expect(calls()).toEqual(['/tally/v1/info', '/tally/v1/promotions']);
     expect(rows()).toEqual(['coupon-row-SAVE10']);

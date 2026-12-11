@@ -2,11 +2,9 @@ import { useState, type JSX } from 'react';
 import { View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Input, Label, Text, XIcon } from '@tallyui/components';
 import { CustomerServiceError } from '@tallyui/core';
+import { EMAIL_SHAPE } from '../lib/email-shape';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
 import { retryableReceiptEmailError } from '../lib/receipt-email-queue';
-
-// v2 refuses malformed addresses with z.string().email(); this checks the loose x@y.z shape.
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Full-width “Receipt sent to …” confirmation for the paid footer's `notice` row. */
 export function EmailReceiptSent({ email }: { email: string }) {

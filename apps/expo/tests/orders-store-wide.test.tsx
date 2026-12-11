@@ -668,7 +668,8 @@ describe('Orders states', () => {
     withSales(pending);
     listOrders.mockReturnValue(new Promise(() => {}));
     await mount();
-    expect(screen.getByTestId('orders-loading').textContent).toBe(ORDERS_LOADING_TEXT);
+    expect(screen.getByTestId('orders-loading').getAttribute('aria-label')).toBe(ORDERS_LOADING_TEXT);
+    expect(screen.queryByText(ORDERS_LOADING_TEXT)).toBeNull();
     expect(screen.getByTestId(`orders-row-${pending.id}`)).toBeTruthy();
     expect(screen.queryByTestId('orders-empty')).toBeNull();
   });

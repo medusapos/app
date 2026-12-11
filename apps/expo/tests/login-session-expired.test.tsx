@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import LoginScreen from '../app/login';
 import { storeConfig } from '../lib/config';
-import { SESSION_EXPIRED_MESSAGE } from '../lib/session';
+import { LoginError, SESSION_EXPIRED_MESSAGE } from '../lib/session';
 
 const { useSession } = vi.hoisted(() => ({ useSession: vi.fn() }));
 vi.mock('../lib/session-context', () => ({ useSession }));
@@ -20,6 +20,9 @@ it('shows the expiry notice and prefills only the ended backend URL and email', 
   expect(screen.getByLabelText<HTMLInputElement>('Backend URL').value).toBe(signedOutAs.baseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe(signedOutAs.email);
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
+  expect(document.activeElement).toBe(screen.getByLabelText('Password'));
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+  expect(screen.getByText(SESSION_EXPIRED_MESSAGE)).toBeTruthy();
 });
 
 it('uses the default fields and shows no expiry notice without an ended identity', () => {
@@ -29,6 +32,34 @@ it('uses the default fields and shows no expiry notice without an ended identity
   expect(screen.getByLabelText<HTMLInputElement>('Backend URL').value).toBe(storeConfig.defaultBaseUrl);
   expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe('');
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
+  expect(document.activeElement).toBe(screen.getByLabelText('Email'));
+});
+
+it('focuses Backend URL when the default URL is empty', () => {
+  const defaultBaseUrl = storeConfig.defaultBaseUrl;
+  try {
+    storeConfig.defaultBaseUrl = '';
+    useSession.mockReturnValue({ signedOutAs: null });
+    render(<LoginScreen />);
+    const url = screen.getByLabelText('Backend URL');
+    expect(document.activeElement).toBe(url);
+    fireEvent.change(url, { target: { value: 'h' } });
+    expect(document.activeElement).toBe(url);
+  } finally {
+    storeConfig.defaultBaseUrl = defaultBaseUrl;
+  }
+});
+
+it.each(['Password', 'Email', 'Backend URL'])('clears a sign-in error when %s is edited', async (field) => {
+  const signIn = vi.fn().mockRejectedValue(new LoginError('invalid_credentials', 'Rejected'));
+  const signedOutAs = { baseUrl: 'https://store.test', email: 'cashier@store.test' };
+  useSession.mockReturnValue({ signIn, signedOutAs });
+  render(<LoginScreen />);
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByText('Incorrect email or password.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(field), { target: { value: 'edited' } });
+  expect(screen.queryByText('Incorrect email or password.')).toBeNull();
 });
 
 it('ignores Enter on an empty Password', () => {

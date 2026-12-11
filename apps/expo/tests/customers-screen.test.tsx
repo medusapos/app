@@ -176,6 +176,14 @@ describe('CustomersScreen', () => {
     expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, 'ada', { phone: '' });
   });
 
+  it('refuses a malformed email when editing a customer', async () => {
+    await editAda();
+    changeField('email@example.com', 'nope');
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe('Invalid email address');
+    expect(updateCustomer).not.toHaveBeenCalled();
+  });
+
   it('keeps the editor and typed values on an invalid update', async () => {
     updateCustomer.mockRejectedValue(new CustomerServiceError('invalid', 'Email already in use'));
     await editAda();
@@ -209,6 +217,19 @@ describe('CustomersScreen', () => {
     fireEvent.click(screen.getByTestId('customer-add-billing'));
     expect(screen.getByTestId('customer-billing-country').textContent).toBe('United Kingdom');
     vi.unstubAllGlobals();
+  });
+
+  it('refuses a malformed email on Add and saves once the cashier corrects it', async () => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'ada@example');
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe('Invalid email address');
+    expect(createCustomer).not.toHaveBeenCalled();
+    changeField('email@example.com', 'ada@example.com');
+    expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
+    await saveCustomer();
+    expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: 'ada@example.com' });
   });
 
   it('adds a customer with only the supplied fields and shows the new row', async () => {
@@ -473,7 +494,7 @@ describe('with searchCustomersPage', () => {
 
   it('shows the footer and refresh while a message shows', () => {
     render(<CustomersScreen />);
-    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByLabelText(LOADING_CUSTOMERS_TEXT)).toBe(screen.getByTestId('customers-loading'));
     const footer = within(screen.getByTestId('customers-footer'));
     expect(footer.getByRole('button', { name: 'Refresh customers' })).toBe(footer.getByTestId('customers-refresh'));
     expect(footer.queryByTestId('customers-count')).toBeNull();
@@ -481,7 +502,7 @@ describe('with searchCustomersPage', () => {
 
   it('loads the first page on open with the store count', async () => {
     render(<CustomersScreen />);
-    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByLabelText(LOADING_CUSTOMERS_TEXT)).toBe(screen.getByTestId('customers-loading'));
     expect(screen.queryByTestId('customers-empty-description')).toBeNull();
     await debounce();
     expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: 50, page: 1 });
@@ -501,7 +522,7 @@ describe('with searchCustomersPage', () => {
     expect(retry.textContent).toBe('Retry');
     fireEvent.click(retry);
     expect(screen.queryByTestId('customers-retry')).toBeNull();
-    expect(screen.getByText(LOADING_CUSTOMERS_TEXT)).toBeTruthy();
+    expect(screen.getByLabelText(LOADING_CUSTOMERS_TEXT)).toBe(screen.getByTestId('customers-loading'));
     await debounce();
     expect(searchCustomersPage).toHaveBeenCalledTimes(2);
     expect(searchCustomersPage).toHaveBeenNthCalledWith(2, context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });

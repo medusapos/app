@@ -148,12 +148,15 @@ describe('Sign in again with the real session and outbox', () => {
     expect(screen.getByRole('heading', { name: 'Sign in again' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByLabelText('Password').getAttribute('type')).toBe('password');
+    expect(document.activeElement).toBe(screen.getByLabelText('Password'));
     expect(screen.getByText(`Your sign-in has expired, so 2 sales are waiting to be sent. Enter the password for ${session.email} to send them.`)).toBeTruthy();
     let respond!: (response: Response) => void;
     fetchStub.mockImplementationOnce(() => new Promise((resolve) => { respond = resolve; }));
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(screen.getByRole('button', { name: 'Sign in' }).getAttribute('aria-disabled')).toBe('true');
+    const busyButton = screen.getByRole('button', { name: 'Signing in…' });
+    expect(busyButton.getAttribute('aria-disabled')).toBe('true');
+    expect(busyButton.getAttribute('aria-busy')).toBe('true');
     await act(async () => { respond(new Response(JSON.stringify({ token: newToken }))); });
     await waitFor(() => expect(outbox.recent.map((order) => order.syncStatus)).toEqual(['applied', 'applied']));
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
@@ -180,6 +183,11 @@ describe('Sign in again with the real session and outbox', () => {
     expect(sends()).toHaveLength(3);
     expect(outbox.state.authRequired).toBe(true);
     expect(outbox.recent[0].syncStatus).toBe('pending');
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fetchStub.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('The backend could not sign you in. Please try again.');
   }, 10000);
 
   it('submits with Enter, but not with an empty password or while signing in', async () => {
