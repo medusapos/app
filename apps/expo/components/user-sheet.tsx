@@ -4,6 +4,7 @@ import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters 
 import { formatMoney } from '@tallyui/core';
 import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
 import { handToCashiers, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
+import { printHandoverSlip } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
@@ -11,7 +12,7 @@ import { openerName } from '../lib/open-session';
 import { localDayStartIso, salesRoomFigures } from '../lib/reports';
 import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { defaultStorage, type Session } from '../lib/session';
-import { closureContext } from './register-close';
+import { canPrintHtml, closureContext } from './register-close';
 
 export function UserSheet({ session, displayName, storeName, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
@@ -46,6 +47,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   };
   const warningInput = { outbox, parkedSales, paidMinor, sessionStatus: register.session?.status };
   const drawerStatus = register.session?.status;
+  const registerSession = register.session;
   const drawerOpen = drawerStatus === 'open' || drawerStatus === 'counting';
   // Only while shown: closureContext reads the device locale.
   const since = open && drawerOpen && register.session
@@ -106,6 +108,11 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
       targetName={confirm.targetName} registerName={registerName || undefined}
       amount={confirm.kind === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
       onConfirm={signOut} onCancel={() => setConfirm(null)}
+      onPrintHandover={confirm.kind === 'cashier' && canPrintHtml() && registerSession?.status === 'open' && !register.blind
+        ? () => printHandoverSlip({ session: registerSession, cashier: { name: displayName }, registerName: registerName ?? '',
+          openedByName: opener ?? '', salesCount: register.salesCount, expected: register.expected, blind: register.blind,
+          outbox, context: closureContext(currency, { name: storeName }),
+        }).catch((error) => console.warn('Could not print the hand-over slip:', error)) : undefined}
       onCloseRegister={confirm.kind === 'signOut' ? () => { setConfirm(null); onOpenChange(false); onRegister(); } : undefined} />}
   </>;
 }

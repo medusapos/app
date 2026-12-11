@@ -1,5 +1,6 @@
 import {
   buildXReportDocument, formatClosureDate, minorToDecimal, type buildClosureDocument, type ClosureContext, type RegisterSession, type SalesFigures,
+  handoverSlip, type HandoverSlipData, type HandoverSlipInput,
 } from '@tallyui/pos';
 import { nativePrintHtml } from './native-print';
 
@@ -7,6 +8,7 @@ export type ClosureDocument = ReturnType<typeof buildClosureDocument>;
 export type XReportDocument = ReturnType<typeof buildXReportDocument>;
 export const PRINT_FAILED = "Couldn't print the Z report. Try again.";
 export const X_PRINT_FAILED = "Couldn't print the X report. Try again.";
+export const HANDOVER_PRINT_FAILED = "Couldn't print the hand-over slip. Try again.";
 export const PRINT_FRAME_ID = 'closure-print-frame';
 // Lets the frame lay out before the dialog.
 const PRINT_SETTLE_MS = 50;
@@ -90,6 +92,35 @@ export function printXReport(input: {
   return printHtml(xReportHtml(buildXReportDocument(input.session, {
     ...input.context, expected: input.expected, breakdowns: { register_name: input.registerName ?? '' },
   }), input.salesCount), { title: 'X report', failed: X_PRINT_FAILED });
+}
+
+export function handoverSlipHtml(slip: HandoverSlipData): string {
+  const { store, closure, order } = slip.document;
+  const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><title>Hand-over slip</title><style>${STYLE}</style></head>
+<body><main class="handover-slip">
+  <header><h1>${escapeHtml(store.name)}</h1>${typeof store.address === 'string' && store.address ? `<p>${escapeHtml(store.address)}</p>` : ''}</header>
+  <h2>Hand-over slip</h2>
+  <table class="rows"><tbody>
+    ${slip.registerName ? row('Register', slip.registerName) : ''}
+    ${row('Opened', closure.opened_at.datetime)}
+    ${slip.openedByName ? row('Opened by', slip.openedByName) : ''}
+    ${row('Handed over by', slip.cashierName)}
+    ${row('Sales', `${slip.salesCount} ${slip.salesCount === 1 ? 'sale' : 'sales'}`)}
+    ${row('Opening float', closure.breakdowns.opening_float.counted_display)}
+  </tbody></table>
+  ${slip.expected !== null ? closure.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
+    ${row('Expected', tender.expected_display)}
+  </tbody></table></section>`).join('') : ''}
+  ${slip.unsentSales > 0 ? `<p class="warning">${escapeHtml(slip.unsentSales)} unsent ${slip.unsentSales === 1 ? 'sale' : 'sales'}</p>` : ''}
+  ${slip.unsentTillUpdates > 0 ? `<p class="warning">${escapeHtml(slip.unsentTillUpdates)} unsent till ${slip.unsentTillUpdates === 1 ? 'update' : 'updates'}</p>` : ''}
+  <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
+</main></body></html>`;
+}
+
+export function printHandoverSlip(input: HandoverSlipInput): Promise<void> {
+  return printHtml(handoverSlipHtml(handoverSlip(input)), { title: 'Hand-over slip', failed: HANDOVER_PRINT_FAILED });
 }
 
 export const SUMMARY_PRINT_FAILED = 'Could not print. Try again.';
