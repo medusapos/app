@@ -44,7 +44,7 @@ import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent 
 import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
-import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
+import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { PAID_PANE_PRINT_MARK, usePaidPrintStyle } from '../lib/paid-print-style';
 import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
@@ -929,7 +929,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return () => downloadReceiptPdf(page !== undefined ? { html: page }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
   })() : undefined;
-  const autoPrint = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
+  const { job: autoPrint, pending: autoPrintPending } = useAutoPrintReceipt(sale.stage.kind === 'receipt' ? sale.stage.order.id : undefined, printing.settings.autoPrintReceipt,
     printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : () => {
       if (paid) saleDone.watch(paid.id);
       sale.newSale();
@@ -956,10 +956,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </ScrollView>
     {/* A pending or failed print belongs to this template and printer only. */}
     <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale} downloadPdf={downloadPdf}
-      notice={notice}
+      notice={notice} primaryFirst={phone} autoPrintPending={autoPrintPending}
+      doneLabel={printing.settings.autoPrintReceipt ? PRINT_AND_NEW_SALE_LABEL : 'New sale'}
       print={printPaidReceipt} printedLabel={paidPrintedLabel(networkPrinter, Platform.OS)} />
     <View dataSet={{ print: 'hide' }} className="absolute right-2" style={{ top: topInset + 8 }}>
-      <IconButton testID="paid-close" accessibilityLabel="Close" className="h-11 w-11" onPress={sale.newSale}>
+      <IconButton testID="paid-close" accessibilityLabel="Close" className="h-11 w-11" onPress={sale.newSale} disabled={autoPrintPending}>
         <View className="text-foreground"><XIcon size={24} /></View>
       </IconButton>
     </View>
