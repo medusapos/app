@@ -1,5 +1,5 @@
 import { parseReaderSettings } from '../../../modules/tally-terminal/reader-settings'
-import { bodyFromForm, formFromSettings, formProblem, type ReaderForm, type Settings } from '../reader-form'
+import { bodyFromForm, formFromSettings, formProblem, savedMessage, type ReaderForm, type Settings } from '../reader-form'
 
 const empty = { allowed: [], defaultReaderId: '', lock: false }
 const unset = { readerIds: null, defaultReaderId: null, lockToDefault: false }
@@ -8,6 +8,11 @@ const notAllowed = 'Pick a default reader from the allowed readers.'
 const tooMany = 'Allow at most 50 readers, or tick none to allow every reader.'
 
 describe('reader form', () => {
+  it('distinguishes a save from a reset in the success message', () => {
+    expect(savedMessage('PUT')).toBe('Card reader settings saved')
+    expect(savedMessage('DELETE')).toBe('Using the plugin options')
+  })
+
   it('starts empty without settings', () => {
     expect(formFromSettings(null)).toStrictEqual(empty)
   })

@@ -6,9 +6,10 @@
     "target": "ESNext",
     "lib": ["DOM", "ESNext"],
     "types": ["vite/client", "jest"],
+    // The reader form spec imports backend services that use legacy decorators.
+    "experimentalDecorators": true,
     "skipLibCheck": true,
     "strictNullChecks": true
   },
-  "include": ["."],
-  "exclude": ["**/__tests__/**"]
+  "include": ["."]
 }

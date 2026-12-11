@@ -1,6 +1,10 @@
 export type ReaderForm = { allowed: string[]; defaultReaderId: string; lock: boolean }
 export type Settings = { readerIds: string[] | null; defaultReaderId: string | null; lockToDefault: boolean }
 
+export function savedMessage(method: 'PUT' | 'DELETE'): string {
+  return method === 'DELETE' ? 'Using the plugin options' : 'Card reader settings saved'
+}
+
 export function formFromSettings(settings: Settings | null): ReaderForm {
   return {
     allowed: settings?.readerIds ?? [],

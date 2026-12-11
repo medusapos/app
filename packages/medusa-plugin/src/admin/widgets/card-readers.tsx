@@ -1,7 +1,7 @@
 import { defineWidgetConfig } from '@medusajs/admin-sdk'
 import { Button, Checkbox, Container, Heading, Label, Select, Switch, Text, toast } from '@medusajs/ui'
 import { useEffect, useState } from 'react'
-import { bodyFromForm, formFromSettings, formProblem, type Settings } from '../lib/reader-form'
+import { bodyFromForm, formFromSettings, formProblem, savedMessage, type Settings } from '../lib/reader-form'
 import { sdk } from '../lib/sdk'
 
 const endpoint = '/admin/tally/terminal'
@@ -40,7 +40,7 @@ function CardReaders() {
       applyResponse(await sdk.client.fetch<TerminalResponse>(endpoint, {
         method, ...(method === 'PUT' && { body: bodyFromForm(form) }),
       }))
-      toast.success('Card reader settings saved')
+      toast.success(savedMessage(method))
     } catch (failure) {
       setError((failure as Error).message)
     } finally {
