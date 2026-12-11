@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import {
-  canSyncOrder, orderDetailFigures, orderStatusBadge, paymentLabel, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
+  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
 } from './order-detail';
 
 function sale(): PosOrder {
@@ -97,18 +97,22 @@ describe('canSyncOrder / syncOrder', () => {
     expect(canSyncOrder(sale())).toBe(false);
   });
 
-  // The plugin refuses these from the payload alone, so a resend is refused again (#528; TallyUI#1925 stopgap).
-  it('canSyncOrder is false for a sale refused tender_mismatch or overpaid', () => {
+  it('offers Sync for a platform error but not for refused payments or lines', () => {
     expect(canSyncOrder(rejected('tender_mismatch'))).toBe(false);
     expect(canSyncOrder(rejected('overpaid'))).toBe(false);
+    expect(canSyncOrder(rejected('underpaid'))).toBe(false);
+    expect(canSyncOrder(rejected('invalid_quantity'))).toBe(false);
     expect(canSyncOrder(rejected('platform_error'))).toBe(true);
   });
 
-  it('terminalRefusalText names the refused payments only for tender_mismatch and overpaid', () => {
+  it('terminalRefusalText names the refused payments or lines on a rejected sale', () => {
     expect(terminalRefusalText(rejected('tender_mismatch'))).toBe(TERMINAL_REFUSAL_TEXT);
     expect(terminalRefusalText(rejected('overpaid'))).toBe(TERMINAL_REFUSAL_TEXT);
+    expect(terminalRefusalText(rejected('underpaid'))).toBe(TERMINAL_REFUSAL_TEXT);
+    expect(LINES_REFUSAL_TEXT).toBe("The store refused the lines on this sale, so it can't be sent again. Take it again as a new sale.");
+    expect(terminalRefusalText(rejected('invalid_quantity'))).toBe(LINES_REFUSAL_TEXT);
     expect(terminalRefusalText(rejected('platform_error'))).toBeUndefined();
-    expect(terminalRefusalText({ ...sale(), syncStatus: 'pending' })).toBeUndefined();
+    expect(terminalRefusalText({ ...rejected('underpaid'), syncStatus: 'pending' })).toBeUndefined();
   });
 
   it('flushes a pending sale', async () => {
