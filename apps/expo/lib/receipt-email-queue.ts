@@ -72,6 +72,30 @@ export function enqueueReceiptEmail(storage: SessionStorage | null, baseUrl: str
   return kept;
 }
 
+const inFlight = new Set<string>();
+const rowKey = (baseUrl: string, row: QueuedReceiptEmail) => JSON.stringify([baseUrl, row.saleId, row.email, row.queuedAt]);
+
+export function retryQueuedReceiptEmail(storage: SessionStorage | null, baseUrl: string, row: QueuedReceiptEmail): boolean {
+  const rows = loadReceiptEmailQueue(storage, baseUrl);
+  const key = rowKey(baseUrl, row);
+  const stored = rows.find(candidate => rowKey(baseUrl, candidate) === key);
+  if (stored?.status !== 'failed') return false;
+  Object.assign(stored, { status: 'pending', attempts: 0, nextAttemptAt: 0 });
+  delete stored.lastError;
+  write(storage, baseUrl, rows);
+  return true;
+}
+
+export function removeQueuedReceiptEmail(storage: SessionStorage | null, baseUrl: string, row: QueuedReceiptEmail): 'removed' | 'in-flight' | 'missing' {
+  const key = rowKey(baseUrl, row);
+  if (inFlight.has(key)) return 'in-flight';
+  const rows = loadReceiptEmailQueue(storage, baseUrl);
+  const kept = rows.filter(candidate => rowKey(baseUrl, candidate) !== key);
+  if (kept.length === rows.length) return 'missing';
+  write(storage, baseUrl, kept);
+  return 'removed';
+}
+
 export function retryableReceiptEmailError(error: unknown): 'retry' | 'unauthorized' | 'surface' {
   if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') return 'unauthorized';
   if (error instanceof Error && error.name === 'AbortError') return 'retry';
@@ -95,23 +119,27 @@ async function drainPass({ storage, baseUrl, now, resolveOrderId, send, onSent, 
       && row.queuedAt === candidate.queuedAt;
     const row = read().find(matches);
     if (row?.status !== 'pending') continue;
-    const orderId = await resolveOrderId(row.saleId);
-    if (orderId === undefined) continue;
+    const key = rowKey(baseUrl, row);
+    inFlight.add(key);
     try {
-      await send(orderId, row.email);
-    } catch (error) {
-      const kind = retryableReceiptEmailError(error);
-      if (kind === 'unauthorized') { onUnauthorized?.(); return 'deferred'; }
-      const attempts = row.attempts + 1;
-      const message = error instanceof CustomerServiceError ? error.message : RECEIPT_EMAIL_FAILED;
-      const failed = kind === 'surface' || attempts >= RECEIPT_EMAIL_MAX_ATTEMPTS;
-      const patch = failed ? { status: 'failed' as const, attempts,
-        lastError: kind === 'retry' ? `${message} (gave up after ${attempts} tries)` : message }
-        : { attempts, nextAttemptAt: now() + Math.min(RECEIPT_EMAIL_BACKOFF_MS * 2 ** (attempts - 1), RECEIPT_EMAIL_BACKOFF_MAX_MS) };
-      write(storage, baseUrl, read().map(current => matches(current) ? { ...current, ...patch } : current));
-      if (kind === 'retry') return 'deferred';
-      continue;
-    }
+      const orderId = await resolveOrderId(row.saleId);
+      if (orderId === undefined) continue;
+      try {
+        await send(orderId, row.email);
+      } catch (error) {
+        const kind = retryableReceiptEmailError(error);
+        if (kind === 'unauthorized') { onUnauthorized?.(); return 'deferred'; }
+        const attempts = row.attempts + 1;
+        const message = error instanceof CustomerServiceError ? error.message : RECEIPT_EMAIL_FAILED;
+        const failed = kind === 'surface' || attempts >= RECEIPT_EMAIL_MAX_ATTEMPTS;
+        const patch = failed ? { status: 'failed' as const, attempts,
+          lastError: kind === 'retry' ? `${message} (gave up after ${attempts} tries)` : message }
+          : { attempts, nextAttemptAt: now() + Math.min(RECEIPT_EMAIL_BACKOFF_MS * 2 ** (attempts - 1), RECEIPT_EMAIL_BACKOFF_MAX_MS) };
+        write(storage, baseUrl, read().map(current => matches(current) ? { ...current, ...patch } : current));
+        if (kind === 'retry') return 'deferred';
+        continue;
+      }
+    } finally { inFlight.delete(key); }
     write(storage, baseUrl, read().filter(current => !matches(current)));
     onSent?.(row);
   }
