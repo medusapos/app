@@ -221,6 +221,11 @@ order.create needs **no new version**:
   - The register is not a server record with settings: `DEFAULT_REGISTERS` is a constant (`lib/register-context.tsx:21-25`), and `tally_register` has no settings columns (`models/tally-register.ts:3-12`). So the register is not the place.
 - **Fallback order:** the till's own choice while it is online, then the store's `defaultReader` while online, then the only reader when there is just one, as v2 does (`:56-60`).
 - The store's `readerIds`, `defaultReaderId` and `lockToDefault` are plugin options in `medusa-config`. That is the Medusa way for store configuration with no Admin UI yet. An Admin widget is its own AUDIT row (ruling D4).
+  - **Update, 2026-12-10 (desk ruling on AUDIT row 40):** the three settings can now also be stored under the store's metadata key `tally_terminal`. The plugin validates them (`modules/tally-terminal/reader-settings.ts`) and they are read and written through `GET/PUT/DELETE /admin/tally/terminal`, which needs `store:read` to read and `store:update` to change.
+    - Stored settings replace all three option fields; there is no per-field merge.
+    - When nothing is stored, the plugin options apply.
+    - Stored settings that are invalid refuse new legs and the reader list with `store_configuration`; they never fall back to the options.
+    - No table and no migration. The Admin widget that edits them is the next PR on row 40.
 
 ### 4. Capture happens inside order.create, after the order is recorded
 
