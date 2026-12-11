@@ -360,7 +360,8 @@ it('puts the billing address returned after creating a customer on the sale', as
   fireEvent.change(screen.getByLabelText('Address line 1', { exact: true }), { target: { value: billing.address1 } });
   fireEvent.change(screen.getByLabelText('City', { exact: true }), { target: { value: billing.city } });
   fireEvent.change(screen.getByLabelText('Postal code', { exact: true }), { target: { value: billing.postcode } });
-  fireEvent.change(screen.getByLabelText('Country', { exact: true }), { target: { value: billing.country } });
+  fireEvent.click(screen.getByTestId('customer-billing-country'));
+  fireEvent.change(screen.getByTestId('customer-billing-country-search'), { target: { value: billing.country } });
   fireEvent.click(screen.getByTestId('customer-billing-country-DK'));
   await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
   expect(observed.sale!.order.customer?.billing).toEqual(billing);

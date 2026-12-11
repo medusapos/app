@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
-import { Button, CustomerForm, InputField, PlusIcon, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
+import { View } from 'react-native';
+import { Button, Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger,
+  CustomerForm, InputField, PlusIcon, Text, type CustomerFormProps, type CustomerFormValues } from '@tallyui/components';
 import { STANDALONE_FIELD } from './standalone-field';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerAddress } from '@tallyui/core';
 import { billingAddress, billingChanged, billingCountryValid, billingFields, hasBilling, BillingNotSavedError,
@@ -175,42 +176,36 @@ function AddressGrid({ fields, onChange, disabled, labelPrefix, countryTestID }:
 }
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-/** Up to 6 countries whose code is the query (those first) or whose name or a word of it starts with it, accent-blind. */
+/** Countries whose code is the query (those first) or whose name or a word of it starts with it, accent-blind. */
 function countryMatches(query: string) {
   const q = fold(query.trim());
   return COUNTRIES.filter(({ code, name }) => code.toLowerCase() === q
     || [fold(name), ...fold(name).split(/[\s\-()[\],'’]+/)].some((part) => q !== '' && part.startsWith(q)))
-    .sort((a, b) => Number(b.code.toLowerCase() === q) - Number(a.code.toLowerCase() === q)).slice(0, 6);
+    .sort((a, b) => Number(b.code.toLowerCase() === q) - Number(a.code.toLowerCase() === q));
 }
-// Web: pressing a match would blur the field, which closes the list before the press lands; keep the focus instead.
-const keepFieldFocus = { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() };
 
-/**
- * Picks a country by name from every ISO 3166-1 country; the value is the stored code. A stored code
- * that is not in the list is shown as it is, so opening the form never changes it. Matches sit under the field.
- */
+/** v2's Country combobox: TallyUI's Combobox, composed as its AddressFields' PartPicker (not exported).
+ * The value is the stored code; a code missing from the list shows as it is. */
 function CountryPicker({ value, disabled, onChange, testID, accessibilityLabel }: { value: string; disabled: boolean;
   onChange: (code: string) => void; testID: string; accessibilityLabel: string }) {
-  const shown = (code: string) => countryName(code) ?? code;
-  const [text, setText] = useState(() => shown(value));
-  const [editing, setEditing] = useState(false);
-  useEffect(() => { setText(shown(value)); setEditing(false); }, [value]);
-  const matches = countryMatches(text);
-  const pick = (code: string) => { onChange(code); setText(shown(code)); setEditing(false); };
-  return <>
-    <InputField testID={testID} accessibilityLabel={accessibilityLabel} value={text} editable={!disabled}
-      placeholder="Type a country" onBlur={() => { setText(shown(value)); setEditing(false); }}
-      onChangeText={(next) => { setText(next); setEditing(next !== ''); if (next === '') onChange(''); }}
-      onSubmitEditing={() => { if (matches[0]) pick(matches[0].code); }}
-      className={`rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground ${STANDALONE_FIELD}`}
-      placeholderTextColorClassName="accent-muted-foreground" />
-    {!disabled && editing && <View testID={`${testID}-matches`} {...keepFieldFocus}
-      className="rounded-lg border border-border bg-card py-1">
-      {matches.length === 0 ? <Text className="px-3 py-2 text-sm text-muted-foreground">No matching country</Text>
-        : matches.map((country) => <Pressable key={country.code} testID={`${testID}-${country.code}`}
-          accessibilityRole="button" onPress={() => pick(country.code)} className="px-3 py-2">
-          <Text className="text-sm text-foreground">{country.name}</Text>
-        </Pressable>)}
-    </View>}
-  </>;
+  const [search, setSearch] = useState('');
+  const picked = value ? { value, label: countryName(value) ?? value } : undefined;
+  const matches = search ? countryMatches(search) : COUNTRIES;
+  return <Combobox value={picked} onValueChange={(next) => onChange(next?.value ?? '')} searchValue={search} onSearchValueChange={setSearch}>
+    <ComboboxTrigger testID={testID} accessibilityLabel={accessibilityLabel} disabled={disabled} accessibilityState={{ disabled }}
+      className={`rounded-lg border-border ${STANDALONE_FIELD} ${disabled ? 'opacity-50' : ''}`}>
+      <Text className={`text-sm ${picked ? 'text-foreground' : 'text-muted-foreground'}`}>{picked?.label ?? 'Select a country'}</Text>
+    </ComboboxTrigger>
+    <ComboboxContent>
+      <View className="border-b border-border px-2 py-1.5"><ComboboxInput testID={`${testID}-search`}
+        accessibilityLabel={`${accessibilityLabel} search`} placeholder="Search countries" /></View>
+      <ComboboxList testID={`${testID}-matches`}>
+        {picked && <ComboboxItem testID={`${testID}-none`} value="" label="No country">
+          <Text className="text-sm text-popover-foreground">No country</Text></ComboboxItem>}
+        {matches.map(({ code, name }) => <ComboboxItem key={code} testID={`${testID}-${code}`} value={code} label={name}>
+          <Text className="text-sm text-popover-foreground">{name}</Text></ComboboxItem>)}
+        {matches.length ? null : <ComboboxEmpty />}
+      </ComboboxList>
+    </ComboboxContent>
+  </Combobox>;
 }

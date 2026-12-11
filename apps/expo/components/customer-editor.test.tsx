@@ -24,19 +24,21 @@ const changeForm = (placeholder: string, value: string) => fireEvent.change(scre
 // TallyUI's Company field has a visible "Company" label but no accessible name or placeholder: find it from that label.
 const companyField = () => screen.getByText('Company', { exact: true }).parentElement!.querySelector('input') as HTMLInputElement;
 const submit = () => act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+const countryTrigger = () => screen.getByRole('button', { name: 'Country' });
 const pickCountry = (query: string, code: string) => {
-  change('Country', query);
+  fireEvent.click(countryTrigger());
+  change('Country search', query);
   fireEvent.click(screen.getByTestId(`customer-billing-country-${code}`));
 };
-const matchNames = (query: string) => { change('Country', query);
-  return Array.from(screen.getByTestId('customer-billing-country-matches').querySelectorAll('[role=button]'), (row) => row.textContent); };
+const matchNames = (query: string) => { change('Country search', query);
+  return Array.from(screen.getByTestId('customer-billing-country-matches').querySelectorAll('[role=option]'), (row) => row.textContent); };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe('CustomerEditor billing', () => {
   it('sends the new billing address with trimmed names and an uppercase country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const loadAddresses = vi.fn();
-    render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} loadAddresses={loadAddresses} />);
+    render(<><CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} loadAddresses={loadAddresses} /><PortalHost /></>);
     changeForm('email@example.com', 'nia@example.com');
     changeForm('First name', ' Nia ');
     change('Address line 1', '1 Market St');
@@ -113,7 +115,7 @@ describe('CustomerEditor billing', () => {
     });
   it('blocks a stored country that is not a two-letter code until a country is picked', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<CustomerEditor customer={{ ...ada, billing: { ...stored, country: 'G1' } }} save={save} onUnauthorized={vi.fn()} />);
+    render(<><CustomerEditor customer={{ ...ada, billing: { ...stored, country: 'G1' } }} save={save} onUnauthorized={vi.fn()} /><PortalHost /></>);
     expect(screen.getByTestId('customer-save').getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText(BILLING_COUNTRY_HINT)).toBeTruthy();
     await submit();
@@ -126,21 +128,21 @@ describe('CustomerEditor billing', () => {
   it('shows the stored country by name and locks the picker until billing loads', async () => {
     let resolve!: (addresses: { billing?: CustomerAddress }) => void;
     const loadAddresses = vi.fn(() => new Promise<{ billing?: CustomerAddress }>((done) => { resolve = done; }));
-    render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} loadAddresses={loadAddresses} />);
-    expect(input('Country').readOnly).toBe(true);
-    expect(input('Country').value).toBe('');
-    expect(input('Country').placeholder).toBe('Type a country');
-    change('Country', 'gb');
+    render(<><CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} loadAddresses={loadAddresses} /><PortalHost /></>);
+    expect(countryTrigger().getAttribute('aria-disabled')).toBe('true');
+    expect(countryTrigger().textContent).toBe('Select a country');
+    fireEvent.click(countryTrigger());
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
     await act(async () => { resolve({ billing: stored }); });
-    expect(input('Country').readOnly).toBe(false);
-    expect(input('Country').value).toBe('United Kingdom');
+    expect(countryTrigger().getAttribute('aria-disabled')).not.toBe('true');
+    expect(countryTrigger().textContent).toBe('United Kingdom');
   });
   it('saves the address without a country after clearing the country field', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={async () => ({ billing: stored })} />);
-    await waitFor(() => expect(input('Country').value).toBe('United Kingdom'));
-    change('Country', '');
+    render(<><CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={async () => ({ billing: stored })} /><PortalHost /></>);
+    await waitFor(() => expect(countryTrigger().textContent).toBe('United Kingdom'));
+    fireEvent.click(countryTrigger());
+    fireEvent.click(screen.getByTestId('customer-billing-country-none'));
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { firstName: 'Ada', address1: '1 Old St',
@@ -150,39 +152,42 @@ describe('CustomerEditor billing', () => {
   it('keeps a stored code that is missing from the list', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     render(<CustomerEditor customer={{ ...ada, billing: { ...stored, country: 'XK' } }} save={save} onUnauthorized={vi.fn()} />);
-    expect(input('Country').value).toBe('XK');
+    expect(countryTrigger().textContent).toBe('XK');
+    expect(countryTrigger().getAttribute('aria-disabled')).not.toBe('true');
     change('City', 'Leeds');
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { ...stored, city: 'Leeds', country: 'XK' }, undefined);
   });
   it('filters countries by code, name or word, ignoring accents and case', () => {
-    render(<CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} />);
+    render(<><CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} /><PortalHost /></>);
+    fireEvent.click(countryTrigger());
+    expect(matchNames('')).toHaveLength(249);
     expect(matchNames('united')).toEqual(['United Arab Emirates', 'United Kingdom', 'United States', 'United States Minor Outlying Islands']);
-    expect(matchNames('s')).toHaveLength(6);
+    expect(matchNames('s').length).toBeGreaterThan(6);
+    expect(matchNames('in')[0]).toBe('India');
     expect(matchNames('gb')[0]).toBe('United Kingdom');
     expect(matchNames('aland')).toEqual(['Åland Islands']);
     expect(matchNames('KING')).toContain('United Kingdom');
     expect(matchNames('zz')).toEqual([]);
-    expect(screen.getByTestId('customer-billing-country-matches').textContent).toBe('No matching country');
+    expect(screen.getByTestId('customer-billing-country-matches').textContent).toBe('No results found.');
   });
-  it('picks the first match on Enter, and a press on a match keeps the field focused on web', async () => {
+  it('a picked country shows its name on the trigger and closes the list', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} />);
+    render(<><CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} /><PortalHost /></>);
     changeForm('email@example.com', 'nia@example.com');
-    change('Country', 'fra');
-    expect(fireEvent.mouseDown(screen.getByTestId('customer-billing-country-FR'))).toBe(false);
-    fireEvent.keyDown(input('Country'), { key: 'Enter' });
-    expect(input('Country').value).toBe('France');
+    pickCountry('fra', 'FR');
+    expect(countryTrigger().textContent).toBe('France');
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { country: 'FR' }, undefined);
   });
-  it('restores the chosen country when the field is left without a pick', async () => {
+  it('closing the list without a pick keeps the chosen country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<CustomerEditor customer={{ ...ada, billing: stored }} save={save} onUnauthorized={vi.fn()} />);
-    change('Country', 'zzz');
-    fireEvent.blur(input('Country'));
-    expect(input('Country').value).toBe('United Kingdom');
+    render(<><CustomerEditor customer={{ ...ada, billing: stored }} save={save} onUnauthorized={vi.fn()} /><PortalHost /></>);
+    fireEvent.click(countryTrigger());
+    change('Country search', 'zzz');
+    fireEvent.keyDown(input('Country search'), { key: 'Escape' });
+    expect(countryTrigger().textContent).toBe('United Kingdom');
     expect(screen.queryByTestId('customer-billing-country-matches')).toBeNull();
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, undefined);
@@ -215,13 +220,14 @@ describe('CustomerEditor shipping', () => {
   });
   it('sends a different shipping address alone for a new customer', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} />);
+    render(<><CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} /><PortalHost /></>);
     changeForm('email@example.com', 'nia@example.com');
     changeForm('First name', ' Nia ');
     fireEvent.click(screen.getByTestId('customer-shipping-different'));
     change('Shipping address line 1', '2 Dock Rd');
     change('Shipping city', 'Hull');
-    fireEvent.change(screen.getByTestId('customer-shipping-country'), { target: { value: 'fra' } });
+    fireEvent.click(screen.getByTestId('customer-shipping-country'));
+    fireEvent.change(screen.getByTestId('customer-shipping-country-search'), { target: { value: 'fra' } });
     fireEvent.click(screen.getByTestId('customer-shipping-country-FR'));
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined,
@@ -232,7 +238,7 @@ describe('CustomerEditor shipping', () => {
     render(<CustomerEditor customer={ada} save={save} onUnauthorized={vi.fn()} loadAddresses={loaded({ billing: stored, shipping })} />);
     await waitFor(() => expect(input('Shipping city').value).toBe('Hull'));
     expect(input('City').value).toBe('London');
-    expect(input('Shipping country').value).toBe('United Kingdom');
+    expect(screen.getByTestId('customer-shipping-country').textContent).toBe('United Kingdom');
     change('Shipping city', 'Beverley');
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Object), undefined, { ...shipping, city: 'Beverley' });
