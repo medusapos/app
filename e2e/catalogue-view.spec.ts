@@ -7,6 +7,25 @@ import { productTiles } from './helpers';
 const categories = (page: Page) => page.getByRole('radiogroup', { name: 'Categories' });
 const tile = (page: Page, name: string) => page.getByTestId(`product-tile-${name}`);
 
+// D3: the config seeds a stored chips choice; this device has none, as a new till's.
+test.describe('a new device at 1280 × 800', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, storageState: { cookies: [], origins: [] } });
+
+  test('a new device opens the Sale on category tiles, and a stored chips choice is kept', async ({ page }) => {
+    await signIn(page, 'Europe', false);
+    await expect(page.getByTestId('category-tile-all')).toBeVisible();
+    await expect(productTiles(page)).toHaveCount(0);
+    await page.getByTestId('product-settings-button').click();
+    await page.getByTestId('product-settings-browse-chips').click();
+    await expect(page.getByTestId('product-settings-browse-chips')).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('product-settings-close').click();
+    await page.reload();
+    await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
+    await expect(categories(page).getByRole('radio', { name: 'Drinks', exact: true })).toBeVisible();
+    await expect(page.getByTestId('category-tile-all')).toHaveCount(0);
+  });
+});
+
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -75,7 +94,7 @@ test.describe('at 1280 × 800', () => {
     });
   });
 
-  test('Browse by Categories opens the Sale on category tiles, a tile opens its category, and it survives a reload until Restore', async ({ page }) => {
+  test('Browse by Categories opens the Sale on category tiles, a tile opens its category, and it survives a reload; Restore brings back the tiles default', async ({ page }) => {
     await signIn(page, 'Europe', false);
     await page.getByTestId('product-settings-button').click();
     await page.getByTestId('product-settings-browse-tiles').click();
@@ -99,10 +118,15 @@ test.describe('at 1280 × 800', () => {
     await expect(page.getByTestId('category-tile-all')).toBeVisible();
     await page.getByTestId('product-settings-button').click();
     await page.getByTestId('product-settings-restore').click();
+    await expect(page.getByTestId('product-settings-browse-tiles')).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('product-settings-browse-chips').click();
     await expect(page.getByTestId('product-settings-browse-chips')).toHaveAttribute('aria-selected', 'true');
     await page.getByTestId('product-settings-close').click();
     await expect(categories(page).getByRole('radio', { name: 'Drinks', exact: true })).toBeVisible();
     await expect(page.getByTestId('category-tile-all')).toHaveCount(0);
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('medusapos.product-settings.')) localStorage.removeItem(key);
+    });
   });
 
   test('Tile Size is a slider and Browse by shows the category count', async ({ page }) => {

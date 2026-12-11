@@ -15,6 +15,10 @@ export function productTiles(page: Page): Locator {
 
 // The e2e Medusa store this run talks to (per-checkout port, e2e/ports.ts).
 export const backend = process.env.E2E_BACKEND_URL ?? `http://localhost:${E2E_RUN.backendPort}`;
+// D3: a new device opens the Sale on category tiles. The suite was written on the chips start, so every context is seeded
+// with a stored chips choice under the key the app forms from session.baseUrl (normalizeBaseUrl of the URL signIn types).
+export const chipsSeed = { name: `medusapos.product-settings.${backend.trim().replace(/\/+$/, '')}`, value: '{"browse":"chips"}' };
+export const chipsStorageState = (appUrl: string) => ({ cookies: [], origins: [{ origin: new URL(appUrl).origin, localStorage: [chipsSeed] }] });
 export const credentials = { email: process.env.E2E_EMAIL ?? 'e2e@tally.test', password: process.env.E2E_PASSWORD ?? 'e2e-password' };
 
 // CSP gate (#154, ADR 0002): this auto fixture collects CSP violations in the test's context from its first navigation
@@ -53,9 +57,9 @@ export const test = base.extend<{ cspGate: void; freshScale: boolean }>({ cspGat
 // --headed, and the traces dir); the runner traces every context made and saves the trace as the context closes, so the
 // context closes before its browser.
 export const classic = test.extend({
-  context: async ({ playwright, launchOptions, headless, baseURL, viewport, userAgent, deviceScaleFactor }, use) => {
+  context: async ({ playwright, launchOptions, headless, baseURL, viewport, userAgent, deviceScaleFactor, storageState }, use) => {
     const browser = await playwright.chromium.launch({ ...launchOptions, headless, ignoreDefaultArgs: ['--hide-scrollbars'] });
-    const context = await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor });
+    const context = await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor, storageState });
     await use(context);
     await context.close();
     await browser.close();

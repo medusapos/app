@@ -165,15 +165,27 @@ it('a row with store figures opens a closure built from them', async () => {
   expect(screen.queryByTestId('earlier-closure-c11-open')).toBeNull();
 });
 
+const own: Closure = {
+  id: 'local-12', session_id: 's', register_id: 'reg/1', business_day: '2026-11-09', number: 12,
+  opened_at: first.openedAt, closed_at: first.closedAt, till_expected: { cash: 4500 }, expected: { cash: 4500 },
+  counted: { cash: 4400 }, variance: { cash: -100 }, period_sales_total_minor: 4500, period_refunds_total_minor: 0,
+  perpetual_sales_total_minor: 4500, perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0,
+  software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], server_closure_id: 'c12', print_count: 0,
+};
+
+it('opens every store row, passing a local closure only for the row the device holds', async () => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first, second], more: false }));
+  const onOpenStore = vi.fn(), onOpen = vi.fn();
+  render(<EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx}
+    registerName="Register 1" cashierNames={{}} localClosures={[own]} onOpenStore={onOpenStore} onOpen={onOpen} />);
+  fireEvent.click(await screen.findByTestId('earlier-closure-c11-open'));
+  fireEvent.click(screen.getByTestId('earlier-closure-c12-open'));
+  expect(onOpenStore.mock.calls).toEqual([['c11', second, null], ['c12', first, own]]);
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 it('a row the device closed opens the device\'s own closure', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: false }));
-  const own: Closure = {
-    id: 'local-12', session_id: 's', register_id: 'reg/1', business_day: '2026-11-09', number: 12,
-    opened_at: first.openedAt, closed_at: first.closedAt, till_expected: { cash: 4500 }, expected: { cash: 4500 },
-    counted: { cash: 4400 }, variance: { cash: -100 }, period_sales_total_minor: 4500, period_refunds_total_minor: 0,
-    perpetual_sales_total_minor: 4500, perpetual_refunds_total_minor: 0, unsynced_count: 0, unsynced_total_minor: 0,
-    software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], server_closure_id: 'c12', print_count: 0,
-  };
   const onOpen = vi.fn();
   mountOpenable(onOpen, [own]);
   fireEvent.click(await screen.findByTestId('earlier-closure-c12-open'));

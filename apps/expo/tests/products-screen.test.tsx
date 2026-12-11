@@ -163,6 +163,8 @@ beforeEach(() => {
     removeItem: (key: string) => { data.delete(key); },
   });
   saveCachedSettings(localStorage, 'https://store.test', settings);
+  // A stored chips choice keeps these tests on today's start; a new device opens on category tiles (D3).
+  localStorage.setItem('medusapos.product-settings.https://store.test', '{"browse":"chips"}');
   capabilities.mockResolvedValue(undefined);
   vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
   vi.mocked(useStoreSettings).mockReturnValue({ state: 'ready', settings: pricing, refresh: () => {} });
@@ -977,6 +979,7 @@ describe('Product settings sheet', () => {
     click('sort-desc');
     expect(JSON.parse(localStorage.getItem(viewKey)!).sort).toEqual({ field: 'name', dir: 'desc' });
     click('restore');
+    click('browse-chips');
     click('sort-field');
     click('sort-field-price');
     expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
@@ -1002,7 +1005,7 @@ describe('Product settings sheet', () => {
     click('out-of-stock');
     click('restore');
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', sort: nameAsc });
-    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+    expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     expect(screen.getByRole('switch', { name: 'Show out-of-stock products', checked: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
     expect(thumb.getAttribute('aria-valuenow')).toBe('1');
@@ -1247,7 +1250,7 @@ describe('Product settings sheet', () => {
       for (const [name, on] of Object.entries(DEFAULT_TILE_FIELDS)) {
         expect(field(name).getAttribute('aria-checked')).toBe(String(on));
       }
-      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     });
   });
 
@@ -1311,17 +1314,24 @@ describe('Product settings sheet', () => {
       expect(screen.getByTestId('product-settings-tile-field-price').getAttribute('aria-checked')).toBe('false');
     });
 
-    it('Restore Default Settings brings the chips back and selects All products', async () => {
+    it('a new device, with nothing stored, opens on category tiles as v2 does (D3)', async () => {
+      localStorage.removeItem(settingsKey);
+      await mount();
+      expect(screen.getByTestId('category-tile-all')).toBeTruthy();
+      expect(screen.queryByTestId('category-nav-fruit')).toBeNull();
+      expect(tiles()).toEqual([]);
+    });
+
+    it("Restore Default Settings brings v2's Categories default back from the chips", async () => {
       await mount();
       click('button');
-      click('browse-tiles');
-      expect(screen.getByTestId('category-tile-all')).toBeTruthy();
+      expect(browse('chips')).toBe('true');
       click('restore');
-      expect([browse('chips'), browse('tiles')]).toEqual(['true', 'false']);
-      expect(screen.queryByTestId('category-tile-all')).toBeNull();
-      expect(screen.getByTestId('category-nav-fruit')).toBeTruthy();
-      expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
-      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'chips', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
+      expect([browse('chips'), browse('tiles')]).toEqual(['false', 'true']);
+      expect(screen.getByTestId('category-tile-all')).toBeTruthy();
+      expect(screen.queryByTestId('category-nav-fruit')).toBeNull();
+      expect(tiles()).toEqual([]);
+      expect(JSON.parse(localStorage.getItem(settingsKey)!)).toEqual({ variations: 'list', tileFields: DEFAULT_TILE_FIELDS, browse: 'tiles', tableColumns: DEFAULT_CATALOGUE_TABLE_COLUMNS, filterBar: { hidden: [] } });
     });
   });
 
@@ -3933,6 +3943,40 @@ describe('ProductsScreen sale filter pills', () => {
     fireEvent.click(screen.getByTestId('filter-chip-group-collection-remove'));
     expect(tiles()).toEqual(all);
     expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
+  });
+
+  it('shows Clear all before Save as only once a second filter is on, and clears both picks', async () => {
+    stubCollections();
+    await mount();
+    await screen.findByTestId('filter-chip-group-collection');
+    pick('filter-chip-group-tag', 'ptag_organic');
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+    pick('filter-chip-group-collection', 'pcol_featured');
+    const clear = screen.getByTestId('sale-filter-clear-all');
+    expect(clear.textContent).toBe('Clear all');
+    expect(clear.compareDocumentPosition(screen.getByTestId('save-as-button')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(clear);
+    expect(stored()).toEqual({ onSale: false, tag: null, collection: null });
+    expect(tiles()).toEqual(all);
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+  });
+
+  it('does not count In Stock when it was on at mount', async () => {
+    localStorage.setItem('medusapos.sale-in-stock.https://store.test', 'true');
+    await mount();
+    pick('filter-chip-group-tag', 'ptag_organic');
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
+  });
+
+  it('counts In Stock when turned on after mount and restores it with Clear all', async () => {
+    await mount();
+    pick('filter-chip-group-tag', 'ptag_organic');
+    fireEvent.click(screen.getByRole('button', { name: 'In Stock', pressed: false }));
+    fireEvent.click(screen.getByTestId('sale-filter-clear-all'));
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: false })).toBeTruthy();
+    expect(stored().tag).toBeNull();
+    expect(screen.queryByTestId('sale-filter-clear-all')).toBeNull();
   });
 
   it('ANDs a tag with In Stock and with a category', async () => {

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { chipsStorageState } from './helpers';
 import { E2E_RUN, isCI } from './ports';
 
 const appUrl = process.env.E2E_APP_URL;
@@ -17,7 +18,8 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   reporter: isCI() ? [['list'], ['html', { open: 'never' }]] : 'list',
   // Reduced motion: TallyUI shows sheets and dialogs at rest, so a click right after one opens cannot land on a moving button (#914, #988).
-  use: { baseURL: appUrl || appLocalUrl, trace: isCI() ? 'retain-on-failure' : 'on-first-retry', reducedMotion: 'reduce' },
+  // storageState: a stored chips choice (D3), so specs written on the chips start keep it; a new device opens on category tiles.
+  use: { baseURL: appUrl || appLocalUrl, trace: isCI() ? 'retain-on-failure' : 'on-first-retry', reducedMotion: 'reduce', storageState: chipsStorageState(appUrl || appLocalUrl) },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   // Reuse only on request (E2E_REUSE=1, never in CI), since a reused server may be built from
   // older code; the derived ports and database are unique to this checkout, so it is always its own.
