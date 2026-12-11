@@ -89,6 +89,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
             </SelectItem>)}
           </SelectContent>
         </Select>
+        <Text testID="cart-settings-sort-items-hint" className="text-sm text-muted-foreground">Fees and shipping always stay last</Text>
         <Text>Quick Discounts</Text>
         {/* v2's joined row (cart-8): a tapped key becomes its field in the same cell. */}
         <View testID="cart-settings-discounts" className="flex-row items-stretch rounded-md border border-input overflow-hidden">
@@ -118,6 +119,9 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
             checked={printing.settings.autoPrintReceipt} onCheckedChange={(on) => printing.save({ ...printing.settings, autoPrintReceipt: on })} />
           <Label nativeID="cart-settings-auto-print-receipt-label">Automatically print receipt after checkout</Label>
         </View>
+        {printing.settings.autoPrintReceipt && !settings.autoShowReceipt && <Text testID="cart-settings-auto-print-hint" className="pl-13 text-sm text-muted-foreground">
+          Without a receipt printer, the print dialog opens after each sale.
+        </Text>}
         <Text>Columns</Text>
         {order.map((column) => {
           const moving = drag?.id === column;
@@ -134,9 +138,9 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
                   onPointerDown={(event) => { event.preventDefault(); startDrag(column, event.nativeEvent.clientY); }}>
                   <GripVerticalIcon size={16} />
                 </View>}
-                <Label className="flex-1" nativeID={`${id}-label`}>{label}</Label>
                 <Switch testID={id} className="flex-row" aria-labelledby={`${id}-label`} checked={checked} onCheckedChange={(on) => save({ ...settings,
                   columns: { ...settings.columns, [column]: { ...settings.columns[column], [flag]: on } } })} />
+                <Label className="flex-1" nativeID={`${id}-label`}>{label}</Label>
               </View>;
             })}
           </View>;
