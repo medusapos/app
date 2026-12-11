@@ -132,7 +132,7 @@ describe('Settings › Printing', () => {
 });
 
 describe('Settings › Printing › Receipt templates', () => {
-  const templateIds = ['standard', 'thermal-80mm', 'thermal-58mm'];
+  const templateIds = ['standard', 'thermal-80mm', 'thermal-58mm', 'gift'];
 
   async function openPreview(name: string) {
     setWindowWidth(1280, 800);
@@ -142,16 +142,17 @@ describe('Settings › Printing › Receipt templates', () => {
     return screen.findByTestId('receipt-template-preview');
   }
 
-  it('on a wide window lists the three templates under Printers, each going to the print dialog', async () => {
+  it('on a wide window lists the four templates under Printers, each going to the print dialog', async () => {
     setWindowWidth(1280, 800);
     await mount();
     fireEvent.click(screen.getByTestId('settings-nav-printing'));
     const group = screen.getByTestId('settings-receipt-templates');
     expect(within(group).getByText('Receipt templates')).toBeTruthy();
     const rows = templateIds.map((id) => within(group).getByTestId(`settings-receipt-template-${id}`));
-    expect(follows(rows[0]!, rows[1]!) && follows(rows[1]!, rows[2]!)).toBe(true);
+    expect(rows.slice(1).every((row, index) => follows(rows[index]!, row))).toBe(true);
     const expected = [
       ['Standard Receipt', 'Sales'], ['Thermal Receipt (80mm)', 'Thermal 80mm'], ['Thermal Receipt (58mm)', 'Thermal 58mm'],
+      ['Gift Receipt', 'Gift'],
     ];
     rows.forEach((row, i) => {
       expect(within(row).getByText(expected[i]![0]!)).toBeTruthy();
@@ -171,6 +172,7 @@ describe('Settings › Printing › Receipt templates', () => {
     await mount();
     const expected = [
       ['Standard Receipt', 'Sales'], ['Thermal Receipt (80mm)', 'Thermal 80mm'], ['Thermal Receipt (58mm)', 'Thermal 58mm'],
+      ['Gift Receipt', 'Gift'],
     ];
     const rows = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}`));
     const actions = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}-actions`));
@@ -188,6 +190,13 @@ describe('Settings › Printing › Receipt templates', () => {
       if (id === 'standard') expect(preview).toBeNull();
       else expect(preview?.textContent).toBe('Preview');
     });
+  });
+
+  it('previews the Gift Receipt without prices', async () => {
+    const sheet = await openPreview('Gift Receipt');
+    const page = within(sheet).getByTestId('receipt-template-preview-frame').getAttribute('srcdoc');
+    expect(page).toContain('Gift Receipt');
+    expect(page).not.toContain('$');
   });
 
   it("Preview opens the template filled with a sample sale from the cached store, until Close", async () => {

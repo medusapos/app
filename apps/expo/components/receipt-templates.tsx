@@ -8,7 +8,7 @@ import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { usePrinterProfiles } from '../lib/printers';
 import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
-import { printReceiptPage, RECEIPT_TEMPLATES, receiptTemplatePage, sampleReceipt, useReceiptPrinter } from '../lib/receipt-templates';
+import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, useReceiptPrinter } from '../lib/receipt-templates';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { FittedReceiptFrame, printerLabel, receiptPrintersFor } from './receipt-pickers';
@@ -51,24 +51,27 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
   const [status, setStatus] = useState<PrintStatus>('idle');
   // Each opening is its own; a print still pending from an earlier opening never shows its outcome here.
   const opening = useRef(0);
-  const samplePage = (paper: NonNullable<Template['paper']>) => {
+  const samplePage = (template: Template) => {
     const settings = loadCachedSettings(defaultStorage(), session.baseUrl);
     const store = settings
       ? { name: settings.storeName, address: settings.location.addressLine, currency: settings.currency }
       : { name: 'Your store', currency: 'USD' };
-    return receiptTemplatePage(paper, sampleReceipt(store));
+    return receiptHtmlPage(template.id, sampleReceipt(store));
   };
   const open = (template: Template) => {
-    if (!template.paper) return;
+    const page = samplePage(template);
+    if (!page) return;
     opening.current += 1;
     setStatus('idle');
-    setPreview({ template, page: samplePage(template.paper) });
+    setPreview({ template, page });
   };
   const rowTestPrint = (template: Template) => {
-    if (!template.paper || rowStatus[template.id] === 'printing') return;
+    if (rowStatus[template.id] === 'printing') return;
+    const page = samplePage(template);
+    if (!page) return;
     const settle = (next: PrintStatus) => setRowStatus((current) => ({ ...current, [template.id]: next }));
     settle('printing');
-    printReceiptPage(samplePage(template.paper)).then(() => settle('sent'), () => settle('failed'));
+    printReceiptPage(page).then(() => settle('sent'), () => settle('failed'));
   };
   const close = () => {
     opening.current += 1;
@@ -92,11 +95,11 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
           <Text testID={`settings-receipt-template-${template.id}-printer`} className="text-right text-sm text-foreground">
             Not available on this device
           </Text>}
-        {web && template.paper ? <Button variant="outline" size="sm" testID={`settings-receipt-template-${template.id}-preview`}
+        {web && template.page ? <Button variant="outline" size="sm" testID={`settings-receipt-template-${template.id}-preview`}
           accessibilityLabel={`Preview ${template.name}`} onPress={() => open(template)}>
           <Text>Preview</Text>
         </Button> : null}
-        {!web && printable && template.paper ? <Button variant="outline" size="sm" testID={`settings-receipt-template-${template.id}-test-print`}
+        {!web && printable && template.page ? <Button variant="outline" size="sm" testID={`settings-receipt-template-${template.id}-test-print`}
           accessibilityLabel={`Test print ${template.name}`} disabled={rowStatus[template.id] === 'printing'} onPress={() => rowTestPrint(template)}>
           <Text>Test print</Text>
         </Button> : null}

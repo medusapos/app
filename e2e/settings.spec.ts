@@ -553,7 +553,7 @@ test('Printing: each receipt template\'s printer select and Preview fit their ro
     }
     await expect(card).toBeVisible();
     for (const [id, name, tag] of [['standard', 'Standard Receipt', 'Sales'], ['thermal-80mm', 'Thermal Receipt (80mm)', 'Thermal 80mm'],
-      ['thermal-58mm', 'Thermal Receipt (58mm)', 'Thermal 58mm']]) {
+      ['thermal-58mm', 'Thermal Receipt (58mm)', 'Thermal 58mm'], ['gift', 'Gift Receipt', 'Gift']]) {
       const row = page.getByTestId(`settings-receipt-template-${id}`);
       await row.scrollIntoViewIfNeeded();
       const [rowBox, cardBox, nameBox] = [(await row.boundingBox())!, (await card.boundingBox())!, (await row.getByText(name, { exact: true }).boundingBox())!];

@@ -7,14 +7,15 @@ import { formatReceiptDate } from './format-date';
 import { nativePrintHtml } from './native-print';
 import type { SessionStorage } from './session';
 
-export type ReceiptTemplateId = 'standard' | 'thermal-80mm' | 'thermal-58mm';
+export type ReceiptTemplateId = 'standard' | 'thermal-80mm' | 'thermal-58mm' | 'gift';
 
 // v2's Settings › Printing "Receipt templates". Standard is the receipt the paid screen and Orders print today; the
 // thermal two are TallyUI's DEFAULT_RECEIPT_TEMPLATES, rendered by renderReceiptHtml for their paper.
-export const RECEIPT_TEMPLATES: readonly { id: ReceiptTemplateId; name: string; tag: string; paper?: ReceiptPaper }[] = [
+export const RECEIPT_TEMPLATES: readonly { id: ReceiptTemplateId; name: string; tag: string; paper?: ReceiptPaper; page?: boolean }[] = [
   { id: 'standard', name: 'Standard Receipt', tag: 'Sales' },
-  { id: 'thermal-80mm', name: 'Thermal Receipt (80mm)', tag: 'Thermal 80mm', paper: '80mm' },
-  { id: 'thermal-58mm', name: 'Thermal Receipt (58mm)', tag: 'Thermal 58mm', paper: '58mm' },
+  { id: 'thermal-80mm', name: 'Thermal Receipt (80mm)', tag: 'Thermal 80mm', paper: '80mm', page: true },
+  { id: 'thermal-58mm', name: 'Thermal Receipt (58mm)', tag: 'Thermal 58mm', paper: '58mm', page: true },
+  { id: 'gift', name: 'Gift Receipt', tag: 'Gift', page: true },
 ];
 
 // v2 keeps the template choice per device; Medusa has no store setting for it.
@@ -104,10 +105,48 @@ export function standardReceiptPage(receipt: ReceiptData): string {
     + `${renderLogiclessTemplate(DEFAULT_RECEIPT_HTML_TEMPLATE, receiptTemplateData(receipt, { formatDate: formatReceiptDate }))}</body></html>`;
 }
 
-// The page a native till prints for the chosen template: its thermal page for a paper template, else the Standard page.
-export function receiptPrintPage(templateId: ReceiptTemplateId, receipt: ReceiptData): string {
+export const GIFT_RECEIPT_HTML_TEMPLATE = `<div style="width: 360px; box-sizing: border-box; margin: 0; padding: 20px; font: 14px/1.5 Georgia, serif; color: #111; background: white; overflow-wrap: anywhere;">
+  <div style="text-align: center;"><div style="font-size: 20px; font-weight: 600; letter-spacing: 0.01em;">{{storeName}}</div>
+    {{#addressLines}}<div style="margin-top: 2px; font: 11px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #4b4b4b;">{{.}}</div>{{/addressLines}}</div>
+  <div style="display: flex; align-items: center; gap: 12px; margin: 18px 0 4px;"><div style="flex: 1; border-top: 1px solid #111;"></div>
+    <h2 style="margin: 0; font: 600 11px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.3em; text-transform: uppercase;">Gift Receipt</h2><div style="flex: 1; border-top: 1px solid #111;"></div></div>
+  <div style="display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px 0; font: 11px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+    <div><span style="color: #6b6b6b;">Order</span> <strong>#{{orderNumber}}</strong></div><div><span style="color: #6b6b6b;">Date</span> <strong>{{date}}</strong></div>
+    {{#cashier}}<div><span style="color: #6b6b6b;">{{cashierLabel}}</span> <strong>{{cashier}}</strong></div>{{/cashier}}{{#customer}}<div><span style="color: #6b6b6b;">Customer</span> <strong>{{customer}}</strong></div>{{/customer}}</div>
+  <table style="width: 100%; margin-top: 8px; border-collapse: collapse; text-align: left; font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+    <thead style="border-top: 1.5px solid #111; border-bottom: 1px solid #111; font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; color: #6b6b6b;"><tr><th style="padding: 6px 4px 6px 0;">Item</th><th style="padding: 6px 4px;">SKU</th><th style="padding: 6px 0 6px 4px; text-align: right;">Qty</th></tr></thead>
+    <tbody>{{#lines}}<tr style="vertical-align: top; border-bottom: 1px solid #e5e5e5;"><td style="padding: 6px 4px 6px 0;">{{name}}{{#options}}<div style="margin-top: 2px; font-size: 11px; color: #6b6b6b;">{{text}}</div>{{/options}}</td>
+      <td style="padding: 6px 4px; font: 11px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: #6b6b6b;">{{sku}}</td><td style="padding: 6px 0 6px 4px; text-align: right; font-variant-numeric: tabular-nums;">{{qty}}</td></tr>{{/lines}}</tbody></table>
+  {{#note}}<div style="margin-top: 16px; padding-left: 10px; border-left: 3px solid #111;"><div style="margin-bottom: 4px; font: 600 10px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 0.2em; text-transform: uppercase; color: #6b6b6b;">A message for you</div>
+    <div style="font-style: italic; white-space: pre-wrap;">{{note}}</div></div>{{/note}}
+  <div style="margin-top: 20px; padding-top: 10px; border-top: 1px solid #111; font: 11px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #4b4b4b;">Items may be returned or exchanged within 30 days with this receipt.
+    <div style="margin-top: 4px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.06em;">#{{orderNumber}}</div></div>
+</div>`;
+
+export function giftReceiptData({ header, lineItems, footer }: ReceiptData) {
+  return {
+    storeName: header.storeName, addressLines: (header.storeAddress ?? '').split('\n').map(line => line.trim()).filter(Boolean),
+    orderNumber: header.orderNumber, date: formatReceiptDate(header.date), cashier: header.cashier,
+    cashierLabel: header.cashierKind === 'till' ? 'Till' : 'Cashier', customer: header.customer,
+    lines: lineItems.map(({ name, sku, quantity, attributes }) => ({ name, sku, qty: quantity,
+      options: Object.entries(attributes ?? {}).map(([key, value]) => ({ text: `${key}: ${value}` })) })),
+    note: footer.note,
+  };
+}
+
+export function giftReceiptPage(receipt: ReceiptData): string {
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Gift receipt</title><style>body { margin: 0 }</style></head>'
+    + `<body>${renderLogiclessTemplate(GIFT_RECEIPT_HTML_TEMPLATE, giftReceiptData(receipt))}</body></html>`;
+}
+
+export function receiptHtmlPage(templateId: ReceiptTemplateId, receipt: ReceiptData): string | undefined {
+  if (templateId === 'gift') return giftReceiptPage(receipt);
   const paper = RECEIPT_TEMPLATES.find((template) => template.id === templateId)?.paper;
-  return paper ? receiptTemplatePage(paper, receipt) : standardReceiptPage(receipt);
+  return paper ? receiptTemplatePage(paper, receipt) : undefined;
+}
+
+export function receiptPrintPage(templateId: ReceiptTemplateId, receipt: ReceiptData): string {
+  return receiptHtmlPage(templateId, receipt) ?? standardReceiptPage(receipt);
 }
 
 // One queue for the print dialog, as v2 keeps one per printer. A job's own transport (a test's fake) is looked up by
