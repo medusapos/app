@@ -137,6 +137,7 @@ describe('ProductsAreaScreen', () => {
   });
 
   it('lists each variant of the published catalogue with name, SKU, price and stock, under the admin note', () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, regularPrice: false, salePrice: false }));
     sessionState.session = session;
     publishCatalogue(sale());
     mount();
@@ -189,6 +190,7 @@ describe('ProductsAreaScreen', () => {
   });
 
   it('starts the catalogue read itself when no Sale catalogue is published', async () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true }));
     sessionState.session = session;
     const view = await mountRead();
     expect(useReplicatedProducts).toHaveBeenCalled();
@@ -1334,6 +1336,7 @@ describe('variation sub-rows', () => {
   };
 
   it('on a tablet p4 is one closed row; its toggle shows the sub-rows A and B right after it, and hides them again', () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, regularPrice: false, salePrice: false }));
     show();
     expect(rowIds()).toEqual(['v1', 'p4']);
     expect(toggle().textContent).toBe('2 variations');
@@ -1351,6 +1354,7 @@ describe('variation sub-rows', () => {
   });
 
   it("p4's row shows its price range and stock status, with no SKU", () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, regularPrice: false, salePrice: false }));
     show();
     expect(cells('p4')).toEqual(['E2E product 4', '2 variations', 'In stock', 'In stock', '€20.00 – €25.00']);
     expect(screen.getByTestId('product-stock-status-p4').textContent).toBe('In stock');

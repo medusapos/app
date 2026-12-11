@@ -23,22 +23,22 @@ describe('products-area-columns', () => {
       .toEqual(['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'price', 'regularPrice', 'salePrice']);
   });
 
-  it('starts with Image on, ID and Barcode off and the other columns on, as v2', () => {
+  it('starts with ID, Type, SKU, Barcode and the Product lines off, and the rest on, as v2', () => {
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS)
-      .toEqual({ image: true, id: false, type: false, sku: true, barcode: false, stock: true, stockStatus: true, category: true, price: true,
-        regularPrice: false, salePrice: false, productSku: false, productBarcode: false, productAttributes: false });
+      .toEqual({ image: true, id: false, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, price: true,
+        regularPrice: true, salePrice: true, productSku: false, productBarcode: false, productAttributes: false });
   });
 
   it('loads a choice stored before ID and Barcode existed, with both off', () => {
     const old = { sku: false, stock: true, stockStatus: true, category: true, price: true };
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test'))
-      .toEqual({ ...old, image: true, id: false, barcode: false, regularPrice: false, salePrice: false, ...NEW_OFF });
+      .toEqual({ ...old, image: true, id: false, barcode: false, regularPrice: true, salePrice: true, ...NEW_OFF });
   });
 
   it('loads a choice stored before Image existed, with Image on and the stored values kept', () => {
     const old = { id: true, sku: false, barcode: true, stock: true, stockStatus: false, category: true, price: true };
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test'))
-      .toEqual({ ...old, image: true, regularPrice: false, salePrice: false, ...NEW_OFF });
+      .toEqual({ ...old, image: true, regularPrice: true, salePrice: true, ...NEW_OFF });
   });
 
   it('returns the defaults when nothing is stored', () => {
@@ -58,14 +58,14 @@ describe('products-area-columns', () => {
     expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual(none);
   });
 
-  it('ends the list with Price, Regular price and Sale price, both new switches off by default and in older stored choices', () => {
+  it('ends the list with Price, Regular price and Sale price, both new switches on unless saved otherwise', () => {
     expect(PRODUCTS_AREA_COLUMNS.slice(-3).map((column) => column.label)).toEqual(['Price', 'Regular price', 'Sale price']);
-    expect(DEFAULT_PRODUCTS_AREA_COLUMNS.regularPrice).toBe(false);
-    expect(DEFAULT_PRODUCTS_AREA_COLUMNS.salePrice).toBe(false);
+    expect(DEFAULT_PRODUCTS_AREA_COLUMNS.regularPrice).toBe(true);
+    expect(DEFAULT_PRODUCTS_AREA_COLUMNS.salePrice).toBe(true);
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify({ price: false }) }), 'https://a.test'))
-      .toMatchObject({ price: false, regularPrice: false, salePrice: false });
-    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify({ regularPrice: true, salePrice: true }) }), 'https://a.test'))
-      .toMatchObject({ regularPrice: true, salePrice: true });
+      .toMatchObject({ price: false, regularPrice: true, salePrice: true });
+    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify({ regularPrice: false, salePrice: false }) }), 'https://a.test'))
+      .toMatchObject({ regularPrice: false, salePrice: false });
   });
 
   it("lists the Product sub-switches SKU, Barcode and Attributes, and starts Type and all three off", () => {
@@ -99,9 +99,9 @@ describe('products-area-columns', () => {
 
   it('keeps each store its own choice', () => {
     const storage = fakeStorage();
-    saveProductsAreaColumns(storage, 'https://a.test', { ...DEFAULT_PRODUCTS_AREA_COLUMNS, sku: false });
+    saveProductsAreaColumns(storage, 'https://a.test', { ...DEFAULT_PRODUCTS_AREA_COLUMNS, sku: true });
     expect(loadProductsAreaColumns(storage, 'https://b.test')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMNS);
-    expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual({ ...DEFAULT_PRODUCTS_AREA_COLUMNS, sku: false });
+    expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual({ ...DEFAULT_PRODUCTS_AREA_COLUMNS, sku: true });
   });
 });
 

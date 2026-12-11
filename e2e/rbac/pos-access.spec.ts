@@ -53,7 +53,6 @@ test('a POS cashier sees the Regular price as plain text, not an input', async (
   expect(answer.status()).toBe(200);
   expect((await answer.json()).permissions).toEqual({ editProducts: false });
   await page.getByTestId('products-settings-button').click();
-  await page.getByTestId('products-settings-column-regularPrice').click();
   await expect(page.getByTestId('products-settings-column-regularPrice')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('products-settings-close').click();
   await expect(page.locator('[data-testid^="product-regular-price-"]').first()).toBeVisible();
