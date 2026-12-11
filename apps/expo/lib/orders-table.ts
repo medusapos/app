@@ -80,6 +80,14 @@ export function orderShippingCell(row: OrdersRow, shipping: ReadonlyMap<string, 
   return text === undefined ? '' : text ?? '—';
 }
 
+export function orderRegisterCell(row: OrdersRow, registers: ReadonlyMap<string, string | null>, registerLabel: (id: string) => string): string {
+  if (row.kind === 'local' && row.order.registerId) return registerLabel(row.order.registerId);
+  const storeId = row.kind === 'store' ? row.order.id : row.storeId;
+  if (storeId === undefined) return '—';
+  const id = registers.get(storeId);
+  return id === undefined ? '' : id === null ? '—' : registerLabel(id);
+}
+
 // The Customer Note cell shows the till note first, then the store note: “—” for none, empty while awaiting the store.
 export function orderNoteCell(row: OrdersRow, notes: ReadonlyMap<string, string | null>): string {
   const own = row.kind === 'local' ? (row.order.note ?? '').trim() : '';

@@ -10,7 +10,7 @@ import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 
@@ -44,6 +44,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onFilterCustomer,
   onFilterStatus,
   cashierNames,
+  registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER,
   billing = NO_BILLING, notes = NO_NOTES, shipping = NO_BILLING, cashiers, days, emptyState }: {
@@ -52,6 +53,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
   shipping?: ReadonlyMap<string, string | null>;
+  registers?: ReadonlyMap<string, string | null>; registerLabel?: (id: string) => string;
   cashiers?: ReadonlyMap<string, string | null>;
   paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
   cashierNames?: Readonly<Record<string, string>>;
@@ -264,6 +266,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 </View>
               </TableCell>;
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
+              case 'register': {
+                const text = cellText(orderRegisterCell(item, registers, registerLabel));
+                return <TableCell key={id} testID={`${row}-register`}><Text numberOfLines={1} className={muted(text)}>{text}</Text></TableCell>;
+              }
               case 'payment': return <TableCell key={id} testID={`${row}-payment`}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
               case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={HEAD_CLASS.Receipt}>
                 {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Pressable testID={`${row}-receipt-button`}

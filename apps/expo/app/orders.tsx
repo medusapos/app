@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
 import { Button, IconButton, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
@@ -105,6 +105,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The Register pill's one option is this till: its sales carry its device id (outbox-context.tsx), as tally_register_id.
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
+  const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
   const options = useMemo(() => ({ ...orderFilterOptions(recent, store.orders),
     register: [{ value: registerId, label: tillName }] }), [recent, store.orders, registerId, tillName]);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
@@ -162,6 +163,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           onFilterStatus={onFilterStatus}
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
+          registers={store.registers} registerLabel={registerLabel}
           cashierNames={cashierNames}
           onHandled={markAttentionHandled}
           onReopen={async (order, options) => { await requestTillReopen(order, options); showSale(); }}
@@ -179,6 +181,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         onFilterStatus={onFilterStatus}
         columns={columns.settings} order={columns.order}
         paymentKinds={store.paymentKinds}
+        registers={store.registers} registerLabel={registerLabel}
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} days
         emptyState={firstLoad || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>

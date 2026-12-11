@@ -60,7 +60,7 @@ it('a Receipt dragged away from last stays where it was put, and Total stays bef
 });
 
 it('round-trips the order per store and resets both order and switches', () => {
-  const order: OrderedColumn[] = ['receipt', ...dateFirst, 'shipping'];
+  const order: OrderedColumn[] = ['receipt', 'date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'shipping'];
   const mount = (url: string) => renderHook(() => useOrderColumns(window.sessionStorage, url));
   const first = mount('https://a.test');
   act(() => { first.result.current.saveOrder(order); first.result.current.save({ ...DEFAULT_ORDER_COLUMNS, date: false }); });
@@ -89,8 +89,8 @@ it('a column choice and order saved before Receipt existed load with Receipt off
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(dateFirst));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.settings).toEqual({ ...saved, shipping: false, receipt: false });
-  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'cashier', 'payment', 'receipt']);
+  expect(result.current.settings).toEqual({ ...saved, shipping: false, register: false, receipt: false });
+  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'cashier', 'register', 'payment', 'receipt']);
 });
 
 it('restores the Customer Note head after its switch is turned off', () => {
