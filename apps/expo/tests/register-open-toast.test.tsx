@@ -20,10 +20,11 @@ vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(() => ({ order
 
 let context: RegisterContextValue;
 /** The fixture bound to Register 1 with the given session; `openSession` resolves by opening it, or rejects. */
-function gate(session: typeof OPEN_SESSION | null, refusal?: Error) {
+function gate(session: typeof OPEN_SESSION | null, refusal?: Error, { lag = false } = {}) {
   const fixture = openRegisterFixture();
   const openSession = vi.fn(async () => {
     if (refusal) throw refusal;
+    if (lag) return;
     context = { ...context, register: { ...context.register, session: OPEN_SESSION } } as RegisterContextValue;
   });
   context = { ...fixture, register: { ...fixture.register, session, loading: false, liveAtStore: false,
@@ -34,11 +35,15 @@ function gate(session: typeof OPEN_SESSION | null, refusal?: Error) {
   return openSession;
 }
 async function mount() {
-  await act(async () => {
-    render(<RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
+  const tree = () => <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
       <span data-testid="cart-child">Cart</span>
-    </RegisterGate>);
-  });
+    </RegisterGate>;
+  let view: ReturnType<typeof render>;
+  await act(async () => { view = render(tree()); });
+  return async (session: typeof OPEN_SESSION | null) => {
+    context = { ...context, register: { ...context.register, session } } as RegisterContextValue;
+    await act(async () => { view.rerender(tree()); });
+  };
 }
 async function openWith(amount: string) {
   fireEvent.change(screen.getByTestId('open-register-amount'), { target: { value: amount } });
@@ -85,6 +90,33 @@ describe("the register open toast (v2's Register open · float)", () => {
     await mount();
     expect(screen.queryByTestId('open-register-card')).toBeNull();
     expect(screen.getByTestId('cart-child')).toBeTruthy();
+    expect(toast()).toBeNull();
+  });
+
+  it.each([
+    ['5. closes', { ...OPEN_SESSION, status: 'closed' }],
+    ['6. disappears', null],
+  ] as const)('%s: a lagging session clears the toast only after it was open', async (_label, ended) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    gate(null, undefined, { lag: true });
+    const setSession = await mount();
+    await openWith('100.00');
+    expect(context.register.session).toBeNull();
+    expect(toast()).not.toBeNull();
+    await setSession(OPEN_SESSION);
+    expect(toast()).not.toBeNull();
+    await setSession(ended);
+    expect(toast()).toBeNull();
+    act(() => { vi.advanceTimersByTime(REGISTER_OPEN_TOAST_MS + 1); });
+    expect(toast()).toBeNull();
+  });
+
+  it('7. closing clears the toast when the live session opens without lag', async () => {
+    gate(null);
+    const setSession = await mount();
+    await openWith('100.00');
+    expect(toast()).not.toBeNull();
+    await setSession({ ...OPEN_SESSION, status: 'closed' });
     expect(toast()).toBeNull();
   });
 });
