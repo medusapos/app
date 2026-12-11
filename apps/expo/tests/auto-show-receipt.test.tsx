@@ -195,6 +195,7 @@ it('toggling auto-print in Cart Settings changes the setting the print path read
   const done = screen.getByTestId('paid-new-sale');
   expect(done.textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
   fireEvent.click(done);
+  await expectNextSale();
   fireEvent.click(screen.getByTestId('cart-settings-button'));
   fireEvent.click(screen.getByTestId('cart-settings-auto-print-receipt'));
   expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(false);

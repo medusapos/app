@@ -4233,7 +4233,7 @@ describe('ProductsScreen sale filter pills', () => {
     await payByCard();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
-    searchGone();
+    await waitFor(() => searchGone());
   });
 
   it('on the phone, Products, Cart and Products again empties the search and keeps the pick', async () => {
