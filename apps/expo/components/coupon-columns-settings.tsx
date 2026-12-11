@@ -21,12 +21,12 @@ export function CouponColumnsButton({ settings, save, reset }: ReturnType<typeof
           <Text>Columns</Text>
           {COUPON_COLUMNS.map(({ id, label }) => {
             const testID = `coupons-settings-column-${id}`;
-            return <View key={id} className="flex-row items-center justify-between gap-2">
-              <Label nativeID={`${testID}-label`}>{label}</Label>
+            return <View key={id} className="flex-row items-center gap-3">
               {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
                   items-center would center the thumb and the "on" translate would push it past the track. */}
               <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={id === 'code'}
                 onCheckedChange={(on) => save({ ...settings, [id]: on })} />
+              <Label nativeID={`${testID}-label`}>{label}</Label>
             </View>;
           })}
           <Text className="text-muted-foreground">Code always shows.</Text>

@@ -52,7 +52,8 @@ export function OrderCustomerBlock({ testID, name, billing, note }: {
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, billing, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, cashierNames, receiptEmail, initialView = 'detail' }: {
+  refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
   cashierNames?: Readonly<Record<string, string>>;
@@ -158,7 +159,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
             <Text className="text-sm text-foreground">{money(refund)}</Text>
           </View> : null}
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
-          <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" />
+          <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate} />
         </View>}
         footerSlot={order.customer || (billing && billing !== '—') || order.note ? <OrderCustomerBlock testID="order-detail"
           name={order.customer?.name || order.customer?.email || undefined} billing={billing} note={order.note} /> : undefined}

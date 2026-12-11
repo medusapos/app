@@ -11,7 +11,7 @@ import {
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -226,6 +226,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const drafts = draftsCollection(orders);
   const { parked } = useParkedSales(drafts);
   const openCarts = useMemo(() => openCartCounts(parked), [parked]);
+  // v2's open carts wait for their cashier; unstamped drafts stay visible to everyone.
+  const cashierParked = useMemo(() => parkedFor(parked, session.email), [parked, session.email]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
   const [switchRefusal, setSwitchRefusal] = useState<string | null>(null);
   // TallyUI refuses a switch during a close by useSale's registerId, this till's device id, never the register's: so the
@@ -768,7 +770,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       : <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />}
   </View>;
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
-  const tillSales = openSales(sale.order, parked);
+  const tillSales = openSales(sale.order, cashierParked);
   const openOrdersRow = <OpenOrdersStrip sales={tillSales} currency={pricing.currency} listOpen={ordersListOpen}
     onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)}
     onNew={sale.stage.kind === 'receipt' ? sale.newSale : () => { setOrdersListOpen(false); switchTo(null); }} />;
