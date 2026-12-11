@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  PrinterIcon, Text as TableText,
+  PrinterIcon, Text as TableText, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -88,6 +88,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     for (const id of handling.current) if (!items.some(({ kind, order }) => kind === 'local' && order.id === id)) handling.current.delete(id);
     setHandlingIds(new Set(handling.current));
   }, [items]);
+  const groups = useMemo(() => days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }], [days, items]);
+  const ids = useMemo(() => groups.flatMap((group) => group.rows.map((item) => item.key)), [groups]);
+  const keyboard = useRowKeyboard(ids, (id) => {
+    const item = items.find((item) => item.key === id);
+    if (item) line(item).open();
+  }, () => {}); // The browser scrolls the focused row into view inside the screen's ScrollView.
+  const keys = keyboard.onKeyDown ? keyboard : undefined;
   if (items.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const retry = async (id: string) => {
     if (!onRetry || retrying.current.has(id)) return;
@@ -108,7 +115,6 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       setHandlingIds(new Set(handling.current));
     }
   };
-  const groups = days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
   const dayLabel = (group: (typeof groups)[number]) => formatDayHeader(orderRowDate(group.rows[0]!));
   const line = (item: OrdersRow) => {
     const row = `${rowTestID}-${item.key}`;
@@ -221,7 +227,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         </TableHead>)}
         <TableHead className="w-10 flex-none" />
       </TableRow></TableHeader>
-      <TableBody>{items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
+      <TableBody {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>{items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
         {group.day ? <TableRow testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50">
           <TableCell className="py-2"><Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">
             {dayLabel(group)}</Text></TableCell>
@@ -233,11 +239,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         const address = orderBillingCell(item, billing);
         const billingText = cellText(address);
         const customerId = item.order.customer?.id;
+        const focused = keys?.focusId === item.key;
         return <Fragment key={item.key}>
           {/* The notices row below carries the line under an attention row. */}
           <TableRow testID={row} className={notices ? 'border-b-0' : undefined}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
-              onPress={open} className="flex-1 flex-row">
+              {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
+                onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
+              onPress={open} className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`}>{statusBadge}</TableCell>;
               case 'number': return <TableCell key={id} testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>;

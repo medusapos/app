@@ -37,6 +37,29 @@ function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.f
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} onFilterStatus={onFilterStatus} />);
 }
 
+it.each([
+  { moves: ['ArrowDown'], expected: sale },
+  { moves: ['ArrowDown', 'ArrowDown'], expected: guest },
+  { moves: ['ArrowDown', 'ArrowUp'], expected: sale },
+])('opens the day-grouped row after $moves and Enter', ({ moves, expected }) => {
+  const older = { ...sale, id: 'older', reference: 'older', placedAt: '2026-11-23T09:00:00Z' };
+  const onOpenStore = vi.fn();
+  render(<OrdersTable testID="orders" days rows={[older, sale, guest].map(order => ({ kind: 'store', key: order.id, order }))}
+    formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} />);
+  const body = screen.getAllByRole('rowgroup')[1]!;
+  expect(body.tabIndex).toBe(0);
+  body.focus();
+  expect(document.activeElement).toBe(body);
+  for (const key of moves) fireEvent.keyDown(body, { key });
+  for (const order of [sale, guest, older]) {
+    const row = within(body).getByRole('button', { name: `Open order #${order.reference}` });
+    expect(row.getAttribute('tabindex')).toBe(order === expected ? '0' : '-1');
+    if (order === expected) expect(document.activeElement).toBe(row);
+  }
+  fireEvent.keyDown(body, { key: 'Enter' });
+  expect(onOpenStore).toHaveBeenCalledExactlyOnceWith(expected);
+});
+
 it("with Receipt on, a till sale's row has a printer button and a store order's cell is empty", () => {
   render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
   expect(screen.getByRole('columnheader', { name: 'Receipt' })).toBeTruthy();
