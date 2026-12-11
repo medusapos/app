@@ -350,7 +350,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // also wait for the receipt to clear. Released on unmount without running a pending sign-out: whichever release
   // next leaves both holds clear runs it, if the token is unchanged — the next sale screen's, or OutboxProvider's
   // for the saves hold (see ADR 0015, "When the sale screen unmounts for another reason").
-  const saleHold = sale.saving ? 'saving' : sale.stage.kind === 'receipt' ? 'receipt' : null;
+  const saleHold = sale.saving ? 'saving' : sale.switching ? 'switching' : sale.stage.kind === 'receipt' ? 'receipt' : null;
   useEffect(() => setSaleHold(saleHold), [saleHold, setSaleHold]);
   useEffect(() => () => setSaleHold(null, false), [setSaleHold]);
   // After every render, so a refused add (a locked sale, a cart error) never leaves the hold on.

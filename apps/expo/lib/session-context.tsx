@@ -19,7 +19,7 @@ type SessionContextValue = {
   /** Merges a fresh capabilities read into the session (ADR-062): an inconclusive `undefined` keeps the stored value. */
   mergeCapabilities(fresh: ServerCapabilities | undefined): void;
   /**
-   * Set by the sale screen (ADR 0015): `saving` defers every sign-out; `receipt` defers automatic ones; null releases
+   * Set by the sale screen (ADR 0015, #1126): `saving` and `switching` defer every sign-out; `receipt` defers automatic ones; null releases
    * and runs a pending one. `run: false` (the screen's unmount) releases but keeps it pending for the next sale screen.
    */
   setSaleHold(hold: SaleHold, run?: boolean): void;
@@ -31,7 +31,7 @@ type SessionContextValue = {
   /** A sign-out is waiting for the sale hold or the saves hold to release. */
   signOutDeferred: boolean;
 };
-export type SaleHold = 'saving' | 'receipt' | null;
+export type SaleHold = 'saving' | 'switching' | 'receipt' | null;
 // JSON with object keys sorted at every depth, so a capability read in another key order compares equal; an undefined
 // value and an absent key compare equal too.
 const canonicalJson = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => item && typeof item === 'object' &&
@@ -58,7 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [signOutDeferred, setSignOutDeferred] = useState(false);
   const requestSignOut = useCallback((automatic: boolean) => {
     const hold = saleHold.current;
-    if (!currentSession.current || !(hold === 'saving' || savesHold.current || (automatic && hold === 'receipt'))) return endSession();
+    if (!currentSession.current || !(hold === 'saving' || hold === 'switching' || savesHold.current || (automatic && hold === 'receipt'))) return endSession();
     deferredToken.current = currentSession.current.token;
     setSignOutDeferred(true);
   }, [endSession]);
