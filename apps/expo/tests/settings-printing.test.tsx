@@ -585,12 +585,17 @@ describe('Settings › Printing › Printers, network printers', () => {
   it.each([
     ['a Generic vendor', 'printer-form-vendor-generic', PRINTER_REFUSALS.vendor],
     ['a System connection', 'printer-form-connection-system', PRINTER_REFUSALS.system],
-  ])("the form's Test Print to %s that is refused as unsupported says what to choose", async (_, pick, text) => {
+    ['an Epson using StarPRNT', 'printer-form-language-star-prnt', PRINTER_REFUSALS.language],
+  ])("the form's Test Print to %s says what to choose without sending the draft", async (_, pick, text) => {
     const dialog = await addPrinterForm();
     fireEvent.click(dialog.getByTestId(pick));
-    vi.mocked(printTestReceipt).mockRejectedValueOnce(new PrintError('unsupported', 'not an Epson or Star network printer'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status').textContent).toBe(text));
+    expect(printTestReceipt).not.toHaveBeenCalled();
+  });
+
+  it("the form's Test Print to an unreachable Epson ESC/POS printer reports a network failure", async () => {
+    const dialog = await addPrinterForm();
     vi.mocked(printTestReceipt).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
     await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
     await waitFor(() => expect(dialog.getByTestId('printer-form-test-status').textContent)
