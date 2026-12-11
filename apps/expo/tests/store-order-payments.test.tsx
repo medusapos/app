@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatMoney, type StoreOrder } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
+import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { SessionProvider } from '../lib/session-context';
+
+const cash = { id: 'pay_cash', method: 'cash', kind: 'cash', amountMinor: 1200 } as const;
+const sale: StoreOrder = {
+  id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z', currency: 'EUR',
+  pricesIncludeTax: false, customer: null, fees: [], taxLines: [], taxMinor: 0, refunds: [],
+  lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
+  discountMinor: 0, discountTaxMinor: 0, coupons: [], shipping: [], totalMinor: 1200,
+  payments: [cash], clientOrderId: 'pos_sale_1',
+};
+
+async function openSheet(overrides: Partial<StoreOrder> = {}) {
+  const order = { ...sale, ...overrides };
+  render(<SessionProvider><StoreOrderDetailSheet order={order} refundOrder={order} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)} />
+    <PortalHost /></SessionProvider>);
+  return within(await screen.findByTestId('store-order-detail-sheet'));
+}
+
+afterEach(cleanup);
+
+describe('store order detail payments', () => {
+  it('marks an exactly covered till order paid in full and shows its captured cash payment', async () => {
+    const sheet = await openSheet();
+    const row = sheet.getByTestId('store-order-detail-payment-pay_cash');
+    expect(row.textContent).toContain('Cash');
+    expect(row.textContent).toContain(formatMoney({ amount: cash.amountMinor, currency: sale.currency }));
+    expect(within(row).getByText('Paid')).toBeTruthy();
+    expect(sheet.getByTestId('store-order-detail-paid-in-full').textContent).toBe('Paid in full');
+  });
+
+  it('marks the payment paid but not the order when the till took less than the total', async () => {
+    const sheet = await openSheet({ payments: [{ ...cash, amountMinor: 1199 }] });
+    expect(within(sheet.getByTestId('store-order-detail-payment-pay_cash')).getByText('Paid')).toBeTruthy();
+    expect(sheet.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
+  });
+
+  it('keeps a fully covered web payment as a plain label and amount', async () => {
+    const sheet = await openSheet({ clientOrderId: undefined });
+    const row = sheet.getByText('Cash').parentElement!;
+    expect(row.textContent).toBe(`Cash${formatMoney({ amount: cash.amountMinor, currency: sale.currency })}`);
+    expect(sheet.queryByTestId('store-order-detail-payment-pay_cash')).toBeNull();
+    expect(sheet.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
+  });
+
+  it('does not mark a refunded till order paid in full', async () => {
+    const sheet = await openSheet({ refunds: [{ id: 'refund_1', amountMinor: 300 }] });
+    expect(sheet.getByTestId('store-order-detail-refunded')).toBeTruthy();
+    expect(sheet.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
+  });
+
+  it('shows each tender with its own label and counts both toward the total', async () => {
+    const sheet = await openSheet({ payments: [{ ...cash, amountMinor: 500 }, { method: 'card', kind: 'external', amountMinor: 700 }] });
+    const cashRow = within(sheet.getByTestId('store-order-detail-payment-pay_cash'));
+    const cardRow = within(sheet.getByTestId('store-order-detail-payment-1'));
+    expect(cashRow.getByText('Cash')).toBeTruthy();
+    expect(cashRow.getByText('Paid')).toBeTruthy();
+    expect(cardRow.getByText('Card terminal')).toBeTruthy();
+    expect(cardRow.getByText('Paid')).toBeTruthy();
+    expect(sheet.getByTestId('store-order-detail-paid-in-full').textContent).toBe('Paid in full');
+  });
+});
