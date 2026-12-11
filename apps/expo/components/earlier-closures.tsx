@@ -10,12 +10,14 @@ import { ClosureTable } from './closure-table';
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
+  online = true,
   hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts,
   from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
   onOpenStore?: (storeClosureId: string, row: ClosureHistoryEntry, local: Closure | null) => void;
   hideIds?: string[]; quietWhenEmpty?: boolean;
+  online?: boolean;
   onRecount?: (storeClosureId: string, row: ClosureHistoryEntry, closure?: Closure) => void;
   onCorrections?: (counts: Record<string, number>) => void;
   correctionCounts?: Record<string, number>;
@@ -53,7 +55,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       setMore(page.more);
     } catch (cause) {
       if (id !== request.current) return;
-      setError(cause instanceof ClosureHistoryError ? cause.message : "Couldn't load earlier closures.");
+      setError(cause instanceof ClosureHistoryError ? cause.message : 'Could not load closures');
       setFailedBefore(before);
     } finally {
       if (id === request.current) setLoading(false);
@@ -66,9 +68,10 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   };
 
   useEffect(() => {
+    if (!online) { setLoading(false); return; }
     void load();
     return () => { request.current++; };
-  }, [session.baseUrl, session.token, registerId, today, from, to, cashierId]);
+  }, [session.baseUrl, session.token, registerId, today, from, to, cashierId, online]);
   useEffect(() => {
     if (cashierId === null) onCashiers?.(closedByOf(fetchedRows));
     onCount?.(rows.length);
@@ -77,7 +80,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   useEffect(() => {
     onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])));
   }, [fetchedRows, onCorrections]);
-  const filtered = cashierId !== null;
+  const filtered = online && cashierId !== null;
   useEffect(() => {
     if (!onCashiers || !filtered || listedFor.current === inputs) return;
     const id = ++listRequest.current;
@@ -89,10 +92,10 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     return () => { listRequest.current++; };
   }, [inputs, filtered]);
 
-  if (quietWhenEmpty && !rows.length && !error && !more) return null;
+  if (online && quietWhenEmpty && !rows.length && !error && !more) return null;
   return <>
     {heading === null ? null : <Text testID="earlier-closures-heading" className="text-lg font-semibold text-foreground">{heading}</Text>}
-    {loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
+    {online && loading && rows.length === 0 ? <Text testID="earlier-closures-loading" className="text-foreground">Loading…</Text> : null}
     <ClosureTable testID="earlier-closures-table" rowTestID={(id) => `earlier-closure-${id}`} ctx={ctx} today={today}
       rows={rows.map((entry) => {
         const row = historyTableRow(entry, registerName, cashierNames);
@@ -113,6 +116,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
         const local = historyClosure(row, localClosures);
         onOpenStore(id, row, local?.frozen ? local.closure : null);
       } : onOpen ? (id) => { const closure = opened(id); if (closure) onOpen(closure); } : undefined} />
+    {!online ? <Text testID="earlier-closures-offline" className="text-muted-foreground">Unavailable offline</Text> : <>
     {!loading && rows.length === 0 && !error ? <Text testID="earlier-closures-empty" className="text-foreground">
       {heading === null ? 'No closures in this period' : 'No earlier closures'}</Text> : null}
     {more ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
@@ -121,10 +125,12 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       <Text className="text-foreground">{loading ? 'Loading…' : 'Load more'}</Text>
     </Pressable> : null}
     {error ? <>
-      <Text testID="earlier-closures-error" accessibilityRole="alert" className="text-foreground">{error}</Text>
-      <Pressable testID="earlier-closures-retry" accessibilityRole="button" onPress={() => void load(failedBefore)}>
+      <Text testID="earlier-closures-error" accessibilityRole="alert" className="text-muted-foreground">{error}</Text>
+      <Pressable testID="earlier-closures-retry" accessibilityRole="button" onPress={() => void load(failedBefore)}
+        className="min-h-11 items-center justify-center rounded-md px-4 border border-border">
         <Text className="text-foreground">Retry</Text>
       </Pressable>
     </> : null}
+    </>}
   </>;
 }
