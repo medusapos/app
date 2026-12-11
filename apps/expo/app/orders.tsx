@@ -8,6 +8,7 @@ import { AreaAccountButton, FrameMenuButton, frameStep, useFrameMenu } from '../
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { EmptyState } from '../components/empty-state';
 import { orderPillIcon } from '../components/filter-chip-icons';
+import { ListSkeleton } from '../components/list-skeleton';
 import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
@@ -203,7 +204,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
             onPress={() => { setSearch(''); setFilters({}); }}><ButtonText className="text-muted-foreground">Clear filters</ButtonText></Button>
         </View> : <EmptyState testID="orders-empty" title={ORDERS_EMPTY_TEXT} description={ORDERS_EMPTY_DESCRIPTION} />} />
-      {firstLoad ? <Text testID="orders-loading" className="text-muted-foreground">{ORDERS_LOADING_TEXT}</Text> : null}
+      {firstLoad ? <ListSkeleton testID="orders-loading" label={ORDERS_LOADING_TEXT} /> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}
       {!fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"
