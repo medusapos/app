@@ -25,6 +25,7 @@ export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os:
  * settles and says so when it fails; a successful print shows its destination when a label is provided.
  * The latest print decides the status, and an auto-print job's status survives a remount. Download PDF holds its own
  * button while its file is made and says so when that fails; it never holds Print or New sale.
+ * A finished Download PDF says "PDF downloaded" (v2's receipt.pdf_downloaded).
  */
 export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, newSale, doneLabel = 'New sale', primaryFirst, downloadPdf }: {
   emailReceipt?: ReactNode;
@@ -43,11 +44,11 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
   const [printed, setPrinted] = useState(existing?.printed ?? false);
   const ownJob = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
   const job = useRef(existing ?? ownJob.current);
-  const [pdf, setPdf] = useState<'idle' | 'making' | 'failed'>('idle');
+  const [pdf, setPdf] = useState<'idle' | 'making' | 'failed' | 'done'>('idle');
   const makePdf = (make: () => Promise<void>) => {
     setPdf('making');
     // A throw before make's promise exists fails the same way as a rejection, never leaving the button disabled.
-    new Promise<void>((resolve) => resolve(make())).then(() => setPdf('idle'), () => setPdf('failed'));
+    new Promise<void>((resolve) => resolve(make())).then(() => setPdf('done'), () => setPdf('failed'));
   };
   const trackPrint = (result: void | Promise<void>) => {
     const current = job.current;
@@ -96,6 +97,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     {primaryFirst ? null : doneButton}
     {notice}
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
+    {pdf === 'done' ? <Text testID="paid-pdf-done" className="w-full text-sm text-muted-foreground">PDF downloaded</Text> : null}
     {status === 'failed' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">Couldn't print. Try again.</Text> : null}
     {printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
   </View>;
