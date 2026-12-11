@@ -6,7 +6,7 @@ import { rememberCashierName, rememberCashierSignIn } from './cashiers';
 import { clearProductCache } from './product-cache';
 import {
   clearSession, defaultStorage, loadSession, login, LoginError, NO_POS_ACCESS_MESSAGE, refreshSession,
-  saveSession, shouldRefresh, type Session,
+  saveSession, SESSION_EXPIRED_MESSAGE, shouldRefresh, type Session,
 } from './session';
 
 type SessionContextValue = {
@@ -16,6 +16,7 @@ type SessionContextValue = {
   reportUnauthorized(): void;
   reportNoPosAccess(): void;
   signOutNotice: string | null;
+  signedOutAs: Pick<Session, 'baseUrl' | 'email'> | null;
   /** Merges a fresh capabilities read into the session (ADR-062): an inconclusive `undefined` keeps the stored value. */
   mergeCapabilities(fresh: ServerCapabilities | undefined): void;
   /**
@@ -41,12 +42,20 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState(() => loadSession(defaultStorage()));
   const [signOutNotice, setSignOutNotice] = useState<string | null>(null);
+  const [signedOutAs, setSignedOutAs] = useState<SessionContextValue['signedOutAs']>(null);
   const currentSession = useRef(session);
-  const endSession = useCallback(() => {
+  const endSession = useCallback((automatic: boolean) => {
     const ended = currentSession.current;
     clearSession(defaultStorage());
     currentSession.current = null;
     setSession(null);
+    if (automatic && ended) {
+      setSignOutNotice((notice) => notice ?? SESSION_EXPIRED_MESSAGE);
+      setSignedOutAs({ baseUrl: ended.baseUrl, email: ended.email });
+    } else if (!automatic) {
+      setSignOutNotice(null);
+      setSignedOutAs(null);
+    }
     if (ended) void clearProductCache(POS_CONNECTOR_ID, ended.baseUrl);
   }, []);
   // Interim (ADR 0015): signing out unmounts the sale and closes the outbox, so a request while a sale or a save is held
@@ -54,12 +63,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const saleHold = useRef<SaleHold>(null);
   // Saves in flight (OutboxProvider): the outbox's close would wait on their writes, so every sign-out waits.
   const savesHold = useRef(false);
-  const deferredToken = useRef<string | null>(null);
+  const deferred = useRef<{ token: string; automatic: boolean } | null>(null);
   const [signOutDeferred, setSignOutDeferred] = useState(false);
   const requestSignOut = useCallback((automatic: boolean) => {
     const hold = saleHold.current;
-    if (!currentSession.current || !(hold === 'saving' || hold === 'switching' || savesHold.current || (automatic && hold === 'receipt'))) return endSession();
-    deferredToken.current = currentSession.current.token;
+    if (!currentSession.current || !(hold === 'saving' || hold === 'switching' || savesHold.current || (automatic && hold === 'receipt'))) return endSession(automatic);
+    deferred.current = { token: currentSession.current.token, automatic };
     setSignOutDeferred(true);
   }, [endSession]);
   const signOut = useCallback(() => requestSignOut(false), [requestSignOut]);
@@ -69,12 +78,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     requestSignOut(true);
   }, [requestSignOut]);
   const release = useCallback((run: boolean) => {
-    const token = deferredToken.current;
+    const request = deferred.current;
     // An unmount (a park, a blocking storage prompt) must not sign out: that would tear down under LiveTabGate's close.
-    if (saleHold.current || savesHold.current || token === null || !run) return;
-    deferredToken.current = null;
+    if (saleHold.current || savesHold.current || request === null || !run) return;
+    deferred.current = null;
     setSignOutDeferred(false);
-    if (currentSession.current?.token === token) endSession();
+    if (currentSession.current?.token === request.token) endSession(request.automatic);
   }, [endSession]);
   const setSaleHold = useCallback((hold: SaleHold, run = true) => { saleHold.current = hold; release(run); }, [release]);
   const setSavesHold = useCallback((active: boolean, run = true) => { savesHold.current = active; release(run); }, [release]);
@@ -82,8 +91,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => exposeE2eHook('ReportUnauthorized', reportUnauthorized), [reportUnauthorized]);
   // A renewed session (SignInAgain, a successful refresh) drops the pending request at once.
   useEffect(() => {
-    if (deferredToken.current !== null && session?.token !== deferredToken.current) {
-      deferredToken.current = null;
+    if (deferred.current !== null && session?.token !== deferred.current.token) {
+      deferred.current = null;
       setSignOutDeferred(false);
     }
   }, [session?.token]);
@@ -105,6 +114,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     currentSession.current = next;
     setSession(next);
     setSignOutNotice(null);
+    setSignedOutAs(null);
   }
   const signedIn = session !== null;
   useEffect(() => {
@@ -130,7 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [signedIn, reportUnauthorized]);
 
   return <SessionContext.Provider value={{ session, signIn, signOut, reportUnauthorized, mergeCapabilities, setSaleHold, setSavesHold,
-    signOutDeferred, reportNoPosAccess, signOutNotice }}>
+    signOutDeferred, reportNoPosAccess, signOutNotice, signedOutAs }}>
     {children}
   </SessionContext.Provider>;
 }

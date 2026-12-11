@@ -50,8 +50,8 @@ describe('SettingsScreen Theme section', () => {
   it('shows a Theme section after Scanner with System, Light and Dark, Light pressed by default', async () => {
     await mount();
     expect(screen.getByRole('heading', { name: 'Theme' })).toBeTruthy();
-    expect(within(screen.getByTestId('settings-theme')).getByText('Theme')).toBeTruthy();
-    expect(screen.getByText("Light, dark, follow this device's setting, or a colour theme. Saved on this till only.")).toBeTruthy();
+    expect(within(screen.getByTestId('settings-theme')).getByText('Appearance')).toBeTruthy();
+    expect(screen.getByText('Choose a theme for the app. Custom themes provide different color schemes. Saved on this till only.')).toBeTruthy();
     for (const label of ['System', 'Light', 'Dark']) expect(screen.getByRole('button', { name: label })).toBeTruthy();
     expect(screen.getByTestId('theme-tile-light').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('theme-tile-system').getAttribute('aria-selected')).toBe('false');

@@ -117,6 +117,38 @@ it.each([false, true])('announces the store number only for a skipped receipt (a
   }
 }, 15000);
 
+it('explains which lines stay last when sorting cart items', async () => {
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  expect(screen.getByTestId('cart-settings-sort-items-hint').textContent).toBe('Fees and shipping always stay last');
+});
+
+it('shows the print dialog hint only when auto-print is on and auto-show is off', async () => {
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  const autoShow = screen.getByTestId('cart-settings-auto-show-receipt');
+  expect(screen.queryByTestId('cart-settings-auto-print-hint')).toBeNull();
+  fireEvent.click(autoShow);
+  expect(loadCartSettings(localStorage, baseUrl).autoShowReceipt).toBe(false);
+  expect(screen.queryByTestId('cart-settings-auto-print-hint')).toBeNull();
+  fireEvent.click(screen.getByTestId('cart-settings-auto-print-receipt'));
+  expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(true);
+  expect(screen.getByTestId('cart-settings-auto-print-hint').textContent).toBe('Without a receipt printer, the print dialog opens after each sale.');
+  fireEvent.click(autoShow);
+  expect(loadCartSettings(localStorage, baseUrl).autoShowReceipt).toBe(true);
+  expect(screen.queryByTestId('cart-settings-auto-print-hint')).toBeNull();
+});
+
+it('puts the column and sub-flag switches before their labels', async () => {
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  for (const id of ['cart-settings-column-price', 'cart-settings-column-price-onSale']) {
+    const toggle = screen.getByTestId(id);
+    const label = toggle.parentElement!.querySelector(`#${id}-label`)!;
+    expect(toggle.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+});
+
 it('shows the receipt after checkout by default', async () => {
   await mount();
   await sellShirt();

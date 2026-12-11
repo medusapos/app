@@ -519,6 +519,35 @@ describe('ProductsAreaScreen', () => {
       press(`products-tag-${tag.id}`);
     };
 
+    it('hides the Tags column by default even when the catalogue has tags', () => {
+      stubStorage();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: tagged }));
+      mountTags();
+      expect(within(screen.getByTestId('products-table')).queryByRole('columnheader', { name: 'Tags' })).toBeNull();
+    });
+
+    it('shows unsortable Tags in row order and filters by the pressed name', () => {
+      stubStorage();
+      localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ tags: true }));
+      sessionState.session = session;
+      publishCatalogue(sale({ products: [categorized[0], tagged[1], tagged[2]] }));
+      mountTags();
+      const header = screen.getByRole('columnheader', { name: 'Tags' });
+      expect(within(header).queryByRole('button')).toBeNull();
+      const index = screen.getAllByRole('columnheader').indexOf(header);
+      const cell = (row: string) => within(screen.getByTestId(`product-row-${row}`)).getAllByRole('cell')[index];
+      expect(cell('v1').textContent).toBe('');
+      expect(cell('v5').textContent).toBe('Tags Seasonal, Organic');
+      expect(within(cell('v5')).getAllByRole('button').map((button) => button.textContent)).toEqual(['Seasonal', 'Organic']);
+      press('product-variations-p4');
+      expect(cell('p4').textContent).toBe('Tags Seasonal');
+      expect(cell('v4a').textContent).toBe('Tags Seasonal');
+      press(`product-tag-v5-${organic.id}`);
+      expect(chip().getAttribute('aria-label')).toBe('Tag: Organic');
+      expect(rowIds()).toEqual(['v5']);
+    });
+
     it('the Tags chip leads with the folder icon and no check', () => {
       stubStorage();
       sessionState.session = session;

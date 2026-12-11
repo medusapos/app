@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POS_CONNECTOR_ID } from './pos-connector';
 import { clearProductCache } from './product-cache';
-import { login, NO_POS_ACCESS_MESSAGE, REFRESH_WINDOW_MS, saveSession, type Session } from './session';
+import { login, NO_POS_ACCESS_MESSAGE, REFRESH_WINDOW_MS, saveSession, SESSION_EXPIRED_MESSAGE, type Session } from './session';
 import { SessionProvider, useSession } from './session-context';
 
 vi.mock('./product-cache', () => ({ clearProductCache: vi.fn().mockResolvedValue(undefined) }));
@@ -46,6 +46,22 @@ afterEach(() => {
 });
 
 describe('SessionProvider', () => {
+  it('records expiry and the ended identity on a 401, then clears both on sign-in and manual sign-out', async () => {
+    await mount();
+    act(() => context.reportUnauthorized());
+    expect(context.session).toBeNull();
+    expect(context.signOutNotice).toBe(SESSION_EXPIRED_MESSAGE);
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: stored.email });
+    fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ token: stored.token })));
+    await act(async () => { await context.signIn(stored.baseUrl, stored.email, 'secret'); });
+    expect(context.session?.token).toBe(stored.token);
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
+    act(() => context.signOut());
+    expect(context.session).toBeNull();
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
+  });
   it('reportNoPosAccess signs out and sets signOutNotice', async () => {
     await mount();
     act(() => context.reportNoPosAccess());
@@ -132,8 +148,10 @@ describe('SessionProvider', () => {
     expect(storage.removeItem).toHaveBeenCalledWith('medusapos.session');
     expect(storage.getItem('medusapos.session')).toBeNull();
     expect(clearProductCache).toHaveBeenCalledWith(POS_CONNECTOR_ID, stored.baseUrl);
+    expect(context.signOutNotice).toBe(SESSION_EXPIRED_MESSAGE);
+    expect(context.signedOutAs).toEqual({ baseUrl: stored.baseUrl, email: stored.email });
   });
-  it.each(['network', 'server'])('preserves the session on a refresh %s failure', async (failure) => {
+  it.each(['network', 'server'])('preserves the session and shows no Session expired notice on a refresh %s failure', async (failure) => {
     if (failure === 'network') fetchImpl.mockRejectedValue(new TypeError('offline'));
     else fetchImpl.mockResolvedValue(new Response('{}', { status: 500 }));
     const near = { ...stored, token: token(now + 1000) };
@@ -144,6 +162,9 @@ describe('SessionProvider', () => {
     expect(storage.getItem('medusapos.session')).toBe(JSON.stringify(near));
     expect(storage.removeItem).not.toHaveBeenCalled();
     expect(clearProductCache).not.toHaveBeenCalled();
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
+    expect(screen.queryByText(SESSION_EXPIRED_MESSAGE)).toBeNull();
   });
   it('refreshes at the next five-minute check when a token enters the window', async () => {
     fetchImpl.mockResolvedValue(new Response(JSON.stringify({ token: stored.token })));
@@ -306,8 +327,12 @@ describe('SessionProvider sale and saves holds', () => {
     act(() => context.setSavesHold(true));
     act(() => (automatic ? context.reportUnauthorized() : context.signOut()));
     expect(signedOut()).toBe(false);
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
     act(() => context.setSavesHold(false));
     expect(signedOut()).toBe(true);
+    expect(context.signOutNotice).toBe(automatic ? SESSION_EXPIRED_MESSAGE : null);
+    expect(context.signedOutAs).toEqual(automatic ? { baseUrl: stored.baseUrl, email: stored.email } : null);
   });
   it('keeps it pending when the saves hold is released with run = false, and runs it on the next release', async () => {
     await mount();
@@ -348,5 +373,28 @@ describe('SessionProvider sale and saves holds', () => {
     act(() => context.setSavesHold(false));
     expect(signedOut()).toBe(false);
     expect(clearProductCache).not.toHaveBeenCalled();
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
+    act(() => context.signOut());
+    expect(signedOut()).toBe(true);
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
+  });
+  it('clears a stale no-POS-access notice on manual sign-out after the session is renewed', async () => {
+    fetchImpl.mockResolvedValue(new Response(JSON.stringify({ token: stored.token })));
+    const expiring = { ...stored, token: token(now + REFRESH_WINDOW_MS + 60_000) };
+    await mount(expiring);
+    act(() => context.setSavesHold(true));
+    act(() => context.reportNoPosAccess());
+    expect(context.signOutDeferred).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    expect(context.signOutDeferred).toBe(false);
+    act(() => context.setSavesHold(false));
+    expect(context.session?.token).toBe(stored.token);
+    expect(context.signOutNotice).toBe(NO_POS_ACCESS_MESSAGE);
+    act(() => context.signOut());
+    expect(signedOut()).toBe(true);
+    expect(context.signOutNotice).toBeNull();
+    expect(context.signedOutAs).toBeNull();
   });
 });

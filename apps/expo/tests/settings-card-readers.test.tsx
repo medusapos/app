@@ -215,7 +215,7 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-reader-tmr_front')).textContent).toContain('Front counter');
     expect(screen.getByTestId('settings-card-readers').textContent)
-      .toContain('Pick the reader this till takes card payments on. Each till keeps its own reader.');
+      .toContain('The store drives these over the network. This till pays with the selected one.');
     expect(screen.getByTestId('settings-card-reader-tmr_front-status').textContent).toBe('Online');
     expect(screen.getByTestId('settings-card-reader-tmr_patio-status').textContent).toBe('Offline');
     expect(screen.getByTestId('settings-card-reader-tmr_front-state').textContent).toBe('Selected');

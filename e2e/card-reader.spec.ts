@@ -141,7 +141,7 @@ test('Settings › Card readers: Use this reader, Selected, Set by the store', a
   const mock = await storeTerminal(page);
   await signIn(page);
   await cardReaders(page);
-  await expect(page.getByTestId('settings-card-readers')).toContainText('Pick the reader this till takes card payments on. Each till keeps its own reader.');
+  await expect(page.getByTestId('settings-card-readers')).toContainText('The store drives these over the network. This till pays with the selected one.');
   await expect(page.getByTestId('settings-card-reader-tmr_front')).toContainText('Front counter');
   await expect(page.getByTestId('settings-card-reader-tmr_front-status')).toHaveText('Online');
   await expect(page.getByTestId('settings-card-reader-tmr_front-state')).toHaveText('Selected');

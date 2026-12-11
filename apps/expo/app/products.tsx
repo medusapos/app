@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import {
@@ -66,6 +66,15 @@ const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'pro
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<ProductEditController | null>(null);
 const StockEditing = createContext(false);
+const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
+
+function TagsCell({ row }: { row: ProductAreaItem }) {
+  const { names, select } = useContext(ProductTags);
+  const ids = row.tagIds.filter((id) => names.has(id));
+  return ids.length ? <Text numberOfLines={1} className="text-sm"><Text className="text-sm text-muted-foreground">Tags </Text>
+    {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button" className="text-sm"
+      testID={`product-tag-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
+}
 
 function StockCell({ row }: { row: ProductAreaItem }) {
   const edit = useContext(ProductEditing), stockEdit = useContext(StockEditing);
@@ -134,6 +143,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     </View> },
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <Text numberOfLines={1}>{row.categories}</Text> },
+  { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, render: (row) => <Text className="tabular-nums">{row.price}</Text> },
   { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1.5, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
@@ -257,6 +267,7 @@ export default function ProductsAreaScreen() {
   // A chosen category no longer in the catalogue counts as All, as the Sale's chips do.
   const activeId = categoryId !== null && categories.some((category) => category.id === categoryId) ? categoryId : null;
   const tags = useMemo(() => ready ? listProductTags(ready.products) : [], [ready]);
+  const tagNames = useMemo(() => new Map(tags.map(({ id, value }) => [id, value])), [tags]);
   // A chosen tag no longer in the catalogue counts as none, as the category does.
   const activeTag = tags.find((tag) => tag.id === tagId) ?? null;
   const activeTagId = activeTag?.id ?? null;
@@ -308,6 +319,10 @@ export default function ProductsAreaScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
+  const selectTag = (id: string | null) => {
+    setTagId(id);
+    saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
+  };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
   // Clear and Refresh empties the search and the In stock and On sale chips too, as the Sale's does; the kept category and tag stay.
@@ -329,8 +344,7 @@ export default function ProductsAreaScreen() {
       setInStockOnly(false);
       setOnSaleOnly(false);
       setCollectionId(null);
-      setTagId(null);
-      saveProductsAreaTag(defaultStorage(), session.baseUrl, null);
+      selectTag(null);
     }}><Text className="text-muted-foreground">Clear filters</Text></Button>
   </View> : <Text className="text-center text-muted-foreground">{optionsEmptiedPlace ? PRODUCTS_NONE_WITH_OPTIONS : PRODUCTS_EMPTY}</Text>;
   // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
@@ -344,6 +358,7 @@ export default function ProductsAreaScreen() {
         chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />)}
   </View> } : {};
   return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
+  <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
   <ProductEditing.Provider value={edit}>
   <StockEditing.Provider value={stockEdit}>
   <View className="flex-1 bg-background" role="main" aria-label="Products">
@@ -377,10 +392,7 @@ export default function ProductsAreaScreen() {
           } } : undefined} />
       </View>
       {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2">
-        {tags.length ? <ProductsTagsChip tags={tags} selectedId={activeTagId} onSelect={(id) => {
-          setTagId(id);
-          saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
-        }} /> : null}
+        {tags.length ? <ProductsTagsChip tags={tags} selectedId={activeTagId} onSelect={selectTag} /> : null}
         {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId} onSelect={setCollectionId}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
@@ -427,5 +439,5 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></ProductEditing.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
+  </View></StockEditing.Provider></ProductEditing.Provider></ProductTags.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
 }

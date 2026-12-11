@@ -58,9 +58,9 @@ function FontProbe() {
 describe('SettingsScreen Font section', () => {
   it('shows the five font radios after the theme tiles with System checked by default', async () => {
     await mount();
-    expect(screen.getByText('Font')).toBeTruthy();
+    expect(screen.getByText('Fonts')).toBeTruthy();
     expect(screen.getByText("The typeface this till's text uses. Saved on this till only.")).toBeTruthy();
-    expect(screen.getByText('Current font: System')).toBeTruthy();
+    expect(screen.getByText('Current fonts: System')).toBeTruthy();
     expect(within(screen.getByTestId('settings-font')).getAllByRole('radio')).toHaveLength(5);
     for (const id of FONT_CHOICES) {
       expect(screen.getByRole('radio', { name: FONT_LABELS[id] })).toBeTruthy();
@@ -73,7 +73,7 @@ describe('SettingsScreen Font section', () => {
     localStorage.setItem('medusapos.font', 'grotesk');
     await mount();
     expect(screen.getByTestId('font-choice-grotesk').getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByText('Current font: Space Grotesk')).toBeTruthy();
+    expect(screen.getByText('Current fonts: Space Grotesk')).toBeTruthy();
   });
 
   it('pressing Manrope saves and notifies once; pressing it again changes nothing', async () => {
@@ -87,7 +87,7 @@ describe('SettingsScreen Font section', () => {
       expect(listener).toHaveBeenCalledExactlyOnceWith('manrope');
       expect(screen.getByTestId('font-choice-manrope').getAttribute('aria-checked')).toBe('true');
       expect(screen.getByTestId('font-choice-system').getAttribute('aria-checked')).toBe('false');
-      expect(screen.getByText('Current font: Manrope')).toBeTruthy();
+      expect(screen.getByText('Current fonts: Manrope')).toBeTruthy();
       save.mockClear();
       listener.mockClear();
       fireEvent.click(screen.getByRole('radio', { name: 'Manrope' }));

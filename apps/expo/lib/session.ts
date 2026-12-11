@@ -6,6 +6,7 @@ import { authHeaders } from './pos-connector';
 export type Session = { baseUrl: string; email: string; token: string; name?: string; tokenExpiresAt?: number; capabilities?: ServerCapabilities };
 export type LoginErrorCode = 'invalid_credentials' | 'unsupported_account' | 'unreachable' | 'server_error' | 'invalid_url' | 'insecure_url' | 'no_pos_access';
 export const NO_POS_ACCESS_MESSAGE = "This account can't use the POS. Ask the store owner for POS access.";
+export const SESSION_EXPIRED_MESSAGE = 'Session expired — sign in to reconnect to the store.';
 export class LoginError extends Error {
   constructor(readonly code: LoginErrorCode, message: string) { super(message); }
 }
