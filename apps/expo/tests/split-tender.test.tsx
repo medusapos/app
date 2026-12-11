@@ -5,6 +5,7 @@ import { toOrderCreateEnvelope, type PosOrder } from '@tallyui/pos';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -108,7 +109,7 @@ function confirmVoid() {
 }
 async function complete() {
   await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
-  await screen.findByRole('button', { name: 'New sale' });
+  await screen.findByTestId('paid-new-sale');
   expect(record).toHaveBeenCalledOnce();
   const order = record.mock.calls[0][0];
   return toOrderCreateEnvelope(order, 'register-1');
@@ -431,6 +432,7 @@ it('auto-prints a Standard sale through the window, once', async () => {
   savePrintingSettings(localStorage, useSession().session!.baseUrl, { autoPrintReceipt: true });
   const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   await paidCash();
+  expect(screen.getByTestId('paid-new-sale').textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 120)));
   expect(print).toHaveBeenCalledTimes(1);
@@ -446,7 +448,9 @@ it.each(['thermal-80mm', 'thermal-58mm'] as const)('auto-prints the next sale th
   await chooseTemplate(template);
   const firstPage = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc');
   print.mockClear();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New sale' })); });
+  const done = screen.getByTestId('paid-new-sale');
+  expect(done.textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
+  await act(async () => { fireEvent.click(done); });
   add();
   add();
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
@@ -467,6 +471,7 @@ it('holds Print during a thermal auto-print and clears its failure when the temp
   let fail!: (error: Error) => void;
   vi.mocked(printSalePage).mockReturnValueOnce(new Promise<void>((_resolve, reject) => { fail = reject; }));
   await paidCash();
+  expect(screen.getByTestId('paid-new-sale').textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
   await waitFor(() => expect(printButton().getAttribute('aria-disabled')).toBe('true'));
   await act(async () => { fail(new Error('no dialog')); });
   expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");

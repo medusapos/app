@@ -70,14 +70,27 @@ describe('useAutoPrintReceipt', () => {
     let fail!: (error: Error) => void;
     const promise = new Promise<void>((_resolve, reject) => { fail = reject; });
     const after = vi.fn();
-    const { result } = renderHook(() => useAutoPrintReceipt(id, true, () => promise, after));
+    const { result, rerender } = renderHook(() => useAutoPrintReceipt(id, true, () => promise, after));
+    expect(result.current.pending).toBe(true);
     act(() => vi.advanceTimersByTime(49));
-    expect(result.current).toBeNull();
+    rerender();
+    expect(result.current.pending).toBe(true);
+    expect(result.current.job).toBeNull();
     act(() => vi.advanceTimersByTime(1));
-    expect(result.current).toBe(promise);
+    expect(result.current.pending).toBe(false);
+    expect(result.current.job).toBe(promise);
     expect(after).toHaveBeenCalledTimes(1);
     await act(async () => { fail(new Error('no dialog')); });
     expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not pending on a remount before the original timeout fires', () => {
+    const id = newId();
+    renderHook(() => useAutoPrintReceipt(id, true, print)).unmount();
+    const { result } = renderHook(() => useAutoPrintReceipt(id, true, print));
+    expect(result.current.pending).toBe(false);
+    act(() => vi.advanceTimersByTime(50));
+    expect(print).toHaveBeenCalledOnce();
   });
 
   it('returns no promise for a later sale printed with auto-print off, at the same destination', async () => {
@@ -87,11 +100,12 @@ describe('useAutoPrintReceipt', () => {
       useAutoPrintReceipt(saleId, enabled, () => promise, undefined, 'system'),
     { initialProps: { saleId: newId(), enabled: true } });
     act(() => vi.advanceTimersByTime(50));
-    expect(result.current).toBe(promise);
+    expect(result.current.job).toBe(promise);
     await act(async () => { fail(new Error('no dialog')); });
     rerender({ saleId: newId(), enabled: false });
+    expect(result.current.pending).toBe(false);
     act(() => vi.advanceTimersByTime(50));
-    expect(result.current).toBeNull();
+    expect(result.current.job).toBeNull();
   });
 
   it('calls after and shares a rejected job when the print throws at once', async () => {
@@ -102,8 +116,8 @@ describe('useAutoPrintReceipt', () => {
     act(() => vi.advanceTimersByTime(50));
     expect(throwingPrint).toHaveBeenCalledOnce();
     expect(after).toHaveBeenCalledOnce();
-    expect(result.current).toBeInstanceOf(Promise);
-    await expect(result.current).rejects.toThrow('no printer');
+    expect(result.current.job).toBeInstanceOf(Promise);
+    await expect(result.current.job).rejects.toThrow('no printer');
     act(() => vi.advanceTimersByTime(100));
     expect(throwingPrint).toHaveBeenCalledOnce();
     expect(after).toHaveBeenCalledOnce();
@@ -114,8 +128,8 @@ describe('useAutoPrintReceipt', () => {
     const { result } = renderHook(() => useAutoPrintReceipt(id, true, print));
     act(() => vi.advanceTimersByTime(50));
     expect(print).toHaveBeenCalledTimes(1);
-    expect(result.current).toBeInstanceOf(Promise);
-    await expect(result.current).resolves.toBeUndefined();
+    expect(result.current.job).toBeInstanceOf(Promise);
+    await expect(result.current.job).resolves.toBeUndefined();
   });
 
   it('prints once after the settle delay, never again for the same sale', () => {
@@ -154,7 +168,8 @@ describe('useAutoPrintReceipt', () => {
   });
 
   it('never prints without a sale', () => {
-    render(<Probe saleId={undefined} enabled />);
+    const { result } = renderHook(() => useAutoPrintReceipt(undefined, true, print));
+    expect(result.current.pending).toBe(false);
     act(() => vi.advanceTimersByTime(100));
     expect(print).not.toHaveBeenCalled();
   });

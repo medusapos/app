@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createOrderBuilder } from '@tallyui/pos';
-import { Activity, type ReactNode } from 'react';
+import { Activity, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PaidFooter, paidPrintedLabel } from '../components/paid-footer';
+import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { thermalPaidPage } from '../components/receipt-pickers';
 import { printSalePage } from '../lib/receipt-templates';
+
+vi.mock('@tallyui/components', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/components')>();
+  return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
+    <actual.Button {...props} dataSet={{ class: props.className ?? '' }} /> };
+});
 
 // The print dialog, observed; the rest of the module (templates, page) stays real.
 vi.mock('../lib/receipt-templates', async (importOriginal) => ({
@@ -111,6 +117,24 @@ describe('PaidFooter', () => {
     expect(screen.getByTestId('paid-new-sale').textContent).toBe('Back');
     rerender(<PaidFooter {...props} />);
     expect(screen.getByTestId('paid-new-sale').textContent).toBe('New sale');
+  });
+
+  it('holds New sale with a loader only while waiting for auto-print to fire', () => {
+    const props = { print: vi.fn(), newSale: vi.fn(), doneLabel: PRINT_AND_NEW_SALE_LABEL };
+    const { rerender } = render(<PaidFooter {...props} autoPrintPending />);
+    const button = screen.getByRole('button', { name: 'Print receipt · New sale' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(within(button).getByTestId('paid-new-sale-loading')).toBeTruthy();
+    rerender(<PaidFooter {...props} />);
+    expect(button.getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.queryByTestId('paid-new-sale-loading')).toBeNull();
+  });
+
+  it('puts New sale first at full width when primaryFirst is set', () => {
+    render(<PaidFooter primaryFirst emailReceipt={<button>email</button>} print={vi.fn()} newSale={vi.fn()} />);
+    const button = screen.getByTestId('paid-new-sale');
+    expect(screen.getByTestId('paid-footer').firstElementChild).toBe(button);
+    expect(button.getAttribute('data-class')?.split(/\s+/)).toContain('w-full');
   });
 
   it('holds the email slot, then Print receipt, then New sale, in one print-hidden bar', () => {

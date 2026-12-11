@@ -5,6 +5,7 @@ import { PortalHost } from '@tallyui/primitives';
 import type { PosOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -37,7 +38,7 @@ let baseUrl: string;
 let outbox: ReturnType<typeof useOutboxContext>;
 let rerender: ReturnType<typeof render>['rerender'];
 const record = vi.fn(async (_order: PosOrder) => {});
-const newSaleButton = () => screen.queryByRole('button', { name: 'New sale' });
+const newSaleButton = () => screen.queryByTestId('paid-new-sale');
 beforeEach(async () => {
   setWindowWidth(1280);
   const data = new Map<string, string>();
@@ -159,7 +160,9 @@ it('toggling auto-print in Cart Settings changes the setting the print path read
   fireEvent.click(screen.getByTestId('cart-settings-close'));
   await sellShirt();
   await waitFor(() => expect(print).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
+  const done = screen.getByTestId('paid-new-sale');
+  expect(done.textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
+  fireEvent.click(done);
   fireEvent.click(screen.getByTestId('cart-settings-button'));
   fireEvent.click(screen.getByTestId('cart-settings-auto-print-receipt'));
   expect(loadPrintingSettings(localStorage, baseUrl).autoPrintReceipt).toBe(false);
@@ -201,12 +204,18 @@ it('with auto-show off and auto-print on, prints once from the receipt and then 
   saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, autoShowReceipt: false });
   savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
   const shownWhilePrinting: boolean[] = [];
-  const print = vi.spyOn(window, 'print').mockImplementation(() => { shownWhilePrinting.push(newSaleButton() !== null); });
+  let labelWhilePrinting: string | null | undefined;
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {
+    const done = newSaleButton();
+    shownWhilePrinting.push(done !== null);
+    labelWhilePrinting = done?.textContent;
+  });
   await mount();
   await sellShirt();
   await expectNextSale();
   expect(print).toHaveBeenCalledTimes(1);
   expect(shownWhilePrinting).toEqual([true]);
+  expect(labelWhilePrinting).toBe(PRINT_AND_NEW_SALE_LABEL);
   expect(record).toHaveBeenCalledOnce();
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
   expect(print).toHaveBeenCalledTimes(1);

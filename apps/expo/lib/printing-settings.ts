@@ -61,6 +61,7 @@ export function useAutoPrintReceipt(
 ) {
   // Returns the auto-print job for this sale and destination, or null when there is none.
   const owner = useMemo(() => ({ saleId, destination }), [saleId, destination]);
+  const [scheduledOwner, setScheduledOwner] = useState<typeof owner>();
   const [job, setJob] = useState<{ owner: typeof owner; promise: Promise<void> }>();
   // The latest `after`, so the call never uses one from an earlier render.
   const afterRef = useRef(after);
@@ -68,8 +69,10 @@ export function useAutoPrintReceipt(
   useEffect(() => {
     if (!saleId || saleId === seenSaleId) return;
     seenSaleId = saleId;
+    if (!enabled) { afterRef.current?.(); return; }
+    setScheduledOwner(owner);
     // Not cleared on cleanup: StrictMode's second effect run is then a no-op, not a cancelled print.
-    if (enabled) setTimeout(() => {
+    setTimeout(() => {
       let promise: Promise<void>;
       try {
         promise = print() ?? Promise.resolve();
@@ -80,7 +83,6 @@ export function useAutoPrintReceipt(
       setJob({ owner, promise });
       afterRef.current?.();
     }, AUTO_PRINT_SETTLE_MS);
-    else afterRef.current?.();
   }, [saleId, enabled, print, owner]);
-  return job?.owner === owner ? job.promise : null;
+  return { job: job?.owner === owner ? job.promise : null, pending: enabled && scheduledOwner === owner && job?.owner !== owner };
 }

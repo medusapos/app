@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import { Button, Text } from '@tallyui/components';
+import { Button, Loader, Text } from '@tallyui/components';
 import type { PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { printerLabel } from './receipt-pickers';
@@ -8,6 +8,9 @@ import { printerLabel } from './receipt-pickers';
 type PrintStatus = 'idle' | 'printing' | 'failed' | 'done';
 type PrintJob = { status: PrintStatus; printed: boolean; sequence: number; notify?: () => void };
 const autoPrintJobs = new WeakMap<Promise<void>, PrintJob>();
+
+// v2: pos_checkout.print_receipt_new_sale
+export const PRINT_AND_NEW_SALE_LABEL = 'Print receipt · New sale';
 
 export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os: string): string | undefined {
   if (networkPrinter) return `Printed to ${printerLabel(networkPrinter)}`;
@@ -23,11 +26,13 @@ export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os:
  * The latest print decides the status, and an auto-print job's status survives a remount. Download PDF holds its own
  * button while its file is made and says so when that fails; it never holds Print or New sale.
  */
-export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabel, newSale, doneLabel = 'New sale', downloadPdf }: {
+export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, newSale, doneLabel = 'New sale', primaryFirst, downloadPdf }: {
   emailReceipt?: ReactNode;
   notice?: ReactNode;
   print: () => void | Promise<void>;
   autoPrint?: Promise<void> | null;
+  autoPrintPending?: boolean;
+  primaryFirst?: boolean;
   printedLabel?: string;
   newSale: () => void;
   doneLabel?: string;
@@ -69,8 +74,13 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
     } else current.notify();
     return () => { if (current.notify === notify) current.notify = undefined; };
   }, [autoPrint]);
+  const doneButton = <Button testID="paid-new-sale" onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : undefined}>
+    {autoPrintPending ? <Loader size="sm" testID="paid-new-sale-loading" /> : null}
+    <Text>{doneLabel}</Text>
+  </Button>;
   return <View testID="paid-footer" dataSet={{ print: 'hide' }}
     className="flex-row flex-wrap items-start gap-3 border-t border-border bg-card p-4">
+    {primaryFirst ? doneButton : null}
     {emailReceipt}
     {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
       <Text>Download PDF</Text>
@@ -83,7 +93,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, printedLabe
     }}>
       <Text>{printedLabel && printed ? 'Print again' : 'Print receipt'}</Text>
     </Button>
-    <Button testID="paid-new-sale" onPress={newSale}><Text>{doneLabel}</Text></Button>
+    {primaryFirst ? null : doneButton}
     {notice}
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
     {status === 'failed' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">Couldn't print. Try again.</Text> : null}
