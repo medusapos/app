@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { router, usePathname, type Href } from 'expo-router';
 import { Line } from 'react-native-svg';
-import { ActivityHeartbeatIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, ShoppingCartIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
+import { ActivityHeartbeatIcon, CashRegisterIcon, ChartLineIcon, createSvgIcon, DiscountIcon, GiftIcon, IconButton, NavDrawer, NavRail, ReceiptIcon, SettingsIcon, Text, UsersIcon, type ShellNavItem } from '@tallyui/components';
 import { version as appVersion } from '../package.json';
 import { FrameRailContext } from '../lib/frame-rail';
 import type { Session } from '../lib/session';
@@ -29,7 +29,8 @@ export const HEALTH_AREA_LABEL = 'Store health';
 
 export const FRAME_AREAS = [
   // v2's menu labels its first entry "POS" (docs/v2-parity/demo-shots/17-menu-demo-phone.jpg).
-  { id: 'sale', label: 'POS', href: '/', Icon: ShoppingCartIcon },
+  // v2 uses its `register` glyph here (_layout.tsx:36).
+  { id: 'sale', label: 'POS', href: '/', Icon: CashRegisterIcon },
   { id: 'products', label: 'Products', href: '/products', Icon: GiftIcon },
   { id: 'orders', label: 'Orders', href: '/orders', Icon: ReceiptIcon },
   // v2's percent glyph between Orders and Customers (AUDIT 32): read-only, Medusa Admin makes the codes.

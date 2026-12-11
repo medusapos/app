@@ -5,7 +5,7 @@ import { router, usePathname } from 'expo-router';
 import { PortalHost } from '@tallyui/primitives';
 import { AppFrame, AreaAccountButton, FrameMenuButton, HEALTH_AREA_LABEL, frameAreaFor, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameHealthWarning } from '../components/app-frame';
 import { useFrameRail } from '../lib/frame-rail';
-import { ICON_SETS, IconSetProvider, type IconSetId } from '@tallyui/components';
+import { CashRegisterIcon, ICON_SETS, IconSetProvider, ShoppingCartIcon, type IconSetId } from '@tallyui/components';
 import { readPluginInfoSummary } from '../lib/plugin-contract';
 import { resetPluginSummary } from '../lib/plugin-summary';
 import { version as appVersion } from '../package.json';
@@ -53,6 +53,28 @@ describe('AppFrame icons', () => {
       return html;
     };
     expect(glyph('phosphor')).not.toBe(glyph('tabler'));
+  });
+
+  it.each([
+    ['rail', 'tabler'], ['rail', 'phosphor'], ['rail', 'hugeicons'], ['drawer', 'tabler'],
+  ] as const)('draws the register, not the cart, in the %s POS row with %s', (surface, set) => {
+    if (surface === 'drawer') setWindowWidth(390, 844);
+    vi.mocked(usePathname).mockReturnValue('/');
+    render(
+      <IconSetProvider set={ICON_SETS[set]}>
+        <AppFrame signedIn><Area /></AppFrame>
+        <span data-testid="register-reference"><CashRegisterIcon /></span>
+        <span data-testid="cart-reference"><ShoppingCartIcon /></span>
+      </IconSetProvider>,
+    );
+    if (surface === 'drawer') fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    const nav = screen.getByTestId(surface === 'drawer' ? 'nav-drawer-panel' : 'nav-rail');
+    const glyph = within(nav).getByTestId('nav-item-sale').querySelector('svg')!.innerHTML;
+    const register = screen.getByTestId('register-reference').querySelector('svg')!.innerHTML;
+    const cart = screen.getByTestId('cart-reference').querySelector('svg')!.innerHTML;
+    expect(register).not.toBe(cart);
+    expect(glyph).toBe(register);
+    expect(glyph).not.toBe(cart);
   });
 
   it('draws the Reports glyph from the chosen icon set', () => {
