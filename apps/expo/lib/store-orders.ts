@@ -178,6 +178,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);
   return {
     orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore, total: result?.total,
+    // v2's pending searching state is never shown for Load more.
+    searching: loading && page === 1 && (result?.orders.length ?? 0) > 0,
     unreadable: result?.unreadable ?? 0, loading, failure, loadMore, retry, filterFields,
     billing: billing.context === context ? billing.byId : NO_BILLING,
     paymentKinds: billing.context === context ? billing.kinds : NO_KINDS,

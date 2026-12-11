@@ -135,6 +135,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     return mergeOrderRows(orders.filter((order) => order.syncStatus !== 'applied' && !attended.has(order.id)), recent, store.orders);
   }, [fallback, orders, attention, recent, store.orders]);
   const firstLoad = !fallback && store.loading && !store.loaded;
+  const searching = !fallback && store.searching;
   const narrowed = search.trim() !== '' || Object.values(filters).some((value) => value !== undefined);
   // v2's Orders has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
@@ -189,6 +190,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         <Button size="sm" variant="outline" testID="orders-retry" accessibilityLabel="Retry loading the store's orders"
           disabled={store.loading} onPress={store.retry}><ButtonText>Retry</ButtonText></Button>
       </View> : null}
+      {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
+      <View testID="orders-table-frame" className={searching ? 'opacity-60' : undefined}>
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt}
         sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
@@ -204,6 +207,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
             onPress={() => { setSearch(''); setFilters({}); }}><ButtonText className="text-muted-foreground">Clear filters</ButtonText></Button>
         </View> : <EmptyState testID="orders-empty" title={ORDERS_EMPTY_TEXT} description={ORDERS_EMPTY_DESCRIPTION} />} />
+      </View>
       {firstLoad ? <ListSkeleton testID="orders-loading" label={ORDERS_LOADING_TEXT} /> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}

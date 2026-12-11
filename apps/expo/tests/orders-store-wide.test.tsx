@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { BehaviorSubject, map } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderReference } from '@tallyui/components';
@@ -46,6 +47,11 @@ vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
+vi.mock('react-native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-native')>();
+  return { ...actual, View: (props: ComponentProps<typeof actual.View>) =>
+    <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
+});
 // react-native-web drops className without NativeWind, so TableHead and TableCell echo it as data-class for the width check.
 vi.mock('@tallyui/components', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/components')>();
@@ -663,6 +669,51 @@ describe('Reopen a store order (row 10.3)', () => {
 });
 
 describe('Orders states', () => {
+  it('marks a pending search and dims the previous rows until the answer arrives', async () => {
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockResolvedValueOnce(page([storeOrder(1)]))
+      .mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
+    expect(screen.getByTestId('orders-searching-line')).toBeTruthy();
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('opacity-60');
+    expect(openButtons()).toEqual(['Open order #1001']);
+    await act(async () => { finish(page([storeOrder(2)])); });
+    expect(openButtons()).toEqual(['Open order #1002']);
+    expect(screen.queryByTestId('orders-searching-line')).toBeNull();
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('');
+  });
+
+  it('keeps the table undimmed without a searching line while loading page 2', async () => {
+    listOrders.mockResolvedValueOnce(page([storeOrder(1)], { hasMore: true }))
+      .mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25 });
+    expect(screen.queryByTestId('orders-searching-line')).toBeNull();
+    expect(screen.getByTestId('orders-table-frame').getAttribute('data-class')).toBe('');
+  });
+
+  it('shows no searching line on the first load with no rows', async () => {
+    listOrders.mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    expect(screen.getByTestId('orders-loading')).toBeTruthy();
+    expect(screen.queryByTestId('orders-searching-line')).toBeNull();
+  });
+
+  it('shows no searching line when a search is pending over an empty page', async () => {
+    listOrders.mockResolvedValueOnce(page([])).mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    expect(screen.getByTestId('orders-empty').textContent).toBe(ORDERS_EMPTY_TEXT);
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'ada' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: 'ada' });
+    expect(screen.queryByTestId('orders-searching-line')).toBeNull();
+  });
+
   it('shows Loading orders… under the till\'s unsent sales while the first page is on its way', async () => {
     const pending = sale('Red hat', 'pending');
     withSales(pending);
