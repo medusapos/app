@@ -194,6 +194,7 @@ export function closureVarianceMinor(row: Pick<Closure, 'variance'>): number {
 
 export type ClosureTableRow = {
   correctionsCount?: number;
+  unsynced?: boolean;
   id: string; number: number; day: string; openedAt: string; closedAt: string; registerName: string; cashierName: string;
   salesMinor: number; expectedMinor: number | null; countedMinor: number | null; varianceMinor: number | null;
 };

@@ -62,6 +62,16 @@ it.each([1024, 400])('shows Corrected only for recounted rows at width %i', (wid
   for (const id of ['c10', 'legacy']) expect(screen.queryByTestId(`row-${id}-corrected`)).toBeNull();
 });
 
+it.each([1024, 400])('shows Unsynced only for unsynced rows, ahead of Corrected, at width %i', (width) => {
+  viewport.width = width;
+  const entries = [{ ...rows[0], unsynced: true }, rows[1], { ...rows[2], unsynced: true, correctionsCount: 2 }];
+  render(<ClosureTable rows={entries} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
+  expect(screen.getByTestId('row-c12-unsynced').textContent).toBe('Unsynced');
+  expect(screen.queryByTestId('row-c11-unsynced')).toBeNull();
+  expect(screen.getByTestId('row-c10-unsynced').textContent).toBe('Unsynced');
+  expect(screen.queryByTestId('row-c10-corrected')).toBeNull();
+});
+
 it('T1: recount presses only the separate row action', () => {
   const onRecount = vi.fn();
   render(<ClosureTable rows={rows} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
@@ -125,6 +135,12 @@ it('draws Corrected in the warning tint', () => {
   render(<ClosureTable rows={[{ ...rows[2], correctionsCount: 1 }]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
   expect(screen.getByTestId('row-c10-corrected').textContent).toBe('Corrected');
   expect(badgeLooks()).toEqual([['Corrected', 'self-start bg-warning/15', undefined, 'text-warning-text']]);
+});
+
+it('draws Unsynced in the warning tint', () => {
+  vi.mocked(Badge).mockClear();
+  render(<ClosureTable rows={[{ ...rows[2], unsynced: true }]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
+  expect(badgeLooks()).toEqual([['Unsynced', 'self-start bg-warning/15', undefined, 'text-warning-text']]);
 });
 
 it('shows the reconciliation column heads in order and none of the old table cells', () => {
