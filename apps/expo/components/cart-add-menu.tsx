@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Circle, Line, Path } from 'react-native-svg';
 import { formatMoney } from '@tallyui/core';
 import type { useSale } from '@tallyui/pos';
-import { Portal } from '@tallyui/primitives';
 import {
   ChargeForm, createSvgIcon, Dialog, DialogContent, DialogHeader, DialogTitle, DiscountForm, DropdownMenu,
   DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Text,
@@ -73,15 +72,8 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
           <View className={open ? 'text-primary' : 'text-foreground'}><PlusIcon size={20} /></View>
         </IconButton>
       </DropdownMenuTrigger>
-      {/* As in v2, a press anywhere else closes the menu and does nothing more. TU's DropdownMenuContent mounts no
-          overlay, and the primitive DropdownMenu.Overlay only gets the menu's context inside the menu's own portal,
-          which the content already holds. So this full-screen press catcher sits in its own root portal, added
-          before the content's so the menu stays above it. Hidden from the keyboard and screen readers. */}
-      {open && <Portal name="cart-add-menu-overlay">
-        <Pressable testID="cart-add-menu-overlay" style={styles.overlay} onPress={() => setOpen(false)} tabIndex={-1}
-          aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-      </Portal>}
-      <DropdownMenuContent align="end">
+      {/* TallyUI's overlay closes the menu on a press elsewhere, as v2's MenuScrim does. */}
+      <DropdownMenuContent align="end" overlayTestID="cart-add-menu-overlay">
         {/* Greyed when customers can't be created here (no createCustomer, or offline). */}
         <DropdownMenuItem testID="cart-add-new-customer" disabled={!onAddCustomer} className={onAddCustomer ? 'min-h-11 gap-2' : 'min-h-11 gap-2 opacity-50'}
           onPress={() => onAddCustomer?.()}><View className="text-muted-foreground"><UserPlusIcon size={16} /></View><Text>Add new customer</Text></DropdownMenuItem>
@@ -130,6 +122,3 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
     </Dialog>
   </>;
 }
-
-// zIndex matches the content's z-50; the content's portal comes later, so it draws on top.
-const styles = StyleSheet.create({ overlay: { ...StyleSheet.absoluteFillObject, zIndex: 50 } });
