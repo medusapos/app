@@ -578,21 +578,21 @@ describe('ReportsScreen', () => {
     expect(screen.getByText('redirect:/login')).toBeTruthy();
   });
 
-  it('shows Print X report only while the register session is open', () => {
+  it('shows Print X-report only while the register session is open', () => {
     document.getElementById('closure-print-frame')?.remove();
     mount();
     expect(screen.queryByTestId('reports-x-print')).toBeNull();
     cleanup();
     openRegister();
     mount();
-    expect(screen.getByTestId('reports-x-print').textContent).toBe('Print X report');
+    expect(screen.getByTestId('reports-x-print').textContent).toBe('Print X-report');
     cleanup();
     openRegister('counting');
     mount();
     expect(screen.queryByTestId('reports-x-print')).toBeNull();
   });
 
-  it('Print X report prints the open session in a frame', async () => {
+  it('Print X-report prints the open session in a frame', async () => {
     document.getElementById('closure-print-frame')?.remove();
     openRegister();
     mount();
@@ -603,15 +603,15 @@ describe('ReportsScreen', () => {
     const page = frame.contentDocument!;
     const row = (scope: ParentNode, label: string) => Array.from(scope.querySelectorAll('tr'))
       .find((tr) => tr.querySelector('th')?.textContent === label)?.querySelector('td')?.textContent;
-    expect(page.querySelector('h2')?.textContent).toBe('X report');
+    expect(page.querySelector('h2')?.textContent).toBe('X-report');
     expect(row(page, 'Register')).toBe('Register 1');
     expect(row(page, 'Sales')).toBe('2 sales');
     const cash = Array.from(page.querySelectorAll('section.tender')).find((tender) => tender.querySelector('h3')?.textContent === 'Cash');
     expect(row(cash!, 'Expected')).toBe('€25.00');
-    expect(screen.getByTestId('reports-x-print').textContent).toBe('Print X report');
+    expect(screen.getByTestId('reports-x-print').textContent).toBe('Print X-report');
   });
 
-  it('a failed X report print says why', async () => {
+  it('a failed X-report print says why', async () => {
     document.getElementById('closure-print-frame')?.remove();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     openRegister();
@@ -652,7 +652,7 @@ describe('ReportsScreen', () => {
     await settlePresses(view, <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
-    const ben = sheet.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card'))!;
+    const ben = sheet.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card terminal'))!;
     fireEvent.click(within(ben).getByTestId('report-sheet-tick'));
     fireEvent.click(sheet.getByTestId('report-sheet-close'));
     fireEvent.click(screen.getByTestId('reports-print-summary'));
@@ -678,7 +678,7 @@ describe('ReportsScreen', () => {
     expect(button.textContent).toBe('Print summary');
   });
 
-  it('the closed strip offers Print closure, with v2\'s printer icon before its label, in place of Print X report', () => {
+  it('the closed strip offers Print closure, with v2\'s printer icon before its label, in place of Print X-report', () => {
     vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register,
       lastClosure: closure({ number: 3 }) } });
     mount();
@@ -736,15 +736,15 @@ describe('ReportsScreen', () => {
     warn.mockRestore();
   });
 
-  it('Print X report shows v2\'s printer icon before its label', async () => {
+  it('Print X-report shows v2\'s printer icon before its label', async () => {
     openRegister();
     mount();
     const button = await screen.findByTestId('reports-x-print');
     const icon = within(button).getByTestId('reports-x-print-icon');
     expect(icon.querySelector('svg')).toBeTruthy();
-    const label = within(button).getByText('Print X report');
+    const label = within(button).getByText('Print X-report');
     expect(icon.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(button.textContent).toBe('Print X report');
+    expect(button.textContent).toBe('Print X-report');
   });
 
   async function openProductsReport() {
@@ -868,7 +868,7 @@ describe('ReportsScreen', () => {
     render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('2'));
     fireEvent.click(screen.getByTestId('card-orders-open'));
-    const cardPaymentTick = () => within(screen.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card'))!).getByTestId('report-sheet-tick');
+    const cardPaymentTick = () => within(screen.getAllByTestId('report-sheet-row').find((row) => within(row).queryByText('Card terminal'))!).getByTestId('report-sheet-tick');
     fireEvent.click(cardPaymentTick());
     fireEvent.click(screen.getByTestId('report-sheet-close'));
     expect(screen.getByTestId('card-orders-figure').textContent).toBe('1');

@@ -166,7 +166,7 @@ describe('reportPanel', () => {
     expect(result.status).toBe('2 orders · €12.00 · 1 more');
     expect(result.leftOutCount ?? 0).toBe(0);
     expect(page(reportPanelHtml(result, htmlInput)).querySelector('p[role="alert"]')?.textContent).toBe('Lists the 60 newest of 61 orders.');
-    expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card', '€1.00']);
+    expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card terminal', '€1.00']);
     expect(result.rows[1][2]).toBe('—');
     expect(result.rows[59][0]).toBe('00000059');
     const week = panel('orders', figures({ range: { from: '2026-11-16', to: today } }), orders.slice(0, 1));

@@ -14,7 +14,7 @@ export function localDayStartIso(day: string): string {
 }
 
 export function paymentMethodLabel(method: string): string {
-  return method === 'cash' ? 'Cash' : method === 'external' ? 'Card' : method.charAt(0).toUpperCase() + method.slice(1);
+  return method === 'cash' ? 'Cash' : method === 'external' ? 'Card terminal' : method.charAt(0).toUpperCase() + method.slice(1);
 }
 
 // The Sales room's status menu; the printed summary's scope line reads the same labels.

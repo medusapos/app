@@ -277,7 +277,7 @@ describe('salesRoomFigures', () => {
     expect(figures.payments.rows).toHaveLength(2);
     expect(figures.payments.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ method: 'cash', label: 'Cash', amountMinor: 1200, orders: 1 }),
-      expect.objectContaining({ method: 'external', label: 'Card', amountMinor: 1200, orders: 1 }),
+      expect.objectContaining({ method: 'external', label: 'Card terminal', amountMinor: 1200, orders: 1 }),
     ]));
   });
   it('totals today\'s in-currency orders of every sync status and counts the notes', () => {

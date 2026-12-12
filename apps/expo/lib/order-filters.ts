@@ -44,7 +44,7 @@ export function orderFilterOptions(orders: PosOrder[], storeOrders: StoreOrder[]
   const methods = new Set(orders.flatMap((order) => order.payments.map((payment) => payment.method)));
   const paymentMethod: NonNullable<OrderFilterBarProps['options']>['paymentMethod'] = [];
   if (methods.has('cash')) paymentMethod.push({ value: 'cash', label: 'Cash', kind: 'cash' });
-  if (methods.has('external')) paymentMethod.push({ value: 'external', label: 'Card', kind: 'card' });
+  if (methods.has('external')) paymentMethod.push({ value: 'external', label: 'Card terminal', kind: 'card' });
   const customers = new Map<string, string>();
   for (const { customer } of [...orders, ...storeOrders]) {
     if (customer?.id && !customers.has(customer.id)) {
