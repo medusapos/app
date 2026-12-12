@@ -168,6 +168,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           const tableRow = closureTableRow(row, registerNames);
           const storeId = storeIdOf(row);
           if (storeId !== null) tableRow.correctionsCount = Math.max(tableRow.correctionsCount ?? 0, correctionCounts[storeId] ?? 0);
+          else tableRow.unsynced = true;
           return tableRow;
         })} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);

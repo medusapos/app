@@ -91,6 +91,7 @@ it('V2: contract 16 offers recount only for closures held by the store', async (
   expect(screen.getByTestId('closure-row-local-recount')).toBeTruthy();
   expect(screen.getByTestId('earlier-closure-earlier-recount')).toBeTruthy();
   expect(screen.queryByTestId('closure-row-pending-recount')).toBeNull();
+  expect(screen.getAllByTestId(/^closure-row-.*-unsynced$/).map((badge) => badge.getAttribute('data-testid'))).toEqual(['closure-row-pending-unsynced']);
 });
 
 it('opens the same stored row in the local sheet on contract 15 and the printable store panel on contract 16', async () => {

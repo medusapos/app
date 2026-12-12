@@ -54,6 +54,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
   };
   const closureRow = (row: ClosureTableRow) => {
     const id = rowTestID(row.id);
+    const status = row.unsynced ? 'Unsynced' : (row.correctionsCount ?? 0) >= 1 ? 'Corrected' : null;
     const counted = <Text testID={`${id}-counted`} className="text-right tabular-nums text-foreground">
       {row.countedMinor === null ? '—' : ctx.formatMoney(minorToDecimal(row.countedMinor, ctx.exponent))}
     </Text>;
@@ -69,8 +70,8 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
           {`${formatClosureDate(row.openedAt, ctx).time} → ${formatClosureDate(row.closedAt, ctx).time} · `}
           <Text testID={`${id}-cashier`}>{row.cashierName}</Text>
         </Text>
-        {(row.correctionsCount ?? 0) >= 1 ? <Badge testID={`${id}-corrected`} className="self-start bg-warning/15">
-          <TableText className={`${badgeTextVariants()} text-warning-text`}>Corrected</TableText></Badge> : null}
+        {status ? <Badge testID={`${id}-${status.toLowerCase()}`} className="self-start bg-warning/15">
+          <TableText className={`${badgeTextVariants()} text-warning-text`}>{status}</TableText></Badge> : null}
       </TableCell>
       {phone ? <TableCell className="flex-none items-end gap-0.5">{counted}{variance}{result}</TableCell> : <>
         <TableCell className="w-24 flex-none items-end"><Text testID={`${id}-expected`} className="text-right tabular-nums text-muted-foreground">
