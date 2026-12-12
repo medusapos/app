@@ -16,6 +16,7 @@ import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
+import { fitTabs, installTabLayout, overflowTabs } from './tab-overflow';
 import { cartLineCells } from './tender-pane';
 import type { StoreOrder } from '@tallyui/core';
 import { requestReopen } from '../lib/reopen-order';
@@ -50,20 +51,6 @@ const saleTabs = () => within(within(screen.getByTestId('open-sale-tabs')).getBy
 const add = () => fireEvent.click(screen.getByTestId('product-tile-Shirt'));
 const drafts = () => draftsCollection(store.orders)!;
 const newSale = () => act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
-// jsdom lays nothing out: these getters make the tabs' scroller 1000 wide inside 300, so the strip overflows.
-const widths = { scrollWidth: 1000, clientWidth: 300 } as const;
-const realWidths = Object.fromEntries(Object.keys(widths)
-  .map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)]));
-function overflowTabs() {
-  for (const [key, size] of Object.entries(widths)) Object.defineProperty(HTMLElement.prototype, key, {
-    configurable: true, get(this: HTMLElement) { return this.getAttribute('role') === 'tablist' ? size : 0; } });
-}
-function fitTabs() {
-  for (const [key, real] of Object.entries(realWidths)) {
-    if (real) Object.defineProperty(HTMLElement.prototype, key, real);
-    else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
-  }
-}
 async function parkTwo() {
   await mount();
   add(); await newSale();
@@ -73,6 +60,7 @@ async function parkTwo() {
 }
 
 beforeEach(async () => {
+  installTabLayout();
   resetCardReaderStoreForTests();
   readInfo.mockRejectedValue(new Error('offline'));
   vi.mocked(loadCustomerAddresses).mockResolvedValue({});
@@ -106,7 +94,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   cleanup();
-  fitTabs();
   await store.close();
   vi.unstubAllGlobals();
   readInfo.mockReset();

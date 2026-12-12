@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import { Avatar, createSvgIcon, IconButton, OpenSaleTabs, XIcon } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
@@ -8,37 +8,12 @@ import { customerInitials } from '../lib/guest-initials';
 import { openOrderAge, openOrderState } from '../lib/open-order-row';
 import { AppText as Text } from './app-text';
 
-/** Whether the open-sale tabs overflow their strip, read from OpenSaleTabs' `[role="tablist"]` scroller on the web. */
-export function useTabsOverflow(): { ref: RefObject<View | null>; overflowing: boolean; onLayout: () => void } {
-  const ref = useRef<View | null>(null);
-  const [overflowing, setOverflowing] = useState(false);
-  const last = useRef(false);
-  // Off the web: OpenSaleTabs exposes no overflow, and native swipes the strip, so no count shows.
-  const tablist = () => Platform.OS === 'web'
-    ? (ref.current as unknown as HTMLElement | null)?.querySelector<HTMLElement>('[role="tablist"]') ?? null : null;
-  const measure = useCallback(() => {
-    const el = tablist();
-    const next = el ? el.scrollWidth > el.clientWidth + 1 : false;
-    if (next !== last.current) { last.current = next; setOverflowing(next); }
-  }, []);
-  useLayoutEffect(() => { measure(); });
-  useEffect(() => {
-    const el = tablist();
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (el.firstElementChild) observer.observe(el.firstElementChild);
-    return () => observer.disconnect();
-  }, [measure]);
-  return { ref, overflowing, onLayout: measure };
-}
-
 /** The open-sale strip: v2's count of open orders at its start, only while the tabs overflow, then the tabs. */
 export function OpenOrdersStrip({ sales, currency, listOpen, onListOpenChange, onSelect, onNew }: {
   sales: OpenSale[]; currency: string; listOpen: boolean; onListOpenChange: (open: boolean) => void;
   onSelect: (id: string) => void; onNew: () => void;
 }) {
-  const { ref, overflowing, onLayout } = useTabsOverflow();
+  const [overflowing, setOverflowing] = useState(false);
   useEffect(() => { if (!overflowing && listOpen) onListOpenChange(false); }, [overflowing, listOpen, onListOpenChange]);
   return <View className="flex-row items-stretch">
     {overflowing && <Pressable testID="open-orders-count" accessibilityRole="button"
@@ -46,8 +21,8 @@ export function OpenOrdersStrip({ sales, currency, listOpen, onListOpenChange, o
       onPress={() => onListOpenChange(!listOpen)} className="h-14 justify-center border-t border-r border-border bg-card px-3">
       <Text className="font-medium text-foreground tabular-nums">{`${sales.length} ${listOpen ? '▾' : '▴'}`}</Text>
     </Pressable>}
-    <View ref={ref} onLayout={onLayout} className="min-w-0 flex-1">
-      <OpenSaleTabs sales={sales} currency={currency} onSelect={onSelect} onNew={onNew} />
+    <View className="min-w-0 flex-1">
+      <OpenSaleTabs sales={sales} currency={currency} onSelect={onSelect} onNew={onNew} onOverflowChange={setOverflowing} />
     </View>
   </View>;
 }
