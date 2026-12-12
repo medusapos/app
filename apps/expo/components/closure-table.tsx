@@ -35,7 +35,7 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
   const pressable = (row: ClosureTableRow, line: ReactElement, className?: string) => {
     const open = openFor(row.id);
     return open ? <Pressable key={row.id} testID={`${rowTestID(row.id)}-open`} accessibilityRole="button"
-      accessibilityLabel={`Open closure #${row.number}`} className={className} onPress={() => open(row.id)}>{line}</Pressable> : line;
+      accessibilityLabel={`Open closure #${row.number}`} className={`${className ?? ''} active:bg-accent web:hover:bg-accent`} onPress={() => open(row.id)}>{line}</Pressable> : line;
   };
   const dayHeader = (group: ClosureDay) => {
     const total = closureDayTotal(group, ctx);

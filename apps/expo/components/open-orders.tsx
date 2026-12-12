@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Path } from 'react-native-svg';
-import { Avatar, createSvgIcon, IconButton, OpenSaleTabs, XIcon } from '@tallyui/components';
+import { Avatar, createSvgIcon, IconButton, ListRow, OpenSaleTabs, XIcon } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import type { OpenSale } from '@tallyui/pos';
 import { customerInitials } from '../lib/guest-initials';
@@ -52,20 +52,9 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
     <ScrollView>
       {sales.map((sale) => {
         const age = openOrderAge(sale.parkedAt, nowMs);
-        return <Pressable key={sale.id} testID={`open-orders-row-${sale.id}`} accessibilityRole="button"
-          accessibilityState={{ selected: sale.current }} aria-selected={sale.current} onPress={() => onSelect(sale.id)}
-          className={`border-b border-border px-3 py-2${sale.current ? ' bg-muted border-l-2 border-l-primary' : ''}`}>
-          <View className="flex-row items-center gap-3">
-            <Avatar size="sm" tone="primary" fallback={customerInitials(sale.customerName)}
-              testID={`open-orders-row-${sale.id}-avatar`} />
-            <View className="min-w-0 flex-1">
-              <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-medium text-foreground">
-                {sale.customerName ?? 'Guest'}
-              </Text>
-              <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-sm text-muted-foreground">
-                {sale.itemCount >= 3 ? `${sale.itemCount} items · ${sale.firstItem}` : sale.firstItem ?? ''}
-              </Text>
-            </View>
+        return <ListRow key={sale.id} testID={`open-orders-row-${sale.id}`} selected={sale.current} onPress={() => onSelect(sale.id)}
+          leading={<Avatar size="sm" tone="primary" fallback={customerInitials(sale.customerName)} testID={`open-orders-row-${sale.id}-avatar`} />}
+          trailing={
             <View className="items-end">
               <Text testID={`open-orders-row-${sale.id}-total`} numberOfLines={1} className="font-semibold text-foreground tabular-nums">
                 {formatMoney({ amount: sale.totalMinor, currency })}
@@ -79,8 +68,14 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
                 <Text testID={`open-orders-row-${sale.id}-state`} className="text-xs text-muted-foreground">{openOrderState(sale)}</Text>
               </View>
             </View>
-          </View>
-        </Pressable>;
+          }>
+          <Text testID={`open-orders-row-${sale.id}-who`} numberOfLines={1} className="font-medium text-foreground">
+            {sale.customerName ?? 'Guest'}
+          </Text>
+          <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-sm text-muted-foreground">
+            {sale.itemCount >= 3 ? `${sale.itemCount} items · ${sale.firstItem}` : sale.firstItem ?? ''}
+          </Text>
+        </ListRow>;
       })}
     </ScrollView>
   </View>;

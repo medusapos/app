@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
-  Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Button, Card, CashRegisterIcon, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
@@ -214,9 +214,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       const { row, cells, statusBadge, notices, open } = line(item);
       const note = orderNoteCell(item, notes);
       return <Fragment key={item.key}>
-        <View testID={row} className={notices ? undefined : 'border-b border-border'}><Pressable accessibilityRole="button"
-          accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="flex-row items-center gap-2 px-4 py-3">
-          <View className="min-w-0 flex-1 gap-1">
+        <View testID={row} className={notices ? undefined : 'border-b border-border'}>
+          <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="border-b-0 px-4 py-3"
+            bodyClassName="gap-1" trailing={<View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>}>
             <View className="flex-row items-center gap-3">
               <Text testID={`${row}-number`} numberOfLines={1} className="min-w-0 flex-1 text-foreground">{cells.number}</Text>
               {note !== '' && note !== '—' ? <View testID={`${row}-note-icon`} accessibilityLabel="Customer note" className="text-muted-foreground"><NoteIcon size={16} /></View> : null}
@@ -231,9 +231,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 {cells.payment !== '—' ? <Text testID={`${row}-payment`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{`\u00a0· ${cells.payment}`}</Text> : null}
               </View>
             </View>
-          </View>
-          <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
-        </Pressable></View>
+          </ListRow>
+        </View>
         {notices ? <View testID={`${row}-notices`} className="gap-1 border-b border-border px-4 pb-3">
           {syncNotices(notices, row, cells.retryable)}
         </View> : null}
@@ -285,7 +284,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             <Pressable accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
               {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
                 onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
-              onPress={open} className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}>
+              onPress={open} className={`flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''} active:bg-accent web:hover:bg-accent`}>
               {visible.map((id) => { switch (id) {
               case 'status': return <TableCell key={id} testID={`${row}-status`}>{statusBadge}</TableCell>;
               case 'number': return <TableCell key={id} testID={`${row}-number`}><Text className="text-foreground">{cells.number}</Text></TableCell>;

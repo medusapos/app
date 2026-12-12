@@ -12,6 +12,20 @@ const grace: Customer = { id: 'grace', name: 'Grace Hopper' };
 // The table, not the phone rows, unless a test narrows the window.
 beforeEach(() => { setWindowWidth(1024, 768); });
 afterEach(() => { cleanup(); });
+
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
+it('gives the wide customer row button press and hover feedback', () => {
+  render(<CustomersTable customers={[ada]} onOpen={vi.fn()} />);
+  const row = screen.getByRole('button', { name: 'Ada Lovelace, ada@example.com, +44 1' });
+  expect(classes(row)).toEqual(expect.arrayContaining(['active:bg-accent', 'web:hover:bg-accent']));
+});
+
 // Input order mia, ben, zoe, cal differs from the first-name, last-name and email orders; cal has no last name.
 const mia: Customer = { id: 'mia', name: 'Mia Young', firstName: 'Mia', lastName: 'Young', email: 'bee@example.com' };
 const ben: Customer = { id: 'ben', name: 'Ben Abbott', firstName: 'Ben', lastName: 'Abbott', email: 'cole@example.com' };
@@ -309,6 +323,16 @@ describe('on a phone', () => {
   const noName: Customer = { id: 'nn', name: '', email: 'solo@example.com' };
   const noPhone: Customer = { id: 'np', name: 'Nia Park', email: 'nia@example.com' };
   beforeEach(() => { setWindowWidth(390, 844); });
+
+  it('gives an openable customer row press feedback and a 56 pt floor', () => {
+    render(<CustomersTable customers={[ada]} onOpen={vi.fn()} />);
+    expect(classes(screen.getByTestId('customer-row-ada'))).toEqual(expect.arrayContaining(['active:bg-accent', 'min-h-14']));
+  });
+
+  it('leaves a non-openable customer row without press feedback', () => {
+    render(<CustomersTable customers={[ada]} />);
+    expect(classes(screen.getByTestId('customer-row-ada'))).not.toContain('active:bg-accent');
+  });
 
   it('keeps the phone chevron when Actions is switched off', () => {
     render(<CustomersTable customers={[ada]} onOpen={vi.fn()} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, actions: false }} />);
