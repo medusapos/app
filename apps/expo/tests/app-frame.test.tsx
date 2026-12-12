@@ -177,16 +177,27 @@ describe('AppFrame on a wide window', () => {
     vi.mocked(usePathname).mockReturnValue('/');
     const view = render(frame(true));
     const health = screen.getByTestId('nav-item-health');
-    const dot = within(health).getByTestId('nav-item-health-warning');
-    expect(dot.getAttribute('aria-label')).toBe('Needs a look');
-    expect(health.getAttribute('aria-label')).toBe('Store health');
-    expect(screen.queryByTestId('nav-item-health-badge')).toBeNull();
+    expect(within(health).getByTestId('nav-item-health-badge').textContent).toBe('');
+    expect(health.getAttribute('aria-label')).toBe('Store health, Needs a look');
     view.rerender(frame(false));
-    expect(screen.queryByTestId('nav-item-health-warning')).toBeNull();
+    expect(screen.queryByTestId('nav-item-health-badge')).toBeNull();
+    expect(health.getAttribute('aria-label')).toBe('Store health');
     view.rerender(frame(true));
-    expect(screen.getByTestId('nav-item-health-warning')).toBeTruthy();
+    expect(screen.getByTestId('nav-item-health-badge')).toBeTruthy();
     view.rerender(<AppFrame signedIn>{null}</AppFrame>);
-    expect(screen.queryByTestId('nav-item-health-warning')).toBeNull();
+    expect(screen.queryByTestId('nav-item-health-badge')).toBeNull();
+  });
+
+  it('shows the health count instead of the warning dot and its label', () => {
+    function HealthCount() {
+      useFrameBadge('health', 3);
+      return null;
+    }
+    vi.mocked(usePathname).mockReturnValue('/');
+    render(<AppFrame signedIn><HealthFlag warning /><HealthCount /></AppFrame>);
+    const health = screen.getByTestId('nav-item-health');
+    expect(within(health).getByTestId('nav-item-health-badge').textContent).toBe('3');
+    expect(health.getAttribute('aria-label')).toBe('Store health');
   });
 
   it('shows the attention count on Orders and hides it at 0', () => {
@@ -302,10 +313,12 @@ describe('AppFrame on a phone', () => {
     const view = render(frame(true));
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     const panel = screen.getByTestId('nav-drawer-panel');
-    expect(within(within(panel).getByTestId('nav-item-health')).getByTestId('nav-item-health-warning').getAttribute('aria-label')).toBe('Needs a look');
-    expect(within(panel).getByRole('button', { name: 'Store health' }).getAttribute('data-testid')).toBe('nav-item-health');
+    const health = within(panel).getByRole('button', { name: 'Store health, Needs a look' });
+    expect(health.getAttribute('data-testid')).toBe('nav-item-health');
+    expect(within(health).getByTestId('nav-item-health-badge').textContent).toBe('');
     view.rerender(frame(false));
-    expect(within(panel).queryByTestId('nav-item-health-warning')).toBeNull();
+    expect(within(panel).queryByTestId('nav-item-health-badge')).toBeNull();
+    expect(health.getAttribute('aria-label')).toBe('Store health');
   });
 
   it('a phone on its side (844 x 390) is a phone', () => {
