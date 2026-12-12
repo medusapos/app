@@ -10,7 +10,6 @@ import {
 } from '@tallyui/pos';
 import { printXReport } from '../lib/closure-print';
 import { openerName } from '../lib/open-session';
-import { refusedForPosAccess } from '../lib/pos-access';
 import { openCashDrawer } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -19,7 +18,6 @@ import { formatShiftDuration } from '../lib/shift-duration';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
 import { RegisterConflictCard } from './register-conflict';
-import { RefusedRegisterNotice } from './refused-register-notice';
 import { RegisterOpenToast, useRegisterOpenToast } from './register-open-toast';
 import { WarningIcon } from './warning-icon';
 
@@ -193,7 +191,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
    *  phone's cart view) still honours it. */
   focus: { key: number; handled: { current: number } };
 }) {
-  const { register, registerName, boundRegisterId, registers, bind, close, refusedUpdates, registerOutbox } = useRegister();
+  const { register, registerName, boundRegisterId, registers, bind, close } = useRegister();
   const { session: signedIn } = useSession();
   const pick = (id: string) => { bind(id).catch((error: unknown) => console.warn('Could not bind the register:', error)); };
   // A pill tap scrolls the gate into view and focuses its first control (web): for "Close not finished" (TallyUI
@@ -266,7 +264,6 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
   const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
   useEffect(() => { if (!showLastClosure) setLastClosureOpen(false); }, [showLastClosure]);
-  const showColumn = boundRegisterId && (session ? session.status !== 'conflict' : register.loading);
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
@@ -277,13 +274,10 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
-    {refusedUpdates?.length ? <RefusedRegisterNotice rows={refusedUpdates} currency={currency}
-      scope={signedIn && boundRegisterId ? { baseUrl: signedIn.baseUrl, registerId: boundRegisterId } : undefined}
-      hidden={refusedForPosAccess(registerOutbox.state)} onRetry={registerOutbox.requeue} /> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}
     {session?.status === 'closed' && !register.closing && close.error
       ? <Text testID="close-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">{close.error}</Text> : null}
-    {showColumn ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
+    {boundRegisterId && (session ? session.status !== 'conflict' : register.loading) ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
       onPick={pick} currency={currency} cartEmpty={cartEmpty}
       countSlot={<View className="flex-1">
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}

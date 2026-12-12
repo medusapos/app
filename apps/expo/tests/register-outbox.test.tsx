@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { RegisterCommandEnvelope, ServerCapabilities } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
 import { sessionOpenCommand } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RegisterGate } from '../components/register';
+import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { closeOrderStores, openOrderStore, registerCollections } from '../lib/order-store';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
 import { getDeviceName, useRegister } from '../lib/register-context';
@@ -29,9 +31,11 @@ function Probe() {
 }
 // OutboxProvider mounts the real RegisterProvider over its real order store.
 const providers = (showGate = false) => <SessionProvider><OutboxProvider><Probe />
+  {showGate && <RefusedRegisterChip currency="EUR" />}
   {showGate && <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
     <span>Cart</span>
   </RegisterGate>}
+  {showGate && <PortalHost />}
 </OutboxProvider></SessionProvider>;
 const commands = () => registerCollections(outbox.orders!).commands;
 const commandCalls = () => fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/tally/v1/commands'));
@@ -190,7 +194,9 @@ it.each([
     return new Response(JSON.stringify({ results }));
   });
   await act(async () => { await context.register.actions.recordMovement({ type: 'paid_in', amountMinor: 123, reason: 'Change' }); });
-  const notice = await screen.findByTestId('register-refused-updates');
+  fireEvent.click(await screen.findByTestId('header-refused-updates'));
+  const dialog = within(await screen.findByTestId('refused-updates-dialog'));
+  const notice = dialog.getByTestId('register-refused-updates');
   expect(notice.textContent).not.toContain('raw store error');
   expect(notice.textContent).not.toContain(code);
   expect(received).toHaveLength(1);
@@ -198,16 +204,17 @@ it.each([
   expect(first).toMatchObject({ type: 'register.movement.record', payload: { type: 'paid_in', amountMinor: 123 } });
   expect(ledger.get(first.id) ?? 0).toBe(applyBeforeReply ? 1 : 0);
   if (!retry) {
-    expect(screen.queryByTestId('register-refused-retry')).toBeNull();
+    expect(dialog.queryByTestId('register-refused-retry')).toBeNull();
     expect((await commands().findOne({ selector: { commandId: first.id } }).exec())?.syncStatus).toBe('rejected');
     expect(received).toEqual([first]);
     return;
   }
-  fireEvent.click(screen.getByTestId('register-refused-retry'));
+  fireEvent.click(dialog.getByTestId('register-refused-retry'));
   await expectApplied(first.id);
   expect(received).toEqual([first, first]);
   expect(ledger.get(first.id)).toBe(1);
   await waitFor(() => expect(screen.queryByTestId('register-refused-updates')).toBeNull());
+  expect(screen.queryByTestId('header-refused-updates')).toBeNull();
 });
 
 it('sets a superseded pay-in aside without changing or sending the refused command', async () => {
@@ -219,8 +226,10 @@ it('sets a superseded pay-in aside without changing or sending the refused comma
     updatedAt: at, syncStatus: 'rejected', error: { code: 'register_session_superseded', message: 'Superseded' } });
   const before = doc.toJSON(true);
   view.rerender(providers(true));
-  expect((await screen.findByTestId('register-refused-paid-in')).textContent).toMatch(/^Pay in/);
-  fireEvent.click(screen.getByTestId('register-refused-set-aside'));
+  fireEvent.click(await screen.findByTestId('header-refused-updates'));
+  const dialog = within(await screen.findByTestId('refused-updates-dialog'));
+  expect(dialog.getByTestId('register-refused-paid-in').textContent).toMatch(/^Pay in/);
+  fireEvent.click(dialog.getByTestId('register-refused-set-aside'));
   await waitFor(() => expect(screen.queryByTestId('register-refused-updates')).toBeNull());
   const after = await commands().findOne(doc.key).exec();
   expect(after?.syncStatus).toBe('rejected');
