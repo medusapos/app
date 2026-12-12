@@ -38,6 +38,21 @@ function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.f
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} onFilterStatus={onFilterStatus} />);
 }
 
+it('gives a phone order button press feedback and a 56 pt floor inside the row divider', () => {
+  setWindowWidth(390, 844);
+  renderTable();
+  const row = screen.getByTestId('orders-row-one');
+  const button = within(row).getByRole('button', { name: 'Open order #one' });
+  expect(classes(button)).toEqual(expect.arrayContaining(['active:bg-accent', 'min-h-14', 'border-b-0']));
+  expect(classes(row)).toEqual(expect.arrayContaining(['border-b']));
+});
+
+it('gives a wide order button press and hover feedback', () => {
+  renderTable();
+  const button = screen.getByRole('button', { name: 'Open order #one' });
+  expect(classes(button)).toEqual(expect.arrayContaining(['active:bg-accent', 'web:hover:bg-accent']));
+});
+
 it('shows a red refund sum under Total for partial and multiple refunds, and no line without refunds', () => {
   const partial = { ...local, id: 'partial', totalMinor: 1000 };
   const twice = { ...local, id: 'twice', totalMinor: 1000 };

@@ -19,6 +19,28 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
+it('marks the current order with a primary bar and press feedback', () => {
+  mount();
+  const row = screen.getByTestId('open-orders-row-current');
+  expect(row.getAttribute('aria-selected')).toBe('true');
+  expect(classes(row)).toEqual(expect.arrayContaining(['border-l-2', 'border-l-primary', 'pl-2.5', 'bg-muted', 'active:bg-accent', 'min-h-14']));
+});
+
+it('reserves the same bar inset without highlighting a non-current order', () => {
+  mount();
+  const row = screen.getByTestId('open-orders-row-guest');
+  expect(row.getAttribute('aria-selected')).toBe('false');
+  expect(classes(row)).toEqual(expect.arrayContaining(['border-l-2', 'border-l-transparent', 'pl-2.5']));
+  expect(classes(row)).not.toContain('bg-muted');
+});
+
 it('shows initials, age and till state for each sale and updates the age after a minute', () => {
   mount();
   for (const [id, initials, age, state] of [

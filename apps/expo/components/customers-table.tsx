@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, View, useWindowDimensions } from 'react-native';
 import {
-  Avatar, avatarInitials, ChevronDownIcon, ChevronUpIcon, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
+  Avatar, avatarInitials, ChevronDownIcon, ChevronUpIcon, ListRow, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
 } from '@tallyui/components';
 import type { Customer } from '@tallyui/core';
 import { sortProducts, type ProductSort } from '@tallyui/pos';
@@ -34,20 +34,23 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
     const title = customer.name || (columns.email ? customer.email : '') || customer.phone || '';
     const place = [customer.billing?.city?.trim(), customer.billing?.country?.trim().toUpperCase()].filter(Boolean).join(', ');
     const line = `customer-line-${customer.id}`;
-    const body = <>
-      {columns.avatar ? <Avatar fallback={avatarInitials(customer.name)} tone="primary" size="md" /> : null}
-      <View className="min-w-0 flex-1">
+    const leading = columns.avatar ? <Avatar fallback={avatarInitials(customer.name)} tone="primary" size="md" /> : null;
+    const body = (
+      <>
         <Text testID={`${line}-name`} numberOfLines={1} className="text-foreground">{title}</Text>
         {columns.email && customer.email && customer.email !== title
           ? <Text testID={`${line}-email`} numberOfLines={1} className="text-sm text-muted-foreground">{customer.email}</Text> : null}
-      </View>
+      </>
+    );
+    const trailing = <>
       {columns.billing && place ? <Text testID={`${line}-place`} numberOfLines={1} className="max-w-1/3 text-sm text-muted-foreground">{place}</Text> : null}
       {onOpen ? <Text className="text-muted-foreground">›</Text> : null}
     </>;
     const className = 'flex-row items-center gap-3 border-b border-border px-4 py-3';
     return onOpen
-      ? <Pressable key={customer.id} {...rowProps(customer)} className={className} accessibilityRole="button" onPress={() => onOpen(customer)}>{body}</Pressable>
-      : <View key={customer.id} {...rowProps(customer)} className={className}>{body}</View>;
+      ? <ListRow key={customer.id} {...rowProps(customer)} className="px-4 py-3" accessibilityRole="button"
+          leading={leading} trailing={trailing} onPress={() => onOpen(customer)}>{body}</ListRow>
+      : <View key={customer.id} {...rowProps(customer)} className={className}>{leading}<View className="min-w-0 flex-1">{body}</View>{trailing}</View>;
   })}</View>;
   const visible = order.filter((id) => columns[id]);
   const sortHead = (field: SortField, label: string, className?: string) => {
@@ -100,7 +103,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         </>;
         return <TableRow key={customer.id}>
           {onOpen
-            ? <Pressable {...props} accessibilityRole="button" onPress={() => onOpen(customer)}>{cells}</Pressable>
+            ? <Pressable {...props} className={`${props.className} active:bg-accent web:hover:bg-accent`} accessibilityRole="button" onPress={() => onOpen(customer)}>{cells}</Pressable>
             : <View {...props}>{cells}</View>}
         </TableRow>;
       })}</TableBody>

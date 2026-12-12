@@ -38,6 +38,18 @@ const mount = () => render(<ClosureTable rows={rows} ctx={ctx} testID="closures"
 
 afterEach(() => { cleanup(); onOpen.mockReset(); viewport.width = 1024; });
 
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
+
+it('gives an openable closure row press and hover feedback', () => {
+  mount();
+  expect(classes(screen.getByTestId('row-c12-open'))).toEqual(expect.arrayContaining(['active:bg-accent', 'web:hover:bg-accent']));
+});
+
 it.each([1024, 400])('shows Corrected only for recounted rows at width %i', (width) => {
   viewport.width = width;
   const entries = [{ ...rows[0], correctionsCount: 1 }, { ...rows[1], correctionsCount: 2 }, { ...rows[2], correctionsCount: 0 },
