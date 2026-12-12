@@ -3007,6 +3007,24 @@ describe('ProductsScreen search code miss', () => {
     await mount();
   });
 
+  describe('UPC-A twin', () => {
+    beforeEach(async () => {
+      cleanup();
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+        variants: [{ id: 'blue', title: 'Blue', barcode: '036000291452', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+      await mount();
+    });
+
+    it('adds the barcode twin on Enter and shows the Added toast', () => {
+      const search = screen.getByRole('searchbox');
+      fireEvent.change(search, { target: { value: '0036000291452' } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+      expect(screen.queryByText('Barcode not found')).toBeNull();
+    });
+  });
+
   it('Enter on an unknown code shows the Barcode not found toast and keeps the code in the box', () => {
     const search = screen.getByRole('searchbox') as HTMLInputElement;
     fireEvent.change(search, { target: { value: 'NOPE1' } });
@@ -3640,6 +3658,16 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
   }
   const blurSearch = () => act(() => { screen.getByRole('searchbox').blur(); });
   const noShirtLine = () => expect(screen.queryByRole('button', { name: 'Edit quantity of Shirt' })).toBeNull();
+
+  it('adds the barcode twin with the search box blurred', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{ id: 'shirt', title: 'Shirt', status: 'published',
+      variants: [{ id: 'blue', title: 'Blue', barcode: '036000291452', prices: [{ amount: 12, currency_code: 'eur' }] }] }] }));
+    await mount();
+    blurSearch();
+    wedgeScan('0036000291452');
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    expect(screen.queryByText('Barcode not found')).toBeNull();
+  });
 
   it('adds the scanned product with nothing focused, at 1024 × 768', async () => {
     setWindowWidth(1024, 768);
