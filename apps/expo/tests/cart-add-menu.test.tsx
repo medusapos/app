@@ -197,6 +197,49 @@ it.each([
   expect((item === 'Add Fee' ? screen.getByTestId('cart-fee-0') : cartLine(name)).textContent).toContain(name);
   expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
 });
+it('records the optional miscellaneous product SKU on the completed sale', async () => {
+  const { pickMethod, take } = await import('./tender-pane');
+  await start();
+  openMenu('Add Miscellaneous Product');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Engraving' } });
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
+  expect(form.queryByTestId('charge-form-sku-input')).toBeNull();
+  fireEvent.click(form.getByTestId('charge-form-add-sku'));
+  fireEvent.change(form.getByTestId('charge-form-sku-input'), { target: { value: 'ENG-1' } });
+  click('Add to Cart');
+  expect(cartLine('Engraving').textContent).toContain('Engraving');
+  expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  pickMethod('external');
+  take();
+  await act(async () => { click('Complete sale'); });
+  const record = vi.mocked(useOutboxContext).mock.results[0].value.record;
+  const order = vi.mocked(record).mock.calls[0][0];
+  expect(order.lines).toContainEqual(expect.objectContaining({ name: 'Engraving', sku: 'ENG-1' }));
+}, 15000);
+it('refuses a 65-character SKU inline and accepts it when shortened to 64', async () => {
+  await start();
+  openMenu('Add Miscellaneous Product');
+  const form = within(screen.getByTestId('charge-form'));
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Engraving' } });
+  fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
+  fireEvent.click(form.getByTestId('charge-form-add-sku'));
+  const input = form.getByTestId('charge-form-sku-input');
+  fireEvent.change(input, { target: { value: 'X'.repeat(65) } });
+  click('Add to Cart');
+  expect(within(screen.getByTestId('cart-add-dialog')).getByText('SKU must be 64 characters or fewer.')).toBeTruthy();
+  expect(screen.queryByText('Engraving')).toBeNull();
+  fireEvent.change(input, { target: { value: 'X'.repeat(64) } });
+  click('Add to Cart');
+  expect(cartLine('Engraving').textContent).toContain('Engraving');
+  expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
+});
+it.each(['Add Fee', 'Add Shipping'])('%s does not offer a SKU', async (item) => {
+  await start();
+  openMenu(item);
+  expect(within(screen.getByTestId('charge-form')).queryByTestId('charge-form-add-sku')).toBeNull();
+});
 const discountSheet = () => screen.queryByTestId('cart-add-discount-sheet');
 function addDiscount(type: 'Percent' | 'Amount', value: string) {
   const sheet = within(discountSheet()!);
