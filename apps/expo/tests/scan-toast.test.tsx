@@ -85,6 +85,19 @@ describe('ScanToast', () => {
     expect(toast.textContent).toContain('AB9 — not in this store');
   });
 
+  it('announces counting politely with just the drawer notice', () => {
+    render(<ScanToast toast={{ kind: 'counting' }} />);
+    const toast = screen.getByTestId('scan-toast');
+    expect(toast.textContent).toBe('Counting the drawer. Items can be added after the count.');
+    expect(toast.getAttribute('aria-live')).toBe('polite');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('announces a paid scan as an alert with just the refund notice', () => {
+    render(<ScanToast toast={{ kind: 'paid' }} />);
+    expect(screen.getByRole('alert').textContent).toBe('This sale is already paid. Refund it to change its items.');
+  });
+
   it('announces the sold-out product and bare code as an alert', () => {
     render(<ScanToast toast={{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }} />);
     const toast = screen.getByRole('alert');
@@ -120,6 +133,15 @@ describe('useScanToast', () => {
     act(() => { result.current.show({ kind: 'added', description: 'Shirt' }); });
     advance(SCAN_ADDED_TOAST_MS - 1);
     expect(result.current.toast).toEqual({ kind: 'added', description: 'Shirt' });
+    advance(1);
+    expect(result.current.toast).toBeNull();
+  });
+
+  it.each(['counting', 'paid'] as const)('keeps the %s refusal for the alert duration', (kind) => {
+    const { result } = renderHook(() => useScanToast());
+    act(() => { result.current.show({ kind }); });
+    advance(SCAN_ALERT_TOAST_MS - 1);
+    expect(result.current.toast).toEqual({ kind });
     advance(1);
     expect(result.current.toast).toBeNull();
   });
