@@ -565,6 +565,47 @@ describe('SettingsScreen', () => {
     expect(loadTillName(localStorage, baseUrl)).toBeNull();
   });
 
+  it('starts the close reminder off and resets its time each time it is enabled', async () => {
+    params.section = 'register';
+    const { loadCloseReminder } = await import('../lib/close-reminder');
+    await mount();
+    const toggle = screen.getByRole('switch', { name: 'Remind the cashier to close at' });
+    expect(toggle).toBe(screen.getByTestId('settings-close-reminder'));
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByLabelText('Close at')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    const time = screen.getByLabelText('Close at') as HTMLInputElement;
+    expect(time).toBe(screen.getByTestId('settings-close-reminder-time'));
+    expect(time.value).toBe('17:30');
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('17:30');
+    fireEvent.change(time, { target: { value: '18:45' } });
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:45');
+    fireEvent.click(toggle);
+    expect(loadCloseReminder(localStorage, baseUrl)).toBeNull();
+    expect(screen.queryByLabelText('Close at')).toBeNull();
+    fireEvent.click(toggle);
+    expect((screen.getByLabelText('Close at') as HTMLInputElement).value).toBe('17:30');
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('17:30');
+  });
+
+  it('shows the saved close time and only saves a valid edit', async () => {
+    params.section = 'register';
+    const { loadCloseReminder, saveCloseReminder } = await import('../lib/close-reminder');
+    saveCloseReminder(localStorage, baseUrl, '18:45');
+    await mount();
+    const time = screen.getByLabelText('Close at') as HTMLInputElement;
+    const message = 'Enter a time as HH:MM, for example 17:30.';
+    expect(time.value).toBe('18:45');
+    fireEvent.change(time, { target: { value: '18:4' } });
+    expect(time.value).toBe('18:4');
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:45');
+    fireEvent.change(time, { target: { value: '18:40' } });
+    expect(screen.queryByText(message)).toBeNull();
+    expect(loadCloseReminder(localStorage, baseUrl)).toBe('18:40');
+  });
+
   it('marks a slow trace as typing in both verdict and history', async () => {
     const press = await mountScannerTest();
     press([...'ABCD', 'Enter'], 150);
