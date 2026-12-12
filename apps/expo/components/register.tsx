@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { AppText as Text } from './app-text';
 import {
   ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
 } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
-  buildClosureDocument, formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
+  formatClosureDate, RegisterSessionRequiredError, replacedOrderIds, watchFresh, type ApprovalNeeded, type Closure, type PosOrder, type useRegisterSession, type useSale,
 } from '@tallyui/pos';
 import { printXReport } from '../lib/closure-print';
 import { openerName } from '../lib/open-session';
@@ -271,29 +271,13 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const openCarts = openCartsWarning(openSaleCount);
   const [lastClosureOpen, setLastClosureOpen] = useState(false);
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
-  const showLastClosure = showOpenCard && !register.approvalNeeded;
-  const lastClosureValue = useMemo(() => {
-    if (!showLastClosure || !register.lastClosure) return null;
-    const { closure } = buildClosureDocument(register.lastClosure, closureContext(currency, { name: storeName }));
-    const cash = closure.tenders.find((tender) => tender.name === 'cash');
-    return `Closure #${register.lastClosure.number}${cash && cash.counted !== '' ? ` · ${cash.counted_display}` : ''}`;
-  }, [showLastClosure, register.lastClosure, currency, storeName]);
-  useEffect(() => { if (lastClosureValue === null) setLastClosureOpen(false); }, [lastClosureValue]);
+  const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
+  useEffect(() => { if (!showLastClosure) setLastClosureOpen(false); }, [showLastClosure]);
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
-    {showOpenCard ? <OpenRegisterCard register={opening} currency={currency} /> : null}
-    {lastClosureValue !== null ? <>
-      <Pressable testID="open-register-last-closure" accessibilityRole="button" accessibilityLabel="Open the last closure"
-        onPress={() => setLastClosureOpen(true)} className="mx-4 mt-3 mb-3 flex-row items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
-        <Text className="text-sm text-muted-foreground">Last closure</Text>
-        <View className="flex-row items-center gap-2">
-          <Text testID="open-register-last-closure-value" className="text-sm text-foreground">{lastClosureValue}</Text>
-          <Text className="text-muted-foreground">›</Text>
-        </View>
-      </Pressable>
-      <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} />
-    </> : null}
+    {showOpenCard ? <OpenRegisterCard register={opening} currency={currency} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
+    {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}

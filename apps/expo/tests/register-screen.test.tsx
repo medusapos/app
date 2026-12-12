@@ -161,6 +161,11 @@ describe('pay in / pay out amounts (keypad and typed)', () => {
     expect(confirm.textContent).toBe(label);
     expect(confirm.getAttribute('aria-disabled') === 'true').toBe(amountMinor === null);
     await act(async () => { fireEvent.click(confirm); });
+    if (type === 'paid_out' && amountMinor === 15000) {
+      expect(sheet.getByTestId('movement-overdraw')).toBeTruthy();
+      expect(await registerCollections(store.orders).movements.find().exec()).toHaveLength(0);
+      await act(async () => { fireEvent.click(confirm); });
+    }
     const rows = await registerCollections(store.orders).movements.find().exec();
     expect(rows.map((row) => ({ type: row.type, amountMinor: row.amountMinor })))
       .toEqual(amountMinor === null ? [] : [{ type, amountMinor }]);
