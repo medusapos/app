@@ -380,6 +380,18 @@ describe('the register on the sale screen', () => {
     expect((await sessions().find().exec())[0].status).toBe('open');
   });
 
+  it('starts the count directly from the sign-out confirm', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open register panel' }));
+    fireEvent.click(await screen.findByTestId('cashier-sheet-sign-out'));
+    await act(async () => { fireEvent.click(screen.getByTestId('switch-confirm-close-register')); });
+    expect(await screen.findByTestId('register-count')).toBeTruthy();
+    expect(screen.queryByTestId('register-panel')).toBeNull();
+    await waitFor(() => expect(headerState()).toBe('Counting'));
+    expect((await sessions().find().exec())[0].status).toBe('counting');
+  });
+
   it('names the open register in the count heading', async () => {
     const session = await openTestRegister(store.orders, baseUrl);
     await mount();
