@@ -17,11 +17,13 @@ import SettingsScreen from '../app/settings';
 import { AppFrame } from '../components/app-frame';
 import { setWindowWidth } from './window-width';
 
-const { searchCustomers } = vi.hoisted(() => ({ searchCustomers: vi.fn().mockResolvedValue([]) }));
+const { searchCustomers, searchCustomersPage, paging } = vi.hoisted(() => ({
+  searchCustomers: vi.fn().mockResolvedValue([]), searchCustomersPage: vi.fn(), paging: { enabled: false },
+}));
 vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 vi.mock('../lib/pos-connector', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/pos-connector')>(),
-  createPosConnector: () => ({ id: 'medusa', searchCustomers }),
+  createPosConnector: () => ({ id: 'medusa', searchCustomers, searchCustomersPage: paging.enabled ? searchCustomersPage : undefined }),
 }));
 
 // The phone opens one section per page, named by the route's `section` param.
@@ -55,7 +57,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); delete params.section; });
+afterEach(() => { paging.enabled = false; cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); delete params.section; });
 function mountFramed(width: number, height: number) {
   setWindowWidth(width, height);
   return mount(<AppFrame signedIn><SettingsScreen /></AppFrame>);
@@ -78,6 +80,49 @@ function Reader({ label }: { label: string }) {
 }
 
 describe('SettingsScreen', () => {
+  it('lists customers with initials on open and saves a browsed default customer', async () => {
+    params.section = 'store';
+    paging.enabled = true;
+    const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
+    searchCustomersPage.mockResolvedValue({ customers: [ada] });
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('settings-default-customer-field'));
+    const row = await screen.findByLabelText('Ada Lovelace, ada@example.com');
+    expect(searchCustomersPage).toHaveBeenCalledWith(expect.objectContaining({ baseUrl }), '', { limit: 50, page: 1 });
+    expect(within(row).getByText('AL')).toBeTruthy();
+    fireEvent.click(row);
+    expect(screen.getByTestId('settings-default-customer-current').textContent).toBe(ada.name);
+    expect(loadDefaultCustomer(localStorage, baseUrl)).toEqual(ada);
+  });
+
+  it('lists the next page of default customers when scrolled to the end', async () => {
+    params.section = 'store';
+    paging.enabled = true;
+    const rows = Array.from({ length: 52 }, (_, index) => ({ id: `cus_${index}`, name: `Customer ${index}`, email: `${index}@example.com` }));
+    searchCustomersPage.mockResolvedValueOnce({ customers: rows.slice(0, 50) }).mockResolvedValue({ customers: rows.slice(50) });
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('settings-default-customer-field'));
+    await screen.findByLabelText('Customer 49, 49@example.com');
+    const list = screen.getByTestId('customer-select-list');
+    Object.defineProperties(list, { scrollHeight: { value: 1000 }, offsetHeight: { value: 200 } });
+    fireEvent.scroll(list, { target: { scrollTop: 800 } });
+    for (const row of rows.slice(50)) expect(await screen.findByLabelText(`${row.name}, ${row.email}`)).toBeTruthy();
+    expect(searchCustomersPage).toHaveBeenNthCalledWith(2, expect.objectContaining({ baseUrl }), '', { limit: 50, page: 2 });
+  });
+
+  it('uses paged search for a typed default customer query', async () => {
+    params.section = 'store';
+    paging.enabled = true;
+    const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
+    searchCustomersPage.mockImplementation(async (_context, query) => ({ customers: query ? [ada] : [] }));
+    await mount(<><SettingsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('settings-default-customer-field'));
+    fireEvent.change(screen.getByTestId('customer-picker-search'), { target: { value: 'ada' } });
+    expect(await screen.findByLabelText('Ada Lovelace, ada@example.com')).toBeTruthy();
+    expect(searchCustomersPage).toHaveBeenCalledWith(expect.objectContaining({ baseUrl }), 'ada', { limit: 50, page: 1 });
+    expect(searchCustomers).not.toHaveBeenCalled();
+  });
+
   it('saves a picked default customer and clears it back to Guest', async () => {
     params.section = 'store';
     const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };

@@ -3,7 +3,7 @@ import { Linking, Platform, Pressable, ScrollView, View, useWindowDimensions, ty
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
 import type { ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
@@ -319,9 +319,13 @@ function DefaultCustomerSection({ session }: { session: Session }) {
       <DialogContent testID="settings-default-customer-dialog"><DialogTitle>Default customer</DialogTitle>
         <ScrollView contentContainerClassName="gap-3">
           {/* v2's Guest row is TallyUI's (`withGuest`); choosing it saves no default customer. */}
-          <CustomerPicker withGuest selected={customer}
+          <CustomerPicker withGuest showAvatar selected={customer}
             // Settings has no sync state; the picker reports a failed search itself.
-            online={true} search={(q) => connector.searchCustomers!(context, q)}
+            online={true} search={(q, page) => connector.searchCustomersPage
+              ? connector.searchCustomersPage(context, q, { limit: CUSTOMER_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers)
+              : page && page > 1 ? Promise.resolve([]) : connector.searchCustomers!(context, q)}
+            {...(connector.searchCustomersPage && { browse: (page?: number) => connector.searchCustomersPage!(context, '',
+              { limit: CUSTOMER_PAGE_SIZE, page: page ?? 1 }).then(r => r.customers) })}
             onSelect={(c) => { save(c ? { id: c.id, name: c.name, ...(c.email !== undefined ? { email: c.email } : {}) } : null); setOpen(false); }}
             onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') reportUnauthorized(); }} />
         </ScrollView>
