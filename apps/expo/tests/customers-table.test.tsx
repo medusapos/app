@@ -45,7 +45,7 @@ describe('CustomersTable', () => {
     render(<CustomersTable customers={[ada]} onOpen={vi.fn()} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }}
       order={['email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt', 'actions']} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
-      .toEqual(['Email', '', 'ID', 'First name', 'Last name ▲', 'Billing address', 'Shipping address', 'Date created', '']);
+      .toEqual(['Email', '', 'ID', 'First name', 'Last name', 'Billing address', 'Shipping address', 'Date created', '']);
     const cells = within(screen.getByTestId('customer-row-ada')).getAllByRole('cell');
     expect(cells.map((cell) => cell.dataset.testid?.replace('customer-cell-ada-', '')))
       .toEqual(['email', 'avatar', 'id', 'first', 'last', 'billing', 'shipping', 'created', undefined]);
@@ -56,7 +56,7 @@ describe('CustomersTable', () => {
     const onOpen = vi.fn();
     render(<CustomersTable customers={[ada]} onOpen={onOpen} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, actions: false }} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
-      .toEqual(['', 'First name', 'Last name ▲', 'Email', 'Billing address', 'Date created']);
+      .toEqual(['', 'First name', 'Last name', 'Email', 'Billing address', 'Date created']);
     expect(screen.queryByText('›')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Ada Lovelace, ada@example.com, +44 1' }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(ada);
@@ -66,14 +66,14 @@ describe('CustomersTable', () => {
     render(<CustomersTable customers={[ada]} onOpen={vi.fn()}
       order={['actions', 'email', 'avatar', 'id', 'firstName', 'lastName', 'billing', 'shipping', 'createdAt']} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
-      .toEqual(['', 'Email', '', 'First name', 'Last name ▲', 'Billing address', 'Date created']);
+      .toEqual(['', 'Email', '', 'First name', 'Last name', 'Billing address', 'Date created']);
     expect(within(screen.getByTestId('customer-row-ada')).getAllByRole('cell')[0].textContent).toBe('›');
   });
 
   it('cuts every nonempty column header to one line with an ellipsis', () => {
     render(<CustomersTable customers={[ada]} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true, shipping: true }} />);
     const heads = screen.getAllByRole('columnheader').filter((head) => head.textContent);
-    const labels = heads.map((head) => within(head).getByText(head.textContent!.replace(/ [▲▼]$/, '')));
+    const labels = heads.map((head) => within(head).getByText(head.textContent!));
     expect(labels.map((label) => label.textContent)).toEqual(expect.arrayContaining([
       'ID', 'First name', 'Last name', 'Email', 'Billing address', 'Shipping address', 'Date created',
     ]));
@@ -88,7 +88,7 @@ describe('CustomersTable', () => {
     const head = sortHeader('createdAt');
     fireEvent.click(head);
     const label = within(head).getByText('Date created');
-    const arrow = within(head).getByText(/^[▲▼]$/);
+    const arrow = within(head).getByTestId('customers-sort-createdAt-asc');
     expect(label.textContent).toBe('Date created');
     expect(label.nextElementSibling).toBe(arrow);
     expect(getComputedStyle(arrow).textOverflow).not.toBe('ellipsis');
@@ -106,7 +106,7 @@ describe('CustomersTable', () => {
   it('keeps the existing header order without ID or Shipping address by default', () => {
     render(<CustomersTable customers={[ada]} />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
-      .toEqual(['', 'First name', 'Last name ▲', 'Email', 'Billing address', 'Date created']);
+      .toEqual(['', 'First name', 'Last name', 'Email', 'Billing address', 'Date created']);
   });
 
   it("shows v2's header row: First name, Last name, Email, Billing address", () => {
@@ -168,10 +168,13 @@ describe('CustomersTable', () => {
   it('opens sorted by Last name ascending, as v2 does', () => {
     render(<CustomersTable customers={unsorted} />);
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
-    expect(sortHeader('lastName').textContent).toBe('Last name ▲');
+    expect(sortHeader('lastName').textContent).toBe('Last name');
+    expect(within(sortHeader('lastName')).getByTestId('customers-sort-lastName-asc')).toBeTruthy();
+    expect(within(sortHeader('lastName')).queryByTestId('customers-sort-lastName-desc')).toBeNull();
     expect(ariaSort('lastName')).toBe('ascending');
-    for (const field of ['firstName', 'email']) {
-      expect(sortHeader(field).textContent).not.toMatch(/[▲▼]/);
+    for (const field of ['firstName', 'email', 'createdAt']) {
+      expect(within(sortHeader(field)).queryByTestId(`customers-sort-${field}-asc`)).toBeNull();
+      expect(within(sortHeader(field)).queryByTestId(`customers-sort-${field}-desc`)).toBeNull();
       expect(ariaSort(field)).toBe('none');
     }
   });
@@ -187,14 +190,21 @@ describe('CustomersTable', () => {
     render(<CustomersTable customers={unsorted} />);
     expect(screen.getByLabelText('Sort by Last name')).toBe(sortHeader('lastName'));
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
-    expect(sortHeader('lastName').textContent).toBe('Last name ▲');
+    const head = sortHeader('lastName');
+    expect(head.textContent).toBe('Last name');
+    const ascending = within(head).getByTestId('customers-sort-lastName-asc').querySelector('svg')!.innerHTML;
+    expect(within(head).queryByTestId('customers-sort-lastName-desc')).toBeNull();
     fireEvent.click(sortHeader('lastName'));
     expect(rowOrder()).toEqual(['mia', 'zoe', 'ben', 'cal']);
-    expect(sortHeader('lastName').textContent).toBe('Last name ▼');
+    expect(head.textContent).toBe('Last name');
+    expect(within(head).getByTestId('customers-sort-lastName-desc').querySelector('svg')!.innerHTML).not.toBe(ascending);
+    expect(within(head).queryByTestId('customers-sort-lastName-asc')).toBeNull();
     expect(ariaSort('lastName')).toBe('descending');
     fireEvent.click(sortHeader('lastName'));
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
-    expect(sortHeader('lastName').textContent).toBe('Last name ▲');
+    expect(head.textContent).toBe('Last name');
+    expect(within(head).getByTestId('customers-sort-lastName-asc')).toBeTruthy();
+    expect(within(head).queryByTestId('customers-sort-lastName-desc')).toBeNull();
     expect(ariaSort('lastName')).toBe('ascending');
   });
 
@@ -202,8 +212,11 @@ describe('CustomersTable', () => {
     render(<CustomersTable customers={unsorted} />);
     fireEvent.click(sortHeader('firstName'));
     expect(rowOrder()).toEqual(['ben', 'cal', 'mia', 'zoe']);
-    expect(sortHeader('firstName').textContent).toBe('First name ▲');
+    expect(sortHeader('firstName').textContent).toBe('First name');
+    expect(within(sortHeader('firstName')).getByTestId('customers-sort-firstName-asc')).toBeTruthy();
+    expect(within(sortHeader('firstName')).queryByTestId('customers-sort-firstName-desc')).toBeNull();
     expect(sortHeader('lastName').textContent).toBe('Last name');
+    expect(within(sortHeader('lastName')).queryByTestId(/^customers-sort-lastName-(asc|desc)$/)).toBeNull();
     expect(ariaSort('lastName')).toBe('none');
   });
 
@@ -212,11 +225,15 @@ describe('CustomersTable', () => {
     fireEvent.click(sortHeader('lastName'));
     fireEvent.click(sortHeader('firstName'));
     expect(rowOrder()).toEqual(['ben', 'cal', 'mia', 'zoe']);
-    expect(sortHeader('firstName').textContent).toBe('First name ▲');
+    expect(sortHeader('firstName').textContent).toBe('First name');
+    expect(within(sortHeader('firstName')).getByTestId('customers-sort-firstName-asc')).toBeTruthy();
+    expect(within(sortHeader('firstName')).queryByTestId('customers-sort-firstName-desc')).toBeNull();
     expect(ariaSort('firstName')).toBe('ascending');
     expect(sortHeader('lastName').textContent).toBe('Last name');
+    expect(within(sortHeader('lastName')).queryByTestId(/^customers-sort-lastName-(asc|desc)$/)).toBeNull();
     expect(ariaSort('lastName')).toBe('none');
     expect(sortHeader('email').textContent).toBe('Email');
+    expect(within(sortHeader('email')).queryByTestId(/^customers-sort-email-(asc|desc)$/)).toBeNull();
   });
 
   it('sorts by email on an Email tap', () => {
@@ -225,7 +242,9 @@ describe('CustomersTable', () => {
     expect(screen.getByLabelText('Sort by First name')).toBe(sortHeader('firstName'));
     fireEvent.click(sortHeader('email'));
     expect(rowOrder()).toEqual(['zoe', 'mia', 'ben', 'cal']);
-    expect(sortHeader('email').textContent).toBe('Email ▲');
+    expect(sortHeader('email').textContent).toBe('Email');
+    expect(within(sortHeader('email')).getByTestId('customers-sort-email-asc')).toBeTruthy();
+    expect(within(sortHeader('email')).queryByTestId('customers-sort-email-desc')).toBeNull();
   });
 
   it('shows the given order again when the sorted column is hidden', () => {

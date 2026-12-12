@@ -300,7 +300,10 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(JSON.parse(localStorage.getItem('medusapos.order-sort.' + context.baseUrl) ?? 'null')).toEqual({ field: 'total', dir: 'asc' });
     view.unmount();
     await mount();
-    expect(screen.getByTestId('orders-sort-total').textContent).toBe('Total ▲');
+    const head = screen.getByTestId('orders-sort-total');
+    expect(head.textContent).toBe('Total');
+    expect(within(head).getByTestId('orders-sort-total-asc')).toBeTruthy();
+    expect(within(head).queryByTestId('orders-sort-total-desc')).toBeNull();
   });
 
   it('lists the store\'s orders in the store\'s order with their cells; a guest reads Guest, the cashier —', async () => {

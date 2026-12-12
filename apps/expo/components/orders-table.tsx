@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  ChevronRightIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
+  ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -255,7 +255,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           return <TableHead key={field} className={HEAD_CLASS[label]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`} className="min-w-0 shrink flex-row items-center"
               onPress={() => onSortChange?.({ field, dir: dir === 'asc' || (!dir && field === 'date') ? 'desc' : 'asc' })}>
-              {text}{dir && <TableText className="shrink-0">{dir === 'asc' ? ' ▲' : ' ▼'}</TableText>}
+              {text}{dir && <View testID={`orders-sort-${field}-${dir}`} className="ml-1 shrink-0">
+                {dir === 'asc'
+                  ? <ChevronUpIcon size={14} className="text-muted-foreground" />
+                  : <ChevronDownIcon size={14} className="text-muted-foreground" />}
+              </View>}
             </Pressable>
           </TableHead>;
         })}

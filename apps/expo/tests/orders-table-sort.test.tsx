@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OrdersTable } from '../components/orders-table';
@@ -27,13 +27,17 @@ afterEach(cleanup);
 it('sorts days and rows newest first, then oldest first when Date Created is tapped', () => {
   const view = render(table(DEFAULT_ORDER_SORT));
   const head = screen.getByRole('columnheader', { name: /^Date Created/ });
-  expect(head.textContent).toBe('Date Created ▼');
+  expect(head.textContent).toBe('Date Created');
+  expect(within(head).getByTestId('orders-sort-date-desc')).toBeTruthy();
+  expect(within(head).queryByTestId('orders-sort-date-asc')).toBeNull();
   expect(head.getAttribute('aria-sort')).toBe('descending');
   expect(displayed()).toEqual(newest);
   fireEvent.click(screen.getByRole('button', { name: 'Sort by Date Created' }));
   expect(onSortChange).toHaveBeenCalledWith({ field: 'date', dir: 'asc' });
   view.rerender(table({ field: 'date', dir: 'asc' }));
-  expect(head.textContent).toBe('Date Created ▲');
+  expect(head.textContent).toBe('Date Created');
+  expect(within(head).getByTestId('orders-sort-date-asc')).toBeTruthy();
+  expect(within(head).queryByTestId('orders-sort-date-desc')).toBeNull();
   expect(head.getAttribute('aria-sort')).toBe('ascending');
   expect(displayed()).toEqual(['day-2026-11-23', 'till', '8', 'day-2026-11-24', '10', '9']);
 });
@@ -55,7 +59,10 @@ it('sorts order numbers numerically', () => {
 
 it('displays the default sort without changing a hidden sort choice', () => {
   render(table({ field: 'number', dir: 'asc' }, { ...DEFAULT_ORDER_COLUMNS, number: false }));
-  expect(screen.getByTestId('orders-sort-date').textContent).toBe('Date Created ▼');
+  const head = screen.getByTestId('orders-sort-date');
+  expect(head.textContent).toBe('Date Created');
+  expect(within(head).getByTestId('orders-sort-date-desc')).toBeTruthy();
+  expect(within(head).queryByTestId('orders-sort-date-asc')).toBeNull();
   expect(displayed()).toEqual(newest);
   expect(onSortChange).not.toHaveBeenCalled();
 });
