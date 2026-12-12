@@ -40,6 +40,17 @@ test('a saved Sale drinks button restores its filters and toggles off after relo
     await saved.click();
     await expect(productTiles(page)).toHaveCount(5);
     await expect(saved).toHaveAttribute('aria-pressed', 'false');
+    await saved.click({ button: 'right' });
+    await page.getByTestId('saved-filter-remove').click();
+    const dialog = page.getByTestId('delete-quick-filter');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Delete quick filter?', { exact: true })).toBeVisible();
+    await page.getByTestId('delete-quick-filter-cancel').click();
+    await expect(saved).toBeVisible();
+    await saved.click({ button: 'right' });
+    await page.getByTestId('saved-filter-remove').click();
+    await page.getByTestId('delete-quick-filter-confirm').click();
+    await expect(saved).toHaveCount(0);
   } finally {
     const removed = await fetch(`${backend}/admin/price-lists/${priceListId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     expect(removed.ok, await removed.clone().text()).toBeTruthy();

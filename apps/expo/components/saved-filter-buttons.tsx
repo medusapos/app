@@ -2,8 +2,8 @@ import { useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
-  Button, Checkbox, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuTrigger, IconButton, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
+  Button, Checkbox, ConfirmDialog, createSvgIcon, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Text, XIcon,
 } from '@tallyui/components';
 import type { ProductSort } from '@tallyui/pos';
 import {
@@ -20,6 +20,7 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
   button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onCustomise?: () => void; onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const trigger = useRef<View & { open?: () => void }>(null);
   const opening = useRef(false);
   const openMenu = () => {
@@ -28,7 +29,7 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
     opening.current = false;
   };
   const contextMenu = { onContextMenu: (event: { preventDefault(): void }) => { event.preventDefault(); openMenu(); } };
-  return <DropdownMenu open={open} onOpenChange={(next) => { if (!next || opening.current) setOpen(next); }}>
+  return <><DropdownMenu open={open} onOpenChange={(next) => { if (!next || opening.current) setOpen(next); }}>
     <DropdownMenuTrigger ref={trigger} asChild onPress={onApply}>
       <Pressable role="button" testID={`saved-filter-${index}`} accessibilityLabel={button.name} aria-pressed={lit}
         accessibilityHint="Press and hold for more options" delayLongPress={400} onLongPress={openMenu} {...contextMenu}
@@ -39,9 +40,14 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
     <DropdownMenuContent align="end">
       <DropdownMenuItem testID="saved-filter-edit" onPress={onEdit}><Text>{`Edit "${button.name}"`}</Text></DropdownMenuItem>
       <DropdownMenuItem testID="saved-filter-customise" onPress={onCustomise}><Text>Customise filter bar</Text></DropdownMenuItem>
-      <DropdownMenuItem testID="saved-filter-remove" onPress={onRemove}><Text className="text-destructive">Remove from bar</Text></DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem testID="saved-filter-remove" onPress={() => setDeleteOpen(true)}><Text className="text-destructive">Remove from bar</Text></DropdownMenuItem>
     </DropdownMenuContent>
-  </DropdownMenu>;
+  </DropdownMenu>
+    <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} testID="delete-quick-filter"
+      title="Delete quick filter?" description="This removes the quick filter from the filter bar."
+      confirmLabel="Delete" onConfirm={onRemove} />
+  </>;
 }
 
 // v2's Edit sheet: each change saves as it is made. The rows are the conditions the button held when the sheet opened.

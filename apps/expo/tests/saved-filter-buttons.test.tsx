@@ -87,12 +87,25 @@ it('clears all four filters when the button is lit', () => {
   expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS);
 });
 
-it('long press opens Remove from bar without applying the filters', async () => {
+it('removes a quick filter only after confirmation, without applying the filters', async () => {
   mount(NO_SAVED_FILTERS, [button]);
   await longPress(get('saved-filter-0'));
   expect(screen.getAllByRole('menuitem')).toHaveLength(3);
   expect(get('saved-filter-remove').textContent).toBe('Remove from bar');
+  expect(screen.getAllByRole('separator')).toContain(get('saved-filter-remove').previousElementSibling);
   click('saved-filter-remove');
+  expect(onRemove).not.toHaveBeenCalled();
+  const dialog = get('delete-quick-filter');
+  expect(dialog.textContent).toContain('Delete quick filter?');
+  expect(dialog.textContent).toContain('This removes the quick filter from the filter bar.');
+  expect(get('delete-quick-filter-confirm').textContent).toBe('Delete');
+  click('delete-quick-filter-cancel');
+  expect(screen.queryByTestId('delete-quick-filter')).toBeNull();
+  expect(onRemove).not.toHaveBeenCalled();
+  await longPress(get('saved-filter-0'));
+  click('saved-filter-remove');
+  click('delete-quick-filter-confirm');
+  expect(onRemove).toHaveBeenCalledTimes(1);
   expect(onRemove).toHaveBeenCalledWith(button.id);
   expect(onApply).not.toHaveBeenCalled();
 });
