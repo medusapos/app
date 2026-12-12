@@ -210,6 +210,24 @@ it.each([
   await waitFor(() => expect(screen.queryByTestId('register-refused-updates')).toBeNull());
 });
 
+it('sets a superseded pay-in aside without changing or sending the refused command', async () => {
+  const view = await mount();
+  await act(async () => { await context.bind('register-1'); });
+  const at = new Date().toISOString();
+  const doc = await commands().insert({ key: 'movement:1', registerId: 'register-1', seq: 1, commandId: 'paid-in',
+    type: 'register.movement.record', version: 1, payload: { type: 'paid_in', amountMinor: 123 }, createdAt: at,
+    updatedAt: at, syncStatus: 'rejected', error: { code: 'register_session_superseded', message: 'Superseded' } });
+  const before = doc.toJSON(true);
+  view.rerender(providers(true));
+  expect((await screen.findByTestId('register-refused-paid-in')).textContent).toMatch(/^Pay in/);
+  fireEvent.click(screen.getByTestId('register-refused-set-aside'));
+  await waitFor(() => expect(screen.queryByTestId('register-refused-updates')).toBeNull());
+  const after = await commands().findOne(doc.key).exec();
+  expect(after?.syncStatus).toBe('rejected');
+  expect(after?.toJSON(true)).toEqual(before);
+  expect(sent()).toEqual([]);
+});
+
 async function closeOnStore(register: number[]) {
   await mount();
   fetchImpl.mockImplementation(async (url, init) => {

@@ -502,11 +502,21 @@ test('Register 1 taken over by another till: this till\'s paid in is refused sup
   // shows OpenRegisterCard as for a closed register, and the header's state reads "Closed".
   await expect(page.getByTestId('open-register-card')).toBeVisible();
   await expect(page.getByTestId('header-register-state')).toHaveText('Closed');
+  const notice = page.getByTestId('register-refused-updates');
+  await expect(notice).toBeVisible();
+  await expect(notice.getByTestId('register-refused-updates-title')).toHaveText('1 update refused by the store');
+  await expect(notice.getByTestId(`register-refused-${movements[0].id}`)).toHaveText(/^Pay in/);
+  await expect(page.getByTestId('register-refused-retry')).toHaveCount(0);
   await addE2E1(page);
   await page.getByTestId('cart-checkout').click();
-  await expect(page.getByRole('alert')).toHaveText('Open the register to take payment.');
+  await expect(page.getByRole('alert').filter({ hasText: 'Open the register' })).toHaveText('Open the register to take payment.');
   await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
   await shot(page, 'superseded');
+  await page.getByTestId('register-refused-set-aside').click();
+  await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('header-register-state')).toHaveText('Closed');
+  await expect(notice).toHaveCount(0);
   // The store's register is the Counter till's session, still at its float: the paid in counted nowhere.
   expect((await storeRegister()).session).toMatchObject({ id: counterSessionId, status: 'open', expected: { cash: 10000 } });
 });

@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react';
+import { ScrollView } from 'react-native';
 import { Notice } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import type { RefusedRegisterRow } from '../lib/refused-register-updates';
+import { setAside, shownRegisterRows, useSetAside, type SetAsideScope } from '../lib/register-set-aside';
 import { AppText } from './app-text';
 
-export function RefusedRegisterNotice({ rows, currency, hidden, onRetry }: {
+export function RefusedRegisterNotice({ rows: refused, currency, hidden, onRetry, scope }: {
   rows: RefusedRegisterRow[]; currency: string; hidden: boolean; onRetry(ids: string[]): Promise<number>;
+  scope?: SetAsideScope;
 }) {
   const retrying = useRef(false);
   const [failed, setFailed] = useState(false);
+  const rows = shownRegisterRows(refused, useSetAside(scope));
   if (hidden || !rows.length) return null;
   const ids = rows.filter((row) => row.requeueable).map((row) => row.commandId);
   const retry = async () => {
@@ -19,12 +23,16 @@ export function RefusedRegisterNotice({ rows, currency, hidden, onRetry }: {
     catch { setFailed(true); }
     finally { retrying.current = false; }
   };
+  const retryAction = { label: 'Retry', testID: 'register-refused-retry', onPress: retry };
+  const finalIds = rows.filter((row) => !row.requeueable).map((row) => row.commandId);
+  const aside = scope && finalIds.length ? { label: 'Set aside on this device', testID: 'register-refused-set-aside',
+    onPress: () => setAside(scope, finalIds) } : undefined;
   return <Notice tone="bad" testID="register-refused-updates"
     title={`${rows.length} update${rows.length === 1 ? '' : 's'} refused by the store`}
-    actions={ids.length ? [{ label: 'Retry', testID: 'register-refused-retry', onPress: retry }] : undefined}>
-    {rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
+    actions={ids.length ? (aside ? [retryAction, aside] : [retryAction]) : aside ? [aside] : undefined}>
+    <ScrollView nestedScrollEnabled className="max-h-16 grow-0">{rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
       {label.text}{label.amountMinor === undefined ? '' : ` · ${formatMoney({ currency, amount: label.amountMinor })}`}
-    </AppText>)}
+    </AppText>)}</ScrollView>
     {failed ? <AppText>Couldn't retry. Try again.</AppText> : null}
   </Notice>;
 }

@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { formatMoney } from '@tallyui/core';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RefusedRegisterNotice } from '../components/refused-register-notice';
+import { readSetAside } from '../lib/register-set-aside';
 
 const payIn = { commandId: 'pay', label: { text: 'Pay in', amountMinor: 123 }, requeueable: true };
 const superseded = { ...payIn, commandId: 'superseded', requeueable: false };
-afterEach(cleanup);
+const scope = { baseUrl: 'https://store.test', registerId: 'reg' };
+beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('localStorage', sessionStorage); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('counts and labels a refusal in the till currency', () => {
-  render(<RefusedRegisterNotice currency="EUR" rows={[payIn]} hidden={false} onRetry={vi.fn()} />);
+  render(<RefusedRegisterNotice scope={scope} currency="EUR" rows={[payIn]} hidden={false} onRetry={vi.fn()} />);
+  expect(screen.queryByTestId('register-refused-set-aside')).toBeNull();
   expect(screen.getByText('1 update refused by the store')).toBeTruthy();
   expect(screen.getByTestId('register-refused-pay').textContent).toBe(`Pay in · ${formatMoney({ currency: 'EUR', amount: 123 })}`);
 });
@@ -33,7 +37,23 @@ it('shows a final refusal without Retry', () => {
 });
 
 it('renders nothing when hidden', () => {
-  const { container } = render(<RefusedRegisterNotice currency="USD" rows={[payIn]} hidden onRetry={vi.fn()} />);
+  const { container } = render(<RefusedRegisterNotice scope={scope} currency="USD" rows={[payIn, superseded]} hidden onRetry={vi.fn()} />);
+  expect(container.firstChild).toBeNull();
+});
+
+it('sets aside only the shown final refusal and updates the count', () => {
+  render(<RefusedRegisterNotice scope={scope} currency="USD" rows={[payIn, superseded]} hidden={false} onRetry={vi.fn()} />);
+  expect(screen.getByTestId('register-refused-retry')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Set aside on this device' }));
+  expect(readSetAside(scope)).toEqual(new Set(['superseded']));
+  expect(screen.getByText('1 update refused by the store')).toBeTruthy();
+  expect(screen.getByTestId('register-refused-pay')).toBeTruthy();
+  expect(screen.queryByTestId('register-refused-superseded')).toBeNull();
+});
+
+it('renders nothing once every row is set aside', () => {
+  const { container } = render(<RefusedRegisterNotice scope={scope} currency="USD" rows={[superseded]} hidden={false} onRetry={vi.fn()} />);
+  fireEvent.click(screen.getByTestId('register-refused-set-aside'));
   expect(container.firstChild).toBeNull();
 });
 

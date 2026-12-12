@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import {
   ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
@@ -266,7 +266,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
   const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
   useEffect(() => { if (!showLastClosure) setLastClosureOpen(false); }, [showLastClosure]);
-  return <View ref={gate} className="flex-1">
+  const showColumn = boundRegisterId && (session ? session.status !== 'conflict' : register.loading);
+  const cards = <>
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {showOpenCard ? <OpenRegisterCard register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
@@ -277,11 +278,15 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
     {refusedUpdates?.length ? <RefusedRegisterNotice rows={refusedUpdates} currency={currency}
+      scope={signedIn && boundRegisterId ? { baseUrl: signedIn.baseUrl, registerId: boundRegisterId } : undefined}
       hidden={refusedForPosAccess(registerOutbox.state)} onRetry={registerOutbox.requeue} /> : null}
     {/* Why the count's own close failed, above the Finish closing card (which shows only its own run's error). */}
     {session?.status === 'closed' && !register.closing && close.error
       ? <Text testID="close-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">{close.error}</Text> : null}
-    {boundRegisterId && (session ? session.status !== 'conflict' : register.loading) ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
+  </>;
+  return <View ref={gate} className="flex-1 min-h-0">
+    {showColumn ? cards : <ScrollView className="min-h-0 max-h-[40%] shrink grow-0">{cards}</ScrollView>}
+    {showColumn ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
       onPick={pick} currency={currency} cartEmpty={cartEmpty}
       countSlot={<View className="flex-1">
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
