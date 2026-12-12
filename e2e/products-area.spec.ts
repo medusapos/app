@@ -716,3 +716,25 @@ test('the Products area sets E2E-4B\'s stock count in place, and a count changed
     expect(await stored()).toBe(level.stockedQuantity);
   }
 });
+
+test('the desktop Open product button shows the read-only product and its JSON', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const token = await adminToken();
+  const listed = await fetch(`${backend}/admin/product-variants?sku[]=E2E-1&fields=id,product_id`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(listed.ok, await listed.clone().text()).toBeTruthy();
+  const productId: string = (await listed.json()).variants[0].product_id;
+  await signIn(page);
+  await openArea(page, 'Products');
+  const row = area(page).locator('[data-testid^="product-row-"]').filter({ has: page.getByText('E2E product 1', { exact: true }) });
+  await row.getByRole('button', { name: 'Open product', exact: true }).click();
+  const sheet = page.getByTestId('product-edit-sheet');
+  await expect(sheet.getByText('Edit E2E product 1', { exact: true })).toBeVisible();
+  await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('Not editable from the till.');
+  await sheet.getByTestId('product-edit-sheet-tabs-tab-json').click();
+  if (productId.length > 30) await sheet.getByTestId('product-edit-sheet-tabs-json-string-root.id').click();
+  await expect(sheet.getByTestId('product-edit-sheet-tabs-json').getByText(`"${productId}"`, { exact: true })).toBeVisible();
+  await sheet.getByTestId('product-edit-sheet-close').click();
+  await expect(sheet).toHaveCount(0);
+});
