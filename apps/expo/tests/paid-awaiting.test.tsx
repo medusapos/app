@@ -97,6 +97,19 @@ async function outboxNow(order: PosOrder, syncStatus: PosOrder['syncStatus'], st
 }
 const status = () => screen.getByTestId('paid-awaiting-status').textContent;
 
+it('marks the paid receipt as awaiting until the store applies the offline sale', async () => {
+  syncState('offline');
+  await startTender();
+  takeLeg('cash', '24.00');
+  await confirmOfflineTake();
+  const order = await complete();
+  await outboxNow(order, 'pending');
+  expect(within(screen.getByTestId('paid-receipt')).getByTestId('receipt-awaiting-store').textContent).toBe('Awaiting store · not yet confirmed');
+  syncState('synced');
+  await outboxNow(order, 'applied');
+  expect(within(screen.getByTestId('paid-receipt')).queryByTestId('receipt-awaiting-store')).toBeNull();
+}, 15000);
+
 // The keypad tender pane's steps exceed the 5 s default on CI runners.
 it('leads an offline exact cash sale with "Awaiting store", then the normal paid screen once the store has it', async () => {
   syncState('offline');
@@ -247,6 +260,7 @@ it("the paid receipt and summary gain the store's display number once the store 
   const shortId = order.id.slice(-8);
   await outboxNow(order, 'pending');
   expect(screen.getByTestId('receipt-order').textContent).toBe(`Order ${shortId}`);
+  expect(within(screen.getByTestId('paid-receipt')).queryByTestId('receipt-awaiting-store')).toBeNull();
   await outboxNow({ ...order, serverRefs: { orderId: 'order_1', displayId: '42', totalMinor: order.totalMinor } }, 'applied');
   const reference = `${shortId} · #42`;
   expect(screen.getByTestId('receipt-order').textContent).toBe(`Order ${reference}`);

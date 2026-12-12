@@ -98,10 +98,14 @@ export function receiptTemplatePage(paper: ReceiptPaper, receipt: ReceiptData): 
     + `<body>${renderReceiptHtml(receipt, { paper })}</body></html>`;
 }
 
+// Mirrors TU's AWAITING_STORE_LINE (@tallyui/pos receipt/types.ts:8), which 6.25.0 does not export.
+const AWAITING_STORE_HTML = '<div data-receipt-awaiting-store="">Awaiting store · not yet confirmed</div>';
+
 // The Standard receipt as a whole page for the OS print dialog on a native till: TallyUI's logicless HTML template, with
 // the dates the on-screen Receipt prints.
 export function standardReceiptPage(receipt: ReceiptData): string {
   return '<!doctype html><html><head><meta charset="utf-8"><title>Receipt</title></head><body>'
+    + (receipt.awaitingStore === true ? AWAITING_STORE_HTML : '')
     + `${renderLogiclessTemplate(DEFAULT_RECEIPT_HTML_TEMPLATE, receiptTemplateData(receipt, { formatDate: formatReceiptDate }))}</body></html>`;
 }
 
@@ -136,7 +140,7 @@ export function giftReceiptData({ header, lineItems, footer }: ReceiptData) {
 
 export function giftReceiptPage(receipt: ReceiptData): string {
   return '<!doctype html><html><head><meta charset="utf-8"><title>Gift receipt</title><style>body { margin: 0 }</style></head>'
-    + `<body>${renderLogiclessTemplate(GIFT_RECEIPT_HTML_TEMPLATE, giftReceiptData(receipt))}</body></html>`;
+    + `<body>${receipt.awaitingStore === true ? AWAITING_STORE_HTML : ''}${renderLogiclessTemplate(GIFT_RECEIPT_HTML_TEMPLATE, giftReceiptData(receipt))}</body></html>`;
 }
 
 export function receiptHtmlPage(templateId: ReceiptTemplateId, receipt: ReceiptData): string | undefined {

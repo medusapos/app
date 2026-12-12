@@ -30,7 +30,7 @@ import { offersReceiptPickers } from '../lib/thermal-printing';
 import { capabilities } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { sessionFixture } from './session-fixture';
-import { pickMethod, take } from './tender-pane';
+import { confirmOfflineTake, pickMethod, take } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
 // The OS print dialog, faked.
@@ -49,9 +49,9 @@ vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn(), useOutboxOr
 vi.mock('../lib/register-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/register-context')>(), useRegister: vi.fn(),
 }));
-const shelf = vi.hoisted(() => ({ products: [] as unknown[] }));
+const shelf = vi.hoisted(() => ({ products: [] as unknown[], state: 'synced' }));
 vi.mock('../lib/use-replicated-products', () => ({
-  useReplicatedProducts: () => ({ products: shelf.products, state: 'synced', error: null, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() }),
+  useReplicatedProducts: () => ({ products: shelf.products, state: shelf.state, error: null, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() }),
 }));
 vi.mock('@tallyui/pos', async (importOriginal) => ({ ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn() }));
 vi.mock('../lib/store-settings', async (importOriginal) => ({
@@ -103,10 +103,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   shelf.products = [];
+  shelf.state = 'synced';
   await db.close();
 });
 
 describe('the page builders', () => {
+  it('sets awaitingStore on paid receipt data only when requested', () => {
+    const order = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } }).getSnapshot();
+    const args = { order, store: { name: 'Test shop' }, cashier: 'Sam', registerId: 'register-1' };
+    expect(paidReceiptData({ ...args, awaitingStore: true }).awaitingStore).toBe(true);
+    expect(paidReceiptData(args)).not.toHaveProperty('awaitingStore');
+    expect(paidReceiptData({ ...args, awaitingStore: false })).not.toHaveProperty('awaitingStore');
+  });
+
   it("the Standard page carries the order number, a line and the total", () => {
     const page = standardReceiptPage(sample);
     expect(page.startsWith('<!doctype html>')).toBe(true);
@@ -128,12 +137,24 @@ describe("the paid screen on an iOS till", () => {
     await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-    pickMethod('external');
+    pickMethod(shelf.state === 'offline' ? 'cash' : 'external');
     take();
+    if (shelf.state === 'offline') await confirmOfflineTake();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     await screen.findByTestId('paid-footer');
   }
   const printed = () => vi.mocked(receiptPrintPage).mock.calls.at(-1)![1] as ReceiptData;
+
+  it('prints the awaiting line on the Standard page for an offline sale', async () => {
+    shelf.state = 'offline';
+    const outbox = useOutboxContext();
+    vi.mocked(outbox.record).mockImplementation(async (order) => {
+      vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [order], state: { pending: 1, sending: false } });
+    });
+    await completeSale();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });
+    expect(native.print).toHaveBeenCalledWith(expect.stringContaining('<body><div data-receipt-awaiting-store="">Awaiting store · not yet confirmed</div>'));
+  });
 
   it('prints the Standard page through the OS print dialog and says so', async () => {
     await completeSale();
