@@ -358,15 +358,14 @@ function CustomerDisplaySection({ session }: { session: Session }) {
     const { phase } = pairing;
     if (phase.phase === 'minting' || phase.phase === 'code' || (phase.phase === 'idle' && phase.error === 'expired')) pairing.cancel();
   }, [pairing]);
-  return <View className="gap-6">
-    <CustomerDisplaySettings pairing={pairing === null && expired ? { phase: { phase: 'idle', error: 'expired' }, forgetError: null } : pairingView}
-      displays={useTillDisplays(service)} onStartPairing={startPairing}
-      onConfirm={(id) => pairing?.confirm(id)} onDecline={(id) => pairing?.decline(id)}
-      onCancelPairing={() => pairing?.cancel()} onForget={(id) => pairing?.forget(id)} />
+  return <CustomerDisplaySettings pairing={pairing === null && expired ? { phase: { phase: 'idle', error: 'expired' }, forgetError: null } : pairingView}
+    displays={useTillDisplays(service)} onStartPairing={startPairing}
+    onConfirm={(id) => pairing?.confirm(id)} onDecline={(id) => pairing?.decline(id)}
+    onCancelPairing={() => pairing?.cancel()} onForget={(id) => pairing?.forget(id)} displayPageSlot={
     <SettingsGroup title="Display page">
       <SettingsRow label="Display page URL" className="[&>:last-child]:min-w-0 [&>:last-child]:flex-1" action={<DisplayPageAddress url={displayPageUrl(window.location.origin, session.baseUrl)} />} />
     </SettingsGroup>
-  </View>;
+  } />;
 }
 function CustomerDisplayNativeNote() {
   return <Text testID="customer-display-native-note" className="text-sm text-muted-foreground">
