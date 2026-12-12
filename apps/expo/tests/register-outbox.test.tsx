@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RegisterCommandEnvelope, ServerCapabilities } from '@tallyui/core';
 import { sessionOpenCommand } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { RegisterGate } from '../components/register';
 import { closeOrderStores, openOrderStore, registerCollections } from '../lib/order-store';
 import { OutboxProvider, useOutboxContext } from '../lib/outbox-context';
 import { getDeviceName, useRegister } from '../lib/register-context';
 import { NO_POS_ACCESS_MESSAGE, REGISTER_ID_KEY, saveSession } from '../lib/session';
 import { SessionProvider, useSession } from '../lib/session-context';
+
+vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 let sequence = 0;
 let baseUrl: string;
@@ -25,7 +28,11 @@ function Probe() {
   return null;
 }
 // OutboxProvider mounts the real RegisterProvider over its real order store.
-const providers = () => <SessionProvider><OutboxProvider><Probe /></OutboxProvider></SessionProvider>;
+const providers = (showGate = false) => <SessionProvider><OutboxProvider><Probe />
+  {showGate && <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
+    <span>Cart</span>
+  </RegisterGate>}
+</OutboxProvider></SessionProvider>;
 const commands = () => registerCollections(outbox.orders!).commands;
 const commandCalls = () => fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/tally/v1/commands'));
 const sent = () => commandCalls().flatMap(([, init]) =>
@@ -153,6 +160,54 @@ it('queues and sends nothing for a store without register', async () => {
   expect(await commands().find().exec()).toHaveLength(0);
   expect(sent().filter((command) => command.type.startsWith('register.'))).toHaveLength(0);
   expect(context.registerOutbox.state).toEqual({ pending: 0, sending: false });
+});
+
+it.each([
+  { code: 'internal_error', applyBeforeReply: true, retry: true },
+  { code: 'register_session_superseded', applyBeforeReply: false, retry: false },
+  { code: 'register_session_unknown', applyBeforeReply: false, retry: true },
+])('handles a refused pay-in ($code) without double applying it', async ({ code, applyBeforeReply, retry }) => {
+  const view = await mount();
+  await open();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  await expectApplied(sent()[0].id);
+  view.rerender(providers(true));
+  const ledger = new Map<string, number>();
+  const saved = new Map<string, { id: string; status: 'applied' }>();
+  const received: RegisterCommandEnvelope[] = [];
+  fetchImpl.mockImplementation(async (_url, init) => {
+    const batch = JSON.parse(String(init?.body)).commands as RegisterCommandEnvelope[];
+    const results = batch.map((command) => {
+      received.push(command);
+      const replay = saved.get(command.id);
+      if (replay) return replay;
+      if (received.length > 1 || applyBeforeReply) {
+        ledger.set(command.id, (ledger.get(command.id) ?? 0) + 1);
+        saved.set(command.id, { id: command.id, status: 'applied' });
+      }
+      return received.length === 1 ? { id: command.id, status: 'rejected', error: { code, message: 'raw store error' } } : saved.get(command.id);
+    });
+    return new Response(JSON.stringify({ results }));
+  });
+  await act(async () => { await context.register.actions.recordMovement({ type: 'paid_in', amountMinor: 123, reason: 'Change' }); });
+  const notice = await screen.findByTestId('register-refused-updates');
+  expect(notice.textContent).not.toContain('raw store error');
+  expect(notice.textContent).not.toContain(code);
+  expect(received).toHaveLength(1);
+  const [first] = received;
+  expect(first).toMatchObject({ type: 'register.movement.record', payload: { type: 'paid_in', amountMinor: 123 } });
+  expect(ledger.get(first.id) ?? 0).toBe(applyBeforeReply ? 1 : 0);
+  if (!retry) {
+    expect(screen.queryByTestId('register-refused-retry')).toBeNull();
+    expect((await commands().findOne({ selector: { commandId: first.id } }).exec())?.syncStatus).toBe('rejected');
+    expect(received).toEqual([first]);
+    return;
+  }
+  fireEvent.click(screen.getByTestId('register-refused-retry'));
+  await expectApplied(first.id);
+  expect(received).toEqual([first, first]);
+  expect(ledger.get(first.id)).toBe(1);
+  await waitFor(() => expect(screen.queryByTestId('register-refused-updates')).toBeNull());
 });
 
 async function closeOnStore(register: number[]) {
