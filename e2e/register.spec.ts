@@ -133,6 +133,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(sheet.getByTestId('movement-confirm')).toHaveText(/^Put €5[.,]00 in$/);
       await shot(page, 'movement-sheet');
       await sheet.getByTestId('movement-confirm').click();
+      const movementToast = page.getByTestId('movement-toast');
+      await expect(movementToast).toBeVisible();
+      await expect(movementToast).toContainText(/Paid in €?\s?5[.,]00\s?€?/);
       await expect(sheet).toHaveCount(0);
       await expect(expectedCash).toHaveText(money(105 + total));
       await panel.getByTestId('register-panel-movements').click();
@@ -153,6 +156,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(sheet.getByTestId('movement-confirm')).toHaveText('Record');
       await shot(page, 'no-sale-sheet');
       await sheet.getByTestId('movement-confirm').click();
+      await expect(movementToast).toBeVisible();
+      await expect(movementToast.getByText('No sale', { exact: true })).toBeVisible();
       await expect(sheet).toHaveCount(0);
       await expect(expectedCash).toHaveText(money(100 + total));
       // The movements list is still open from the paid in; the side ledger counts it.
