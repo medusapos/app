@@ -11,6 +11,7 @@ import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { sessionFixture } from './session-fixture';
 import { fetchStoreSettings } from '../lib/store-settings';
+import { COUPON_LIST_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { runShortcut } from '../lib/shortcuts';
 import { capabilities, storeSettings } from './pos-connector-mock';
@@ -233,9 +234,30 @@ it('discount.open (Alt+D) focuses the sheet\'s amount input on the web; the menu
   fireEvent.click(within(discountSheet()!).getByRole('button', { name: 'Close' }));
   expect(discountSheet()).toBeNull();
   openMenu('Add Discount');
-  // Past the shortcut path's bounded 500 ms wait, so "not focused" means something.
+  // Allow async focus to settle before checking that the menu left the amount alone.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
   expect(document.activeElement).not.toBe(amount());
+});
+it('Alt+D keeps the discount amount focused after the coupon list arrives', async () => {
+  const context = vi.mocked(useSession).getMockImplementation()!();
+  const session = { ...context.session!, capabilities: { ...context.session!.capabilities, orderCreate: 6, coupons: true,
+    pluginContract: COUPON_LIST_PLUGIN_CONTRACT } };
+  vi.mocked(useSession).mockReturnValue({ ...context, session });
+  capabilities.mockResolvedValue(session.capabilities);
+  await start();
+  fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+  let deliver!: (response: Response) => void;
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { deliver = resolve; })));
+  await act(async () => { expect(runShortcut('discount.open')).toBe(true); });
+  const amount = () => within(discountSheet()!).getByTestId('discount-amount-input');
+  expect(document.activeElement).toBe(amount());
+  await act(async () => { deliver(Response.json({ limit: 1, truncated: false, coupons: [
+    { code: 'SAVE10', type: 'percentage', value: 10, currency: null, endsAt: null, label: null },
+  ] })); });
+  expect(document.activeElement).toBe(amount());
+  fireEvent.click(screen.getByTestId('add-discount-kind-coupon'));
+  fireEvent.click(screen.getByTestId('add-coupon-combobox'));
+  expect(screen.getByTestId('add-coupon-option-SAVE10')).toBeTruthy();
 });
 // TU's Dialog does not close on an Escape typed in its fields; the menu's own capture listener does (web).
 it('Escape typed in the Alt+D sheet\'s focused amount input closes the sheet', async () => {
