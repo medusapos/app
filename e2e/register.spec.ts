@@ -84,6 +84,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(page.getByRole('alert')).toHaveText('Open the register to take payment.');
       await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
       await expect(page.getByTestId('open-register-card')).toBeInViewport();
+      await expect(page.getByTestId('open-register-button')).toBeInViewport();
       await shot(page, 'open-card');
 
       await page.getByTestId('open-register-amount').fill('100.00');
@@ -508,6 +509,9 @@ test('Register 1 taken over by another till: this till\'s paid in is refused sup
   await expect(notice.getByTestId(`register-refused-${movements[0].id}`)).toHaveText(/^Pay in/);
   await expect(page.getByTestId('register-refused-retry')).toHaveCount(0);
   await addE2E1(page);
+  await expect(page.getByTestId('open-register-button')).toBeInViewport();
+  await expect(notice.getByTestId('register-refused-set-aside')).toBeInViewport();
+  await expect(page.getByTestId('cart-checkout')).toBeInViewport();
   await page.getByTestId('cart-checkout').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Open the register' })).toHaveText('Open the register to take payment.');
   await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);

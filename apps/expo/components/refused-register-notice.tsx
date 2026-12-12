@@ -27,10 +27,10 @@ export function RefusedRegisterNotice({ rows: refused, currency, hidden, onRetry
   const finalIds = rows.filter((row) => !row.requeueable).map((row) => row.commandId);
   const aside = scope && finalIds.length ? { label: 'Set aside on this device', testID: 'register-refused-set-aside',
     onPress: () => setAside(scope, finalIds) } : undefined;
-  return <Notice tone="bad" testID="register-refused-updates"
+  return <Notice tone="bad" testID="register-refused-updates" className="gap-y-1 py-1"
     title={`${rows.length} update${rows.length === 1 ? '' : 's'} refused by the store`}
     actions={ids.length ? (aside ? [retryAction, aside] : [retryAction]) : aside ? [aside] : undefined}>
-    <ScrollView nestedScrollEnabled className="max-h-16 grow-0">{rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
+    <ScrollView nestedScrollEnabled className="max-h-10 grow-0">{rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
       {label.text}{label.amountMinor === undefined ? '' : ` · ${formatMoney({ currency, amount: label.amountMinor })}`}
     </AppText>)}</ScrollView>
     {failed ? <AppText>Couldn't retry. Try again.</AppText> : null}
