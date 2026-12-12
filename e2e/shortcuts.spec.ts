@@ -104,7 +104,7 @@ test.describe('at 1280 × 800', () => {
     await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
     await expect(page.getByTestId('cart-add-discount-sheet')).toBeVisible();
     await expect(amount).toBeVisible();
-    await page.waitForTimeout(600); // past the Alt+D path's 500 ms focus wait, so "not focused" means something
+    await page.waitForTimeout(600); // allow async focus to settle before checking the menu did not focus the amount
     await expect(amount).not.toBeFocused();
   });
 

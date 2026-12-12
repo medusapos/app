@@ -52,18 +52,6 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
   };
   const title = kind === 'fee' ? 'Add fee' : kind === 'shipping' ? 'Add shipping' : 'Add custom item';
   useShortcut('discount.open', discountShortcut ? () => openDiscount(true) : null);
-  // Rerun when the coupon list lands, as its tabs may remount the input. Stopgap: TU's DiscountForm has no autofocus
-  // prop yet, so reach its amount input by testID; a short bounded wait covers the sheet mounting and the Dialog's own focus.
-  useEffect(() => {
-    if (kind !== 'discount' || !focusAmount.current || Platform.OS !== 'web' || typeof document === 'undefined') return;
-    let tries = 0;
-    const timer = setInterval(() => {
-      const input = document.querySelector<HTMLElement>('[data-testid="cart-add-discount-sheet"] [data-testid="discount-amount-input"]');
-      input?.focus();
-      if (input || ++tries >= 10) clearInterval(timer);
-    }, 50);
-    return () => clearInterval(timer);
-  }, [kind, listed]);
   // Stopgap until TallyUI's Dialog closes on an Escape typed in its fields: a window capture listener, as useEscapeBack.
   useEffect(() => {
     if (kind === null || Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -129,6 +117,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       <DialogContent side="left" showClose testID="cart-add-discount-sheet">
         <DialogHeader><DialogTitle>Add Discount</DialogTitle></DialogHeader>
         <DiscountForm layout="dialog" title="Add Discount" currency={sale.order.currency}
+          autoFocus={focusAmount.current}
           {...(coupons && { onApplyCoupon: (code: string) => sale.applyCouponDetailed(code),
             coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),
