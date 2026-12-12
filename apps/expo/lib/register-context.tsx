@@ -8,6 +8,7 @@ import {
 } from '@tallyui/pos';
 import { version as appVersion } from '../package.json';
 import { loadApprovers, VARIANCE_THRESHOLD_MINOR } from './approval';
+import { useCloseReminder } from './close-reminder';
 import { storeConfig } from './config';
 import { demoRegisterFor, isDemoAccount } from './demo';
 import { draftsCollection, refundsCollection, registerCollections, type RegisterCollections } from './order-store';
@@ -130,6 +131,7 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
   }, [demoRegister?.id, collections, read, storeKey]);
   const [tenderInProgress, setTenderInProgress] = useState(false);
   const { tillName } = useTillName(defaultStorage(), storeKey);
+  const { closeAt } = useCloseReminder(defaultStorage(), storeKey);
   // The mounted sale screen's registerView, read when the figures are derived. Not cleared on a change of store: each
   // leg carries its own sessionId, and a session counts only its own.
   const liveSale = useRef<LiveSaleView | null>(null);
@@ -141,6 +143,7 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     sessions: collections?.sessions ?? null, movements: collections?.movements ?? null, closures: collections?.closures ?? null,
     commands: collections?.commands ?? null, capabilities: session?.capabilities,
     deviceName: tillName ?? getDeviceName(),
+    expectedCloseTime: closeAt ?? undefined,
     orders, drafts: draftsCollection(orders) ?? null,
     liveSale: () => liveSale.current?.() ?? { takenLegs: [], saving: false },
     // ADR 0026 "Expected per tender": applied refunds leave expected cash, the strip's cash refunds and the closure.

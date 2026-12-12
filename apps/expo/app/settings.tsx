@@ -31,6 +31,7 @@ import { DEFAULT_SCANNER_SETTINGS, applySoundChange, useScannerSettings } from '
 import { loadCachedSettings, loadCachedPricing } from '../lib/store-settings';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 import { useTillName } from '../lib/till-name';
+import { DEFAULT_CLOSE_REMINDER, useCloseReminder } from '../lib/close-reminder';
 import { useDefaultCustomer } from '../lib/default-customer';
 import { useCashierCustomer } from '../lib/cashier-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
@@ -264,6 +265,12 @@ function TaxSection({ session }: { session: Session }) {
 }
 function RegisterSection({ session }: { session: Session }) {
   const { tillName, save } = useTillName(defaultStorage(), session.baseUrl);
+  const { closeAt, save: saveTime } = useCloseReminder(defaultStorage(), session.baseUrl);
+  const [invalidTime, setInvalidTime] = useState<{ text: string; error: string } | null>(null);
+  function onChangeTime(text: string) {
+    try { saveTime(text); setInvalidTime(null); }
+    catch (err) { setInvalidTime({ text, error: err instanceof Error ? err.message : 'Could not save.' }); }
+  }
   const [nameInput, setNameInput] = useState(tillName ?? '');
   const [error, setError] = useState<string | null>(null);
   function onSave() {
@@ -280,6 +287,16 @@ function RegisterSection({ session }: { session: Session }) {
           <Text className="font-semibold text-primary-foreground">Save</Text>
         </Pressable>
       </View>
+    </View>
+    <SettingsRow label="Remind the cashier to close at" actionAlign="end" divider action={
+      <Switch accessibilityLabel="Remind the cashier to close at" testID="settings-close-reminder" className="flex-row"
+        checked={closeAt !== null} onCheckedChange={(on) => { saveTime(on ? DEFAULT_CLOSE_REMINDER : null); setInvalidTime(null); }} />
+    } />
+    <View className="gap-1 px-4 pb-4">
+      {closeAt !== null && <Field accessibilityLabel="Close at" label="Close at" testID="settings-close-reminder-time"
+        value={invalidTime?.text ?? closeAt} onChangeText={onChangeTime} />}
+      {closeAt !== null && invalidTime && <Text className="text-sm text-destructive">{invalidTime.error}</Text>}
+      <Text className="text-sm text-muted-foreground">After this time the register shows Overdue, and an empty cart offers Close register. Kept on this till only.</Text>
     </View>
   </SettingsGroup>;
 }
