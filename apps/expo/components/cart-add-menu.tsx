@@ -13,6 +13,9 @@ import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import type { StoreCoupon } from '../lib/store-coupons';
 import { useShortcut } from '../lib/shortcuts';
 
+// Custom SKU limit enforced by packages/medusa-plugin/src/workflows/tally-order-create/payload-shape.ts:360-361.
+const MAX_CUSTOM_SKU_LENGTH = 64;
+
 // lucide user-plus
 const UserPlusIcon = createSvgIcon('UserPlusIcon', () => <><Path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><Circle cx={9} cy={7} r={4} />
   <Line x1={19} y1={8} x2={19} y2={14} /><Line x1={22} y1={11} x2={16} y2={11} /></>);
@@ -92,11 +95,12 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       <DialogContent testID="cart-add-dialog">
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {/* Only stores declaring chargeTaxMode (contract 15) show the switch; otherwise TallyUI's finalize converts the charge to the order's mode and amountIncludesTax is not sent. */}
-        {kind !== null && kind !== 'discount' && <ChargeForm kind={kind} currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
+        {kind !== null && kind !== 'discount' && <ChargeForm kind={kind} sku currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
             pricesIncludeTax={sale.capabilities?.chargeTaxMode === true ? sale.order.pricesIncludeTax : undefined}
             allowPercent shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
-            onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass, amountIncludesTax }) => {
-              const result = kind === 'custom' ? sale.addCustomLine({ name, priceMinor: amountMinor, taxStatus, taxClass })
+            onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass, amountIncludesTax, sku }) => {
+              if (kind === 'custom' && sku !== undefined && sku.length > MAX_CUSTOM_SKU_LENGTH) return 'SKU must be 64 characters or fewer.';
+              const result = kind === 'custom' ? sale.addCustomLine({ name, priceMinor: amountMinor, taxStatus, taxClass, ...(sku !== undefined ? { sku } : {}) })
                 : kind === 'fee' ? sale.addFee({ name, amountMinor, taxStatus, taxClass, ...(percent !== undefined ? { percent } : {}),
                     ...(amountIncludesTax !== undefined ? { amountIncludesTax } : {}) })
                   : sale.addShipping({ name, amountMinor, taxStatus, taxClass, ...(amountIncludesTax !== undefined ? { amountIncludesTax } : {}) });
