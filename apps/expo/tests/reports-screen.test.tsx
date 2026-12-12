@@ -592,6 +592,44 @@ describe('ReportsScreen', () => {
     expect(screen.queryByTestId('reports-x-print')).toBeNull();
   });
 
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
+  function classes(node: Element): string[] {
+    const keys = Object.keys(node);
+    const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+    const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+    let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
+    while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+    return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+  }
+
+  it.each(['reports-x-print', 'reports-closure-print', 'reports-print-summary', 'reports-open-closures'])(
+    '%s has outline press feedback and is not dimmed at rest', async (testID) => {
+      if (testID === 'reports-x-print') openRegister();
+      if (testID === 'reports-closure-print') vi.mocked(useRegister).mockReturnValue({ ...useRegister(),
+        register: { ...useRegister().register, lastClosure: closure({ number: 3 }) } });
+      if (testID === 'reports-open-closures') vi.mocked(useRegister).mockReturnValue({ ...useRegister(), boundRegisterId: null });
+      mount();
+      const buttonClasses = classes(await screen.findByTestId(testID));
+      expect(buttonClasses).toEqual(expect.arrayContaining(['active:bg-accent']));
+      expect(buttonClasses).not.toContain('opacity-50');
+    });
+
+  it('dims and disables Print X-report until the frame prints', async () => {
+    document.getElementById('closure-print-frame')?.remove();
+    openRegister();
+    mount();
+    const button = screen.getByTestId('reports-x-print');
+    fireEvent.click(button);
+    expect(button.textContent).toBe('Printing…');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(classes(button)).toEqual(expect.arrayContaining(['opacity-50']));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    await waitFor(() => expect(button.textContent).toBe('Print X-report'));
+    expect(button.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
   it('Print X-report prints the open session in a frame', async () => {
     document.getElementById('closure-print-frame')?.remove();
     openRegister();

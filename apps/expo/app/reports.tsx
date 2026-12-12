@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
-import { PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
+import { Button, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -140,8 +140,7 @@ export default function ReportsScreen() {
       {view === 'sales' && ctx && boundRegisterId ? <>
         <RegisterStrip register={register} ctx={ctx} onOpenClosures={showClosures}
           panel={{ currency: currency!, store: { name: storeName, address: settings?.location.addressLine } }} action={canPrint && register.session?.status === 'open' ?
-          <Pressable testID="reports-x-print" accessibilityRole="button" disabled={xBusy}
-            className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
+          <Button testID="reports-x-print" variant="outline" disabled={xBusy} className="min-h-11"
             onPress={async () => {
               setXBusy(true);
               setXError(null);
@@ -154,9 +153,8 @@ export default function ReportsScreen() {
             }}>
             <View testID="reports-x-print-icon" className="text-foreground"><PrinterIcon size={18} /></View>
             <Text className="text-foreground">{xBusy ? 'Printing…' : 'Print X-report'}</Text>
-          </Pressable> : closurePrint ?
-          <Pressable testID="reports-closure-print" accessibilityRole="button" disabled={zBusy}
-            className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
+          </Button> : closurePrint ?
+          <Button testID="reports-closure-print" variant="outline" disabled={zBusy} className="min-h-11"
             onPress={async () => {
               setZBusy(true);
               setZError(null);
@@ -168,18 +166,18 @@ export default function ReportsScreen() {
             }}>
             <View testID="reports-closure-print-icon" className="text-foreground"><PrinterIcon size={18} /></View>
             <Text className="text-foreground">{zBusy ? 'Printing…' : 'Print closure'}</Text>
-          </Pressable> : null} />
+          </Button> : null} />
         {canPrint && register.session?.status === 'open' && xError ?
           <Text testID="reports-x-print-error" accessibilityRole="alert">{xError}</Text> : null}
         {closurePrint && zError ? <Text testID="reports-closure-print-error" accessibilityRole="alert">{zError}</Text> : null}
       </> : null}
       {/* An unbound till has no strip, so Closures opens from a button in its place. */}
-      {view === 'sales' && ctx && !boundRegisterId ? <Pressable testID="reports-open-closures" accessibilityRole="button"
-        className="min-h-11 flex-row items-center justify-between rounded-md border border-border px-4"
+      {view === 'sales' && ctx && !boundRegisterId ? <Button testID="reports-open-closures" variant="outline"
+        className="min-h-11 justify-between px-4"
         onPress={showClosures}>
         <Text className="text-foreground">Closures</Text>
         <Text className="text-muted-foreground">›</Text>
-      </Pressable> : null}
+      </Button> : null}
       {view === 'closures' ? null : orders === null ? <Text testID="reports-loading">Loading…</Text>
         : currency === null ? <Text testID="reports-no-currency">Store settings are not loaded yet.</Text>
         : ctx && summary ? <>
@@ -195,8 +193,7 @@ export default function ReportsScreen() {
                   registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
               </View>
               {width >= PHONE_BREAKPOINT ? leftOutChip : null}
-              {canPrint ? <Pressable testID="reports-print-summary" accessibilityRole="button" disabled={summaryBusy}
-                className="min-h-11 flex-row items-center justify-center gap-2 rounded-md px-4 border border-border"
+              {canPrint ? <Button testID="reports-print-summary" variant="outline" disabled={summaryBusy} className="min-h-11"
                 onPress={async () => {
                   setSummaryBusy(true);
                   setSummaryError(null);
@@ -217,7 +214,7 @@ export default function ReportsScreen() {
                 }}>
                 <View testID="reports-print-summary-icon" className="text-foreground"><PrinterIcon size={18} /></View>
                 <Text className="text-foreground">{summaryBusy ? 'Printing…' : 'Print summary'}</Text>
-              </Pressable> : null}
+              </Button> : null}
             </View>
             {width < PHONE_BREAKPOINT ? leftOutChip : null}
             {canPrint && summaryError ?
