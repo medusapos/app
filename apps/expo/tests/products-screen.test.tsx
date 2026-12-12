@@ -228,6 +228,19 @@ describe('Sale sync line (syncStatusQuiet)', () => {
   });
 });
 
+describe('ProductsScreen first pull failure', () => {
+  it.each([
+    ['connecting', null, true],
+    ['error', 'Medusa API error: 500', false],
+    ['offline', 'Failed to fetch', false],
+  ] as const)('in state %s with error %s, shows the loading skeleton: %s', async (state, error, loading) => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, error }));
+    await mount();
+    expect(screen.queryByLabelText('Loading products…') !== null).toBe(loading);
+    expect(screen.queryByText('No products yet.') !== null).toBe(!loading);
+  });
+});
+
 describe('ProductsScreen catalogue', () => {
   it("draws v2's poster tile on the Sale grid (AUDIT 3)", async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{
