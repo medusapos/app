@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { Button, describeRegisterBarPill, Text, type RegisterBarPill } from '@tallyui/components';
 import type { OutboxState, useRegisterSession } from '@tallyui/pos';
 import { useRegister } from '../lib/register-context';
+import { RefusedRegisterChip } from './refused-register-chip';
 
 export type WideRegisterState = Exclude<RegisterBarPill, 'Choose a register' | 'Register closed'> | 'Choose register' | 'Closed';
 
@@ -37,13 +38,14 @@ export function wideRegisterState(boundRegisterId: string | null | undefined, on
   return pill === 'Choose a register' ? 'Choose register' : pill === 'Register closed' ? 'Closed' : pill;
 }
 
-export function WideHeaderRegister({ online, awaitingStore, onOpenPanel, onGate }: { online: boolean; awaitingStore?: number; onOpenPanel: () => void; onGate: () => void }) {
+export function WideHeaderRegister({ currency, online, awaitingStore, onOpenPanel, onGate }: { currency: string; online: boolean; awaitingStore?: number; onOpenPanel: () => void; onGate: () => void }) {
   const { register, boundRegisterId } = useRegister();
   if (boundRegisterId === undefined) return null;
   const label = wideRegisterState(boundRegisterId, online, register, awaitingStore);
   // v2's wide header (row 09a.3): the state right after "Store · Register", "Register ›" before the avatar.
   return <View testID="wide-header-register" className="min-w-0 flex-1 flex-row items-center">
     {label && <HeaderRegisterState label={label} onPress={register.session?.status === 'open' ? onOpenPanel : onGate} />}
+    <RefusedRegisterChip currency={currency} />
     <View className="flex-1" />
     {(register.session || register.lastClosure) && <Button variant="ghost" size="sm" testID="register-bar-open-panel"
       accessibilityLabel="Open register panel" onPress={register.session?.status === 'conflict' ? onGate : onOpenPanel}>

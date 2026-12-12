@@ -30,7 +30,7 @@ function Probe() {
   context = useRegister();
   outbox = useOutboxContext();
   return <>
-    <WideHeaderRegister online onOpenPanel={onPanel} onGate={onGate} />
+    <WideHeaderRegister currency="EUR" online onOpenPanel={onPanel} onGate={onGate} />
     <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={focus}>
       <span data-testid="cart-child">Cart</span>
     </RegisterGate>

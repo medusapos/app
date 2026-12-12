@@ -1,0 +1,38 @@
+import type { RegisterCommand } from '@tallyui/pos';
+import { expect, it } from 'vitest';
+import { refusedRegisterUpdates } from '../lib/refused-register-updates';
+
+const rejected: RegisterCommand = {
+  key: 'movement:1', registerId: 'reg', seq: 1, commandId: 'cmd', type: 'register.movement.record', version: 1,
+  payload: {}, syncStatus: 'rejected', createdAt: '', updatedAt: '', error: { code: 'internal_error', message: 'raw store error' },
+};
+
+it.each<[string, RegisterCommand['payload'], string, number?]>([
+  ['register.movement.record', { type: 'paid_in', amountMinor: 123 }, 'Pay in', 123],
+  ['register.movement.record', { type: 'paid_out', amountMinor: 456 }, 'Pay out', 456],
+  ['register.movement.record', { type: 'no_sale', amountMinor: 0 }, 'No sale'],
+  ['register.movement.void', {}, 'Void of a pay in/out'],
+  ['register.session.open', { countedFloatMinor: 0 }, 'Register open', 0],
+  ['register.session.transition', {}, 'Register close'],
+  ['register.closure.submit', { number: 7, counted: { cash: 834 } }, 'Closure #7', 834],
+  ['register.closure.submit', { number: 8, counted: {} }, 'Closure #8'],
+  ['register.future', {}, 'Register update'],
+])('labels %s %j', (type, payload, text, amountMinor) => {
+  const command = { ...rejected, type: type as RegisterCommand['type'], payload };
+  expect(refusedRegisterUpdates([command], 'reg')).toEqual([{ commandId: 'cmd', label: { text, amountMinor }, requeueable: true }]);
+});
+
+it.each(['register_session_already_open', 'register_approval_required', 'register_approval_invalid'])(
+  'leaves %s to its own card', (code) => {
+    expect(refusedRegisterUpdates([{ ...rejected, error: { code, message: 'raw' } }], 'reg')).toEqual([]);
+  });
+
+it.each(['register_session_superseded', 'register_session_abandoned', 'register_session_closed', 'idempotency_mismatch'])(
+  'lists %s without retry', (code) => {
+    expect(refusedRegisterUpdates([{ ...rejected, error: { code, message: 'raw' } }], 'reg')).toMatchObject([{ requeueable: false }]);
+  });
+
+it('omits other registers and commands that are not rejected', () => {
+  expect(refusedRegisterUpdates([{ ...rejected, registerId: 'other' }, { ...rejected, syncStatus: 'pending' },
+    { ...rejected, syncStatus: 'applied' }], 'reg')).toEqual([]);
+});
