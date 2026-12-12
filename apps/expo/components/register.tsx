@@ -24,7 +24,6 @@ import { WarningIcon } from './warning-icon';
 // RegisterColumn's Finish closing button's nativeID (TallyUI #175).
 const FINISH_CLOSE_BUTTON = 'register-column-finish-close-button';
 type CloseInput = Parameters<ReturnType<typeof useRegisterSession>['actions']['closeSession']>[0];
-type OpenInput = Parameters<ReturnType<typeof useRegisterSession>['actions']['openSession']>[0];
 
 // The refusals at tender start (ADR 0017): paying needs an open register; browsing and the cart don't.
 export const OPEN_TO_PAY = 'Open the register to take payment.';
@@ -141,16 +140,13 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online, refused);
   const { orders } = useOutboxContext();
   const { toast, show, undo, close } = useMovementToast();
-  // A recorded No sale opens the cash drawer, without waiting on the printer; a refused one opens nothing and its error
-  // still reaches the sheet. RegisterPanel does not pass MovementSheet's onOpenDrawer through, hence the wrapper.
-  // Its actions are read when a movement is recorded, not while rendering, so a register without them still renders.
+  // Show the movement toast after the register records the movement.
   const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions,
     recordMovement: async (input: Parameters<typeof register.actions.recordMovement>[0]) => {
       const row = await register.actions.recordMovement(input);
       show(row.id, movementToastText(input.type, input.amountMinor, currency, register.blind));
-      if (input.type === 'no_sale') void openCashDrawer(orders);
       return row;
-    } } }), [register, orders, currency, show]);
+    } } }), [register, currency, show]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
     return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} />;
   }
@@ -167,6 +163,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
     {/* v2's Pay in / Pay out take the amount on a keypad at every size (DEMO 09d.2). */}
     <RegisterPanel register={drawerRegister} currency={currency} registerName={registerName ?? undefined} open={open}
       movementKeypad
+      onOpenDrawer={() => void openCashDrawer(orders)}
       presentation="side" storeName={store.name} openedBy={opener ? { name: opener } : undefined}
       onPrintXReport={canPrintHtml() && register.session?.status === 'open'
         ? () => printXReport({ session: register.session!, expected: register.expected,
@@ -262,12 +259,6 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     if (session?.status === 'open') seenOpen.current = true;
     else if (seenOpen.current) openToast.hide();
   }, [openToast, session?.status]);
-  const opening = { ...register, actions: { ...register.actions, openSession: async (input: OpenInput) => {
-    const opened = await register.actions.openSession(input);
-    seenOpen.current = false;
-    openToast.show(formatMoney({ currency, amount: input.countedFloatMinor }) ?? '');
-    return opened;
-  } } };
   const openCarts = openCartsWarning(openSaleCount);
   const [lastClosureOpen, setLastClosureOpen] = useState(false);
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
@@ -276,7 +267,10 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
-    {showOpenCard ? <OpenRegisterCard register={opening} currency={currency} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
+    {showOpenCard ? <OpenRegisterCard register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
+      seenOpen.current = false;
+      openToast.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
+    }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
     {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
     {refused ? <Text accessibilityRole="alert" className="px-3 py-2 text-destructive">{refused}</Text> : null}
