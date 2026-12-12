@@ -280,20 +280,20 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {boundRegisterId && (session ? session.status !== 'conflict' : register.loading) ? <RegisterColumn register={column} registerId={boundRegisterId} registers={registers}
       onPick={pick} currency={currency} cartEmpty={cartEmpty}
       countSlot={<View className="flex-1">
-        {/* mx-4 lines up with the count's own p-4 content. */}
-        {openCarts ? <View testID="count-open-carts" accessibilityRole="alert"
-          className="mx-4 mt-3 flex-row items-center gap-2 rounded-md border border-warning bg-warning/15 px-3 py-2">
-          <WarningIcon size={16} />
-          <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
-        </View> : null}
-        {/* Like the open-carts box, this sits above the count because RegisterCount has no slot inside it. */}
-        {unsentNote ? <View testID="count-unsent-sales"
-          className="mx-4 mt-3 flex-row items-center gap-2 rounded-md border border-border px-3 py-2">
-          <InfoCircleIcon size={16} />
-          <Text className="flex-1 text-sm text-foreground">{unsentNote}</Text>
-        </View> : null}
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
         <RegisterCount register={counting} currency={currency} approve={approveCount} onPrint={printCount} registerName={registerName ?? undefined}
+          notices={unsentNote || openCarts ? <>
+            {unsentNote ? <View testID="count-unsent-sales"
+              className="flex-row items-center gap-2 rounded-md border border-border px-3 py-2">
+              <InfoCircleIcon size={16} />
+              <Text className="flex-1 text-sm text-foreground">{unsentNote}</Text>
+            </View> : null}
+            {openCarts ? <View testID="count-open-carts" accessibilityRole="alert"
+              className="flex-row items-center gap-2 rounded-md border border-warning bg-warning/15 px-3 py-2">
+              <WarningIcon size={16} />
+              <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
+            </View> : null}
+          </> : undefined}
           description={description} onCancel={() => {
             setCancelFailed(false);
             register.actions.backToSelling().catch(() => setCancelFailed(true));

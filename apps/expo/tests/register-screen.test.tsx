@@ -438,7 +438,7 @@ describe('the register on the sale screen', () => {
     expect(screen.queryByTestId('count-open-carts')).toBeNull();
   });
 
-  it('with a parked sale and a sale in progress, the count warns of 2 open carts above its amount, and Close still closes', async () => {
+  it('with a parked sale and a sale in progress, the count warns of 2 open carts after its amount, and Close still closes', async () => {
     const session = await openTestRegister(store.orders, baseUrl);
     await mount();
     await screen.findByRole('button', { name: 'Open register panel' });
@@ -450,7 +450,8 @@ describe('the register on the sale screen', () => {
     const warning = await screen.findByTestId('count-open-carts');
     expect(warning.textContent).toBe('2 carts still open · they stay open after the close');
     expect(warning.getAttribute('role')).toBe('alert');
-    expect(warning.compareDocumentPosition(count.getByTestId('count-amount')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(count.getByTestId('count-notices').contains(warning)).toBe(true);
+    expect(count.getByTestId('count-amount').compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await closeWith(count, '100.00');
     await screen.findByTestId('closure-sheet');
     expect((await sessions().findOne(session.id).exec())!.status).toBe('closed');
@@ -472,7 +473,7 @@ describe('the register on the sale screen', () => {
     expect(screen.queryByTestId('count-unsent-sales')).toBeNull();
   });
 
-  it('shows two pending sales above the count amount without an alert, and Close still closes', async () => {
+  it('shows two pending sales after the count amount without an alert, and Close still closes', async () => {
     const session = await openTestRegister(store.orders, baseUrl);
     await mount();
     await screen.findByRole('button', { name: 'Open register panel' });
@@ -486,7 +487,27 @@ describe('the register on the sale screen', () => {
     const note = await screen.findByTestId('count-unsent-sales');
     expect(note.textContent).toBe('2 sales not yet on the server — the closure will record them');
     expect(note.hasAttribute('role')).toBe(false);
-    expect(note.compareDocumentPosition(count.getByTestId('count-amount')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(count.getByTestId('count-notices').contains(note)).toBe(true);
+    expect(count.getByTestId('count-amount').compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await closeWith(count, '100.00');
+    await screen.findByTestId('closure-sheet');
+    expect((await sessions().findOne(session.id).exec())!.status).toBe('closed');
+  });
+
+  it("with an unsent sale and an open cart, the count lists unsent first, then open carts (v2's order)", async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await screen.findByRole('button', { name: 'Open register panel' });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await payByCard();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { fireEvent.click(button('New sale')); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const count = await startCount();
+    const notices = within(await count.findByTestId('count-notices'));
+    const unsent = await notices.findByTestId('count-unsent-sales');
+    const openCarts = await notices.findByTestId('count-open-carts');
+    expect(unsent.compareDocumentPosition(openCarts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await closeWith(count, '100.00');
     await screen.findByTestId('closure-sheet');
     expect((await sessions().findOne(session.id).exec())!.status).toBe('closed');
