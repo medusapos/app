@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createRxDatabase, randomToken, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
@@ -13,6 +13,7 @@ import {
   addPosRefundCollection, createOrderBuilder, finalizeOrder, refundNeedsAdminLine, type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
+import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
@@ -127,6 +128,24 @@ beforeEach(async () => {
 });
 afterEach(async () => { cleanup(); await db.remove(); vi.clearAllMocks(); });
 
+it('restarts the refund toast timeout, dismisses the text, and clears the timer on unmount', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { result, unmount } = renderHook(useRefundProcessedToast);
+    const timers = vi.getTimerCount();
+    act(() => result.current.show('First refund'));
+    act(() => { vi.advanceTimersByTime(1); });
+    act(() => result.current.show('Second refund'));
+    act(() => { vi.advanceTimersByTime(REFUND_PROCESSED_TOAST_MS - 1); });
+    expect(result.current.text).toBe('Second refund');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(result.current.text).toBeNull();
+    act(() => result.current.show('Third refund'));
+    unmount();
+    expect(vi.getTimerCount()).toBe(timers);
+  } finally { vi.useRealTimers(); }
+});
+
 describe('Refund in the Orders sheet (#569)', () => {
   it.each([
     { version: 2, minor: 2, partial: false, exact: 248, total: 250 },
@@ -198,6 +217,7 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(form.getByTestId('refund-total').textContent).toBe(money(1200));
     await submit(form);
     await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expect((await screen.findByTestId('order-refund-processed-toast')).textContent).toBe(`Refund of ${money(1200)} processed`);
     expect(send).toHaveBeenCalledTimes(1);
     expect(sent()).toMatchObject({ type: 'order.refund', version: 1, attempt: 1, payload: { orderId: 'order_1', clientOrderId: order.id,
       lines: [{ orderLineId: 'line_1', quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 1200,
@@ -249,13 +269,16 @@ describe('Refund in the Orders sheet (#569)', () => {
     const dialog = within(await screen.findByTestId('order-refund-dialog'));
     expect(screen.queryByTestId('refund-modal')).toBeNull();
     expect(dialog.getByTestId('order-refund-error').textContent).toContain('did not answer');
+    expect(screen.queryByTestId('order-refund-processed-toast')).toBeNull();
     expect(dialog.getByTestId('order-refund-total').textContent).toBe(`Refund ${money(1200)}`);
+    expect(dialog.getByTestId('order-refund-confirm').textContent).toBe('Process Refund');
     await waitFor(() => expect(dialog.getByTestId('order-refund-confirm').getAttribute('aria-disabled')).not.toBe('true'));
     fireEvent.click(dialog.getByTestId('order-refund-confirm'));
     await waitFor(() => expect(screen.queryByTestId('order-refund-dialog')).toBeNull());
     expect(send).toHaveBeenCalledTimes(2);
     expect(sent(1).id).toBe(sent(0).id);
     expect(sent(1)).toEqual(sent(0));
+    expect((await screen.findByTestId('order-refund-processed-toast')).textContent).toBe(`Refund of ${money(sent(1).payload.totalMinor)} processed`);
     expect(await refunds.count().exec()).toBe(1);
   });
 
@@ -281,6 +304,7 @@ describe('Refund in the Orders sheet (#569)', () => {
     reason(form);
     await submit(form);
     expect((await form.findByTestId('refund-error')).textContent).toBe('The store refused: amount_mismatch');
+    expect(screen.queryByTestId('order-refund-processed-toast')).toBeNull();
     expect(screen.getByTestId('refund-modal')).toBeTruthy();
     plus(form, 'line_1');
     reason(form, 'Both damaged');
@@ -778,6 +802,15 @@ describe('Resume and records (#642)', () => {
       payload: { clientRefundId: 'refund-1', orderId: 'order_1', registerId: 'register-1', sessionId: 'session-1', createdAt,
         lines: [{ orderLineId: 'line_1', quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 1200, destination: 'cash', reason: 'Damaged' } },
   };
+
+  it('shows the admin notice without a processed toast when the store parks a resumed refund', async () => {
+    await refunds.insert(pending);
+    send.mockImplementationOnce(parked('session_closed', 'Stored response'));
+    render(sheet());
+    fireEvent.click(await screen.findByTestId('order-refund-confirm'));
+    expect((await screen.findByTestId('refund-needs-admin-message')).textContent).toBe('Stored response');
+    expect(screen.queryByTestId('order-refund-processed-toast')).toBeNull();
+  });
 
   it('D3: offline Check again shows the connection hold and sends nothing', async () => {
     await refunds.insert({ ...pending, error: { code: 'needs_admin', message: 'Stored response', data: { reason: 'session_closed' } } });

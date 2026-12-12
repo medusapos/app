@@ -1,0 +1,34 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { View } from 'react-native';
+import { Toast, ToastTitle } from '@tallyui/components';
+import { Portal } from '@tallyui/primitives';
+import { CheckCircleIcon } from './customer-saved-toast';
+
+export const REFUND_PROCESSED_TOAST_MS = 3_000;
+/** v2's `orders.refund_processed`. */
+export const refundProcessedText = (amount: string) => `Refund of ${amount} processed`;
+
+export function useRefundProcessedToast() {
+  const [text, setText] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback((next: string) => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    setText(next);
+    timer.current = setTimeout(() => { timer.current = null; setText(null); }, REFUND_PROCESSED_TOAST_MS);
+  }, []);
+  useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+  return { text, show };
+}
+
+export function RefundProcessedToast({ text }: { text: string }) {
+  const id = useId();
+  return <Portal name={`refund-processed-toast-${id}`}>
+    <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-50 items-center px-2">
+      <Toast testID="order-refund-processed-toast" accessibilityLiveRegion="polite" className="max-w-md gap-3 border-success bg-background p-3">
+        <View pointerEvents="none" className="absolute inset-0 bg-success/15" />
+        <View className="text-success"><CheckCircleIcon size={24} /></View>
+        <View className="flex-1"><ToastTitle className="text-foreground">{text}</ToastTitle></View>
+      </Toast>
+    </View>
+  </Portal>;
+}

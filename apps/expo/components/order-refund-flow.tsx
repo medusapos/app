@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ServerCapabilities, StoreOrder, StoreOrderRefund } from '@tallyui/core';
+import { formatMoney, type ServerCapabilities, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import { mintUuid, type PosOrder, type PosRefund, type PosRefundCollection } from '@tallyui/pos';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { refundFormInput, refundVersion, type RefundFormInput } from '../lib/refund';
 import { useSession } from '../lib/session-context';
 import { OrderRefundDialog, useRefundRecords } from './order-refund-dialog';
 import { OrderRefundModal } from './order-refund-modal';
+import { RefundProcessedToast, refundProcessedText, useRefundProcessedToast } from './refund-processed-toast';
 
 export const refundAmount = (record: PosRefund) => record.result?.totalMinor ?? record.envelope.payload.totalMinor;
 // The refund on Medusa's exact basis: the store refunds exact money and the plugin keeps the cash rounding apart
@@ -55,6 +56,10 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   cashRoundings?: PosOrder['cashRoundings']; resetKey?: string; roundingUnknown?: boolean; ownPayment?: boolean;
 }): { onRefund?: () => void; refundedMinor: number | null; pendingRefunds: PosRefund[]; refusal?: Extract<RefundFormInput, { offered: false }>['reason']; overlays: ReactNode } {
   const { session } = useSession();
+  const toast = useRefundProcessedToast();
+  const onApplied = (record: PosRefund) => {
+    if (storeOrder) toast.show(refundProcessedText(formatMoney({ amount: refundAmount(record), currency: storeOrder.currency }) ?? ''));
+  };
   // What is open over the sheet: the refund form, or the dialog that resends a refund sent without a final answer.
   const [refunding, setRefunding] = useState<null | string | PosRefund>(null);
   // Why the form handed its refund to the resume dialog.
@@ -77,11 +82,12 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   const refundedMinor = refundedParts.length ? refundedParts.reduce((total, amount) => total + amount, 0) : null;
   const overlays = <>
     {typeof refunding === 'string' && tenders && storeOrder && refunds && input?.offered ? <OrderRefundModal order={storeOrder} clientRefundId={refunding}
-      tenders={tenders} refunds={refunds} input={input} onClose={() => setRefunding(null)}
+      tenders={tenders} refunds={refunds} input={input} onApplied={onApplied} onClose={() => setRefunding(null)}
       onUnanswered={(message, record) => { setHandoff(message); setRefunding(record); }} /> : null}
     {refunding && typeof refunding === 'object' && tenders && storeOrder && refunds && records !== null ? <OrderRefundDialog key={refunding.id} order={storeOrder}
-      tenders={tenders} refunds={refunds} resume={refunding} notice={handoff || undefined}
+      tenders={tenders} refunds={refunds} resume={refunding} notice={handoff || undefined} onApplied={onApplied}
       onClose={() => { setRefunding(null); setHandoff(''); }} /> : null}
+    {toast.text ? <RefundProcessedToast text={toast.text} /> : null}
   </>;
   return { onRefund: canRefund ? () => setRefunding(mintUuid()) : undefined, refundedMinor, pendingRefunds: unlanded,
     refusal: gate && !resume && unlanded.length === 0 && input && !input.offered ? input.reason : undefined, overlays };
