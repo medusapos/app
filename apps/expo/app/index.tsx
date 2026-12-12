@@ -741,7 +741,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
+    {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
+      pullError={error}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
