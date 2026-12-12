@@ -1,9 +1,31 @@
 import { expect } from '@playwright/test';
-import { addE2E1, cartLine, cartLineQuantity, cartTab, openArea, productsTab, signIn, test, wedgeScan } from './helpers';
+import { addE2E1, adminToken, cartLine, cartLineQuantity, cartTab, openArea, productsTab, resetSeedStock, signIn, startTender, tenderCash, test, wedgeScan } from './helpers';
 
 // v2 scans anywhere in the POS (barcode-scanning, shot bs-1): on a non-phone window a keyboard-wedge scan adds with
-// focus on a cart Pressable or on nothing, not only in the search box. Never sells, so E2E-1's shared stock is untouched.
+// focus on a cart Pressable or on nothing, not only in the search box. Only the paid-scan test sells an item, and it restores the seed stock.
 test.use({ viewport: { width: 1024, height: 768 } });
+
+test('a paid scan warns without pressing the focused New sale, and the next cart starts without the warning', async ({ page }) => {
+  await signIn(page);
+  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  await search.fill('E2E-2');
+  await search.press('Enter');
+  await expect(search).toHaveValue('');
+  await startTender(page, 'cash');
+  await tenderCash(page, 'exact');
+  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  const newSale = page.getByRole('button', { name: 'New sale', exact: true });
+  await newSale.focus();
+  await expect(newSale).toBeFocused();
+  await wedgeScan(page, 'E2E-2', { enter: true });
+  await expect(newSale).toBeVisible();
+  await expect(page.getByTestId('scan-toast')).toHaveText('This sale is already paid. Refund it to change its items.');
+  await expect(page.getByRole('button', { name: 'Print receipt', exact: true })).toBeVisible();
+  await newSale.click();
+  await expect(page.getByTestId('cart-empty')).toBeVisible();
+  await expect(page.getByTestId('scan-toast')).toHaveCount(0);
+  await resetSeedStock(await adminToken());
+});
 
 test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an unknown code shows Barcode not found without adding', async ({ page }) => {
   await signIn(page);

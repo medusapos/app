@@ -472,8 +472,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();
   const clearScanToast = scanToast.clear;
-  // v2's scan toasts belong to the cart stage: leaving it (tender, receipt) hides the current one.
-  useEffect(() => { if (sale.stage.kind !== 'cart') clearScanToast(); }, [sale.stage.kind, clearScanToast]);
+  // The scan toast belongs to its stage: any stage change hides it, so a paid warning never follows New sale into the next cart.
+  useEffect(() => { clearScanToast(); }, [sale.stage.kind, clearScanToast]);
   // v2's "<name> saved" after the cart's Add Customer, the Customers screen's own message; it too belongs to the cart stage.
   const customerSaved = useCustomerSavedToast();
   const saleDone = useSaleDoneToast(recent);
@@ -481,12 +481,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => { if (sale.stage.kind !== 'cart') clearCustomerSaved(); }, [sale.stage.kind, clearCustomerSaved]);
   const pathname = usePathname();
   // v2 scans anywhere in the POS; an editable target (search box) keeps its own input, so no double add; off while an area is over the Sale and in tender.
-  // Every layout listens in the cart stage, the phone's Products and Cart views alike.
-  const wedgeActive = sale.stage.kind === 'cart' && pathname === '/';
+  // Every layout listens in the cart and receipt stages; the receipt only refuses scans with v2's paid warning. The camera stays cart-only.
+  const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
+  const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings, save: saveScannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
   // v2's camera scan (web and native): decodes go to the scan hub, which useDeviceScans already hands to onScan, so no second
   // subscription. A code shorter than minChars is dropped, as the wedge drops one.
-  const camera = useCameraScan({ active: wedgeActive, minChars: scannerSettings.minChars });
+  const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars });
   const cameraPermission = useNativeCameraPermission();
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
@@ -511,6 +512,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // A cash sale opens the drawer of a network printer with Open Cash Drawer on, once per sale, never from a reprint.
   useCashDrawerOnSale(sale.stage, orders);
   const onScan = (code: string) => {
+    if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
+    if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const entry = findEntryByScannedCode(entries, code);
     if (!entry) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
     // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
@@ -529,6 +532,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   };
   // v2 toasts a code typed or wedged into the search box too: TU's Enter selects findEntryByCode(entries, query) before clearing it.
   const onCatalogueSelect = (entry: Parameters<typeof add>[0]) => {
+    if (counting) { scanToast.show({ kind: 'counting' }); return; }
     const added = add(entry);
     const typed = catalogueQuery.trim() ? findEntryByCode(entries, catalogueQuery) : undefined;
     if (typeof added === 'object' && typed && traits.getId(typed.product) === traits.getId(entry.product) && typed.variant.id === entry.variant.id) showAdded(entry, added);
@@ -536,7 +540,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     return added;
   };
   useWedgeScan(wedgeActive, scannerSettings, onScan);
-  // A device scanner adds only with the Sale cart in front (every layout on `/`), never on an area; Products takes its own scans.
+  // A device scanner reaches the Sale only with the cart or paid screen in front (every layout on `/`), never on an area; Products takes its own scans.
   useDeviceScans(wedgeActive, onScan);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
   const [offlineTake, setOfflineTake] = useState<{ amount: string; method: string } | null>(null);
@@ -748,6 +752,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
       onCodeMiss={(code) => {
+        if (counting) { scanToast.show({ kind: 'counting' }); return; }
         const hit = findEntryByScannedCode(entries, code);
         if (hit) { showAdded(hit, add(hit)); return; }
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
@@ -777,7 +782,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onTermPicksChange={(picks) => changeSaleFilters({ tag: picks.tag ?? null, collection: picks.collection ?? null })}
       viewState={viewState} onStateChange={onViewStateChange} variationsStyle={productSettings.variations === 'popover' ? 'popover' : 'drill'} tileFields={productSettings.tileFields}
       tileLayout="poster"
-      categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={wedgeActive && cameraOn && !counting}
+      categoryBrowse={productSettings.browse} onViewStateError={onViewStateError} cameraScan={cameraActive && cameraOn && !counting}
       cameraScanner={{ viewfinder: NativeViewfinder, permission: cameraPermission, onDetected: camera.offer, onOpen: camera.reset,
         scanCount: camera.scanCount, height: scannerSettings.cameraHeight, onHeightChange: onCameraHeightChange }} />
     </View>
@@ -1004,7 +1009,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View> : null;
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
-  const scanToastShown = scanToast.toast !== null && sale.stage.kind === 'cart';
+  const scanToastShown = scanToast.toast !== null && (sale.stage.kind === 'cart' || (sale.stage.kind === 'receipt' && scanToast.toast.kind === 'paid'));
   const removedShown = removedToast.toast !== null && sale.stage.kind === 'cart';
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
   const saleDoneShown = saleDone.text !== null && sale.stage.kind === 'cart';
@@ -1103,6 +1108,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
         </View>}
+      {sale.stage.kind === 'receipt' && scanToastShown && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center px-2">
+        <ScanToast toast={scanToast.toast!} />
+      </View>}
     </ConnectorProvider>
   );
 }

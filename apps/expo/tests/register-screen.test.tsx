@@ -21,6 +21,7 @@ import { openOrderStore, refundsCollection, registerCollections } from '../lib/o
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities } from './pos-connector-mock';
 import { DEFAULT_REGISTERS, RegisterProvider } from '../lib/register-context';
+import * as scanFeedback from '../lib/scan-feedback';
 import { saveSession } from '../lib/session';
 import { SessionProvider, useSession } from '../lib/session-context';
 import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -344,6 +345,36 @@ describe('the register on the sale screen', () => {
         result: { totalMinor: 500, byMethod: { cash: 500 }, refunds: [{ id: 'ref_1', paymentId: 'pay_1', totalMinor: 500, state: 'succeeded' }] } });
     });
     await waitFor(() => expect(panel.getByTestId('register-panel-expected').textContent).toContain('€95.00'));
+  });
+
+  it.each(['BLUE', 'NOPE1'])('while counting, refuses the wedge scan %s with failure feedback and no cart line', async (code) => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await startCount();
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      const target = document.activeElement ?? document.body;
+      for (const key of code) fireEvent.keyDown(target, { key });
+      fireEvent.keyDown(target, { key: 'Enter' });
+      expect((await screen.findByTestId('scan-toast')).textContent).toBe(COUNTING_DRAWER);
+      expect(feedback).toHaveBeenCalledWith(expect.anything(), 'failure');
+      expect(feedback).not.toHaveBeenCalledWith(expect.anything(), 'success');
+    } finally { feedback.mockRestore(); }
+    await act(async () => { fireEvent.click(screen.getByTestId('count-back')); });
+    expect(await screen.findByTestId('cart-empty')).toBeTruthy();
+  });
+
+  it.each(['BLUE', 'NOPE1'])('while counting, search Enter on %s shows the drawer notice and adds nothing', async (code) => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await startCount();
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: code } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByTestId('scan-toast').textContent).toBe(COUNTING_DRAWER);
+    await act(async () => { fireEvent.click(screen.getByTestId('count-back')); });
+    expect(await screen.findByTestId('cart-empty')).toBeTruthy();
   });
 
   it('while counting, the product side is dimmed and taps and scans add nothing until Back to selling', async () => {

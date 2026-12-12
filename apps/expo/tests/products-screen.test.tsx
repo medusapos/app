@@ -12,13 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
-import { ADDED_TO_CART_TOAST_MS, SCAN_ADDED_TOAST_MS } from '../components/scan-toast';
+import { ADDED_TO_CART_TOAST_MS, SCAN_ADDED_TOAST_MS, SCAN_PAID_REFUSED } from '../components/scan-toast';
 import { storeConfig } from '../lib/config';
 import { formatReceiptDate } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { clearProductCache } from '../lib/product-cache';
 import * as receiptEmail from '../lib/receipt-email';
+import * as scanFeedback from '../lib/scan-feedback';
 import { enqueueReceiptEmail } from '../lib/receipt-email-queue';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { playScanTone } from '../lib/scan-beep';
@@ -3680,6 +3681,30 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     wedgeScan('0036000291452');
     expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
     expect(screen.queryByText('Barcode not found')).toBeNull();
+  });
+
+  it.each(['AB123', 'NOPE1'])('refuses %s on the paid screen without pressing the focused New sale, then clears the toast on New sale', async (code) => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await checkout();
+    pickMethod('external');
+    take();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    const newSale = screen.getByRole('button', { name: 'New sale' });
+    act(() => { newSale.focus(); });
+    expect(document.activeElement).toBe(newSale);
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      wedgeScan(code);
+      expect(screen.getByTestId('scan-toast').textContent).toBe(SCAN_PAID_REFUSED);
+      expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'New sale' })).toBe(newSale);
+      expect(feedback).toHaveBeenCalledWith(expect.anything(), 'failure');
+      expect(feedback).not.toHaveBeenCalledWith(expect.anything(), 'success');
+      await act(async () => { fireEvent.click(newSale); });
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+    } finally { feedback.mockRestore(); }
   });
 
   it('adds the scanned product with nothing focused, at 1024 × 768', async () => {
