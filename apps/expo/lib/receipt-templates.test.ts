@@ -43,6 +43,21 @@ describe('receiptTemplatePage', () => {
   });
 });
 
+describe('awaiting store on the Standard and Gift pages', () => {
+  const receipt = sampleReceipt(store);
+  const awaiting = { ...receipt, awaitingStore: true as const };
+
+  it.each([standardReceiptPage, giftReceiptPage])('%s starts the body with the line only when awaiting', (page) => {
+    expect(page(awaiting)).toContain('<body><div data-receipt-awaiting-store="">Awaiting store · not yet confirmed</div>');
+    expect(page(receipt)).not.toContain('Awaiting store · not yet confirmed');
+  });
+
+  it("matches the first element of TU's awaiting thermal receipt", () => {
+    const line = parse(receiptTemplatePage('80mm', awaiting)).body.firstElementChild!.outerHTML;
+    for (const page of [standardReceiptPage, giftReceiptPage]) expect(page(awaiting)).toContain(`<body>${line}`);
+  });
+});
+
 describe('standardReceiptPage', () => {
   it("is a whole page of TallyUI's Standard receipt, with no script, dated as the on-screen Receipt", () => {
     const now = new Date('2026-12-09T10:30:00Z');

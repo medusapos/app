@@ -910,7 +910,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     online={online} defaultEmail={paid?.customer?.email
       ?? (paid?.customer && paid.customer.id === defaultCustomer?.id ? defaultCustomer?.email : undefined)}
     send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
-  const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order,
+  const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order, awaitingStore: awaiting,
     posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
   const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
@@ -953,7 +953,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
       <ReceiptZoom>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
-          <Receipt order={sale.stage.order} posOrder={paidPosOrder} store={receiptStore} paymentMethods={methods} actions={false}
+          <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
         </View>}</ReceiptZoom>
