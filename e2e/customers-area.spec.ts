@@ -189,16 +189,16 @@ test('the Customers table opens by Last name ascending, a header tap reverses an
   await expect(page.getByTestId(`customer-row-${abbott}`)).toBeVisible();
   const rows = page.locator('[data-testid^="customer-row-"]');
   const header = page.getByTestId('customers-sort-lastName');
-  await expect(header).toContainText('▲');
+  await expect(header.getByTestId('customers-sort-lastName-asc')).toBeVisible();
   await expect(rows).toHaveCount(2);
   await expect.poll(() => rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid'))))
     .toEqual([`customer-row-${abbott}`, `customer-row-${young}`]);
   await header.click();
-  await expect(header).toContainText('▼');
+  await expect(header.getByTestId('customers-sort-lastName-desc')).toBeVisible();
   await expect.poll(() => rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid'))))
     .toEqual([`customer-row-${young}`, `customer-row-${abbott}`]);
   await header.click();
-  await expect(header).toContainText('▲');
+  await expect(header.getByTestId('customers-sort-lastName-asc')).toBeVisible();
   await expect.poll(() => rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid'))))
     .toEqual([`customer-row-${abbott}`, `customer-row-${young}`]);
 });

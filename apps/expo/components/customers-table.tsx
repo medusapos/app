@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, View, useWindowDimensions } from 'react-native';
 import {
-  Avatar, avatarInitials, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
+  Avatar, avatarInitials, ChevronDownIcon, ChevronUpIcon, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
 } from '@tallyui/components';
 import type { Customer } from '@tallyui/core';
 import { sortProducts, type ProductSort } from '@tallyui/pos';
@@ -57,7 +57,11 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         className="min-w-0 shrink flex-row items-center"
         onPress={() => setSort(sort?.field === field ? { field, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { field, dir: 'asc' })}>
         <TableText numberOfLines={1} className="min-w-0 shrink">{label}</TableText>
-        {dir ? <TableText className="shrink-0">{dir === 'asc' ? ' ▲' : ' ▼'}</TableText> : null}
+        {dir ? <View testID={`customers-sort-${field}-${dir}`} className="ml-1 shrink-0">
+          {dir === 'asc'
+            ? <ChevronUpIcon size={14} className="text-muted-foreground" />
+            : <ChevronDownIcon size={14} className="text-muted-foreground" />}
+        </View> : null}
       </Pressable>
     </TableHead>;
   };
