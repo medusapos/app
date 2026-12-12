@@ -21,6 +21,7 @@ import { openRegisterFixture } from './register-fixture';
 import { sessionFixture } from './session-fixture';
 import { cartLineCells, takeLeg } from './tender-pane';
 import { setWindowWidth } from './window-width';
+import { installTabLayout, overflowTabs } from './tab-overflow';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
 vi.mock('../lib/receipt-pdf', async (original) => ({
@@ -147,16 +148,13 @@ it.each([[900, true], [600, false]] as const)('puts the paid header over the sum
 });
 
 it('keeps the paid column header above the open orders list', async () => {
-  const scrollWidth = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
-    return this.getAttribute('role') === 'tablist' ? 1000 : 0;
-  });
-  try {
-    await mount();
-    await payCash();
-    await click('open-orders-count');
-    const header = screen.getByTestId('paid-column-header');
-    expect(header.compareDocumentPosition(screen.getByTestId('open-orders-list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  } finally { scrollWidth.mockRestore(); }
+  installTabLayout();
+  overflowTabs();
+  await mount();
+  await payCash();
+  await click('open-orders-count');
+  const header = screen.getByTestId('paid-column-header');
+  expect(header.compareDocumentPosition(screen.getByTestId('open-orders-list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('downloads the same receipt column and file name before and after picking a zoom', async () => {
