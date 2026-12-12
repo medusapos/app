@@ -20,10 +20,11 @@ const NOT_READY = 'Open the register to refund';
  * Amendment 3); each confirm is a new command built from the form's current values, and only a rejection keeps the
  * modal open for another. A refund sent without a final answer goes to the sheet, which resumes it on its own envelope.
  */
-export function OrderRefundModal({ order, refunds, input, clientRefundId, onClose, onUnanswered }: {
+export function OrderRefundModal({ order, refunds, input, clientRefundId, onApplied, onClose, onUnanswered }: {
   order: StoreOrder; tenders: PosOrder['payments']; refunds: PosRefundCollection;
   input: Extract<RefundFormInput, { offered: true }>;
   clientRefundId: string;
+  onApplied: (record: import('@tallyui/pos').PosRefund) => void;
   onClose: () => void;
   /** The refund was sent without a final answer; the sheet resumes it on its own envelope. */
   onUnanswered: (message: string, record: import('@tallyui/pos').PosRefund) => void;
@@ -56,7 +57,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onClos
     setMessage('');
     try {
       const { outcome, record } = await submitOrderRefund({ refunds, transport: commandTransport(), envelope });
-      if (outcome.kind === 'applied') return onClose();
+      if (outcome.kind === 'applied') { onApplied(record); return onClose(); }
       // A rejection is final for its command; the next confirm sends a new one for the same refund.
       if (outcome.kind === 'rejected') return setMessage(outcomeMessage(outcome));
       onUnanswered(outcome.kind === 'needs_admin' ? '' : outcomeMessage(outcome), record);

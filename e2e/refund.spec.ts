@@ -39,6 +39,14 @@ test('Two refunds on a cash sale: one unit, then the last unit, restocking each;
     const first = await refundInModal(page, { units: 1, reason: 'e2e refund one unit' });
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThan(totalMinor);
+    const processed = page.getByTestId('order-refund-processed-toast');
+    await expect(processed).toBeVisible();
+    const box = (await processed.boundingBox())!;
+    expect(await page.evaluate(({ x, y, width, height }) =>
+      document.elementFromPoint(x + width - 8, y + height / 2)
+        ?.closest('[data-testid="order-refund-processed-toast"]')?.getAttribute('data-testid') ?? null, box)).not.toBeNull();
+    await expect(processed).toHaveText(/^Refund of .+ processed$/);
+    expect(minorOf(await processed.textContent())).toBe(first);
     await expect(sheet.getByTestId('order-detail-refunded')).toBeVisible();
     // v2's Refunds section and Net Payment (AUDIT 19): one refund, and the exact cash payment less it.
     await expect(sheet.getByTestId('order-refunds-summary')).toHaveText(/^1 refund · −/);

@@ -48,8 +48,9 @@ export function outcomeMessage(outcome: Exclude<OrderRefundOutcome, { kind: 'app
 /**
  * Resume an unanswered refund (ADR 0026) on its original envelope. A rejection ends this attempt.
  */
-export function OrderRefundDialog({ order, tenders, refunds, resume, onClose, notice }: {
+export function OrderRefundDialog({ order, tenders, refunds, resume, onApplied, onClose, notice }: {
   order: StoreOrder; tenders: PosOrder['payments']; refunds: PosRefundCollection; resume: PosRefund; onClose: () => void;
+  onApplied: (record: PosRefund) => void;
   /** Shown as the first error message: why a refund form handed this refund over unanswered. */
   notice?: string;
 }) {
@@ -76,8 +77,8 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onClose, no
     setPending(true);
     setMessage('');
     try {
-      const { outcome } = await submitOrderRefund({ refunds, transport: commandTransport(), envelope: resume.envelope });
-      if (outcome.kind === 'applied') return onClose();
+      const { outcome, record } = await submitOrderRefund({ refunds, transport: commandTransport(), envelope: resume.envelope });
+      if (outcome.kind === 'applied') { onApplied(record); return onClose(); }
       if (outcome.kind === 'needs_admin') return setNeedsAdmin({ reason: outcome.reason, message: outcome.message });
       if (outcome.kind === 'rejected') {
         setRejected(true);
@@ -119,7 +120,7 @@ export function OrderRefundDialog({ order, tenders, refunds, resume, onClose, no
       <DialogFooter>
         <Button variant="outline" testID="order-refund-cancel" disabled={pending} onPress={onClose}><Text>Cancel</Text></Button>
         {!needsAdmin && !rejected && <Button variant="destructive" testID="order-refund-confirm" disabled={pending || !!hold} onPress={() => { void confirm(); }}>
-          <Text>Confirm</Text>
+          <Text>Process Refund</Text>
         </Button>}
       </DialogFooter>
     </DialogContent>
