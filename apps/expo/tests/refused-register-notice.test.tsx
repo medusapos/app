@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Button } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RefusedRegisterNotice } from '../components/refused-register-notice';
@@ -65,6 +66,24 @@ it('sets aside only the shown final refusal and updates the count', () => {
   expect(screen.getByText('1 update refused by the store')).toBeTruthy();
   expect(screen.getByTestId('register-refused-pay')).toBeTruthy();
   expect(screen.queryByTestId('register-refused-superseded')).toBeNull();
+});
+
+it('keeps Retry in the notice and shows Set aside below it as a secondary button', () => {
+  render(<RefusedRegisterNotice scope={scope} currency="USD" rows={[payIn, superseded]} hidden={false} onRetry={vi.fn()} />);
+  const notice = screen.getByTestId('register-refused-updates');
+  expect(within(notice).getByTestId('register-refused-retry')).toBeTruthy();
+  const aside = screen.getByTestId('register-refused-set-aside');
+  expect(notice.nextElementSibling).toBe(aside);
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const key = Object.keys(aside).find((name) => name.startsWith('__reactFiber$'))!;
+  let fiber: Fiber | null = (aside as unknown as Record<string, Fiber>)[key];
+  const classes = [];
+  while (fiber && fiber.type !== Button) {
+    classes.push(fiber.memoizedProps?.className);
+    fiber = fiber.return;
+  }
+  expect(fiber?.type).toBe(Button);
+  expect(classes.join(' ')).toMatch(/\bbg-secondary\b/);
 });
 
 it('renders nothing once every row is set aside', () => {

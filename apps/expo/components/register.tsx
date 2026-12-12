@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import {
   ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
@@ -180,8 +180,9 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
  * the count (RegisterCount, ADR 0018) while counting, and for its Finish closing card when a session closed but its
  * closure didn't finish. A close here shows the closure sheet.
  */
-export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, printStore, children }: {
+export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, printStore, pinnedTop, pinnedBottom, children }: {
   currency: string; storeName?: string; online: boolean; refused: string | null; cartEmpty: boolean; children: ReactNode;
+  pinnedTop?: ReactNode; pinnedBottom?: ReactNode;
   /** The Z report's store header, as RegisterClosedSheet's `store`. Given (and on the web), the count's Close reads
    *  "Close & print" and prints the closure it made. */
   printStore?: { name: string; address?: string };
@@ -264,10 +265,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
   const showLastClosure = showOpenCard && !register.approvalNeeded && !!register.lastClosure;
   useEffect(() => { if (!showLastClosure) setLastClosureOpen(false); }, [showLastClosure]);
+  const cart = <>{pinnedTop}{showOpenCard ? <ScrollView testID="register-closed-cart" className="min-h-0 flex-1"
+    contentContainerClassName="grow [&>:last-child]:flex-[1_0_auto]" keyboardShouldPersistTaps="handled">{children}</ScrollView> : children}{pinnedBottom}</>;
   return <View ref={gate} className="flex-1">
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
-    {showOpenCard ? <OpenRegisterCard register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
+    {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
       seenOpen.current = false;
       openToast.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
     }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
@@ -299,8 +302,8 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
             register.actions.backToSelling().catch(() => setCancelFailed(true));
           }} />
       </View>}>
-      {children}
-    </RegisterColumn> : children}
+      {cart}
+    </RegisterColumn> : cart}
     {dialog}
     {openToast.float !== null ? <RegisterOpenToast float={openToast.float} /> : null}
   </View>;
