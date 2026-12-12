@@ -161,12 +161,12 @@ export function AppFrame({ signedIn, fallbackAccount, store = null, children }: 
   const state = useMemo(() => ({ setBadge, openMenu: active && !wide ? openMenu : undefined,
     account: signedIn ? account ?? (fallbackAccount ? { ...fallbackAccount, open: () => { openRequest.current = true; router.dismissTo('/'); } } : null) : null,
     setAccount, openRequest, setHealthWarning }), [setBadge, openMenu, active, wide, signedIn, account, fallbackAccount]);
-  // The red count takes the icon's shoulder; Health's amber "Needs a look" dot appears only without a count.
-  const healthDot = <View testID="nav-item-health-warning" role="img" accessibilityLabel="Needs a look"
-    className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-warning" />;
   const items: ShellNavItem[] = FRAME_AREAS.map(({ id, label, Icon, ...area }) => ({
-    id, label, icon: <><Icon size={24} />{id === 'health' && healthWarning && !badges.health ? healthDot : null}</>,
-    badge: badges[id] || undefined, group: 'group' in area ? area.group : 'top',
+    id, label, icon: <Icon size={24} />, group: 'group' in area ? area.group : 'top',
+    // The health count wins over the amber dot.
+    ...(id === 'health' && healthWarning && !badges.health
+      ? { badge: true, badgeTone: 'warning', badgeLabel: 'Needs a look' }
+      : { badge: badges[id] || undefined }),
   }));
   const navigate = (to: string) => {
     const step = active && frameStep(active, to as FrameAreaId);

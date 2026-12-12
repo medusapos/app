@@ -110,7 +110,7 @@ async function settings(page: Page, size: Size, id: string) {
 
 async function healthArea(page: Page, size: Size, id: string) {
   if (phone(size)) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Store health', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByTestId('nav-item-health').click();
   if (phone(size)) {
     await page.getByTestId(`health-list-${id}`).click();
     await expect(page.getByTestId('health-back')).toBeVisible();

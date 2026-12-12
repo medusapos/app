@@ -71,7 +71,7 @@ async function mountFrame() {
   await act(async () => { render(<AppFrame signedIn={sessionState.session !== null}><HealthRailBadge /></AppFrame>); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
-const dot = () => screen.queryByTestId('nav-item-health-warning');
+const dot = () => document.querySelector('[data-testid="nav-item-health-badge"]:empty');
 
 describe('the Health rail badge', () => {
   it('no dot while the plugin read is pending', async () => {
@@ -91,7 +91,7 @@ describe('the Health rail badge', () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer({}, 503)));
     await mountFrame();
     await waitFor(() => expect(dot()).toBeTruthy());
-    expect(dot()!.getAttribute('aria-label')).toBe('Needs a look');
+    expect(screen.getByTestId('nav-item-health').getAttribute('aria-label')).toBe('Store health, Needs a look');
   });
 
   it('a dot when a sale is waiting to send', async () => {
@@ -246,7 +246,7 @@ describe('the /health area', () => {
 });
 
 describe('the Health rail error count', () => {
-  const badge = () => screen.queryByTestId('nav-item-health-badge');
+  const badge = () => document.querySelector('[data-testid="nav-item-health-badge"]:not(:empty)');
   beforeEach(() => {
     const items = new Map<string, string>();
     vi.stubGlobal('localStorage', {

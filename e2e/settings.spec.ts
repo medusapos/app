@@ -52,7 +52,7 @@ test('phone Settings and Store health section headers keep the refused-sale stri
   await page.getByTestId('settings-back').click();
   await expect(page.getByTestId('settings-list')).toBeVisible();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Store health', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByTestId('nav-item-health').click();
   await page.getByTestId('health-list-logs').click();
   await expect(page.getByTestId('health-section-title')).toHaveText('Logs');
   await expect(strip).toHaveCount(1);

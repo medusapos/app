@@ -139,16 +139,16 @@ test.describe('Health in the rail at 1280 × 800', () => {
     await signIn(page);
     await rail(page).getByRole('button', { name: 'Store health', exact: true }).click();
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
-    await expect(page.getByTestId('nav-item-health-warning')).toHaveCount(0);
+    await expect(page.getByTestId('nav-item-health-badge')).toHaveCount(0);
 
     await page.route('**/tally/v1/info', (route) => route.fulfill({ status: 503 }));
     await page.reload();
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
     await expect(page.getByTestId('settings-health-ready-reason').first())
       .toHaveText('The store did not answer. Sales are kept on this device and send when it does.');
-    const dot = page.getByTestId('nav-item-health-warning');
+    const dot = page.getByTestId('nav-item-health-badge');
     await expect(dot).toBeVisible();
-    await expect(dot).toHaveAttribute('aria-label', 'Needs a look');
+    await expect(rail(page).getByTestId('nav-item-health')).toHaveAccessibleName('Store health, Needs a look');
     // The app's amber, not TallyUI's red count pill.
     const colours = await page.evaluate(() => {
       const probe = (cls: string) => {
@@ -158,7 +158,7 @@ test.describe('Health in the rail at 1280 × 800', () => {
         node.remove();
         return colour;
       };
-      return { dot: getComputedStyle(document.querySelector('[data-testid="nav-item-health-warning"]')!).backgroundColor,
+      return { dot: getComputedStyle(document.querySelector('[data-testid="nav-item-health-badge"]')!).backgroundColor,
         destructive: probe('bg-destructive') };
     });
     expect(colours.dot).not.toBe(colours.destructive);
