@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { medusaProductTraits } from '@tallyui/connector-medusa';
+import type { ProductEdit } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
+import ProductsAreaScreen from '../app/products';
+import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { useEditProducts } from '../lib/product-edit-permission';
+import { setWindowWidth } from './window-width';
+
+const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
+vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products' }));
+vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));
+vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxContext: () => ({ savesInFlight: 0 }) }));
+vi.mock('../lib/product-edit-permission', () => ({ useEditProducts: vi.fn() }));
+
+const products = [
+  { id: 'p1', title: 'E2E product 1', variants: [
+    { id: 'v1', title: 'Default', sku: 'E2E-1', prices: [{ amount: 10, currency_code: 'eur' }] }] },
+  { id: 'p4', title: 'E2E product 4', variants: [
+    { id: 'v4a', title: 'A', sku: 'E2E-4', prices: [{ amount: 20, currency_code: 'eur' }] },
+    { id: 'v4b', title: 'B', sku: 'E2E-4B', prices: [{ amount: 25, currency_code: 'eur' }] }] },
+];
+const sale = (over: Partial<CatalogueSnapshot> = {}): CatalogueSnapshot => ({ owner: 'sale', baseUrl: session.baseUrl,
+  status: 'ready', currency: 'EUR', products, traits: { ...medusaProductTraits, getTaxClass: () => undefined }, ...over });
+const mount = (snapshot = sale()) => {
+  publishCatalogue(snapshot);
+  render(<><ProductsAreaScreen /><PortalHost /></>);
+};
+const press = (id: string) => fireEvent.click(screen.getByTestId(id));
+const sheetId = 'product-edit-sheet';
+
+beforeEach(() => {
+  setWindowWidth(1024, 768);
+  vi.mocked(useEditProducts).mockReturnValue(false);
+  const data = new Map([[`medusapos.product-settings.${session.baseUrl}`, JSON.stringify({ variations: 'popover' })]]);
+  vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value), removeItem: (key: string) => data.delete(key) });
+});
+afterEach(() => {
+  cleanup();
+  withdrawCatalogue('sale');
+  vi.unstubAllGlobals();
+});
+
+it('opens and closes the product sheet without edit permission or an edit adapter', () => {
+  mount();
+  press('product-open-v1');
+  const sheet = within(screen.getByTestId(sheetId));
+  expect(sheet.getByText('Edit E2E product 1')).toBeTruthy();
+  fireEvent.click(sheet.getByTestId(`${sheetId}-close`));
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
+it('opens the owning product sheet from each top-level phone row', () => {
+  setWindowWidth(390, 844);
+  mount();
+  for (const [id, title] of [['v1', 'Edit E2E product 1'], ['p4', 'Edit E2E product 4']]) {
+    const row = within(screen.getByTestId(`product-list-row-${id}`));
+    fireEvent.click(row.getByTestId(`product-open-${id}`));
+    expect(within(screen.getByTestId(sheetId)).getByText(title)).toBeTruthy();
+    press(`${sheetId}-close`);
+  }
+});
+
+it('shows the owning product and its JSON without editing, even when the table can edit', () => {
+  vi.mocked(useEditProducts).mockReturnValue(true);
+  const productEdit = { read: vi.fn<ProductEdit['read']>(), update: vi.fn<ProductEdit['update']>() };
+  mount(sale({ productEdit, syncContext: { connectorId: 'medusa', baseUrl: session.baseUrl, headers: {} } }));
+  expect(screen.getByTestId('product-edit-basePrice-v1')).toBeTruthy();
+  const row = within(screen.getByTestId('product-row-v1'));
+  fireEvent.click(row.getByRole('button', { name: 'Open product' }));
+  const sheet = within(screen.getByTestId(sheetId));
+  expect(sheet.getByText('Edit E2E product 1')).toBeTruthy();
+  const sku = within(sheet.getByTestId(`${sheetId}-readonly-sku`));
+  expect(sku.getByText('E2E-1')).toBeTruthy();
+  expect(sku.getByText('Not editable from the till.')).toBeTruthy();
+  expect(sheet.queryByRole('textbox')).toBeNull();
+  expect(sheet.queryByRole('button', { name: 'Save' })).toBeNull();
+  const json = sheet.getByTestId(`${sheetId}-tabs-tab-json`);
+  fireEvent.click(json);
+  expect(json.getAttribute('aria-selected')).toBe('true');
+  expect(within(sheet.getByTestId(`${sheetId}-tabs-json`)).getByText('"p1"')).toBeTruthy();
+  expect(productEdit.read).not.toHaveBeenCalled();
+  expect(productEdit.update).not.toHaveBeenCalled();
+});
+
+it('opens the parent product but gives its expanded variation rows no open button', () => {
+  mount();
+  press('product-variations-p4');
+  for (const id of ['v4a', 'v4b']) {
+    expect(screen.getByTestId(`product-row-${id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`product-open-${id}`)).toBeNull();
+  }
+  press('product-open-p4');
+  expect(within(screen.getByTestId(sheetId)).getByText('Edit E2E product 4')).toBeTruthy();
+});
+
+it('closes the sheet when its product leaves the catalogue and stays closed when it returns', () => {
+  mount();
+  press('product-open-v1');
+  expect(screen.getByTestId(sheetId)).toBeTruthy();
+  act(() => publishCatalogue(sale({ products: [products[1]] })));
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  act(() => publishCatalogue(sale()));
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+});

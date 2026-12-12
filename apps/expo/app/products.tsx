@@ -2,7 +2,7 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, u
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import {
-  Button, Card, ChevronDownIcon, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
+  Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { Cashier, ProductEdit } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
@@ -68,6 +68,11 @@ const OpensInPlace = createContext(false);
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
 const ProductEditing = createContext<ProductEditController | null>(null);
+// The sheet is read-only by design: price and stock edits stay in the table cells.
+const sheetEdit: ProductEditController = {
+  targetOf: () => null, stateOf: () => ({ phase: 'idle', snapshot: null, notice: null }),
+  open: () => {}, commit: () => {}, dismiss: () => {},
+};
 const StockEditing = createContext(false);
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 
@@ -169,9 +174,9 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
   </View>;
 }
 
-// v2's phone row: the thumbnail while Image is on, name over SKU, price over the stock line. Rows open nothing, as the table's do;
+// v2's phone row: the thumbnail while Image is on, name over SKU, price over the stock line. Only the › opens the product, as in the table;
 // a variation sub-row is indented under its product row and shows the variant's title.
-function PhoneRow({ row, image }: { row: VariantItem; image: boolean }) {
+function PhoneRow({ row, image, onOpen }: { row: VariantItem; image: boolean; onOpen: () => void }) {
   return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
     {image ? <ProductThumb row={row} size={40} /> : null}
     <View className="min-w-0 flex-1">
@@ -179,11 +184,13 @@ function PhoneRow({ row, image }: { row: VariantItem; image: boolean }) {
       {row.sku ? <Text className="text-sm text-muted-foreground">{row.sku}</Text> : null}
     </View>
     <PhonePriceStock row={row} />
+    {row.sub ? null : <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel="Open product"
+      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>}
   </View>;
 }
 
 // v2's phone product row: the name with the variations toggle under it, the price range over the stock line.
-function PhoneProductRow({ item, image }: { item: ProductItem; image: boolean }) {
+function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: boolean; onOpen: () => void }) {
   return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
     {image ? <ProductThumb row={item} size={40} /> : null}
     <View className="min-w-0 flex-1">
@@ -191,6 +198,8 @@ function PhoneProductRow({ item, image }: { item: ProductItem; image: boolean })
       <VariationsToggle item={item} />
     </View>
     <PhonePriceStock row={item} />
+    <IconButton variant="ghost" size="sm" testID={`product-open-${item.id}`} accessibilityLabel="Open product"
+      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
   </View>;
 }
 
@@ -224,9 +233,6 @@ export default function ProductsAreaScreen() {
   const [inStockOnly, setInStockOnly] = useState(false);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
   const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '');
-  // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set.
-  const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
-    id === 'name' || columns.settings[id as ProductsAreaColumn]), [columns.order, columns.settings]);
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
   const [read, setRead] = useState(0);
   const retry = useCallback(() => setRead((count) => count + 1), []);
@@ -247,6 +253,18 @@ export default function ProductsAreaScreen() {
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
+  const [openProductId, setOpenProductId] = useState<string | null>(null);
+  const openDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
+    (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
+  if (openProductId !== null && openDoc === undefined) setOpenProductId(null);
+  // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set; the › Open product column is always last.
+  const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
+    id === 'name' || columns.settings[id as ProductsAreaColumn]).concat({
+    id: 'actions', header: 'Actions', hideHeader: true, flex: 0.5,
+    render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
+      testID={`product-open-${row.id}`} accessibilityLabel="Open product"
+      onPress={() => setOpenProductId(row.kind === 'product' ? row.id : owners.get(row.id) ?? null)}><ChevronRightIcon size={16} /></IconButton>,
+  }), [columns.order, columns.settings, owners]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
@@ -417,13 +435,16 @@ export default function ProductsAreaScreen() {
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
     {ready && phone ? <ProductList testID="products-list" items={phoneItems} emptyState={emptyState} {...filters}
-      renderItem={(item: ProductAreaItem) => item.kind === 'product' ? <PhoneProductRow item={item} image={columns.settings.image} />
-        : <PhoneRow row={item} image={columns.settings.image} />} /> : null}
+      renderItem={(item: ProductAreaItem) => item.kind === 'product'
+        ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => setOpenProductId(item.id)} />
+        : <PhoneRow row={item} image={columns.settings.image} onOpen={() => setOpenProductId(owners.get(item.id) ?? null)} />} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
+    {ready && openDoc !== undefined ? <ProductEditSheet doc={openDoc} traits={ready.traits} edit={sheetEdit} open
+      context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) setOpenProductId(null); }} /> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
       In place: the product's variants left, of all its variants. */}
