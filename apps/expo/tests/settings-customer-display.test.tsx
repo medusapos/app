@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import { DisplaySignallingError } from '@tallyui/core';
 import { createMemoryDisplaySignalling } from '@tallyui/core/server';
 import { PortalHost } from '@tallyui/primitives';
@@ -83,6 +83,15 @@ it('SC-URL-4: Open in browser opens the display page in a separate tab', async (
   vi.stubGlobal('open', open);
   fireEvent.click(screen.getByTestId('display-page-url-open'));
   expect(open).toHaveBeenCalledWith(expectedDisplayUrl, '_blank', 'noopener,noreferrer');
+});
+
+it('SC-URL-5: the display page slot shows the address and title before pairing starts', async () => {
+  await mount(true);
+  fireEvent.click(screen.getByTestId('settings-nav-customer-display'));
+  const page = screen.getByTestId('customer-display-page');
+  expect(within(page).getByTestId('display-page-url')).toBeTruthy();
+  expect(isInaccessible(within(page).getByText('Display page'))).toBe(false);
+  expect(page.compareDocumentPosition(screen.getByTestId('pairing-start')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it.each([['SC-2', 'web', false], ['SC-3b', 'ios', false]] as const)('%s: no Customer display section', async (_, os, advertised) => {
