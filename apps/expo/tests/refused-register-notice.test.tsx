@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { formatMoney } from '@tallyui/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RefusedRegisterNotice } from '../components/refused-register-notice';
@@ -34,6 +34,22 @@ it('shows a final refusal without Retry', () => {
   render(<RefusedRegisterNotice currency="USD" rows={[superseded]} hidden={false} onRetry={vi.fn()} />);
   expect(screen.getByTestId('register-refused-superseded')).toBeTruthy();
   expect(screen.queryByTestId('register-refused-retry')).toBeNull();
+});
+
+it('shows all three final refusals without a height cap', () => {
+  const rows = ['first', 'second', 'third'].map((commandId) => ({ ...superseded, commandId }));
+  render(<RefusedRegisterNotice scope={scope} currency="USD" rows={rows} hidden={false} onRetry={vi.fn()} />);
+  const notice = screen.getByTestId('register-refused-updates');
+  type Fiber = { stateNode: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  for (const { commandId } of rows) {
+    const row = within(notice).getByTestId(`register-refused-${commandId}`);
+    const key = Object.keys(row).find((name) => name.startsWith('__reactFiber$'))!;
+    let ancestor = (row as unknown as Record<string, Fiber>)[key].return;
+    while (ancestor && ancestor.stateNode !== notice) {
+      expect(ancestor.memoizedProps?.className ?? '').not.toMatch(/(?:^|\s)max-h-/);
+      ancestor = ancestor.return;
+    }
+  }
 });
 
 it('renders nothing when hidden', () => {

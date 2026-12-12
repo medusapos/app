@@ -231,6 +231,7 @@ it('sets a superseded pay-in aside without changing or sending the refused comma
   expect(dialog.getByTestId('register-refused-paid-in').textContent).toMatch(/^Pay in/);
   fireEvent.click(dialog.getByTestId('register-refused-set-aside'));
   await waitFor(() => expect(screen.queryByTestId('register-refused-updates')).toBeNull());
+  expect(screen.queryByTestId('header-refused-updates')).toBeNull();
   const after = await commands().findOne(doc.key).exec();
   expect(after?.syncStatus).toBe('rejected');
   expect(after?.toJSON(true)).toEqual(before);

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ScrollView } from 'react-native';
+import { View } from 'react-native';
 import { Notice } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import type { RefusedRegisterRow } from '../lib/refused-register-updates';
@@ -30,9 +30,9 @@ export function RefusedRegisterNotice({ rows: refused, currency, hidden, onRetry
   return <Notice tone="bad" testID="register-refused-updates" className="gap-y-1 py-1"
     title={`${rows.length} update${rows.length === 1 ? '' : 's'} refused by the store`}
     actions={ids.length ? (aside ? [retryAction, aside] : [retryAction]) : aside ? [aside] : undefined}>
-    <ScrollView nestedScrollEnabled className="max-h-10 grow-0">{rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
+    <View>{rows.map(({ commandId, label }) => <AppText key={commandId} testID={`register-refused-${commandId}`}>
       {label.text}{label.amountMinor === undefined ? '' : ` · ${formatMoney({ currency, amount: label.amountMinor })}`}
-    </AppText>)}</ScrollView>
+    </AppText>)}</View>
     {failed ? <AppText>Couldn't retry. Try again.</AppText> : null}
   </Notice>;
 }
