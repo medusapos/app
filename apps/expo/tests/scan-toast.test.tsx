@@ -2,7 +2,7 @@
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantSummary } from '@tallyui/core';
-import { SCAN_TOAST_MS, ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
+import { SCAN_ADDED_TOAST_MS, SCAN_ALERT_TOAST_MS, ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
 import { PRODUCTS_SCAN_MATCHES } from '../lib/products-area';
 
 const variant = (fields: Partial<VariantSummary>): VariantSummary => ({ id: 'v', prices: [], ...fields } as VariantSummary);
@@ -84,19 +84,31 @@ describe('ScanToast', () => {
     expect(toast.textContent).toContain('Barcode not found');
     expect(toast.textContent).toContain('AB9 — not in this store');
   });
+
+  it('announces the sold-out product and bare code as an alert', () => {
+    render(<ScanToast toast={{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }} />);
+    const toast = screen.getByRole('alert');
+    expect(toast.textContent).toBe('Zebra out of stockZEB-1');
+    expect(toast.textContent).not.toContain('Added to cart');
+  });
 });
 
 describe('useScanToast', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it('show sets the toast, and it is gone after SCAN_TOAST_MS', () => {
+  it.each([
+    [{ kind: 'not-found', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }, SCAN_ALERT_TOAST_MS, 6_000],
+    [{ kind: 'added', description: 'Shirt' }, SCAN_ADDED_TOAST_MS, 2_500],
+  ] as const)('%j stays visible until its timeout', (toast, duration, expectedMs) => {
+    expect(duration).toBe(expectedMs);
     const { result } = renderHook(() => useScanToast());
     expect(result.current.toast).toBeNull();
-    act(() => { result.current.show({ kind: 'not-found', code: 'AB9' }); });
-    expect(result.current.toast).toEqual({ kind: 'not-found', code: 'AB9' });
-    advance(SCAN_TOAST_MS - 1);
-    expect(result.current.toast).not.toBeNull();
+    act(() => { result.current.show(toast); });
+    expect(result.current.toast).toEqual(toast);
+    advance(duration - 1);
+    expect(result.current.toast).toEqual(toast);
     advance(1);
     expect(result.current.toast).toBeNull();
   });
@@ -104,9 +116,9 @@ describe('useScanToast', () => {
   it('a second show replaces the toast and restarts the wait', () => {
     const { result } = renderHook(() => useScanToast());
     act(() => { result.current.show({ kind: 'not-found', code: 'AB9' }); });
-    advance(SCAN_TOAST_MS - 1);
+    advance(SCAN_ALERT_TOAST_MS - 1);
     act(() => { result.current.show({ kind: 'added', description: 'Shirt' }); });
-    advance(SCAN_TOAST_MS - 1);
+    advance(SCAN_ADDED_TOAST_MS - 1);
     expect(result.current.toast).toEqual({ kind: 'added', description: 'Shirt' });
     advance(1);
     expect(result.current.toast).toBeNull();
@@ -117,7 +129,7 @@ describe('useScanToast', () => {
     act(() => { result.current.show({ kind: 'added', description: 'Shirt' }); });
     act(() => { result.current.clear(); });
     expect(result.current.toast).toBeNull();
-    advance(SCAN_TOAST_MS);
+    advance(SCAN_ADDED_TOAST_MS);
     expect(result.current.toast).toBeNull();
   });
 });
