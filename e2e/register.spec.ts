@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartTab, chipsSeed, closeStoreRegister, credentials, expectSalesSynced, inventoryLevel, nextStoreClosure, openArea, openRegisterPanel, openStoreRegister, ordersByClientId, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, test, type PostedCommand } from './helpers';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { addE2E1, adminToken, backend, captureCommands, cartTab, chipsSeed, closeStoreRegister, credentials, expectSalesSynced, inventoryLevel, nextStoreClosure, openArea, openRegisterPanel, openStoreRegister, ordersByClientId, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, tenderPane, test, type PostedCommand } from './helpers';
 
 // The store's closure history row for `sessionId`'s closure (closure-history.ts), read with the e2e admin token.
 async function storeClosure(sessionId: string): Promise<{ sessionId: string; number: number; approvalVerified: boolean } | undefined> {
@@ -29,6 +29,68 @@ const cartLine = (page: Page) => page.getByRole('button', { name: 'Edit quantity
 const money = (amount: number) => new RegExp(`^€?\\s?${amount.toFixed(2).replace('.', '[.,]')}\\s?€?$`);
 // RegisterCount's EUR faces (TallyUI's denominations), largest first, in cents.
 const EUR_FACES = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 }]) {
+  test.describe(`register column at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+    test('keeps the opening controls clear and Checkout above the tabs once open', async ({ page }) => {
+      await closeStoreRegister();
+      await signIn(page, 'Europe', false);
+      await addE2E1(page);
+      const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+      for (const sku of ['E2E-2', 'E2E-3']) {
+        await search.fill(sku);
+        await search.press('Enter');
+        await expect(search).toHaveValue('');
+      }
+      if (viewport.width < 600) await cartTab(page).click();
+      await page.getByTestId('register-picker-row-register-1').click();
+      const amount = page.getByTestId('open-register-amount');
+      const openButton = page.getByTestId('open-register-button');
+      const tabs = page.getByTestId('open-sale-tabs');
+      const checkout = page.getByTestId('cart-checkout');
+      const alert = page.getByRole('alert').filter({ hasText: 'Open the register to take payment.' });
+      await checkout.click();
+      await expect(alert).toHaveText('Open the register to take payment.');
+
+      const viewportBox = async (control: Locator) => {
+        const box = (await control.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        return box;
+      };
+      await viewportBox(amount);
+      const button = await viewportBox(openButton);
+      for (const other of [tabs, page.getByTestId('cart-header'), checkout, alert]) {
+        const box = (await other.boundingBox())!;
+        expect(button.x + button.width <= box.x || box.x + box.width <= button.x ||
+          button.y + button.height <= box.y || box.y + box.height <= button.y, other.toString()).toBe(true);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await checkout.scrollIntoViewIfNeeded();
+      const closedFoot = await viewportBox(checkout);
+      expect(closedFoot.y + closedFoot.height).toBeLessThanOrEqual((await tabs.boundingBox())!.y);
+      await expect(page.getByTestId('scan-toast')).toHaveCount(0);
+      await page.getByTestId('register-closed-cart').evaluate((cart) => {
+        cart.scrollTop = 0;
+      });
+      await shot(page, 'closed-column');
+
+      await amount.fill('100.00');
+      await openButton.click();
+      await expect(page.getByTestId('open-register-card')).toHaveCount(0);
+      const foot = await viewportBox(checkout);
+      expect(foot.y + foot.height).toBeLessThanOrEqual((await tabs.boundingBox())!.y);
+      await expect(page.getByTestId('scan-toast')).toHaveCount(0);
+      await shot(page, 'open-column');
+      await checkout.click();
+      await expect(alert).toHaveCount(0);
+      await tenderPane(page);
+    });
+  });
+}
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 }]) {
   test.describe(`at ${viewport.width} × ${viewport.height}`, () => {
@@ -513,7 +575,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 
       await openCart(page);
       await expect(page.getByTestId('open-register-card')).toBeVisible();
       await expect(page.getByTestId('open-register-button')).toBeInViewport();
-      await expect(page.getByTestId('cart-checkout')).toBeInViewport();
+      await page.getByTestId('cart-checkout').scrollIntoViewIfNeeded();
       await page.getByTestId('cart-checkout').click();
       await expect(page.getByRole('alert').filter({ hasText: 'Open the register' })).toHaveText('Open the register to take payment.');
       await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);

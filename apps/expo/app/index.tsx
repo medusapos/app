@@ -816,9 +816,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useShortcut('sale.void', tillKeys && voidOffered && !sale.saving && !ordersListOpen && (!phone || cartOpen) ? () => setVoidOpen(true) : null);
   const noteRow = <CartNoteRow note={sale.order.note ?? ''} onPress={() => setNoteOpen(true)} />;
   const appliedCoupons = couponsEnabled(session.capabilities) ? <AppliedCoupons key={sale.order.id} sale={removedToast.sale} /> : null;
-  // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
-  const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}>
-    {cartSettings.settings.openOrders === 'top' && openOrdersRow}
+  const cartContents = !settling && <>
     {/* v2's Open orders list takes the cart's place beside the strip. */}
     {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> : <>
@@ -857,6 +855,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}
       onPriceChange={(change) => saleLogger.info('Price changed', change)} />
     </>}
+  </>;
+  // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
+  const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}
+    pinnedTop={cartSettings.settings.openOrders === 'top' && openOrdersRow} pinnedBottom={<>
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
     {switchRefusal ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal}</Text> : null}
     {voidOpen && <AlertDialog open onOpenChange={(next) => { if (!next) setVoidOpen(false); }}>
@@ -872,7 +874,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>}
-  </RegisterGate>;
+  </>}>{cartContents}</RegisterGate>;
 
   const paid = sale.stage.kind === 'receipt' ? sale.stage.posOrder : undefined;
   const paidLive = recent.find(order => order.id === paid?.id);

@@ -12,7 +12,7 @@ vi.mock('../lib/register-context', async (importOriginal) => ({
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: null }) }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: () => ({ orders: null }) }));
 
-function mount() {
+function mount(openSession = false) {
   const fixture = openRegisterFixture();
   const lastClosure = {
     id: 'closure-1', session_id: 'session-1', register_id: 'register-1', number: 1,
@@ -22,8 +22,9 @@ function mount() {
     unsynced_count: 0, unsynced_total_minor: 0, software_version: 'test', breakdowns: {},
     order_ids: [], movement_ids: [], print_count: 0,
   };
-  vi.mocked(useRegister).mockReturnValue({ ...fixture, register: { ...fixture.register, session: null, loading: false, lastClosure } });
-  render(<RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
+  vi.mocked(useRegister).mockReturnValue({ ...fixture, register: { ...fixture.register, session: openSession ? fixture.register.session : null, loading: false, lastClosure } });
+  render(<RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}
+    pinnedBottom={<span>Tabs</span>}>
     <span>Cart</span>
   </RegisterGate>);
   return fixture.register.actions.openSession;
@@ -38,6 +39,25 @@ async function open() {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("v2's opening keypad (row 09b)", () => {
+  it('lets the amount field shrink and scrolls the closed cart without the tabs', () => {
+    mount();
+    const root = screen.getByTestId('open-register-card');
+    type Fiber = { memoizedProps?: { testID?: string; className?: string }; return: Fiber | null };
+    const key = Object.keys(root).find((name) => name.startsWith('__reactFiber$'))!;
+    let fiber: Fiber | null = (root as unknown as Record<string, Fiber>)[key];
+    while (fiber && fiber.memoizedProps?.testID !== 'open-register-card') fiber = fiber.return;
+    expect(fiber?.memoizedProps?.className).toContain('[&_input]:min-w-0');
+    const region = screen.getByTestId('register-closed-cart');
+    expect(region.contains(screen.getByText('Cart'))).toBe(true);
+    expect(region.nextElementSibling).toBe(screen.getByText('Tabs'));
+  });
+
+  it('keeps the tabs directly after the cart with an open session', () => {
+    mount(true);
+    expect(screen.queryByTestId('register-closed-cart')).toBeNull();
+    expect(screen.getByText('Cart').nextElementSibling).toBe(screen.getByText('Tabs'));
+  });
+
   it('shows the keypad and opens with the untouched suggestion', async () => {
     const openSession = mount();
     expect(screen.getByTestId('open-register-keypad')).toBeTruthy();
