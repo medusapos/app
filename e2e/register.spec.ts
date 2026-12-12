@@ -84,6 +84,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(page.getByRole('alert')).toHaveText('Open the register to take payment.');
       await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
       await expect(page.getByTestId('open-register-card')).toBeInViewport();
+      await expect(page.getByTestId('open-register-button')).toBeInViewport();
       await shot(page, 'open-card');
 
       await page.getByTestId('open-register-amount').fill('100.00');
@@ -484,32 +485,57 @@ test('Register 1 open on another till: the conflict card names it, Take over, th
 
 // ADR-078, the losing side: another till takes over Register 1 from this one. This till's next register command, a paid in
 // sent at contract 1, is refused register_session_superseded, since this till opened its session at contract 2 (#245).
-test('Register 1 taken over by another till: this till\'s paid in is refused superseded, and it shows the register closed', async ({ page }) => {
-  const opens = captureCommands<{ sessionId: string }>(page, 'register.session.open');
-  const movements = captureCommands<{ sessionId: string }>(page, 'register.movement.record');
-  await signIn(page);
-  const sessionId = opens[0].payload.sessionId;
-  const counterSessionId = await openStoreRegister('Counter till', 'register-1', sessionId);
-  await openRegisterPanel(page);
-  await page.getByTestId('register-panel').getByTestId('register-panel-paid-in').click();
-  const sheet = page.getByTestId('movement-sheet');
-  await sheet.getByTestId('movement-amount').fill('5.00');
-  await sheet.getByTestId('movement-reason').fill('Change for the float');
-  await sheet.getByTestId('movement-confirm').click();
-  await expect.poll(() => movements.map(({ status, code }) => [status, code])).toEqual([['rejected', 'register_session_superseded']]);
-  expect(movements[0].payload.sessionId).toBe(sessionId);
-  // TallyUI 3.8.0 has no superseded view: useRegisterSession's current session skips a superseded one, so RegisterColumn
-  // shows OpenRegisterCard as for a closed register, and the header's state reads "Closed".
-  await expect(page.getByTestId('open-register-card')).toBeVisible();
-  await expect(page.getByTestId('header-register-state')).toHaveText('Closed');
-  await addE2E1(page);
-  await page.getByTestId('cart-checkout').click();
-  await expect(page.getByRole('alert')).toHaveText('Open the register to take payment.');
-  await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
-  await shot(page, 'superseded');
-  // The store's register is the Counter till's session, still at its float: the paid in counted nowhere.
-  expect((await storeRegister()).session).toMatchObject({ id: counterSessionId, status: 'open', expected: { cash: 10000 } });
-});
+for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 }]) {
+  test.describe(`at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+    const openCart = async (page: Page) => { if (viewport.width < 600) await cartTab(page).click(); };
+
+    test('Register 1 taken over by another till: this till\'s paid in is refused superseded, and it shows the register closed', async ({ page }) => {
+      const opens = captureCommands<{ sessionId: string }>(page, 'register.session.open');
+      const movements = captureCommands<{ sessionId: string }>(page, 'register.movement.record');
+      await signIn(page);
+      const sessionId = opens[0].payload.sessionId;
+      const counterSessionId = await openStoreRegister('Counter till', 'register-1', sessionId);
+      await openRegisterPanel(page);
+      await page.getByTestId('register-panel').getByTestId('register-panel-paid-in').click();
+      const sheet = page.getByTestId('movement-sheet');
+      await sheet.getByTestId('movement-amount').fill('5.00');
+      await sheet.getByTestId('movement-reason').fill('Change for the float');
+      await sheet.getByTestId('movement-confirm').click();
+      await expect.poll(() => movements.map(({ status, code }) => [status, code])).toEqual([['rejected', 'register_session_superseded']]);
+      expect(movements[0].payload.sessionId).toBe(sessionId);
+      await expect(page.getByTestId('header-register-state')).toHaveText('Closed');
+      const chip = page.getByTestId('header-refused-updates');
+      await expect(chip).toBeVisible();
+      await expect(chip).toHaveText('1 refused');
+      await expect(page.getByTestId('register-refused-updates')).toHaveCount(0);
+      await addE2E1(page);
+      await openCart(page);
+      await expect(page.getByTestId('open-register-card')).toBeVisible();
+      await expect(page.getByTestId('open-register-button')).toBeInViewport();
+      await expect(page.getByTestId('cart-checkout')).toBeInViewport();
+      await page.getByTestId('cart-checkout').click();
+      await expect(page.getByRole('alert').filter({ hasText: 'Open the register' })).toHaveText('Open the register to take payment.');
+      await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
+      await shot(page, 'superseded');
+      await chip.click();
+      const dialog = page.getByTestId('refused-updates-dialog');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId('register-refused-updates-title')).toHaveText('1 update refused by the store');
+      await expect(dialog.getByTestId(`register-refused-${movements[0].id}`)).toHaveText(/^Pay in/);
+      await expect(dialog.getByTestId('register-refused-retry')).toHaveCount(0);
+      await shot(page, 'refused-dialog');
+      await dialog.getByTestId('register-refused-set-aside').click();
+      await expect(dialog).toHaveCount(0);
+      await expect(chip).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByTestId('header-register-state')).toHaveText('Closed');
+      await expect(chip).toHaveCount(0);
+      // The store's register is the Counter till's session, still at its float: the paid in counted nowhere.
+      expect((await storeRegister()).session).toMatchObject({ id: counterSessionId, status: 'open', expected: { cash: 10000 } });
+    });
+  });
+}
 
 test("another till's closure the store judged shows the store's Expected and Difference under Other tills today (#927)", async ({ page }) => {
   const opens = captureCommands<{ sessionId: string }>(page, 'register.session.open');

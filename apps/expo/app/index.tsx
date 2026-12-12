@@ -51,6 +51,7 @@ import { PaidSummary } from '../components/paid-summary';
 import { PhoneTabBar } from '../components/phone-tab-bar';
 import { storeRegisterTitle } from '../lib/store-register-title';
 import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
+import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
 import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
@@ -984,9 +985,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidColumnHeader = wide && sale.stage.kind === 'receipt';
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
   const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
-    {!phone && <WideHeaderRegister online={online} awaitingStore={awaitingStore} onOpenPanel={openRegister} onGate={openGate} />}
+    {!phone && <WideHeaderRegister currency={pricing.currency} online={online} awaitingStore={awaitingStore} onOpenPanel={openRegister} onGate={openGate} />}
     {headerRegisterState && <HeaderRegisterState label={headerRegisterState}
       onPress={registerStatus === 'open' ? openUserSheet : openGate} />}
+    {phone && <RefusedRegisterChip currency={pricing.currency} />}
     {!phoneTender && <AccountButton testID="user-menu" displayName={displayName} initials={initials}
       onPress={openUserSheet} />}
     {phoneTender && <IconButton testID="tender-close" accessibilityLabel="Close" className="h-11 w-11"

@@ -4,7 +4,7 @@ import type { RxCollection } from 'rxdb';
 import type { AnyCommandEnvelope } from '@tallyui/core';
 import {
   bindRegister, createHttpCommandTransport, getBoundRegisterId, observeRegister$, unbindRegister, useRegisterOutbox, useRegisterSession, type CommandTransport, type PosOrder,
-  type UseRegisterOutboxResult, type useSale,
+  watchFresh, type UseRegisterOutboxResult, type useSale,
 } from '@tallyui/pos';
 import { version as appVersion } from '../package.json';
 import { loadApprovers, VARIANCE_THRESHOLD_MINOR } from './approval';
@@ -14,6 +14,7 @@ import { demoRegisterFor, isDemoAccount } from './demo';
 import { draftsCollection, refundsCollection, registerCollections, type RegisterCollections } from './order-store';
 import { refusedForPosAccess } from './pos-access';
 import { authHeaders } from './pos-connector';
+import { refusedRegisterUpdates, type RefusedRegisterRow } from './refused-register-updates';
 import { defaultStorage } from './session';
 import { useSession } from './session-context';
 import { orderStoreOpenFailed$ } from './storage-health';
@@ -42,6 +43,7 @@ export type RegisterContextValue = {
   registerPending: boolean;
   /** The one register outbox for the signed-in backend, including pending till updates. */
   registerOutbox: UseRegisterOutboxResult;
+  refusedUpdates?: RefusedRegisterRow[];
   /** The signed-in backend's command transport, with the session's current token: Refund sends through it (ADR 0026). */
   commandTransport: () => CommandTransport<AnyCommandEnvelope>;
   /** The TallyUI register (drawer) this till is bound to, read from its `register` document: `null` when unbound,
@@ -122,6 +124,14 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
   // bound to its own, so it never shows the picker or loads another till's session. It binds itself once per binding it
   // leaves, so a failed bind doesn't loop and an unbind (the conflict card's Choose another register) binds it again.
   const current = demoRegister && read?.id !== demoRegister.id ? null : read;
+  const registerId = current?.id;
+  const [refusals, setRefusals] = useState<{ collections: RegisterCollections; registerId: string; rows: RefusedRegisterRow[] }>();
+  useEffect(() => {
+    if (!collections || !registerId) return;
+    const subscription = watchFresh(collections.commands, { selector: { registerId, syncStatus: 'rejected' }, sort: [{ seq: 'asc' }] })
+      .subscribe((commands) => setRefusals({ collections, registerId, rows: refusedRegisterUpdates(commands, registerId) }));
+    return () => subscription.unsubscribe();
+  }, [collections, registerId]);
   const demoBound = useRef('');
   useEffect(() => {
     const leaving = `${storeKey}\n${read?.id}`;
@@ -193,6 +203,7 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     error: closeError.storeKey === storeKey ? closeError.message : '',
   };
   const value: RegisterContextValue = {
+    refusedUpdates: refusals && refusals.collections === collections && refusals.registerId === registerId ? refusals.rows : undefined,
     registerPending: isRegisterPending({ bindingRead: read !== null, sessionLoading: register.loading, storeOpenFailed }),
     register, registerOutbox, commandTransport, boundRegisterId: current ? current.id : undefined, registerName: current?.name ?? null, registers,
     async bind(id) {
