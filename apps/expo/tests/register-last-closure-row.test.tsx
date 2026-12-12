@@ -49,14 +49,18 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('the last closure row on the Open register card', () => {
   it('shows the closure number and formatted counted cash', () => {
     mount();
-    const row = within(screen.getByTestId('open-register-last-closure'));
-    expect(row.getByText('Last closure')).toBeTruthy();
-    expect(row.getByTestId('open-register-last-closure-value').textContent).toBe('Closure #7 · €150.00');
+    expect(screen.getAllByTestId('open-register-last-closure')).toHaveLength(1);
+    const row = screen.getByTestId('open-register-last-closure');
+    expect(within(row).getByText('Last closure')).toBeTruthy();
+    expect(row.textContent).toContain('Closure 7');
+    expect(row.textContent).toContain('€150.00');
   });
 
   it('shows just the closure number without a cash tender', () => {
     mount({ lastClosure: closure('card') });
-    expect(screen.getByTestId('open-register-last-closure-value').textContent).toBe('Closure #7');
+    const text = screen.getByTestId('open-register-last-closure').textContent;
+    expect(text).toContain('Closure 7');
+    expect(text).not.toContain('€');
   });
 
   it('hides the row when there is no last closure', () => {
@@ -66,16 +70,20 @@ describe('the last closure row on the Open register card', () => {
     expect(screen.queryByTestId('open-register-last-closure')).toBeNull();
   });
 
-  it('hides the row while the closure needs approval', () => {
+  it('shows the row as plain text while the closure needs approval', () => {
     mount({ approvalNeeded: { closureId: 'closure-7', sessionId: 'session-7', variance: { cash: 1000 },
       code: 'register_approval_invalid', liveAtStore: false } });
-    expect(screen.queryByTestId('open-register-last-closure')).toBeNull();
+    const row = screen.getByTestId('open-register-last-closure');
+    expect(row.getAttribute('role')).not.toBe('button');
+    expect(within(row).queryByRole('button')).toBeNull();
+    fireEvent.click(row);
+    expect(screen.queryByTestId('last-closure-counted-cash')).toBeNull();
   });
 
   it('opens the last closure sheet when pressed', async () => {
     mount();
     expect(screen.queryByTestId('last-closure-counted-cash')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open the last closure' }));
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
     expect((await screen.findByTestId('last-closure-counted-cash')).textContent).toBe('€150.00');
   });
 
@@ -87,7 +95,7 @@ describe('the last closure row on the Open register card', () => {
 
   it('keeps the sheet closed when the row returns after an open session', async () => {
     const setSession = mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Open the last closure' }));
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
     expect(await screen.findByTestId('last-closure-counted-cash')).toBeTruthy();
     setSession(OPEN_SESSION);
     expect(screen.queryByTestId('open-register-last-closure')).toBeNull();

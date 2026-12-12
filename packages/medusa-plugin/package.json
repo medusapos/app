@@ -64,7 +64,7 @@
     "@medusajs/ui": "4.2.4",
     "@swc/core": "^1.7.28",
     "@swc/jest": "^0.2.36",
-    "@tallyui/core": "6.24.0",
+    "@tallyui/core": "6.25.0",
     "@types/jest": "^29.5.13",
     "@types/node": "^20.12.11",
     "@types/react": "^18.3.2",
