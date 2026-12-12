@@ -16,6 +16,7 @@ import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
 import { formatShiftDuration } from '../lib/shift-duration';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
+import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
 import { RegisterConflictCard } from './register-conflict';
 import { RegisterOpenToast, useRegisterOpenToast } from './register-open-toast';
 import { WarningIcon } from './warning-icon';
@@ -139,15 +140,17 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const refused = useRefusedSales(register.approvalNeeded?.sessionId);
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online, refused);
   const { orders } = useOutboxContext();
+  const { toast, show, undo, close } = useMovementToast();
   // A recorded No sale opens the cash drawer, without waiting on the printer; a refused one opens nothing and its error
   // still reaches the sheet. RegisterPanel does not pass MovementSheet's onOpenDrawer through, hence the wrapper.
   // Its actions are read when a movement is recorded, not while rendering, so a register without them still renders.
   const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions,
     recordMovement: async (input: Parameters<typeof register.actions.recordMovement>[0]) => {
       const row = await register.actions.recordMovement(input);
+      show(row.id, movementToastText(input.type, input.amountMinor, currency, register.blind));
       if (input.type === 'no_sale') void openCashDrawer(orders);
       return row;
-    } } }), [register, orders]);
+    } } }), [register, orders, currency, show]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
     return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} />;
   }
@@ -170,6 +173,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
           salesCount: register.salesCount, registerName, context: closureContext(currency, store) }) : undefined}
       onOpenChange={onOpenChange} reapprove={reapprove} />
     {dialog}
+    {toast && <MovementToast toast={toast} undo={undo} close={close} />}
   </>;
 }
 

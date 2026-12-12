@@ -512,6 +512,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const onScan = (code: string) => {
     const entry = findEntryByCode(entries, code);
     if (!entry) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
+    // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
+    if (filters.inStock && entry.variant.stock.status === 'out_of_stock') {
+      playScanFeedback(scannerSettings, 'failure');
+      scanToast.show({ kind: 'out-of-stock', name: traits.getName(entry.product), code });
+      return;
+    }
     playScanFeedback(scannerSettings, 'success');
     showAdded(entry, add(entry));
   };

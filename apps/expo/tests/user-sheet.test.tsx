@@ -388,7 +388,7 @@ it.each(['confirm', 'cancel', 'close-register'])('confirms sign-out with an open
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Register 1 is still open at €100.00. Close it first?');
   expect(screen.queryByTestId('switch-confirm-handover')).toBeNull();
   expect(localStorage.getItem('medusapos.session')).not.toBeNull();
-  fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
+  await act(async () => { fireEvent.click(screen.getByTestId(`switch-confirm-${action}`)); });
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
   if (action === 'confirm') {
     expect(localStorage.getItem('medusapos.session')).toBeNull();
@@ -398,10 +398,27 @@ it.each(['confirm', 'cancel', 'close-register'])('confirms sign-out with an open
     expect(localStorage.getItem('medusapos.session')).not.toBeNull();
     if (action === 'cancel') expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
     if (action === 'close-register') {
+      expect(useRegister().register.actions.startCounting).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('cashier-sheet')).toBeNull();
-      expect(screen.getByTestId('register-panel')).toBeTruthy();
+      expect(screen.queryByTestId('register-panel')).toBeNull();
     }
   }
+});
+
+it('keeps the sheet open after a count refusal and clears the error when the sheet closes', async () => {
+  vi.mocked(useRegister().register.actions.startCounting).mockRejectedValueOnce(new Error('Figures are still being worked out'));
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
+  await act(async () => { fireEvent.click(screen.getByTestId('switch-confirm-close-register')); });
+  expect(screen.queryByTestId('switch-confirm')).toBeNull();
+  expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
+  expect(within(screen.getByTestId('cashier-sheet-foot')).getByTestId('user-sheet-count-error').textContent)
+    .toBe('The count could not start: Figures are still being worked out');
+  expect(screen.queryByTestId('register-panel')).toBeNull();
+  fireEvent.click(screen.getByTestId('cashier-sheet-close'));
+  open();
+  expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
+  expect(screen.queryByTestId('user-sheet-count-error')).toBeNull();
 });
 
 // As v2: the sheet stays open and the confirm portals after it, on top (jsdom has no z-order).

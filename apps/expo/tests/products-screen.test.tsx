@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
-import { ADDED_TO_CART_TOAST_MS, SCAN_TOAST_MS } from '../components/scan-toast';
+import { ADDED_TO_CART_TOAST_MS, SCAN_ADDED_TOAST_MS } from '../components/scan-toast';
 import { storeConfig } from '../lib/config';
 import { formatReceiptDate } from '../lib/format-date';
 import { DEFAULT_CART_SETTINGS, loadCartSettings, saveCartSettings } from '../lib/cart-settings';
@@ -518,7 +518,7 @@ describe('ProductsScreen catalogue', () => {
       expect(cartLineCells('Zebra')).toEqual(['1', 'Zebra', '€12.50', '€12.50']);
       expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
       expect(screen.getByTestId('scan-toast').textContent).toContain('Zebra');
-      act(() => { vi.advanceTimersByTime(SCAN_TOAST_MS); });
+      act(() => { vi.advanceTimersByTime(SCAN_ADDED_TOAST_MS); });
       expect(screen.queryByTestId('scan-toast')).toBeNull();
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'app' } });
       fireEvent.click(screen.getByTestId('product-tile-Apple'));
@@ -3567,17 +3567,58 @@ describe('ProductsScreen device scans', () => {
     expect(screen.queryByText('No product matches "NOPE1"')).toBeNull();
   });
 
-  it('a device scan shows the Added to cart toast naming the product, gone after SCAN_TOAST_MS', async () => {
+  it('a device scan shows the Added to cart toast naming the product, gone after SCAN_ADDED_TOAST_MS', async () => {
     const scan = await mountWithHub();
     vi.useFakeTimers();
     try {
       scan('AB123');
       expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
       expect(screen.getByTestId('scan-toast').textContent).toContain('Shirt');
-      act(() => { vi.advanceTimersByTime(SCAN_TOAST_MS); });
+      act(() => { vi.advanceTimersByTime(SCAN_ADDED_TOAST_MS); });
       expect(screen.queryByTestId('scan-toast')).toBeNull();
       cleanup();
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('ProductsScreen sold-out scans', () => {
+  beforeEach(() => {
+    localStorage.removeItem('medusapos.sale-in-stock.https://store.test');
+    const prices = [{ amount: 12, currency_code: 'eur' }];
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [
+      { id: 'zebra', title: 'Zebra', status: 'published', variants: [{ id: 'zebra-one', sku: 'ZEB-1',
+        manage_inventory: true, inventory_quantity: 0, prices }] },
+      { id: 'apple', title: 'Apple', status: 'published', variants: [{ id: 'apple-one', sku: 'APP-1',
+        manage_inventory: true, inventory_quantity: 4, prices }] },
+      { id: 'pear', title: 'Pear', status: 'published', variants: [{ id: 'pear-one', sku: 'PEA-1',
+        manage_inventory: true, inventory_quantity: 0, allow_backorder: true, prices }] },
+    ] }));
+  });
+
+  it('refuses a sold-out scan while In Stock is lit', async () => {
+    const scan = await mountWithHub();
+    expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+    scan('ZEB-1');
+    expect(screen.queryByRole('button', { name: /^Edit quantity of / })).toBeNull();
+    const toast = within(screen.getByTestId('scan-toast'));
+    expect(toast.getByText('Zebra out of stock')).toBeTruthy();
+    expect(toast.getByText('ZEB-1')).toBeTruthy();
+  });
+
+  it.each([['backorder', 'PEA-1', 'Pear'], ['in-stock', 'APP-1', 'Apple']])(
+    'adds a %s variant while In Stock is lit', async (_status, code, name) => {
+      const scan = await mountWithHub();
+      expect(screen.getByRole('button', { name: 'In Stock', pressed: true })).toBeTruthy();
+      scan(code);
+      expect(cartLineCells(name)).toEqual(['1', name, '€12.00', '€12.00']);
+      expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
+    });
+
+  it('adds the sold-out variant after In Stock is turned off', async () => {
+    const scan = await mountWithHub();
+    fireEvent.click(screen.getByRole('button', { name: 'In Stock', pressed: true }));
+    scan('ZEB-1');
+    expect(cartLineCells('Zebra')).toEqual(['1', 'Zebra', '€12.00', '€12.00']);
   });
 });
 
@@ -3666,7 +3707,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
-  it('leaving the cart for the tender hides the Added to cart toast before SCAN_TOAST_MS', async () => {
+  it('leaving the cart for the tender hides the Added to cart toast before SCAN_ADDED_TOAST_MS', async () => {
     await mount();
     blurSearch();
     wedgeScan('AB123');

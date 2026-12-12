@@ -43,6 +43,10 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     return { cashiers: handToCashiers(signIns, loadCashierNames(defaultStorage(), session.baseUrl), session.email), signedInAt: latestCashierSignIn(signIns, session.email) };
   }, [open, session.baseUrl, session.email]);
   const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string } | null>(null);
+  const [countError, setCountError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) setCountError(null);
+  }, [open]);
   const handTo = (targetName: string) => {
     if (signOutLocked || paying || drawerStatus === 'counting') return;
     onOpenChange(false);
@@ -104,6 +108,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
+        {countError !== null && <Text testID="user-sheet-count-error" className="text-sm text-destructive">The count could not start: {countError}</Text>}
       </>}
       showClose showHeaderClose signOutDisabled={signOutLocked || paying} onOpenChange={onOpenChange}
       onSignOut={() => {
@@ -121,6 +126,17 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
           openedByName: opener ?? '', salesCount: register.salesCount, expected: register.expected, blind: register.blind,
           outbox, context: closureContext(currency, { name: storeName }),
         }).catch((error) => console.warn('Could not print the hand-over slip:', error)) : undefined}
-      onCloseRegister={confirm.kind === 'signOut' ? () => { setConfirm(null); onOpenChange(false); onRegister(); } : undefined} />}
+      onCloseRegister={confirm.kind === 'signOut' ? async () => {
+        setConfirm(null);
+        setCountError(null);
+        try {
+          await register.actions.startCounting();
+        } catch (error) {
+          console.warn('The count could not start:', error);
+          setCountError(error instanceof Error ? error.message : String(error));
+          return;
+        }
+        onOpenChange(false);
+      } : undefined} />}
   </>;
 }
