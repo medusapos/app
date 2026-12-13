@@ -147,8 +147,8 @@ export default function ProductsScreen() {
     onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={SignedInProducts} />;
 }
 
-// TallyUI's Catalogue empties its search box on every remount without calling onQueryChange, and the footer unmounts with it.
-function CatalogueFooterCleanup({ onUnmount }: { onUnmount: () => void }) {
+// Clear the search when the Catalogue leaves the screen, not when typing remounts its footer.
+function CatalogueCleanup({ onUnmount }: { onUnmount: () => void }) {
   useEffect(() => onUnmount, [onUnmount]);
   return null;
 }
@@ -247,7 +247,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     setFilters({ ...filters, inStock: on });
     saveSaleInStock(defaultStorage(), session.baseUrl, on);
   };
-  // Clear and Refresh (v2): the search is Catalogue's own state, so a new key empties it; the filters go back to the start.
+  // Clear and Refresh (v2): remount Catalogue, empty the search and reset the filters.
   const [catalogueKey, setCatalogueKey] = useState(0);
   const [catalogueQuery, setCatalogueQuery] = useState('');
   const [matchingCount, setMatchingCount] = useState(0);
@@ -257,6 +257,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     clearAndRefresh();
     setFilters({ ...DEFAULT_PRODUCT_FILTERS, inStock: true });
     saveSaleInStock(defaultStorage(), session.baseUrl, true);
+    setCatalogueQuery('');
     setCatalogueKey((key) => key + 1);
   }, [clearAndRefresh, session.baseUrl]);
   const entriesRef = useRef<ReturnType<typeof catalogueEntries>>([]);
@@ -724,7 +725,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
   const footer = <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
-    <CatalogueFooterCleanup onUnmount={clearCatalogueQuery} />
     <Text className="shrink text-right text-xs text-muted-foreground" numberOfLines={1}>
       {statusText + (catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
     </Text>
@@ -746,6 +746,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
+    <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       pullError={error}
@@ -755,11 +756,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onCodeMiss={(code) => {
         if (counting) { scanToast.show({ kind: 'counting' }); return; }
         const hit = findEntryByScannedCode(entries, code);
-        if (hit) { showAdded(hit, add(hit)); return; }
+        if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
-      onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
+      query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}
