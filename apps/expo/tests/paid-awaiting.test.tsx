@@ -97,6 +97,21 @@ async function outboxNow(order: PosOrder, syncStatus: PosOrder['syncStatus'], st
 }
 const status = () => screen.getByTestId('paid-awaiting-status').textContent;
 
+it("the paid sale's tab reads Paid · awaiting store until the store applies it (AD1)", async () => {
+  syncState('offline');
+  await startTender();
+  takeLeg('cash', '24.00');
+  await confirmOfflineTake();
+  const order = await complete();
+  await outboxNow(order, 'pending');
+  const statusId = `open-sale-status-${order.saleId}`;
+  expect(screen.getByTestId(statusId).textContent).toBe('Paid · awaiting store');
+  syncState('synced');
+  await outboxNow(order, 'applied');
+  expect(screen.queryByTestId(statusId)).toBeNull();
+  expect(screen.getByTestId(`open-sale-tab-${order.saleId}-amount`).textContent).toBe('€24.00');
+}, 15000);
+
 it('marks the paid receipt as awaiting until the store applies the offline sale', async () => {
   syncState('offline');
   await startTender();
