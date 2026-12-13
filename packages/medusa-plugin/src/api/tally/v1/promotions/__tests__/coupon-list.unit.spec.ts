@@ -16,12 +16,19 @@ it('lists only the six public fields, including the campaign end', () => {
   ] })
 })
 
+it('lists an order-target code', () => {
+  const order: PromotionDTO = { ...promotion, application_method: { ...method, target_type: 'order' } }
+  const coupon = { code: 'TEN', label: null, type: 'percentage', value: 10, currency: null, endsAt: null }
+  expect(tillCoupons([order], options).coupons).toStrictEqual([coupon])
+  expect(tillCoupons([order], { ...options, all: true }).coupons).toMatchObject([{ ...coupon, usable: true }])
+})
+
 it.each<[string, Partial<PromotionDTO>]>([
   ['automatic', { is_automatic: true }], ['draft', { status: 'draft' }], ['inactive', { status: 'inactive' }],
   ['not started', { campaign: { id: 'campaign', starts_at: new Date(options.now + 1) } }],
   ['ended', { campaign: { id: 'campaign', ends_at: new Date(options.now - 1) } }],
   ['ends now', { campaign: { id: 'campaign', ends_at: new Date(options.now) } }],
-  ['buyget', { type: 'buyget' }], ['order', { application_method: { ...method, target_type: 'order' } }],
+  ['buyget', { type: 'buyget' }],
   ['shipping', { application_method: { ...method, target_type: 'shipping_methods' } }],
   ['own limit', { used: 1, limit: 1 }], ['usage exhausted', { campaign: campaign('usage') }],
   ['spend exhausted', { campaign: campaign('spend') }], ['attribute spend', { campaign: campaign('spend_by_attribute', 1.5) }],
@@ -102,10 +109,10 @@ it('all mode usage comes from the promotion limit first, then a usage budget, el
   ])
 })
 
-it('all mode still drops other-channel, buyget, order-target and other-currency codes', () => {
+it('all mode still drops other-channel, buyget, shipping-method and other-currency codes', () => {
   expect(tillCoupons([
     { ...promotion, rules: [rule('in', 'other')] }, { ...promotion, type: 'buyget' },
-    { ...promotion, application_method: { ...method, target_type: 'order' } },
+    { ...promotion, application_method: { ...method, target_type: 'shipping_methods' } },
     { ...promotion, application_method: { ...method, currency_code: 'usd' } },
     { ...promotion, application_method: { ...method, type: 'fixed' } }, { ...promotion, is_automatic: true },
   ], { ...options, all: true }).coupons).toEqual([])

@@ -50,11 +50,13 @@ medusaIntegrationTestRunner({
       return sale
     }
 
-    async function promotion({ inclusive = true, limit = 5, campaignId }: { inclusive?: boolean; limit?: number; campaignId?: string } = {}) {
+    async function promotion({ inclusive = true, limit = 5, campaignId, target = 'items' }: {
+      inclusive?: boolean; limit?: number; campaignId?: string; target?: 'items' | 'order'
+    } = {}) {
       return container.resolve(Modules.PROMOTION).createPromotions({
         code: `coupon-write-${randomUUID()}`, type: 'standard', status: 'active', is_tax_inclusive: inclusive, limit,
         ...(campaignId ? { campaign_id: campaignId } : {}),
-        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
+        application_method: { type: 'fixed', target_type: target, allocation: 'across', value: 1, currency_code: 'eur' },
       })
     }
 
@@ -117,6 +119,17 @@ medusaIntegrationTestRunner({
       expect(await links({ order_id: order.id })).toEqual([expect.objectContaining({ promotion_id: promo.id })])
       expect(await used(promo.id)).toBe(1)
       expect(result(await executeOrderCreate(container, sale, {}, writes)).status).toBe('duplicate')
+      expect(await used(promo.id)).toBe(1)
+    })
+
+    it('writes an order-target coupon as a line adjustment with its link and usage', async () => {
+      const promo = await promotion({ target: 'order' }), sale = command(inclusive, promo), writes = await price(sale)
+      const order = await applied(sale, await executeOrderCreate(container, sale, {}, writes))
+      expect(order.items).toHaveLength(1)
+      const adjustments = order.items[0].adjustments!
+      expect(adjustments).toMatchObject([{ code: promo.code, promotion_id: promo.id, is_tax_inclusive: true }])
+      expect(Number(adjustments[0].amount)).toBe(1)
+      expect(await links({ order_id: order.id })).toEqual([expect.objectContaining({ promotion_id: promo.id })])
       expect(await used(promo.id)).toBe(1)
     })
 
