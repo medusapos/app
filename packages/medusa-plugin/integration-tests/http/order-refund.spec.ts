@@ -600,6 +600,34 @@ medusaIntegrationTestRunner({
       expect((await medusaRefunds(orderId)).map(entry => entry.amount).sort((left, right) => left - right)).toEqual([9.49, 9.51])
     })
 
+    it('I-1282-1: stores a 1.00 coupon as 0.34/0.33/0.33 and refunds the first two lines at 966 then 967', async () => {
+      const code = `coupon-refund-${randomUUID()}`
+      const promotion = await container.resolve(Modules.PROMOTION).createPromotions({
+        code, type: 'standard', status: 'active', is_tax_inclusive: true,
+        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
+      })
+      const session = { sessionId: randomUUID(), registerId: randomUUID() }
+      const lines = Array.from({ length: 3 }, () => ({ clientLineId: randomUUID(), variantId: data.variantA, quantity: 1, unitPriceMinor: 1000 }))
+      const totalMinor = 2900, netMinor = Math.round(totalMinor * 100 / 119), taxMinor = totalMinor - netMinor
+      const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true,
+        sessionId: session.sessionId, lines, coupons: [{ code, couponId: promotion.id, discountMinor: 84, discountTaxMinor: 16 }],
+        subtotalMinor: netMinor, taxMinor, totalMinor,
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor, tenderedMinor: totalMinor, changeMinor: 0 }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 3000, discountMinor: 100, taxMinor, totalMinor,
+          orderDiscountMinor: 0, lines: lines.map(({ clientLineId }) => ({ clientLineId, amountMinor: 1000, discounts: [] })), coupons: [{ code, amountMinor: 100 }] },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, 6)
+      const [, created] = await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 }), sale])
+      const orderId = created.serverRefs.orderId as string
+      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+        entity: 'order', fields: ['items.id', 'items.metadata', 'items.adjustments.*'], filters: { id: orderId } }) as unknown as Rows
+      const items = lines.map(line => order.items.find((item: Row) => item.metadata.tally_line_uuid === line.clientLineId))
+      expect(items.map(item => item.adjustments.map((adj: Row) => Number(adj.amount)))).toEqual([[0.34], [0.33], [0.33]])
+      for (const [index, minor] of [966, 967].entries()) {
+        expect((await applied([unitsOf({ ...session, orderId, lineId: items[index].id }, 1, minor)]))[0].refund.totalMinor).toBe(minor)
+      }
+      expect((await medusaRefunds(orderId)).map(entry => entry.amount).sort((left, right) => left - right)).toEqual([9.66, 9.67])
+    })
+
     it("I-583-4: before any refund, loadRefundOrder's as-sold lines equal Medusa's live split of the same items", async () => {
       const { loadRefundOrder } = require(`${built}/workflows/tally-order-refund/execute`) as typeof import('../../src/workflows/tally-order-refund/execute')
       const { connectorSplit } = require(`${built}/workflows/tally-order-refund/price`) as typeof import('../../src/workflows/tally-order-refund/price')
