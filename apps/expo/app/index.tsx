@@ -147,6 +147,12 @@ export default function ProductsScreen() {
     onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={SignedInProducts} />;
 }
 
+// Clear the search when the Catalogue leaves the screen, not when typing remounts its footer.
+function CatalogueCleanup({ onUnmount }: { onUnmount: () => void }) {
+  useEffect(() => onUnmount, [onUnmount]);
+  return null;
+}
+
 function SignedInProducts({ session, signOut, onUnauthorized, settings, settingsStatus, refreshRegions, pricing, syncContext, onBusy, onStoreReachable, connector }: TillCatalogueLeafProps) {
   const increment = settings.regions?.find((region) => region.id === pricing.pricingContext?.region_id)?.cashRoundingIncrement;
   // ADR 0027: with the store's terminal flag on, the card method collects on the reader this till resolves (Settings › Card readers).
@@ -740,6 +746,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* The notice card dims with the rest of the catalogue while counting on a wide till. */}
     <View testID="catalogue-area" className="flex-1" pointerEvents={dimmed ? 'none' : 'auto'}
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
+    <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
     <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       pullError={error}
