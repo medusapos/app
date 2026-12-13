@@ -184,8 +184,8 @@ it('the Price action on a line changes its unit price, and the line and total fo
   fireEvent.change(screen.getByLabelText('Discount value'), { target: { value: '10' } });
   fireEvent.click(button('Apply'));
   price();
-  // TallyUI 3.14.0's Price cell strikes the regular price through ahead of the new unit price.
-  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00€10.00', '€20.00']);
+  // Price strikes through the regular price; Total includes the line's 10% discount.
+  expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00€10.00', '€18.00']);
   expect(within(cartLine('Shirt')).getByLabelText('Regular price €12.00')).toBeTruthy();
   expect([row('Subtotal'), row('Discount'), taxRow()])
     .toEqual(['Subtotal€20.00', 'Discount−€2.00', 'VAT 25%Excluding tax€4.50']);

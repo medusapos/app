@@ -1198,13 +1198,27 @@ describe('closing the register', () => {
 
 // The Front desk's review (2026-09-28): the state is never a dead label; a phone has no register row of its own (row 17a).
 describe('the register control', () => {
-  it('shows Overdue and offers to close an empty register after the reminder time', async () => {
+  it.each([
+    ['shows Overdue and offers to close an empty register after the reminder time', 11, true],
+    ['does not show Overdue for a register opened after the reminder time', 13, false],
+  ] as const)('%s', async (_name, openingHour, overdue) => {
     const { saveCloseReminder } = await import('../lib/close-reminder');
-    saveCloseReminder(localStorage, baseUrl, '00:00');
-    await openTestRegister(store.orders, baseUrl);
-    await mount();
-    await waitFor(() => expect(headerState()).toBe('Overdue'));
-    expect(await screen.findByTestId('register-column-close-overdue')).toBeTruthy();
+    saveCloseReminder(localStorage, baseUrl, '12:00');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date().setHours(openingHour, 0, 0, 0));
+      await openTestRegister(store.orders, baseUrl);
+      vi.setSystemTime(new Date().setHours(14, 0, 0, 0));
+      await mount();
+      if (overdue) {
+        await waitFor(() => expect(headerState()).toBe('Overdue'));
+        expect(await screen.findByTestId('register-column-close-overdue')).toBeTruthy();
+      } else {
+        await screen.findByRole('button', { name: 'Open register panel' });
+        expect(headerState()).toBeNull();
+        expect(screen.queryByTestId('register-column-close-overdue')).toBeNull();
+      }
+    } finally { vi.useRealTimers(); }
   });
 
   it('shows neither overdue indicator on an empty open register without a reminder', async () => {

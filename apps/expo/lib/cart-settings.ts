@@ -34,19 +34,26 @@ const isValidBase = (v: unknown): v is Omit<CartSettings, 'columns' | 'autoShowR
 };
 
 // Mirrors the default order in TallyUI's cart-columns.tsx.
-export const CART_COLUMN_IDS: CartColumnId[] = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'total'];
+export const CART_COLUMN_IDS: CartColumnId[] = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'subtotal', 'total'];
 // Mirrors CART_COLUMN_DEFAULT_SHOWN in TallyUI's cart-columns.tsx.
 export const CART_COLUMN_SHOWN: Record<CartColumnId, boolean> = {
-  quantity: true, image: false, name: true, sku: false, price: true, regularPrice: false, total: true,
+  quantity: true, image: false, name: true, sku: false, price: true, regularPrice: false, subtotal: false, total: true,
 };
 // Mirrors cartColumnOrder in TallyUI's cart-columns.tsx.
 export function cartColumnOrder(columns: CartColumnSettings): CartColumnId[] {
-  return [...new Set([...(columns.order ?? []).filter((id) => CART_COLUMN_IDS.includes(id)), ...CART_COLUMN_IDS])];
+  const ordered = [...new Set((columns.order ?? []).filter((id) => CART_COLUMN_IDS.includes(id)))];
+  for (const [index, id] of CART_COLUMN_IDS.entries()) {
+    if (ordered.includes(id)) continue;
+    const before = ordered.indexOf(CART_COLUMN_IDS[index + 1]);
+    if (before < 0) ordered.push(id);
+    else ordered.splice(before, 0, id);
+  }
+  return ordered;
 }
 
 // Each column's allowed flags; a missing column or flag is left for TallyUI to default.
 const COLUMN_FLAGS: Record<string, string[]> = {
-  quantity: ['show', 'split'], image: ['show'], name: ['show', 'sku'], sku: ['show'], price: ['show', 'onSale'], regularPrice: ['show'], total: ['show'],
+  quantity: ['show', 'split'], image: ['show'], name: ['show', 'sku'], sku: ['show'], price: ['show', 'onSale'], regularPrice: ['show'], subtotal: ['show'], total: ['show'],
 };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isValidColumns = (v: unknown): v is CartColumnSettings => isRecord(v) && Object.entries(v).every(([id, flags]) =>

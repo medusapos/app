@@ -104,8 +104,18 @@ describe('drawer pulse bytes', () => {
 });
 
 describe('openCashDrawer', () => {
-  it('does not select a Star Line printer even with Open cash drawer on', () => {
-    expect(drawerPrinter([{ ...star, language: 'star-line', autoOpenDrawer: true }])).toBeUndefined();
+  it('selects a Star Line printer with Open cash drawer on', () => {
+    const profile: PrinterProfile = { ...star, language: 'star-line', autoOpenDrawer: true };
+    expect(drawerPrinter([profile])).toBe(profile);
+  });
+
+  it('posts the Star pulse for a StarPRNT printer', async () => {
+    await openCashDrawer(await ordersWith({ ...star, language: 'star-prnt' }));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [, init] = fetchMock.mock.calls[0]!;
+    const raw = String((init as RequestInit).body).match(/<rawData>([^<]+)<\/rawData>/)![1];
+    expect(Buffer.from(raw, 'base64').toString('hex')).toBe('1b07141407');
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('posts the Epson pulse to the printer over ePOS-Print', async () => {
@@ -133,7 +143,6 @@ describe('openCashDrawer', () => {
     ['the switch unset', [{ ...epson, autoOpenDrawer: undefined }]],
     ['a system printer with the switch on', [{ ...BUILT_IN_PRINTER, id: 'dialog', isBuiltIn: false, autoOpenDrawer: true }]],
     ['a generic vendor', [{ ...epson, vendor: 'generic' as const }]],
-    ['StarPRNT language', [{ ...star, language: 'star-prnt' as const }]],
     ['no address', [{ ...epson, address: undefined }]],
   ])('sends nothing and resolves with %s', async (_, profiles) => {
     const orders = profiles === null ? null : await ordersWith(...profiles);
