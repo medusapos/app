@@ -574,7 +574,17 @@ describe('the register on the sale screen', () => {
 
 // Registers part B (ADR 0018): the count, the closure sheet, the last closure's figures and the approval gate.
 describe('closing the register', () => {
-  it("on the web, the closure sheet's Print the Z report prints the closure in a frame, not the app", async () => {
+  it("the closure sheet after a close is v2's right-hand sheet (AD1 t3)", async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await closeWith(await startCount(), '100.00');
+    const sheet = within(await screen.findByTestId('closure-sheet'));
+    expect(sheet.getByTestId('closure-title').textContent).toBe('Closure #1 written');
+    expect(sheet.queryByTestId('closure-number')).toBeNull();
+    expect(within(sheet.getByTestId('closure-body')).getByTestId('closure-variance-cash')).toBeTruthy();
+  });
+
+  it("on the web, the closure sheet's Print closure prints the closure in a frame, not the app", async () => {
     document.getElementById(PRINT_FRAME_ID)?.remove();
     await openTestRegister(store.orders, baseUrl);
     await mount();
@@ -592,7 +602,7 @@ describe('closing the register', () => {
       const registerRow = Array.from(frame.contentDocument!.querySelectorAll('tr')).find((tr) => tr.querySelector('th')?.textContent === 'Register');
       expect(registerRow?.querySelector('td')?.textContent).toBe('Register 1');
       expect(sheet.queryByTestId('closure-print-error')).toBeNull();
-      expect(sheet.getByTestId('closure-print').textContent).toBe('Print the Z report');
+      expect(sheet.getByTestId('closure-print').textContent).toBe('Print closure');
     });
     appPrint.mockRestore();
   });
@@ -717,7 +727,7 @@ describe('closing the register', () => {
     expect(count.getByTestId('count-variance').textContent).toBe('€0.00');
     await act(async () => { fireEvent.click(count.getByTestId('count-close')); });
     const sheet = within(await screen.findByTestId('closure-sheet'));
-    expect(sheet.getByTestId('closure-number').textContent).toBe('Closure #1');
+    expect(sheet.getByTestId('closure-title').textContent).toBe('Closure #1 written');
     expect(sheet.getByTestId('closure-figures')).toBeTruthy();
     expect(screen.queryByTestId('approval-dialog')).toBeNull();
     expect(screen.queryByTestId('closure-approved-by')).toBeNull();
@@ -1089,7 +1099,7 @@ describe('closing the register', () => {
     expect(screen.queryByTestId('register-count')).toBeNull();
     await act(async () => { hold.release(); });
     const sheet = within(await screen.findByTestId('closure-sheet'));
-    expect(sheet.getByTestId('closure-number').textContent).toBe('Closure #1');
+    expect(sheet.getByTestId('closure-title').textContent).toBe('Closure #1 written');
     expect(await closures()).toHaveLength(1);
     fireEvent.click(sheet.getByTestId('closure-done'));
     await waitFor(() => expect(screen.queryByTestId('closure-sheet')).toBeNull());
@@ -1117,7 +1127,7 @@ describe('closing the register', () => {
     expect(screen.queryByTestId('close-error')).toBeNull();
     expect(screen.getAllByText(/Storage is/)).toHaveLength(1);
     await act(async () => { fireEvent.click(within(card).getByTestId('register-column-finish-close-button')); });
-    expect(within(await screen.findByTestId('closure-sheet')).getByTestId('closure-number').textContent).toBe('Closure #1');
+    expect(within(await screen.findByTestId('closure-sheet')).getByTestId('closure-title').textContent).toBe('Closure #1 written');
     expect(screen.queryByTestId('close-error')).toBeNull();
     expect(await closures()).toHaveLength(1);
   });

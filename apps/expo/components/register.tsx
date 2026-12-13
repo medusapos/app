@@ -318,6 +318,6 @@ export function RegisterClosedSheet({ currency, store }: { currency: string; sto
   const { register, close } = useRegister();
   if (!close.shown || register.lastClosure?.id !== close.shown) return null;
   const closure = register.lastClosure;
-  return <ClosureSheet register={register} currency={currency} onDone={close.dismiss}
+  return <ClosureSheet presentation="side" register={register} currency={currency} onDone={close.dismiss}
     onPrint={canPrintHtml() ? () => printClosure(closure, currency, store) : undefined} />;
 }

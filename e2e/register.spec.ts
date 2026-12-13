@@ -252,10 +252,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await shot(page, 'count');
       await count.getByTestId('count-close').click();
       const closureSheet = page.getByTestId('closure-sheet');
-      await expect(closureSheet.getByTestId('closure-number')).toHaveText(closure);
+      await expect(closureSheet.getByTestId('closure-title')).toHaveText(`${closure} written`);
       await closureSheet.getByTestId('closure-print').click();
       await expect(page.frameLocator('#closure-print-frame').locator('h2')).toHaveText(`Z report · ${closure}`);
-      await expect(closureSheet.getByTestId('closure-print')).toHaveText('Print the Z report');
+      await expect(closureSheet.getByTestId('closure-print')).toHaveText('Print closure');
       await expect(closureSheet.getByTestId('closure-print-error')).toHaveCount(0);
       await expect(closureSheet.getByTestId('closure-counted-cash')).toHaveText(money(counted));
       await expect(page.getByTestId('approval-dialog')).toHaveCount(0);
@@ -312,7 +312,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await shot(page, 'finish-close');
       await finish.getByTestId('register-column-finish-close-button').click();
       const sheet = page.getByTestId('closure-sheet');
-      await expect(sheet.getByTestId('closure-number')).toHaveText(closure);
+      await expect(sheet.getByTestId('closure-title')).toHaveText(`${closure} written`);
       await expect(sheet.getByTestId('closure-counted-cash')).toHaveText(/^€?\s?100[.,]00\s?€?$/);
       await sheet.getByTestId('closure-done').click();
       await expect(page.getByTestId('open-register-amount')).toHaveValue('100.00');
@@ -353,7 +353,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await dialog.getByTestId('approval-password').fill(credentials.password);
       await dialog.getByTestId('approval-approve').click();
       const sheet = page.getByTestId('closure-sheet');
-      await expect(sheet.getByTestId('closure-number')).toHaveText(closure);
+      await expect(sheet.getByTestId('closure-title')).toHaveText(`${closure} written`);
       // TallyUI's ClosureSheet shows the approver itself (#174).
       await expect(sheet.getByTestId('closure-approved-by')).toHaveText(/^Approved by \S/);
       const approvedBy = await sheet.getByTestId('closure-approved-by').textContent();
@@ -395,7 +395,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       const route = page.waitForResponse((response) => response.url().endsWith('/tally/v1/register-approvals'));
       await closeOverThreshold(page);
       expect((await route).status()).toBe(200);
-      await expect(page.getByTestId('closure-sheet').getByTestId('closure-number')).toHaveText(/^Closure #\d+$/);
+      await expect(page.getByTestId('closure-sheet').getByTestId('closure-title')).toHaveText(/^Closure #\d+ written$/);
       await expect.poll(() => approvals.map(({ status }) => status), { timeout: 30_000 }).toContain('applied');
       expect((await storeClosure(session!.id))?.approvalVerified).toBe(true);
     });
@@ -450,7 +450,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await count.getByTestId('count-amount').fill('100.00');
       await count.getByTestId('count-close').click();
       const sheet = page.getByTestId('closure-sheet');
-      await expect(sheet.getByTestId('closure-number')).toHaveText(`Closure #${last + 1}`);
+      await expect(sheet.getByTestId('closure-title')).toHaveText(`Closure #${last + 1} written`);
       // This till's close is applied at the store, its closure is not; another till then opens, closes and submits #last+1.
       await expect.poll(async () => (await storeRegister()).session).toMatchObject({ id: sessionId, status: 'closed' });
       const counterSessionId = await openStoreRegister('Counter till');
@@ -466,7 +466,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       expect((await storeRegister()).counters?.lastClosureNumber).toBe(last + 2);
       expect((await storeClosure(sessionId))?.number).toBe(last + 2);
       // The screen names the closure by its new number, and no refused register command is left there.
-      await expect(sheet.getByTestId('closure-number')).toHaveText(`Closure #${last + 2}`);
+      await expect(sheet.getByTestId('closure-title')).toHaveText(`Closure #${last + 2} written`);
       await sheet.getByTestId('closure-print').click();
       await expect(page.frameLocator('#closure-print-frame').locator('h2')).toHaveText(`Z report · Closure #${last + 2}`);
       await sheet.getByTestId('closure-done').click();

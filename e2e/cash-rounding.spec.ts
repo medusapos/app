@@ -126,7 +126,7 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     await count.getByTestId('count-amount').fill(((10000 + rounded) / 100).toFixed(2));
     await count.getByTestId('count-close').click();
     const closureSheet = page.getByTestId('closure-sheet');
-    await expect(closureSheet.getByTestId('closure-number')).toHaveText(/^Closure #\d+$/);
+    await expect(closureSheet.getByTestId('closure-title')).toHaveText(/^Closure #\d+ written$/);
     await closureSheet.getByTestId('closure-print').click();
     const afterSales = page.frameLocator('#closure-print-frame').locator('xpath=//tr[th[normalize-space()="Sales"]]/following-sibling::tr[1]');
     await expect(afterSales.locator('th')).toHaveText('Cash rounding');
