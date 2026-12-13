@@ -163,6 +163,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
     {/* v2's Pay in / Pay out take the amount on a keypad at every size (DEMO 09d.2). */}
     <RegisterPanel register={drawerRegister} currency={currency} registerName={registerName ?? undefined} open={open}
       movementKeypad
+      movementInline
       onOpenDrawer={() => void openCashDrawer(orders)}
       presentation="side" storeName={store.name} openedBy={opener ? { name: opener } : undefined}
       onPrintXReport={canPrintHtml() && register.session?.status === 'open'
