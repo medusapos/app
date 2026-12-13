@@ -50,9 +50,10 @@ export async function priceCoupons(
       (campaign?.starts_at && new Date(campaign.starts_at).getTime() > now) ||
       (campaign?.ends_at && new Date(campaign.ends_at).getTime() < now)) {
       resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.not_active })
-    } else if (promotion.type === 'buyget' || !TILL_COUPON_TARGETS.includes(promotion.application_method?.target_type ?? '')) {
+    } else if (!TILL_COUPON_TARGETS.includes(promotion.application_method?.target_type ?? '')) {
       resolved.push({ code, ok: false, storeCode: 'not_applicable', message: "This coupon can't be used at the till yet" })
     } else {
+      // Medusa prices buyget per line like any items coupon; the picker omits it because its row cannot describe the deal.
       resolved.push({ code, promotion })
     }
   }

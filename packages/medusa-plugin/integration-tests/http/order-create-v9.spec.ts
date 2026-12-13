@@ -108,6 +108,47 @@ medusaIntegrationTestRunner({
       }
     })
 
+    async function buyOneGetOne() {
+      const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
+      const rules = [{ attribute: 'items.product.id', operator: 'in' as const, values: [variant.product_id!] }]
+      return container.resolve(Modules.PROMOTION).createPromotions({
+        code: `buyget-v9-${randomUUID()}`, type: 'buyget', status: 'active', is_tax_inclusive: false, limit: 5,
+        application_method: { type: 'percentage', target_type: 'items', allocation: 'each', value: 100,
+          max_quantity: 1, buy_rules_min_quantity: 1, apply_to_quantity: 1, buy_rules: rules, target_rules: rules },
+      })
+    }
+
+    it('case G5b-1: a v9 buy 1 get 1 free on two exclusive lines applies with its share on the cheaper line', async () => {
+      const fixture = structuredClone(exclusiveTwo)
+      const { payload } = fixture
+      delete payload.lines[0].discountMinor
+      const share = { clientLineId: payload.lines[1].clientLineId, discountMinor: 500, discountTaxMinor: 95 }
+      Object.assign(payload.coupons[0], { discountMinor: 500, discountTaxMinor: 95, lines: [share] })
+      delete (payload as { discountMinor?: number }).discountMinor
+      Object.assign(payload, { subtotalMinor: 1000, taxMinor: 190, totalMinor: 1190 })
+      Object.assign(payload.payments[0], { amountMinor: 1190, tenderedMinor: 1190 })
+      Object.assign(payload.display, { discountMinor: 500, taxMinor: 190, totalMinor: 1190 })
+      payload.display.lines[0].discounts = []
+      payload.display.coupons[0].amountMinor = 500
+      payload.taxByRate = [{ ratePpm: 190000, netMinor: 1000, taxMinor: 190, grossMinor: 1190 }]
+      await expectAppliedAtTillTotal(fixture, await buyOneGetOne())
+    })
+
+    it('case G5b-2: a v9 buy 1 get 1 free on one tax-inclusive line of two units applies', async () => {
+      const fixture = structuredClone(inclusive)
+      const { payload } = fixture
+      Object.assign(payload.lines[0], { quantity: 2, unitPriceMinor: 1000 })
+      const share = { clientLineId: payload.lines[0].clientLineId, discountMinor: 840, discountTaxMinor: 160 }
+      Object.assign(payload.coupons[0], { discountMinor: 840, discountTaxMinor: 160, lines: [share] })
+      Object.assign(payload, { subtotalMinor: 840, taxMinor: 160, totalMinor: 1000 })
+      Object.assign(payload.payments[0], { amountMinor: 1000, tenderedMinor: 1000 })
+      Object.assign(payload.display, { subtotalMinor: 2000, discountMinor: 1000, taxMinor: 160, totalMinor: 1000 })
+      payload.display.lines[0].amountMinor = 2000
+      payload.display.coupons[0].amountMinor = 1000
+      payload.taxByRate = [{ ratePpm: 190000, netMinor: 840, taxMinor: 160, grossMinor: 1000 }]
+      await expectAppliedAtTillTotal(fixture, await buyOneGetOne())
+    })
+
     it("case 2: a v9 coupon beside a till discount on a tax-inclusive line applies at the till's total", async () => {
       for (const [fixture, allocation] of [[inclusiveDiscount, 'across'], [inclusiveTwo, 'each'], [inclusiveAmbiguous, 'across'], [inclusiveAcross, 'across']] as const) {
         await expectAppliedAtTillTotal(fixture, await promotionFor(fixture, allocation))

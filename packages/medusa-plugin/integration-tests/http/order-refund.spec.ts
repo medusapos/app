@@ -600,6 +600,39 @@ medusaIntegrationTestRunner({
       expect((await medusaRefunds(orderId)).map(entry => entry.amount).sort((left, right) => left - right)).toEqual([9.49, 9.51])
     })
 
+    it('I-G5b-1: buy 1 get 1 free on 2 × 10.00 incl. 19% stores one 10.00 adjustment and refunds 500 then 500', async () => {
+      const code = `coupon-refund-${randomUUID()}`
+      const promotions = container.resolve(Modules.PROMOTION)
+      const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
+      const rules = [{ attribute: 'items.product.id', operator: 'in' as const, values: [variant.product_id!] }]
+      const promotion = await promotions.createPromotions({
+        code, type: 'buyget', status: 'active', limit: 1,
+        application_method: { type: 'percentage', target_type: 'items', allocation: 'each', value: 100,
+          max_quantity: 1, buy_rules_min_quantity: 1, apply_to_quantity: 1, buy_rules: rules, target_rules: rules },
+      })
+      const session = { sessionId: randomUUID(), registerId: randomUUID() }, clientLineId = randomUUID()
+      await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })])
+      const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true,
+        sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity: 2, unitPriceMinor: 1000 }],
+        coupons: [{ code, couponId: promotion.id, discountMinor: 840, discountTaxMinor: 160 }], subtotalMinor: 840, taxMinor: 160, totalMinor: 1000,
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1000, tenderedMinor: 1000, changeMinor: 0 }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: 2000, discountMinor: 1000, taxMinor: 160,
+          totalMinor: 1000, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: 2000, discounts: [] }], coupons: [{ code, amountMinor: 1000 }] },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: 840, taxMinor: 160, grossMinor: 1000 }] }, 6)
+      const response = await post([sale])
+      expect(response.data).toMatchObject({ results: [{ status: 'applied' }] })
+      const orderId = response.data.results[0].serverRefs.orderId as string
+      const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+        entity: 'order', fields: ['items.id', 'items.adjustments.*'], filters: { id: orderId } }) as unknown as Rows
+      expect(order.items).toMatchObject([{ adjustments: [{ promotion_id: promotion.id, code, is_tax_inclusive: true }] }])
+      expect(Number(order.items[0].adjustments[0].amount)).toBe(10)
+      expect(Number((await promotions.retrievePromotion(promotion.id)).used)).toBe(1)
+      const till = { ...session, orderId, lineId: order.items[0].id as string }
+      expect((await applied([unitsOf(till, 1, 500)]))[0].refund.totalMinor).toBe(500)
+      expect((await applied([unitsOf(till, 1, 500)]))[0].refund.totalMinor).toBe(500)
+      expect((await medusaRefunds(orderId)).map(entry => entry.amount)).toEqual([5, 5])
+    })
+
     it('I-1282-1: stores a 1.00 coupon as 0.34/0.33/0.33 and refunds the first two lines at 966 then 967', async () => {
       const code = `coupon-refund-${randomUUID()}`
       const promotion = await container.resolve(Modules.PROMOTION).createPromotions({
