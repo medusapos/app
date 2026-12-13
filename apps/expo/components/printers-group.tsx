@@ -163,7 +163,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       </Fragment>;
     })}
     {networkRows.length > 0 ? <Text testID="settings-printers-note" className="px-4 pb-2 text-sm text-muted-foreground">
-      Pick the printer for each receipt on the paid screen. An ESC/POS printer with Open Cash Drawer on opens the cash drawer.
+      Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.
     </Text> : null}
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
