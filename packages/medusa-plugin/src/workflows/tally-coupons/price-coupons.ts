@@ -54,7 +54,8 @@ export async function priceCoupons(
     resolved.flatMap(result => 'promotion' in result ? [result.promotion.code!] : []),
     context.compute, { prevent_auto_promotions: true },
   )
-  return resolved.map(result => {
+  const taken = new Map<string, number>()
+  const price = (result: typeof resolved[number]): CouponPricing => {
     if ('ok' in result) return result
     const { code, promotion } = result
     const actionsForCode = computed.filter(action => action.code === promotion.code)
@@ -71,12 +72,18 @@ export async function priceCoupons(
           : MathBN.div(item.subtotal, item.original_total)
         amount = MathBN.mult(amount, ratio)
       }
-      return { amount: amount.toString(), netMinor: line.netMinor }
+      return { amount: amount.toString(), capMinor: Math.max(0, line.netMinor - (taken.get(line.lineId) ?? 0)) }
     })
     const lines = roundCouponLines(exact, context.decimals).map((amountMinor, index) => ({
       lineId: actions[index].item_id, amountMinor,
     })).filter(line => line.amountMinor !== 0)
     if (!lines.length) return { code, ok: false, storeCode: 'not_applicable', message: messages.not_applicable }
+    for (const { lineId, amountMinor } of lines) taken.set(lineId, (taken.get(lineId) ?? 0) + amountMinor)
     return { code, ok: true, couponId: promotion.id, promotionCode: promotion.code!, lines, actions }
-  })
+  }
+  const ordered = resolved.map((result, index) => ({ result, index, code: 'promotion' in result ? result.promotion.code! : result.code }))
+  ordered.sort((left, right) => left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
+  const results: CouponPricing[] = []
+  for (const { result, index } of ordered) results[index] = price(result)
+  return results
 }
