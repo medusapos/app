@@ -36,10 +36,10 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // v2's order discount is a "Discount −€0.50 ✕" row in the totals, not a chip under the lines (DEMO 05c).
   await expect(page.getByTestId('order-discount-row-0')).toHaveText(/^Discount−\D*0\.50$/);
   // The totals are TallyUI's order.display (ADR-063): Subtotal − Discount + VAT = Total (4.00 − 0.40 − 0.50 + 0.78 = 3.88).
-  // The line reads before its discounts (4.00, adding up to the Subtotal); its chip carries its amount. No
-  // cart-scroll testID with CartPanel (TallyUI #136): the line's own Remove button scopes to the cart's copy.
+  // The line Total is 3.10 after its 0.40 discount and the full 0.50 order discount, since it is the only line.
+  // With no cart-scroll testID (TallyUI #136), the line's own Remove button scopes to the cart's copy.
   // TallyUI 3.14.0's line is columns (quantity, name, unit price, total), no longer "2.00 × 2".
-  await expect(cartLineRow(page, 'E2E product 1')).toHaveText(/^2E2E product 1\D*2\.00\D*4\.00$/);
+  await expect(cartLineRow(page, 'E2E product 1')).toHaveText(/^2E2E product 1\D*2\.00\D*3\.10$/);
   await expect(page.getByText(/^10% −\D*0\.40$/)).toBeVisible();
   await expect(page.getByText(/^Order discount/)).toHaveCount(0);
   // The last "Discount" is Cart's totals row, the line's 0.40 alone: the order's 0.50 is its own row above it. The
