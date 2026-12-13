@@ -311,25 +311,60 @@ medusaIntegrationTestRunner({
       ])
     })
 
-    it('refuses buyget and shipping-method promotions with the till-yet message', async () => {
+    const buyOneGetOne = { buy: 1, max: 1, value: 100, fixed: false, taxInclusive: false, quantity: 1,
+      netMinor: 1000, secondLineMinor: 500, stacked: false, lineId: 'line-b', amountMinor: 500 }
+    it.each([
+      { ...buyOneGetOne, name: 'B1: buy 1 get 1 free discounts the cheaper line' },
+      { ...buyOneGetOne, name: 'B2: buy 2 get 1 free on one line of three units', buy: 2,
+        quantity: 3, netMinor: 3000, secondLineMinor: 0, lineId: 'line-a', amountMinor: 1000 },
+      { ...buyOneGetOne, name: 'B3: buy 2 get 1 with only two units is not applicable', buy: 2,
+        quantity: 2, netMinor: 2000, secondLineMinor: 0, amountMinor: 0 },
+      { ...buyOneGetOne, name: 'B4: buy 1 get 1 free on tax-inclusive lines frees the gross line',
+        taxInclusive: true, netMinor: 1190, secondLineMinor: 595, amountMinor: 595 },
+      { ...buyOneGetOne, name: 'B5: buy 1 get 1 half price', value: 50, amountMinor: 250 },
+      { ...buyOneGetOne, name: 'B6: a fixed buyget value is taken as net, as Medusa does', fixed: true, value: 2, amountMinor: 200 },
+      { ...buyOneGetOne, name: 'B7: max_quantity 2 frees two of four units', max: 2,
+        quantity: 4, netMinor: 4000, secondLineMinor: 0, lineId: 'line-a', amountMinor: 2000 },
+      { ...buyOneGetOne, name: 'B8: buyget stacked with a percentage coupon leaves the free line alone', stacked: true },
+    ])('$name', async ({ name, buy, max, value, fixed, taxInclusive, quantity, netMinor, secondLineMinor, stacked, lineId, amountMinor }) => {
+      const code = name.split(':')[0]
       const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
+      const rules = [{ attribute: 'items.product.id', operator: 'in' as const, values: [variant.product_id!] }]
       await promotions.createPromotions({
-        code: 'coupon-buyget', type: 'buyget', status: 'active',
-        application_method: { type: 'percentage', target_type: 'items', allocation: 'each', value: 100,
-          max_quantity: 1, buy_rules_min_quantity: 1, apply_to_quantity: 1,
-          buy_rules: [{ attribute: 'items.product.id', operator: 'in', values: [variant.product_id!] }],
-          target_rules: [{ attribute: 'items.product.id', operator: 'in', values: [variant.product_id!] }],
+        code, type: 'buyget', status: 'active', is_tax_inclusive: fixed,
+        application_method: { target_type: 'items', allocation: 'each', value,
+          ...(fixed ? { type: 'fixed' as const, currency_code: 'eur' } : { type: 'percentage' as const }),
+          max_quantity: max, buy_rules_min_quantity: buy, apply_to_quantity: 1, buy_rules: rules, target_rules: rules,
         },
       })
+      sale.lines[0] = { ...sale.lines[0], quantity, netMinor, taxInclusive }
+      if (secondLineMinor) sale.lines.push({ ...sale.lines[0], lineId: 'line-b', netMinor: secondLineMinor })
+      const codes = [code]
+      if (stacked) {
+        const percentage = await promotions.createPromotions({
+          code: 'B8-PERCENT', type: 'standard', status: 'active',
+          application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 10 },
+        })
+        codes.push(percentage.code!)
+      }
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, codes)).toMatchObject([
+        amountMinor ? { code, ok: true, lines: [{ lineId, amountMinor }] }
+          : { code, ok: false, storeCode: 'not_applicable', message: "This coupon doesn't apply to this sale." },
+        ...(stacked ? [{ code: 'B8-PERCENT', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }] }] : []),
+      ])
+    })
+
+    it('refuses shipping-method promotions with the till-yet message', async () => {
+      const code = 'coupon-shipping_methods'
       await promotions.createPromotions({
-        code: 'coupon-shipping_methods', type: 'standard', status: 'active',
+        code, type: 'standard', status: 'active',
         application_method: { type: 'fixed', target_type: 'shipping_methods', allocation: 'across', value: 1, currency_code: 'eur' },
       })
       const context = await buildCouponContext(container, {}, sale)
-      const codes = ['coupon-buyget', 'coupon-shipping_methods']
-      expect(await priceCoupons(container, context, codes)).toEqual(codes.map(code => ({
+      expect(await priceCoupons(container, context, [code])).toEqual([{
         code, ok: false, storeCode: 'not_applicable', message: "This coupon can't be used at the till yet",
-      })))
+      }])
     })
 
     it('refuses a promotion whose rules do not match with not_applicable', async () => {
