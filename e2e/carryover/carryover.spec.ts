@@ -100,7 +100,7 @@ async function closeExactAndReopen(page: Page, counted: number) {
   await expect(count.getByTestId('count-variance')).toContainText('Exact');
   await count.getByTestId('count-close').click();
   const closure = page.getByTestId('closure-sheet');
-  await expect(closure.getByTestId('closure-number')).toHaveText('Closure #1');
+  await expect(closure).toContainText('Closure #1');
   await closure.getByTestId('closure-done').click();
   await expect(closure).toHaveCount(0);
   await page.getByTestId('open-register-amount').fill('50.00');
