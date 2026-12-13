@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { IPromotionModuleService, MedusaContainer } from '@medusajs/framework/types'
 import { Modules } from '@medusajs/framework/utils'
@@ -352,6 +353,27 @@ medusaIntegrationTestRunner({
         amountMinor ? { code, ok: true, lines: [{ lineId, amountMinor }] }
           : { code, ok: false, storeCode: 'not_applicable', message: "This coupon doesn't apply to this sale." },
         ...(stacked ? [{ code: 'B8-PERCENT', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }] }] : []),
+      ])
+    })
+
+    it('B8r: a percentage coupon typed before a buyget gets the same amounts', async () => {
+      const code = `B8r-${randomUUID()}`
+      const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
+      const rules = [{ attribute: 'items.product.id', operator: 'in' as const, values: [variant.product_id!] }]
+      await promotions.createPromotions({
+        code, type: 'buyget', status: 'active', is_tax_inclusive: false, limit: 5,
+        application_method: { type: 'percentage', target_type: 'items', allocation: 'each', value: 100,
+          max_quantity: 1, buy_rules_min_quantity: 1, apply_to_quantity: 1, buy_rules: rules, target_rules: rules },
+      })
+      await promotions.createPromotions({
+        code: 'B8r-PERCENT', type: 'standard', status: 'active',
+        application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 10 },
+      })
+      sale.lines.push({ ...sale.lines[0], lineId: 'line-b', netMinor: 500 })
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, ['B8r-PERCENT', code])).toMatchObject([
+        { code: 'B8r-PERCENT', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }] },
+        { code, ok: true, lines: [{ lineId: 'line-b', amountMinor: 500 }] },
       ])
     })
 
