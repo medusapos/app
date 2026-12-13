@@ -247,7 +247,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     setFilters({ ...filters, inStock: on });
     saveSaleInStock(defaultStorage(), session.baseUrl, on);
   };
-  // Clear and Refresh (v2): the search is Catalogue's own state, so a new key empties it; the filters go back to the start.
+  // Clear and Refresh (v2): remount Catalogue, empty the search and reset the filters.
   const [catalogueKey, setCatalogueKey] = useState(0);
   const [catalogueQuery, setCatalogueQuery] = useState('');
   const [matchingCount, setMatchingCount] = useState(0);
@@ -257,6 +257,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     clearAndRefresh();
     setFilters({ ...DEFAULT_PRODUCT_FILTERS, inStock: true });
     saveSaleInStock(defaultStorage(), session.baseUrl, true);
+    setCatalogueQuery('');
     setCatalogueKey((key) => key + 1);
   }, [clearAndRefresh, session.baseUrl]);
   const entriesRef = useRef<ReturnType<typeof catalogueEntries>>([]);
@@ -755,11 +756,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onCodeMiss={(code) => {
         if (counting) { scanToast.show({ kind: 'counting' }); return; }
         const hit = findEntryByScannedCode(entries, code);
-        if (hit) { showAdded(hit, add(hit)); return; }
+        if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
-      onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
+      query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}

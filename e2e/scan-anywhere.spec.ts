@@ -1,9 +1,35 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, cartLine, cartLineQuantity, cartTab, openArea, productsTab, resetSeedStock, signIn, startTender, tenderCash, test, wedgeScan } from './helpers';
+import { addE2E1, adminToken, backend, cartLine, cartLineQuantity, cartTab, openArea, productsTab, resetSeedStock, signIn, startTender, tenderCash, test, wedgeScan } from './helpers';
 
 // v2 scans anywhere in the POS (barcode-scanning, shot bs-1): on a non-phone window a keyboard-wedge scan adds with
 // focus on a cart Pressable or on nothing, not only in the search box. Only the paid-scan test sells an item, and it restores the seed stock.
 test.use({ viewport: { width: 1024, height: 768 } });
+
+test('entering an EAN-13 twin adds the UPC-A product and clears the sale search', async ({ page }) => {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${await adminToken()}` };
+  const response = await fetch(`${backend}/admin/product-variants?limit=1&sku[]=E2E-2&fields=id,product_id,barcode`, { headers });
+  expect(response.ok, await response.clone().text()).toBeTruthy();
+  const { variants: [variant] } = await response.json();
+  const setBarcode = (barcode: string | null) => fetch(`${backend}/admin/products/${variant.product_id}/variants/${variant.id}`, {
+    method: 'POST', headers, body: JSON.stringify({ barcode }),
+  });
+  try {
+    const updated = await setBarcode('036000291452');
+    expect(updated.ok, await updated.clone().text()).toBeTruthy();
+    await signIn(page);
+    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    await search.fill('0036000291452');
+    await search.press('Enter');
+    await expect(cartLine(page, 'E2E product 2')).toBeVisible();
+    await expect(search).toHaveValue('');
+    const status = page.getByText(/Up to date · 5 products/);
+    await expect(status).toBeVisible();
+    await expect(status).not.toContainText(' matching');
+  } finally {
+    const restored = await setBarcode(variant.barcode);
+    expect(restored.ok, await restored.clone().text()).toBeTruthy();
+  }
+});
 
 test('a paid scan warns without pressing the focused New sale, and the next cart starts without the warning', async ({ page }) => {
   await signIn(page);
