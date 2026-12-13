@@ -1704,8 +1704,8 @@ describe('ProductsScreen cart settings', () => {
   const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
   const column = (id: string) => screen.getByTestId(`cart-settings-column-${id}`);
   const DEFAULT_SWITCHES = { quantity: 'true', 'quantity-split': 'false', image: 'false', name: 'true', 'name-sku': 'false',
-    sku: 'false', price: 'true', 'price-onSale': 'true', regularPrice: 'false', total: 'true' };
-  const defaultOrder = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'total'];
+    sku: 'false', price: 'true', 'price-onSale': 'true', regularPrice: 'false', subtotal: 'false', total: 'true' };
+  const defaultOrder = ['quantity', 'image', 'name', 'sku', 'price', 'regularPrice', 'subtotal', 'total'];
   const gripOrder = () => screen.getAllByTestId(/^cart-settings-drag-/).map((grip) => grip.dataset.testid!.replace('cart-settings-drag-', ''));
   const switches = () => Object.fromEntries(Object.keys(DEFAULT_SWITCHES).map((id) => [id, column(id).getAttribute('aria-checked')]));
 
@@ -1722,7 +1722,7 @@ describe('ProductsScreen cart settings', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(screen.getByTestId('cart-settings-button'));
-    expect(gripOrder()).toEqual(['total', 'price', 'quantity', 'image', 'name', 'sku', 'regularPrice']);
+    expect(gripOrder()).toEqual(['subtotal', 'total', 'sku', 'price', 'quantity', 'image', 'name', 'regularPrice']);
     expect(heads()).toEqual(['Total', 'Price', 'Qty', 'Item']);
   });
 
@@ -1734,6 +1734,16 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(column('regularPrice'));
     expect(heads()).toContain('Regular Price');
     expect(loadCartSettings(localStorage, 'https://store.test').columns.regularPrice).toEqual({ show: true });
+  });
+
+  it('adds the Subtotal head just before Total and saves the switch', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    expect(heads()).not.toContain('Subtotal');
+    fireEvent.click(column('subtotal'));
+    expect(heads()).toEqual(['Qty', 'Item', 'Price', 'Subtotal', 'Total']);
+    expect(loadCartSettings(localStorage, 'https://store.test').columns.subtotal).toEqual({ show: true });
   });
 
   it('strikes the regular price of a sale line until On Sale is switched off', async () => {
@@ -1781,7 +1791,7 @@ describe('ProductsScreen cart settings', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     const defaults = ['Qty', 'Item', 'Price', 'Total'];
     fireEvent.click(screen.getByTestId('cart-settings-button'));
-    expect(gripOrder()[0]).toBe('total');
+    expect(gripOrder().slice(0, 2)).toEqual(['subtotal', 'total']);
     fireEvent.click(column('image'));
     fireEvent.click(column('price'));
     expect(heads()).not.toEqual(defaults);
