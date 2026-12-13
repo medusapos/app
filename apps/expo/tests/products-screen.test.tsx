@@ -1075,6 +1075,13 @@ describe('Product settings sheet', () => {
     expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, view: 'table' });
   });
 
+  it("resizes the catalogue table's columns (v2)", async () => {
+    localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, view: 'table' }));
+    localStorage.setItem(settingsKey, JSON.stringify({ tableColumns: { show: { sku: true } } }));
+    await mount();
+    expect(screen.getByTestId('product-table-resize-sku')).toBeTruthy();
+  });
+
   it('loads a saved sort as saved', async () => {
     localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, sort: { field: 'price', dir: 'desc' } }));
     await mount();

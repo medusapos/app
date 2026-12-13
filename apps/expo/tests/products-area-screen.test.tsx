@@ -171,6 +171,15 @@ describe('ProductsAreaScreen', () => {
     expect(cells('v4b')).toEqual(['B', 'E2E-4B', 'On backorder', 'On backorder', '€25.00']);
   });
 
+  it("resizes the Products table's columns, not the image (v2)", () => {
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(screen.getByTestId('product-table-resize-name')).toBeTruthy();
+    expect(screen.getByTestId('product-table-head-image')).toBeTruthy();
+    expect(screen.queryByTestId('product-table-resize-image')).toBeNull();
+  });
+
   it('filters to a SKU, and says when nothing matches', () => {
     sessionState.session = session;
     publishCatalogue(sale());

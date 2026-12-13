@@ -762,6 +762,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
       searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
+      resizableColumns
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}
       showFilterBar filterChips={filterChips}
