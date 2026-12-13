@@ -1,5 +1,6 @@
 import type { PromotionDTO } from '@medusajs/framework/types'
 import { MathBN } from '@medusajs/framework/utils'
+import { TILL_COUPON_TARGETS } from '../../../../workflows/tally-coupons/price-coupons'
 import { currencyDecimals, majorToMinor } from '../../../../workflows/tally-order-create/money'
 
 // Bound the till's picker response; codes beyond it can still be typed.
@@ -36,7 +37,7 @@ export function tillCoupons(promotions: PromotionDTO[], { channelId, currency, n
   for (const promotion of promotions) {
     const { code, campaign, application_method: method } = promotion
     if (!code || promotion.is_automatic !== false || promotion.type === 'buyget' ||
-      method?.target_type !== 'items' || method.value == null || (method.type !== 'fixed' && method.type !== 'percentage')) continue
+      !method || !TILL_COUPON_TARGETS.includes(method.target_type ?? '') || method.value == null || (method.type !== 'fixed' && method.type !== 'percentage')) continue
     const usable = pickerUsable(promotion, now)
     if (!all && !usable) continue
     if (promotion.rules?.some(rule => {

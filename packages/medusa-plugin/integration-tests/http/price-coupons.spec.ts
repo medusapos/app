@@ -58,6 +58,73 @@ medusaIntegrationTestRunner({
       }])
     })
 
+    it('splits an order-target percentage coupon across two exclusive lines', async () => {
+      await promotions.createPromotions({
+        code: 'order-percent', type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'percentage', target_type: 'order', allocation: 'across', value: 10 },
+      })
+      sale.lines.push({ ...sale.lines[0], lineId: 'line-b', variantId: data.variantB, netMinor: 500 })
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, ['order-percent'])).toMatchObject([{
+        code: 'order-percent', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }, { lineId: 'line-b', amountMinor: 50 }],
+      }])
+    })
+
+    it('splits an order-target fixed coupon in proportion across two exclusive lines', async () => {
+      await promotions.createPromotions({
+        code: 'order-fixed', type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'fixed', target_type: 'order', allocation: 'across', value: 1.5, currency_code: 'eur' },
+      })
+      sale.lines.push({ ...sale.lines[0], lineId: 'line-b', variantId: data.variantB, netMinor: 500 })
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, ['order-fixed'])).toMatchObject([{
+        code: 'order-fixed', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }, { lineId: 'line-b', amountMinor: 50 }],
+      }])
+    })
+
+    it("prices a tax-exclusive order-target promotion on a tax-inclusive line in the line's own mode", async () => {
+      await promotions.createPromotions({
+        code: 'order-net-to-gross', type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'percentage', target_type: 'order', allocation: 'across', value: 10 },
+      })
+      sale.lines[0].taxInclusive = true
+      sale.lines[0].netMinor = 1190
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, ['order-net-to-gross'])).toMatchObject([{
+        code: 'order-net-to-gross', ok: true, lines: [{ lineId: 'line-a', amountMinor: 119 }],
+        actions: [{ action: 'addItemAdjustment', item_id: 'line-a', is_tax_inclusive: false }],
+      }])
+    })
+
+    it("prices a tax-inclusive order-target promotion on a tax-exclusive line in the line's own mode", async () => {
+      await promotions.createPromotions({
+        code: 'order-gross-to-net', type: 'standard', status: 'active', is_tax_inclusive: true,
+        application_method: { type: 'fixed', target_type: 'order', allocation: 'across', value: 1.19, currency_code: 'eur' },
+      })
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, ['order-gross-to-net'])).toMatchObject([{
+        code: 'order-gross-to-net', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }],
+        actions: [{ action: 'addItemAdjustment', item_id: 'line-a', is_tax_inclusive: true }],
+      }])
+    })
+
+    it('prices an order-target coupon stacked with an items coupon', async () => {
+      await promotions.createPromotions([
+        { code: 'stack-order', type: 'standard', status: 'active', is_tax_inclusive: false,
+          application_method: { type: 'fixed', target_type: 'order', allocation: 'across', value: 1, currency_code: 'eur' } },
+        { code: 'stack-items', type: 'standard', status: 'active', is_tax_inclusive: false,
+          application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 10 } },
+      ])
+      const context = await buildCouponContext(container, {}, sale)
+      const codes = ['stack-order', 'stack-items']
+      const priced = await priceCoupons(container, context, codes)
+      expect(priced).toMatchObject(codes.map(code => ({ code, ok: true, lines: [{ lineId: 'line-a' }] })))
+      const amounts = priced.flatMap(result => result.ok ? result.lines.map(line => line.amountMinor) : [])
+      expect(amounts[0]).toBeGreaterThan(0)
+      expect(amounts[1]).toBeGreaterThan(0)
+      expect(amounts[0] + amounts[1]).toBeLessThan(1000)
+    })
+
     it("prices a tax-exclusive promotion on a tax-inclusive line in the line's own mode", async () => {
       await promotions.createPromotions({
         code: 'coupon-net-to-gross', type: 'standard', status: 'active', is_tax_inclusive: false,
@@ -173,7 +240,7 @@ medusaIntegrationTestRunner({
       ])
     })
 
-    it('refuses buyget, order and shipping-method promotions with the till-yet message', async () => {
+    it('refuses buyget and shipping-method promotions with the till-yet message', async () => {
       const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
       await promotions.createPromotions({
         code: 'coupon-buyget', type: 'buyget', status: 'active',
@@ -183,14 +250,12 @@ medusaIntegrationTestRunner({
           target_rules: [{ attribute: 'items.product.id', operator: 'in', values: [variant.product_id!] }],
         },
       })
-      for (const target_type of ['order', 'shipping_methods'] as const) {
-        await promotions.createPromotions({
-          code: `coupon-${target_type}`, type: 'standard', status: 'active',
-          application_method: { type: 'fixed', target_type, allocation: 'across', value: 1, currency_code: 'eur' },
-        })
-      }
+      await promotions.createPromotions({
+        code: 'coupon-shipping_methods', type: 'standard', status: 'active',
+        application_method: { type: 'fixed', target_type: 'shipping_methods', allocation: 'across', value: 1, currency_code: 'eur' },
+      })
       const context = await buildCouponContext(container, {}, sale)
-      const codes = ['coupon-buyget', 'coupon-order', 'coupon-shipping_methods']
+      const codes = ['coupon-buyget', 'coupon-shipping_methods']
       expect(await priceCoupons(container, context, codes)).toEqual(codes.map(code => ({
         code, ok: false, storeCode: 'not_applicable', message: "This coupon can't be used at the till yet",
       })))

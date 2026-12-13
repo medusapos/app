@@ -59,6 +59,14 @@ medusaIntegrationTestRunner({
       ], limit: 100, truncated: false })
     })
 
+    it('lists an order-target code', async () => {
+      const promo = fixed('order-fixed')
+      await promotions.createPromotions({ ...promo, application_method: { ...promo.application_method, target_type: 'order' } })
+      const response = await api.get(`${url}?currency=eur`, { headers })
+      expect(response.status).toBe(200)
+      expect(response.data.coupons).toEqual([{ code: 'order-fixed', label: null, type: 'fixed', value: 100, currency: 'eur', endsAt: null }])
+    })
+
     it('all=true lists the inactive, ended and exhausted codes with id, status, startsAt, usage', async () => {
       const starts_at = new Date('2020-01-01'), ends_at = new Date('2020-01-02')
       const [ended] = await promotions.createCampaigns([{ name: 'Ended', campaign_identifier: 'ended', starts_at, ends_at }])

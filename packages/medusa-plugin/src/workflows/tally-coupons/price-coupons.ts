@@ -13,6 +13,9 @@ export type CouponPriced = {
 export type CouponRefused = { code: string; ok: false; storeCode: CouponStoreCode; message: string }
 export type CouponPricing = CouponPriced | CouponRefused
 
+// Medusa spreads order-target promotions across the lines; shipping is not sold at the till.
+export const TILL_COUPON_TARGETS = ['items', 'order']
+
 export const messages = {
   not_found: "This coupon code isn't known to the store.",
   not_active: "This coupon isn't active right now.",
@@ -41,7 +44,7 @@ export async function priceCoupons(
       (campaign?.starts_at && new Date(campaign.starts_at).getTime() > now) ||
       (campaign?.ends_at && new Date(campaign.ends_at).getTime() < now)) {
       resolved.push({ code, ok: false, storeCode: 'not_active', message: messages.not_active })
-    } else if (promotion.type === 'buyget' || promotion.application_method?.target_type !== 'items') {
+    } else if (promotion.type === 'buyget' || !TILL_COUPON_TARGETS.includes(promotion.application_method?.target_type ?? '')) {
       resolved.push({ code, ok: false, storeCode: 'not_applicable', message: "This coupon can't be used at the till yet" })
     } else {
       resolved.push({ code, promotion })
