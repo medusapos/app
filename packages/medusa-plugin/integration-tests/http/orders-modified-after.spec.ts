@@ -4,6 +4,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import type { CommandEnvelope, OrderCreatePayload, StoreOrderPage } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import { modifiedAfterMoneyIds } from '../../src/api/tally/v1/orders/list'
 import { seed } from './seed'
 
 jest.setTimeout(180000)
@@ -72,7 +73,9 @@ medusaIntegrationTestRunner({
       expect(completed.type).toBe('order')
       const id: string = completed.order.id
       await stampOrder(id)
-      return { id, displayId: String(completed.order.display_id), paymentId: await paymentIdFor(id) }
+      const paymentId = await paymentIdFor(id)
+      expect(await knex()('payment').where({ id: paymentId }).update({ created_at: at(-day) })).toBe(1)
+      return { id, displayId: String(completed.order.display_id), paymentId }
     }
 
     async function captureOnly() {
@@ -97,7 +100,7 @@ medusaIntegrationTestRunner({
       const id: string = response.data.results[0].serverRefs.orderId
       await stampOrder(id, offset)
       expect(await knex()('payment').where({ id: await paymentIdFor(id) }).whereNotNull('captured_at')
-        .update({ captured_at: createdAt })).toBe(1)
+        .update({ created_at: createdAt, captured_at: createdAt })).toBe(1)
       return id
     }
 
@@ -212,6 +215,23 @@ medusaIntegrationTestRunner({
     it('MA10: refuses a modifiedAfter date without a UTC time', async () => {
       const response = await api.get('/tally/v1/orders?modifiedAfter=2026-06-01&perPage=100', { headers, validateStatus: () => true })
       expect([response.status, response.data.code]).toEqual([400, 'invalid_query'])
+    })
+
+    it('MA11: includes an uncaptured, uncancelled payment only when authorized inside the range', async () => {
+      const sale = await webOrder()
+      expect(await knex()('payment').where({ id: sale.paymentId }).whereNull('captured_at').whereNull('canceled_at')
+        .update({ created_at: at(hour) })).toBe(1)
+      expect(ids(await list())).toContain(sale.id)
+      await knex()('payment').where({ id: sale.paymentId }).update({ created_at: at(-hour) })
+      expect(ids(await list())).not.toContain(sale.id)
+    })
+
+    it('MA12: enforces the cap on older orders with recent captures', async () => {
+      const first = await captureOnly()
+      const second = await captureOnly()
+      expect(await modifiedAfterMoneyIds(knex(), instant, undefined, 'all', 1)).toEqual({ error: { code: 'invalid_query',
+        message: 'modifiedAfter reaches back too far: more than 1 orders had money changes since then; use a later instant' } })
+      expect(await modifiedAfterMoneyIds(knex(), instant, undefined, 'all')).toEqual({ ids: expect.arrayContaining([first.id, second.id]) })
     })
   },
 })

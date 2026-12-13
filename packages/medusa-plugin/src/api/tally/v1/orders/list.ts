@@ -2,6 +2,7 @@ import type {
   ListOrdersQuery, OrderFilterField, PaymentMethodKind, StoreOrder, StoreOrderCharge, StoreOrderLine, StoreOrderPage, StoreOrderPayment, StoreOrderRefund, StoreOrderRefundLine,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { MathBN } from '@medusajs/framework/utils'
+import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import { currencyDecimals, majorToMinor } from '../../../../workflows/tally-order-create/money'
 import { asSoldSplit, returnedQuantity, type SoldItem } from '../../../../workflows/tally-order-refund/as-sold'
 import { storedCashRoundings } from '../../../../workflows/tally-order-refund/cash-rounding'
@@ -84,6 +85,26 @@ export function parseOrdersQuery(raw: Record<string, unknown>): { ok: true; quer
 export function modifiedAfterCapError(ids: readonly string[], cap: number): OrdersQueryError | null {
   return ids.length > cap ? { code: 'invalid_query',
     message: `modifiedAfter reaches back too far: more than ${cap} orders had money changes since then; use a later instant` } : null
+}
+
+export async function modifiedAfterMoneyIds(db: Knex, instant: string, before: string | undefined, scope: { salesChannelId: string } | 'all', cap = MODIFIED_AFTER_MAX_ORDER_IDS) {
+  const candidates = db('order as ord').whereNull('ord.deleted_at').where('ord.is_draft_order', false).where('ord.updated_at', '<', instant)
+  if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
+  if (before) candidates.where('ord.created_at', '<', before)
+  const ids: string[] = await candidates.whereRaw(`(exists (
+    select 1 from order_payment_collection as link
+    join payment as pay on pay.payment_collection_id = link.payment_collection_id and pay.deleted_at is null
+    where link.order_id = ord.id and link.deleted_at is null and (
+      (pay.captured_at >= :instant and pay.canceled_at is null) or pay.canceled_at >= :instant or pay.created_at >= :instant
+      or exists (select 1 from refund where refund.payment_id = pay.id and refund.deleted_at is null
+        and refund.created_at >= :instant)
+    )
+  ) or exists (
+    select 1 from tally_refund as till where till.order_id = ord.id
+    and (till.created_at >= :instant or till.updated_at >= :instant or till.deleted_at >= :instant)
+  ))`, { instant }).limit(cap + 1).pluck('ord.id')
+  const error = modifiedAfterCapError(ids, cap)
+  return error ? { error } : { ids }
 }
 
 /** The query.graph filters for the till's sales channel, or null when the query can match no order. */
