@@ -1,4 +1,4 @@
-import { orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, type OrderRow } from '../list'
+import { modifiedAfterCapError, orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, type OrderRow } from '../list'
 
 const raw = (value: string | number) => ({ value })
 const vat19 = { rate: 19, code: 'VAT19', description: 'VAT' }
@@ -6,6 +6,17 @@ const vat19 = { rate: 19, code: 'VAT19', description: 'VAT' }
 const grossCents = (row: { raw_total: { value: string | number } }) => Math.round(Number(row.raw_total.value) * 100)
 
 describe('parseOrdersQuery', () => {
+  it('keeps modifiedAfter separate from the creation range', () => {
+    const modifiedAfter = '2026-12-13T10:00:00Z'
+    expect(parseOrdersQuery({ modifiedAfter, before: modifiedAfter })).toEqual({ ok: true,
+      query: { page: 1, perPage: 25, allChannels: false, modifiedAfter, dateRange: { before: modifiedAfter } } })
+  })
+
+  it.each(['2026-12-13T10:00:00', '2026-12-13', 'not-a-date'])('refuses modifiedAfter=%j', modifiedAfter => {
+    expect(parseOrdersQuery({ modifiedAfter })).toEqual({ ok: false,
+      error: { code: 'invalid_query', message: 'modifiedAfter must be an ISO 8601 UTC instant ending in Z' } })
+  })
+
   it('parses ids as 1 to 100 comma-separated order ids', () => {
     for (const ids of [['order_a', 'order_b'], ['b', ' a', 'b'], Array.from({ length: 100 }, (_, index) => `order_${index}`)]) {
       expect(parseOrdersQuery({ ids: ids.join(',') })).toMatchObject({ ok: true, query: { ids } })
@@ -71,6 +82,18 @@ describe('parseOrdersQuery', () => {
 describe('orderFilters', () => {
   const query = (extra: object) => ({ page: 1, perPage: 25, allChannels: false, ...extra })
 
+  it('ANDs the modification branches with ids, channel and before', () => {
+    const modifiedAfter = '2026-06-01T12:00:00.000Z'
+    const before = '2026-06-02T12:00:00.000Z'
+    const dates = { dateRange: { before }, ids: ['order_a', 'order_b'] }
+    const scope = { salesChannelId: 'sc_1' }
+    const base = { is_draft_order: false, id: dates.ids, sales_channel_id: 'sc_1', created_at: { $lt: before } }
+    const changed = { updated_at: { $gte: modifiedAfter } }
+    expect(orderFilters(query({ ...dates, modifiedAfter }), scope, ['order_b'])).toEqual({ ...base, $or: [changed, { id: ['order_b'] }] })
+    expect(orderFilters(query({ ...dates, modifiedAfter }), scope, [])).toEqual({ ...base, $or: [changed] })
+    expect(orderFilters(query(dates), scope, ['order_b'])).toEqual(base)
+  })
+
   it('scopes to the channel and leaves drafts out', () => {
     expect(orderFilters(query({}), { salesChannelId: 'sc_1' })).toEqual({ sales_channel_id: 'sc_1', is_draft_order: false })
   })
@@ -107,6 +130,12 @@ describe('orderFilters', () => {
     expect(orderFilters(query({ status: '' }), { salesChannelId: 'sc_1' })).toBeNull()
     expect(orderFilters(query({ registerId: '' }), { salesChannelId: 'sc_1' })).toBeNull()
   })
+})
+
+it('refuses only money id lists over the cap', () => {
+  expect(modifiedAfterCapError(['a', 'b'], 2)).toBeNull()
+  expect(modifiedAfterCapError(['a', 'b', 'c'], 2)).toEqual({ code: 'invalid_query',
+    message: 'modifiedAfter reaches back too far: more than 2 orders had money changes since then; use a later instant' })
 })
 
 // EUR, prices excluding tax. Tea: 2 × 10.00 at 19 %, less coupon SAVE10 (2.00 net). Biscuit: 3.333 net, so its gross
