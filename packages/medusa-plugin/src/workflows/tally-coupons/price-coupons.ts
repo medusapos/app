@@ -29,6 +29,7 @@ export async function priceCoupons(
 ): Promise<CouponPricing[]> {
   const promotions = container.resolve(Modules.PROMOTION)
   const resolved: Array<CouponRefused | { code: string; promotion: PromotionDTO }> = []
+  const seenPromotionIds = new Set<string>()
   const now = Date.now()
   for (const code of codes) {
     const matches = await promotions.listPromotions({ code: { $ilike: escapeLike(code) } }, {
@@ -39,6 +40,11 @@ export async function priceCoupons(
       resolved.push({ code, ok: false, storeCode: 'not_found', message: messages.not_found })
       continue
     }
+    if (seenPromotionIds.has(promotion.id)) {
+      resolved.push({ code, ok: false, storeCode: 'not_applicable', message: 'This coupon is already on this sale.' })
+      continue
+    }
+    seenPromotionIds.add(promotion.id)
     const campaign = promotion.campaign
     if (promotion.status !== 'active' ||
       (campaign?.starts_at && new Date(campaign.starts_at).getTime() > now) ||

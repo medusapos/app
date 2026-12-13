@@ -45,6 +45,21 @@ medusaIntegrationTestRunner({
       expect(Number((await promotions.retrievePromotion(promotion.id)).used)).toBe(0)
     })
 
+    it('D1–D3: prices only the first input resolving to a promotion', async () => {
+      const code = 'coupon-duplicate', upper = code.toUpperCase()
+      const promotion = await promotions.createPromotions({
+        code, type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
+      })
+      const context = await buildCouponContext(container, {}, sale)
+      for (const [first, second] of [[code, upper], [code, code], [upper, code]]) {
+        expect(await priceCoupons(container, context, [first, second])).toMatchObject([
+          { code: first, ok: true, couponId: promotion.id, promotionCode: code, lines: [{ lineId: 'line-a', amountMinor: 100 }] },
+          { code: second, ok: false, storeCode: 'not_applicable', message: 'This coupon is already on this sale.' },
+        ])
+      }
+    })
+
     it.each([
       ['C1', 'fixed', 'items', false, 1000, [34, 33, 33]],
       ['C2', 'fixed', 'order', false, 1000, [34, 33, 33]],

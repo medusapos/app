@@ -31,10 +31,7 @@ medusaIntegrationTestRunner({
       headers = { Authorization: `Bearer ${login.data.token}`, 'X-Tally-Protocol': '1' }
     })
 
-    it.each([
-      { name: 'F1: caps the rounded percentage coupon at each line’s remaining net', fixture: exclusive, values: [200, 100], amounts: [6667, 3333, 6667, 3333, 6666, 3334] },
-      { name: 'F2: converts the net coupon to gross before stacking', fixture: inclusive, values: [1, 1], amounts: [100, 119] },
-    ])('$name', async ({ fixture, values, amounts }) => {
+    async function prepareSale(fixture: typeof exclusive | typeof inclusive) {
       const sale = structuredClone(fixture), payload = sale.payload
       sale.id = randomUUID()
       sale.createdAt = payload.createdAt = new Date().toISOString()
@@ -52,7 +49,14 @@ medusaIntegrationTestRunner({
         expect(payload.totalMinor).toBe(0)
         await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 30)
       }
+      return sale
+    }
 
+    it.each([
+      { name: 'F1: caps the rounded percentage coupon at each line’s remaining net', fixture: exclusive, values: [200, 100], amounts: [6667, 3333, 6667, 3333, 6666, 3334] },
+      { name: 'F2: converts the net coupon to gross before stacking', fixture: inclusive, values: [1, 1], amounts: [100, 119] },
+    ])('$name', async ({ fixture, values, amounts }) => {
+      const sale = await prepareSale(fixture), payload = sale.payload
       const promotions = container.resolve(Modules.PROMOTION)
       for (const [index, code] of ['a', 'b'].entries()) {
         const promotion = await promotions.createPromotions({
@@ -96,6 +100,31 @@ medusaIntegrationTestRunner({
       for (const coupon of payload.coupons) {
         expect((await promotions.retrievePromotion(coupon.couponId)).used).toBe(1)
       }
+    })
+
+    it('F3: rejects the second code for the same promotion without creating an order or using the promotion', async () => {
+      const sale = await prepareSale(exclusive), payload = sale.payload
+      const promotions = container.resolve(Modules.PROMOTION)
+      const promotion = await promotions.createPromotions({
+        code: `stack-duplicate-${randomUUID()}`, type: 'standard', status: 'active', limit: 5, is_tax_inclusive: false,
+        application_method: { type: 'fixed', value: 200, currency_code: 'eur', target_type: 'items', allocation: 'across' },
+      })
+      const duplicateCode = promotion.code!.toUpperCase()
+      for (const coupon of payload.coupons) {
+        const display = payload.display.coupons.find(row => row.code === coupon.code)!
+        coupon.code = display.code = coupon.code === 'a' ? promotion.code! : duplicateCode
+        coupon.couponId = promotion.id
+      }
+
+      const response = await api.post('/tally/v1/commands', { commands: [sale] }, { headers })
+      expect(response.status).toBe(200)
+      expect(response.data.results).toEqual([{ id: sale.id, status: 'rejected', error: {
+        code: 'coupon_invalid', message: 'This coupon is already on this sale.',
+        data: { couponCode: duplicateCode, storeCode: 'not_applicable' },
+      } }])
+      expect(await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('order')
+        .whereRaw("metadata->>'tally_client_id' = ?", [payload.clientOrderId])).toHaveLength(0)
+      expect((await promotions.retrievePromotion(promotion.id)).used).toBe(0)
     })
   },
 })
