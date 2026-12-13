@@ -130,6 +130,19 @@ async function closeWith(count: ReturnType<typeof within>, cash: string) {
 describe('pay in / pay out amounts (keypad and typed)', () => {
   beforeEach(async () => { await openTestRegister(store.orders, baseUrl); });
 
+  it('pay in opens inside the register panel and Back returns to it (AD1 t2)', async () => {
+    await mount();
+    const panel = await openPanel();
+    fireEvent.click(panel.getByTestId('register-panel-paid-in'));
+    const body = within(panel.getByTestId('register-panel-body'));
+    const sheet = within(body.getByTestId('movement-sheet'));
+    expect(panel.queryByTestId('register-panel-sales-count')).toBeNull();
+    fireEvent.click(sheet.getByTestId('movement-back'));
+    expect(screen.queryByTestId('movement-sheet')).toBeNull();
+    expect(panel.getByTestId('register-panel-sales-count')).toBeTruthy();
+    expect(await registerCollections(store.orders).movements.find().exec()).toHaveLength(0);
+  });
+
   it.each([
     ['paid_in', 'keypad', '5', 'Put €5.00 in', 500, '€105.00'],
     ['paid_in', 'keypad', '2.50', 'Put €2.50 in', 250, '€102.50'],
@@ -170,6 +183,7 @@ describe('pay in / pay out amounts (keypad and typed)', () => {
     const rows = await registerCollections(store.orders).movements.find().exec();
     expect(rows.map((row) => ({ type: row.type, amountMinor: row.amountMinor })))
       .toEqual(amountMinor === null ? [] : [{ type, amountMinor }]);
+    if (amountMinor === null) fireEvent.click(sheet.getByTestId('movement-back'));
     await waitFor(() => expect(panel.getByTestId('register-panel-expected').textContent).toBe(`Expected in the drawer${expected}`));
   });
 
