@@ -573,6 +573,12 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 
       const chip = page.getByTestId('header-refused-updates');
       await expect(chip).toBeVisible();
       await expect(chip).toHaveText('1 refused');
+      // As in v2, the panel stays open on the refused pay in: it's the only record that the money moved.
+      const panel = page.getByTestId('register-panel');
+      const notices = panel.getByTestId('register-panel-notices');
+      await expect(notices.getByTestId('register-refused-updates-title')).toHaveText('1 update refused by the store');
+      await expect(notices.getByTestId(`register-refused-${movements[0].id}`)).toHaveText(/^Pay in/);
+      await panel.getByTestId('register-panel-dismiss').click();
       await expect(page.getByTestId('register-refused-updates')).toHaveCount(0);
       await addE2E1(page);
       await openCart(page);

@@ -36,3 +36,12 @@ it('omits other registers and commands that are not rejected', () => {
   expect(refusedRegisterUpdates([{ ...rejected, registerId: 'other' }, { ...rejected, syncStatus: 'pending' },
     { ...rejected, syncStatus: 'applied' }], 'reg')).toEqual([]);
 });
+
+it('keeps a string movement id only for recorded movements', () => {
+  const command = { ...rejected, payload: { type: 'paid_in', amountMinor: 123, movementId: 'm1' } };
+  const [movement, transition, invalid] = refusedRegisterUpdates([command,
+    { ...command, type: 'register.session.transition' }, { ...command, payload: { movementId: 1 } }], 'reg');
+  expect(movement.movementId).toBe('m1');
+  expect(transition).not.toHaveProperty('movementId');
+  expect(invalid).not.toHaveProperty('movementId');
+});

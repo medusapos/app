@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Text } from '@tallyui/components';
 import { refusedForPosAccess } from '../lib/pos-access';
@@ -6,12 +7,20 @@ import { shownRegisterRows, useSetAside } from '../lib/register-set-aside';
 import { useSession } from '../lib/session-context';
 import { RefusedRegisterNotice } from './refused-register-notice';
 
-export function RefusedRegisterChip({ currency }: { currency: string }) {
+export function useRefusedRegisterNotice(currency: string): { count: number; notice: ReactNode; movementIds: ReadonlySet<string> } {
   const { refusedUpdates: rows = [], boundRegisterId, registerOutbox } = useRegister();
   const { session } = useSession();
   const scope = session?.baseUrl && boundRegisterId ? { baseUrl: session.baseUrl, registerId: boundRegisterId } : undefined;
-  const count = shownRegisterRows(rows, useSetAside(scope)).length;
-  if (!count || refusedForPosAccess(registerOutbox.state)) return null;
+  const shown = shownRegisterRows(rows, useSetAside(scope));
+  const count = shown.length;
+  if (!count || refusedForPosAccess(registerOutbox.state)) return { count, notice: null, movementIds: new Set() };
+  return { count, movementIds: new Set(shown.flatMap(({ movementId }) => movementId === undefined ? [] : [movementId])),
+    notice: <RefusedRegisterNotice rows={rows} currency={currency} hidden={false} scope={scope} onRetry={registerOutbox.requeue} /> };
+}
+
+export function RefusedRegisterChip({ currency }: { currency: string }) {
+  const { count, notice } = useRefusedRegisterNotice(currency);
+  if (!notice) return null;
   return <Dialog>
     <DialogTrigger asChild>
       <Pressable testID="header-refused-updates" accessibilityRole="button"
@@ -23,7 +32,7 @@ export function RefusedRegisterChip({ currency }: { currency: string }) {
     </DialogTrigger>
     <DialogContent testID="refused-updates-dialog" showClose>
       <DialogHeader><DialogTitle>Refused register updates</DialogTitle></DialogHeader>
-      <RefusedRegisterNotice rows={rows} currency={currency} hidden={false} scope={scope} onRetry={registerOutbox.requeue} />
+      {notice}
     </DialogContent>
   </Dialog>;
 }
