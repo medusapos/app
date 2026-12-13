@@ -107,7 +107,6 @@ describe('savePrinter and deletePrinter', () => {
     ['no vendor', { vendor: undefined }, PRINTER_REFUSALS.vendor],
     ['Epson StarPRNT', { language: 'star-prnt' as const }, PRINTER_REFUSALS.language],
     ['Epson Star Line', { language: 'star-line' as const }, PRINTER_REFUSALS.language],
-    ['a Star-language printer that opens the drawer', { vendor: 'star' as const, language: 'star-prnt' as const, autoOpenDrawer: true }, PRINTER_REFUSALS.starDrawer],
     ['the built-in flag', { isBuiltIn: true }, PRINTER_REFUSALS.builtIn],
   ])('refuses %s and writes nothing', async (_, extra, refusal) => {
     const { printers } = await database();
@@ -115,8 +114,12 @@ describe('savePrinter and deletePrinter', () => {
     expect(await printers.count().exec()).toBe(0);
   });
 
-  it.each([[true, PRINTER_REFUSALS.starDrawer], [false, null]] as const)('checks a Star Line draft with autoOpenDrawer=%s', (autoOpenDrawer, refusal) => {
-    expect(printerDraftRefusal(draft({ vendor: 'star', language: 'star-line', autoOpenDrawer }))).toBe(refusal);
+  it.each(['star-prnt', 'star-line'] as const)('saves a Star printer in %s with Open Cash Drawer on', async (language) => {
+    const { printers } = await database();
+    const profile = draft({ vendor: 'star', language, autoOpenDrawer: true, drawerConnector: 'pin5' });
+    expect(printerDraftRefusal(profile)).toBeNull();
+    expect(await savePrinter(printers, profile)).toBeNull();
+    expect((await all(printers))[0]).toMatchObject(profile);
   });
 
   it.each(['star-prnt', 'star-line'] as const)('saves a Star printer in %s', async (language) => {

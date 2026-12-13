@@ -530,7 +530,22 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
     expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
-      .toBe('Pick the printer for each receipt on the paid screen. An ESC/POS printer with Open Cash Drawer on opens the cash drawer.');
+      .toBe('Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.');
+  });
+
+  it('Add printer saves a Star printer in Star Line Mode with Open Cash Drawer on', async () => {
+    const group = await openPrinting();
+    fireEvent.click(within(group).getByRole('button', { name: 'Add printer' }));
+    const dialog = within(await screen.findByTestId('printer-dialog'));
+    fireEvent.change(dialog.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
+    fireEvent.click(dialog.getByTestId('printer-form-vendor-star'));
+    fireEvent.click(dialog.getByTestId('printer-form-language-star-line'));
+    fireEvent.change(dialog.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
+    fireEvent.click(dialog.getByRole('switch', { name: 'Open Cash Drawer' }));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-save')); });
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    const [profile] = await saved();
+    expect(profile).toMatchObject({ vendor: 'star', language: 'star-line', autoOpenDrawer: true });
   });
 
   it('shows a refusal in the form and saves nothing', async () => {
