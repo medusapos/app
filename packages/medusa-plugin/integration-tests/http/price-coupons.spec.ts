@@ -45,6 +45,50 @@ medusaIntegrationTestRunner({
       expect(Number((await promotions.retrievePromotion(promotion.id)).used)).toBe(0)
     })
 
+    it.each([
+      ['C1', 'fixed', 'items', false, 1000, [34, 33, 33]],
+      ['C2', 'fixed', 'order', false, 1000, [34, 33, 33]],
+      ['C3', 'percentage', 'items', false, 1005, [101, 101, 100]],
+      ['C4', 'fixed', 'items', true, 1190, [40, 40, 39]],
+    ] as const)('%s: rounds one %s coupon across three %s-target lines (inclusive: %s)', async (code, type, target, taxInclusive, netMinor, expected) => {
+      await promotions.createPromotions({
+        code, type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type, target_type: target, allocation: 'across',
+          ...(type === 'fixed' ? { value: 1, currency_code: 'eur' } : { value: 10 }) },
+      })
+      sale.lines = ['line-a', 'line-b', 'line-c'].map(lineId => ({ ...sale.lines[0], lineId, taxInclusive, netMinor }))
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, [code])).toMatchObject([{
+        ok: true, lines: sale.lines.map(({ lineId }, index) => ({ lineId, amountMinor: expected[index] })),
+      }])
+    })
+
+    it('S1/S2: caps stacked coupons at each line value regardless of input order', async () => {
+      const codes = ['stack-fixed-200', 'stack-percent-100']
+      await promotions.createPromotions({
+        code: codes[0], type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 200, currency_code: 'eur' },
+      })
+      await promotions.createPromotions({
+        code: codes[1], type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 100 },
+      })
+      sale.lines = ['line-a', 'line-b', 'line-c'].map(lineId => ({ ...sale.lines[0], lineId, netMinor: 10000 }))
+      const context = await buildCouponContext(container, {}, sale)
+      const [fixed, percentage] = await priceCoupons(container, context, codes)
+      expect([fixed.ok, percentage.ok]).toEqual([true, true])
+      if (!fixed.ok || !percentage.ok) return
+      expect(fixed.lines.reduce((sum, line) => sum + line.amountMinor, 0)).toBe(20000)
+      const totals = sale.lines.map(({ lineId }) => [...fixed.lines, ...percentage.lines]
+        .reduce((sum, line) => sum + (line.lineId === lineId ? line.amountMinor : 0), 0))
+      for (const total of totals) expect(total).toBeLessThanOrEqual(10000)
+      expect([29999, 30000]).toContain(totals.reduce((sum, total) => sum + total, 0))
+      expect(await priceCoupons(container, context, [...codes].reverse())).toMatchObject([
+        { code: percentage.code, ok: true, lines: percentage.lines },
+        { code: fixed.code, ok: true, lines: fixed.lines },
+      ])
+    })
+
     it('splits a percentage coupon across two exclusive lines', async () => {
       await promotions.createPromotions({
         code: 'coupon-split', type: 'standard', status: 'active', is_tax_inclusive: false,

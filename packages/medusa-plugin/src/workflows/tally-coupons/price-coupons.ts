@@ -1,8 +1,8 @@
 import type { AddItemAdjustmentAction, MedusaContainer, PromotionDTO } from '@medusajs/framework/types'
 import { MathBN, Modules } from '@medusajs/framework/utils'
 import { escapeLike } from '../tally-order-create/customer-email'
-import { majorToMinor } from '../tally-order-create/money'
 import type { CouponContext } from './coupon-context'
+import { roundCouponLines } from './coupon-line-rounding'
 
 export type CouponStoreCode = 'not_found' | 'not_active' | 'not_applicable' | 'limit_reached' | 'budget_exceeded' | 'amount_mismatch'
 export type CouponPriced = {
@@ -54,7 +54,8 @@ export async function priceCoupons(
     resolved.flatMap(result => 'promotion' in result ? [result.promotion.code!] : []),
     context.compute, { prevent_auto_promotions: true },
   )
-  return resolved.map(result => {
+  const taken = new Map<string, number>()
+  const price = (result: typeof resolved[number]): CouponPricing => {
     if ('ok' in result) return result
     const { code, promotion } = result
     const actionsForCode = computed.filter(action => action.code === promotion.code)
@@ -62,7 +63,7 @@ export async function priceCoupons(
       : actionsForCode.some(action => action.action === 'campaignBudgetExceeded') ? 'budget_exceeded' : undefined
     if (storeCode) return { code, ok: false, storeCode, message: messages[storeCode] }
     const actions = actionsForCode.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
-    const lines = actions.map(action => {
+    const exact = actions.map(action => {
       const line = context.lines.find(line => line.lineId === action.item_id)!
       const item = context.compute.items!.find(item => item.id === action.item_id)!
       let amount = MathBN.convert(action.amount)
@@ -71,9 +72,18 @@ export async function priceCoupons(
           : MathBN.div(item.subtotal, item.original_total)
         amount = MathBN.mult(amount, ratio)
       }
-      return { lineId: line.lineId, amountMinor: majorToMinor(amount.toString(), context.decimals) }
-    }).filter(line => line.amountMinor !== 0)
+      return { amount: amount.toString(), capMinor: Math.max(0, line.netMinor - (taken.get(line.lineId) ?? 0)) }
+    })
+    const lines = roundCouponLines(exact, context.decimals).map((amountMinor, index) => ({
+      lineId: actions[index].item_id, amountMinor,
+    })).filter(line => line.amountMinor !== 0)
     if (!lines.length) return { code, ok: false, storeCode: 'not_applicable', message: messages.not_applicable }
+    for (const { lineId, amountMinor } of lines) taken.set(lineId, (taken.get(lineId) ?? 0) + amountMinor)
     return { code, ok: true, couponId: promotion.id, promotionCode: promotion.code!, lines, actions }
-  })
+  }
+  const ordered = resolved.map((result, index) => ({ result, index, code: 'promotion' in result ? result.promotion.code! : result.code }))
+  ordered.sort((left, right) => left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
+  const results: CouponPricing[] = []
+  for (const { result, index } of ordered) results[index] = price(result)
+  return results
 }
