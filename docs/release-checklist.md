@@ -57,6 +57,10 @@ Work through this before tagging a release of the app or the plugin. An item tha
 - [ ] Plugin: `npm run build` from `packages/medusa-plugin`, and check the package contents (`.medusa/server` only).
 - [ ] Any change to the command contract (codes, limits, fields) matches the TallyUI core version the app pins, and says which `@tallyui/*` version the app needs.
 
+## Every Medusa bump
+
+- [ ] `packages/medusa-plugin/integration-tests/http/orders-modified-after.spec.ts` passes on the new Medusa version. `modifiedAfter` on `GET /tally/v1/orders` (contract 23) reads Medusa's own `payment`, `refund` and `order` tables in raw SQL, because capture, payment cancel, mark-as-paid and authorize do not bump `order.updated_at` in Medusa 2.21. A Medusa bump that renames those columns, or that starts bumping `updated_at`, must show up here first (desk ruling, #1283).
+
 ## Plugin releases (npm)
 
 1. **First publish (0.2.0), once, by hand.** An npm owner of the `medusapos` org runs these commands from `packages/medusa-plugin` on main:

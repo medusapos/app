@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
@@ -62,8 +62,8 @@ medusaIntegrationTestRunner({
       return payment.id
     }
 
-    async function webOrder() {
-      const { data: { cart } } = await api.post('/store/carts', { region_id: data.regionId, email: `web-${randomUUID()}@example.com`,
+    async function webOrder(email = `web-${randomUUID()}@example.com`) {
+      const { data: { cart } } = await api.post('/store/carts', { region_id: data.regionId, email,
         items: [{ variant_id: data.variantA, quantity: 1 }], shipping_address: { first_name: 'Web', last_name: 'Order',
           address_1: 'Alexanderplatz 3', city: 'Berlin', postal_code: '10178', country_code: 'de' } }, store)
       await api.post(`/store/carts/${cart.id}/shipping-methods`, { option_id: data.berlinShippingOptionId }, store)
@@ -78,8 +78,8 @@ medusaIntegrationTestRunner({
       return { id, displayId: String(completed.order.display_id), paymentId }
     }
 
-    async function captureOnly() {
-      const sale = await webOrder()
+    async function captureOnly(email?: string) {
+      const sale = await webOrder(email)
       expect((await api.post(`/admin/payments/${sale.paymentId}/capture`, {}, { headers })).status).toBe(200)
       await knex()('payment').where({ id: sale.paymentId }).update({ captured_at: at(hour) })
       await stampOrder(sale.id)
@@ -232,6 +232,36 @@ medusaIntegrationTestRunner({
       expect(await modifiedAfterMoneyIds(knex(), instant, undefined, 'all', 1)).toEqual({ error: { code: 'invalid_query',
         message: 'modifiedAfter reaches back too far: more than 1 orders had money changes since then; use a later instant' } })
       expect(await modifiedAfterMoneyIds(knex(), instant, undefined, 'all')).toEqual({ ids: expect.arrayContaining([first.id, second.id]) })
+    })
+
+    it('MA13: intersects modifiedAfter with free-text email search', async () => {
+      const token = Array.from(randomBytes(16), byte => String.fromCharCode(97 + byte % 26)).join('')
+      const captured = await captureOnly(`captured-${token}@example.com`)
+      const unchanged = await webOrder(`unchanged-${token}@example.com`)
+      const unrelated = await webOrder()
+      await stampOrder(unrelated.id, -day, hour)
+      const updated = await webOrder(`updated-${token}@example.com`)
+      await stampOrder(updated.id, -day + hour, hour)
+
+      const page = await list({ search: token })
+      expect(ids(page)).toEqual([updated.id, captured.id])
+      expect(page.total).toBe(2)
+
+      const searchOnly = await api.get('/tally/v1/orders', { headers, params: { search: token, perPage: 100 } })
+      expect(ids(searchOnly.data).sort()).toEqual([updated.id, captured.id, unchanged.id].sort())
+    })
+
+    it('MA14: intersects modifiedAfter with the requested ids', async () => {
+      const captured = await captureOnly()
+      const updated = await webOrder()
+      await stampOrder(updated.id, -day - hour, hour)
+      const unchanged = await webOrder()
+      const unrequested = await captureOnly()
+      await stampOrder(unrequested.id, -day + hour)
+
+      const page = await list({ ids: [captured.id, updated.id, unchanged.id].join(',') })
+      expect(ids(page)).toEqual([captured.id, updated.id])
+      expect(page.total).toBe(2)
     })
   },
 })
