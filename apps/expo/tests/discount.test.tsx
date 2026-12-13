@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type ServerCapabilities, type StoreSettings as PricingSettings } from '@tallyui/core';
 import { medusaConnector } from '@tallyui/connector-medusa';
 import {
-  catalogueEntries, createOrderBuilder, DISCOUNTS_UNSUPPORTED, TaxProvider, taxProviderProps, toOrderCreateEnvelope, useSale, type Order, type PosOrder,
+  catalogueEntries, createOrderBuilder, DISCOUNTS_UNSUPPORTED, displayLineTotalMinor, TaxProvider, taxProviderProps, toOrderCreateEnvelope, useSale, type Order, type PosOrder,
 } from '@tallyui/pos';
 import { Cart, parseDiscount, Receipt } from '@tallyui/components';
 
@@ -172,7 +172,8 @@ describe('discounts in the cart', { timeout: 20_000 }, () => {
       .toBe(display.discountMinor);
     const taxName = `${inclusive ? 'incl. ' : ''}VAT 25%`;
     const tax = `${taxName}: ${money(display.taxMinor)}`;
-    expect(within(screen.getByText('Shirt').parentElement!.parentElement!).getByText(`${money(2500)}`)).toBeTruthy();
+    const lineTotal = within(screen.getByText('Shirt').parentElement!.parentElement!).getByText(`${money(2200)}`);
+    expect(lineTotal.textContent).toBe(money(displayLineTotalMinor(sale.order, line.id)));
     for (const text of [`10% −${money(250)}`, `Order discount −${money(50)}`]) expect(screen.getByText(text)).toBeTruthy();
     const footer = within(screen.getByTestId('cart-footer'));
     for (const [label, amount] of [['Subtotal', money(2500)], ['Discount', `−${money(300)}`],

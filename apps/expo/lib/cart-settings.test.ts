@@ -67,7 +67,7 @@ describe('cart-settings', () => {
       sortItems: 'newest-top' });
   });
 
-  it.each([{ total: { show: 'yes' } }, { subtotal: { show: true } }, { image: { split: true } }, { price: true }, [],
+  it.each([{ total: { show: 'yes' } }, { unknown: { show: true } }, { image: { split: true } }, { price: true }, [],
     { order: ['nope'] }, { order: ['total', 'total'] }, { order: 'total' }, { regularPrice: { onSale: true } }])(
     'keeps the other fields and uses the default columns on invalid stored columns: %j', (columns) => {
       const stored = { cartSide: 'left', openOrders: 'top', quickDiscounts: [20, 30, 40], columns };
@@ -80,7 +80,7 @@ describe('cart-settings', () => {
   it('round-trips non-default columns, leaving missing flags and order missing', () => {
     const storage = fakeStorage();
     const settings: CartSettings = { ...DEFAULT_CART_SETTINGS,
-      columns: { quantity: { show: true, split: true }, sku: { show: true }, total: { show: false } } };
+      columns: { quantity: { show: true, split: true }, sku: { show: true }, subtotal: { show: true }, total: { show: false } } };
     saveCartSettings(storage, 'https://a.test', settings);
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
     expect(loadCartSettings(storage, 'https://a.test').columns).not.toHaveProperty('order');
@@ -94,9 +94,14 @@ describe('cart-settings', () => {
     expect(loadCartSettings(storage, 'https://a.test')).toEqual(settings);
   });
 
-  it('drops unknown and repeated ids and appends missing columns in default order', () => {
+  it('drops unknown and repeated ids and inserts missing columns before their default next neighbour, or last', () => {
     expect(cartColumnOrder({ order: ['total', 'nope' as never, 'price', 'total'] }))
-      .toEqual(['total', 'price', 'quantity', 'image', 'name', 'sku', 'regularPrice']);
+      .toEqual(['subtotal', 'total', 'sku', 'price', 'quantity', 'image', 'name', 'regularPrice']);
+  });
+
+  it('inserts Subtotal immediately before Total in a saved order without Subtotal', () => {
+    expect(cartColumnOrder({ order: ['quantity', 'total', 'image', 'name', 'sku', 'price', 'regularPrice'] }))
+      .toEqual(['quantity', 'subtotal', 'total', 'image', 'name', 'sku', 'price', 'regularPrice']);
   });
 
   it('refuses to save invalid columns', () => {

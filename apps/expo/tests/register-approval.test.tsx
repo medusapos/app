@@ -209,7 +209,14 @@ describe('a closure the store refused', () => {
   });
   async function mountCard(liveAtStore: boolean) {
     signIn(STORE_CAPABILITIES);
-    withRegister({ session: null, lastClosure: { id: 'closure-9' }, approvalNeeded: needed(liveAtStore), liveAtStore: false });
+    const lastClosure: Closure = {
+      id: 'closure-9', session_id: 'session-9', register_id: OPEN_SESSION.register_id, number: 9,
+      opened_at: '2026-11-23T08:00:00Z', closed_at: '2026-11-23T18:00:00Z', till_expected: { cash: 10000 },
+      expected: { cash: 10000 }, counted: { cash: 8500 }, variance: { cash: -1500 }, period_sales_total_minor: 0,
+      period_refunds_total_minor: 0, perpetual_sales_total_minor: 0, perpetual_refunds_total_minor: 0, unsynced_count: 0,
+      unsynced_total_minor: 0, software_version: 'test', breakdowns: {}, order_ids: [], movement_ids: [], print_count: 0,
+    };
+    withRegister({ session: null, lastClosure, approvalNeeded: needed(liveAtStore), liveAtStore: false });
     await act(async () => {
       render(<><RegisterPanelSheet currency="EUR" store={{ name: 'Shop' }} online open onOpenChange={vi.fn()} /><PortalHost /></>);
     });
