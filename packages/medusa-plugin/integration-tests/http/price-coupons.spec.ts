@@ -82,6 +82,18 @@ medusaIntegrationTestRunner({
       }])
     })
 
+    it('takes an each-allocated order-target fixed coupon off every line, as Medusa does', async () => {
+      await promotions.createPromotions({
+        code: 'order-each', type: 'standard', status: 'active', is_tax_inclusive: false,
+        application_method: { type: 'fixed', target_type: 'order', allocation: 'each', value: 1, max_quantity: 1, currency_code: 'eur' },
+      })
+      sale.lines.push({ ...sale.lines[0], lineId: 'line-b', variantId: data.variantB, netMinor: 500 })
+      const context = await buildCouponContext(container, {}, sale)
+      expect(await priceCoupons(container, context, ['order-each'])).toMatchObject([{
+        code: 'order-each', ok: true, lines: [{ lineId: 'line-a', amountMinor: 100 }, { lineId: 'line-b', amountMinor: 100 }],
+      }])
+    })
+
     it("prices a tax-exclusive order-target promotion on a tax-inclusive line in the line's own mode", async () => {
       await promotions.createPromotions({
         code: 'order-net-to-gross', type: 'standard', status: 'active', is_tax_inclusive: false,
@@ -118,11 +130,11 @@ medusaIntegrationTestRunner({
       const context = await buildCouponContext(container, {}, sale)
       const codes = ['stack-order', 'stack-items']
       const priced = await priceCoupons(container, context, codes)
-      expect(priced).toMatchObject(codes.map(code => ({ code, ok: true, lines: [{ lineId: 'line-a' }] })))
-      const amounts = priced.flatMap(result => result.ok ? result.lines.map(line => line.amountMinor) : [])
-      expect(amounts[0]).toBeGreaterThan(0)
-      expect(amounts[1]).toBeGreaterThan(0)
-      expect(amounts[0] + amounts[1]).toBeLessThan(1000)
+      expect(priced).toHaveLength(codes.length)
+      expect(Object.fromEntries(priced.map(result => [result.code, result.ok && result.lines]))).toEqual({
+        'stack-order': [{ lineId: 'line-a', amountMinor: 100 }],
+        'stack-items': [{ lineId: 'line-a', amountMinor: 100 }],
+      })
     })
 
     it("prices a tax-exclusive promotion on a tax-inclusive line in the line's own mode", async () => {
