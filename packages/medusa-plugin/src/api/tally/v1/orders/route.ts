@@ -4,21 +4,28 @@ import type { StoreOrderPage } from '@tallyui/core' with { 'resolution-mode': 'i
 import { TALLY_LEDGER_MODULE } from '../../../../modules/tally-ledger'
 import type TallyLedgerModuleService from '../../../../modules/tally-ledger/service'
 import { saleChannelId } from '../../../../workflows/tally-order-create/sale-region'
-import { ORDER_FIELDS, orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, type OrderRow } from './list'
+import { modifiedAfterMoneyIds, ORDER_FIELDS, orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, type OrderRow } from './list'
 
 /** The till's channel orders (allChannels=true lists every channel), newest first, as TallyUI's StoreOrderPage (read-only). */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const parsed = parseOrdersQuery(req.query)
   if (!parsed.ok) return res.status(400).json(parsed.error)
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-  let filters: Record<string, unknown> | null
-  if (parsed.query.allChannels) {
-    filters = orderFilters(parsed.query, 'all')
-  } else {
+  let scope: { salesChannelId: string } | 'all' = 'all'
+  if (!parsed.query.allChannels) {
     const options = req.scope.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions()
     const channelId = await saleChannelId(query, options)
-    filters = channelId ? orderFilters(parsed.query, { salesChannelId: channelId }) : null
+    if (!channelId) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
+    scope = { salesChannelId: channelId }
   }
+  const { modifiedAfter, dateRange } = parsed.query
+  let moneyIds: string[] = []
+  if (modifiedAfter) {
+    const { ids, error } = await modifiedAfterMoneyIds(req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION), modifiedAfter, dateRange?.before, scope)
+    if (error) return res.status(400).json(error)
+    moneyIds = ids
+  }
+  const filters = orderFilters(parsed.query, scope, moneyIds)
   if (!filters) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
   const { page, perPage } = parsed.query
   const { data, metadata } = await query.graph({

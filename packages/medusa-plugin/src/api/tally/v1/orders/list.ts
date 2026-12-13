@@ -2,6 +2,7 @@ import type {
   ListOrdersQuery, OrderFilterField, PaymentMethodKind, StoreOrder, StoreOrderCharge, StoreOrderLine, StoreOrderPage, StoreOrderPayment, StoreOrderRefund, StoreOrderRefundLine,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { MathBN } from '@medusajs/framework/utils'
+import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import { currencyDecimals, majorToMinor } from '../../../../workflows/tally-order-create/money'
 import { asSoldSplit, returnedQuantity, type SoldItem } from '../../../../workflows/tally-order-refund/as-sold'
 import { storedCashRoundings } from '../../../../workflows/tally-order-refund/cash-rounding'
@@ -11,6 +12,8 @@ export const ORDERS_DEFAULT_PER_PAGE = 25
 export const ORDERS_MAX_PER_PAGE = 100
 // connector-medusa sends at most 100 per call (REFUND_LINES_IDS_MAX); this bounds one query.graph id filter.
 export const ORDERS_MAX_IDS = 100
+// Each id becomes one $in bind; keep the plan manageable and well below Postgres's 65535-bind limit.
+export const MODIFIED_AFTER_MAX_ORDER_IDS = 5000
 // display_id is a Postgres integer: a longer run of digits matches no order rather than failing the query.
 const MAX_DISPLAY_ID = 2147483647
 
@@ -19,7 +22,7 @@ export type OrdersQueryError =
   | { code: 'unsupported_order_filter'; fields: OrderFilterField[] }
   | { code: 'invalid_query'; message: string }
 
-const PARAMS = ['page', 'perPage', 'search', 'status', 'customerId', 'registerId', 'after', 'before', 'allChannels', 'ids']
+const PARAMS = ['page', 'perPage', 'search', 'status', 'customerId', 'registerId', 'after', 'before', 'modifiedAfter', 'allChannels', 'ids']
 // Core's ORDER_FILTER_FIELDS order (the plugin imports core as types only); this route has no cashier, payment-method,
 // store or created-via filter.
 const UNSUPPORTED: readonly OrderFilterField[] = ['cashierId', 'paymentMethod', 'storeId', 'createdVia']
@@ -63,11 +66,15 @@ export function parseOrdersQuery(raw: Record<string, unknown>): { ok: true; quer
     if (raw[key] !== undefined) query[key] = raw[key] as string
   }
   const ends: Array<['after' | 'before', number]> = []
-  for (const end of ['after', 'before'] as const) {
+  for (const end of ['after', 'before', 'modifiedAfter'] as const) {
     const value = raw[end] as string | undefined
     if (value === undefined) continue
     const ms = UTC_INSTANT.test(value) ? Date.parse(value) : Number.NaN
     if (Number.isNaN(ms)) return invalid(`${end} must be an ISO 8601 UTC instant ending in Z`)
+    if (end === 'modifiedAfter') {
+      query.modifiedAfter = value
+      continue
+    }
     query.dateRange = { ...query.dateRange, [end]: value }
     ends.push([end, ms])
   }
@@ -75,12 +82,38 @@ export function parseOrdersQuery(raw: Record<string, unknown>): { ok: true; quer
   return { ok: true, query }
 }
 
+export function modifiedAfterCapError(ids: readonly string[], cap: number): OrdersQueryError | null {
+  return ids.length > cap ? { code: 'invalid_query',
+    message: `modifiedAfter reaches back too far: more than ${cap} orders had money changes since then; use a later instant` } : null
+}
+
+export async function modifiedAfterMoneyIds(db: Knex, instant: string, before: string | undefined, scope: { salesChannelId: string } | 'all', cap = MODIFIED_AFTER_MAX_ORDER_IDS) {
+  const candidates = db('order as ord').whereNull('ord.deleted_at').where('ord.is_draft_order', false).where('ord.updated_at', '<', instant)
+  if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
+  if (before) candidates.where('ord.created_at', '<', before)
+  const ids: string[] = await candidates.whereRaw(`(exists (
+    select 1 from order_payment_collection as link
+    join payment as pay on pay.payment_collection_id = link.payment_collection_id and pay.deleted_at is null
+    where link.order_id = ord.id and link.deleted_at is null and (
+      (pay.captured_at >= :instant and pay.canceled_at is null) or pay.canceled_at >= :instant or pay.created_at >= :instant
+      or exists (select 1 from refund where refund.payment_id = pay.id and refund.deleted_at is null
+        and refund.created_at >= :instant)
+    )
+  ) or exists (
+    select 1 from tally_refund as till where till.order_id = ord.id
+    and (till.created_at >= :instant or till.updated_at >= :instant or till.deleted_at >= :instant)
+  ))`, { instant }).limit(cap + 1).pluck('ord.id')
+  const error = modifiedAfterCapError(ids, cap)
+  return error ? { error } : { ids }
+}
+
 /** The query.graph filters for the till's sales channel, or null when the query can match no order. */
-export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string } | 'all'): Record<string, unknown> | null {
+export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string } | 'all', moneyIds: string[] = []): Record<string, unknown> | null {
   // An empty filter value is set, and no order has an empty status, customer or register.
   if (query.status === '' || query.customerId === '' || query.registerId === '') return null
   const filters: Record<string, unknown> = { is_draft_order: false }
   if (query.ids) filters.id = query.ids
+  if (query.modifiedAfter) filters.$or = [{ updated_at: { $gte: query.modifiedAfter } }, ...(moneyIds.length ? [{ id: moneyIds }] : [])]
   if (scope !== 'all') filters.sales_channel_id = scope.salesChannelId
   if (query.status !== undefined) filters.status = query.status
   if (query.customerId !== undefined) filters.customer_id = query.customerId
