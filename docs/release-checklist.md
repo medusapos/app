@@ -61,6 +61,17 @@ Work through this before tagging a release of the app or the plugin. An item tha
 
 - [ ] `packages/medusa-plugin/integration-tests/http/orders-modified-after.spec.ts` passes on the new Medusa version. `modifiedAfter` on `GET /tally/v1/orders` (contract 23) reads Medusa's own `payment`, `refund` and `order` tables in raw SQL, because capture, payment cancel, mark-as-paid and authorize do not bump `order.updated_at` in Medusa 2.21. A Medusa bump that renames those columns, or that starts bumping `updated_at`, must show up here first (desk ruling, #1283).
 
+## Known behaviour (support answers)
+
+Check the release notes still agree with each item below. These are deliberate behaviours, not bugs, so support can answer them as they are. Where Medusa has its own behaviour, the till follows it (desk ruling, #1291).
+
+- **Buy X Get Y frees the dearest eligible unit after the "buy" units, not the cheapest one.** Medusa sets aside the most expensive units for "buy" and discounts the next ones. Take 2 × 10.00 and 1 × 5.00 with "buy 1 get 1 free": one 10.00 unit is free, so the customer pays 15.00, not 20.00. Medusa's own storefront does the same.
+- **Refunds are as sold; the free unit is never clawed back.** The discount sits on the line it was given to.
+  - If the buy and the free units share one line (2 × 10.00 on one line, one free, 10.00 paid), each unit refunds 5.00. A customer who returns one and keeps the other gets 5.00, not 10.00.
+  - If they are separate lines, returning the paid line refunds what was paid for it, while the free line refunds 0.00.
+
+  Medusa's own returns behave the same way.
+
 ## Plugin releases (npm)
 
 1. **First publish (0.2.0), once, by hand.** An npm owner of the `medusapos` org runs these commands from `packages/medusa-plugin` on main:
