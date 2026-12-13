@@ -128,7 +128,7 @@ function VariationsToggle({ item }: { item: ProductItem }) {
 
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
-  { id: 'image', header: 'Image', hideHeader: true, resizable: false, flex: 0.75, render: (row) => <ProductThumb row={row} size={40} /> },
+  { id: 'image', header: 'Image', hideHeader: true, flex: 0.75, render: (row) => <ProductThumb row={row} size={40} /> },
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
@@ -441,7 +441,6 @@ export default function ProductsAreaScreen() {
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
-        resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openDoc !== undefined ? <ProductEditSheet doc={openDoc} traits={ready.traits} edit={sheetEdit} open
