@@ -793,9 +793,17 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {quiet ? <View testID="sync-status-quiet" />
       : <SyncStatus state={outboxState} registerState={registerOutbox.state} pullNotice={pullNotice} pluginName={PLUGIN_NAME} />}
   </View>;
+  const paid = sale.stage.kind === 'receipt' ? sale.stage.posOrder : undefined;
+  const paidLive = recent.find(order => order.id === paid?.id);
+  // The completion snapshot never gains the store's refs; read the outbox row once it is there (#621).
+  const paidPosOrder = paidLive ?? paid;
+  // v2's "Awaiting store" headline while the paid sale's outbox entry is unsent (offline, or a send failed).
+  const awaiting = useAwaitingStore(paidLive, online, outboxState);
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
   const tillSales = openSales(sale.order, cashierParked);
-  const openOrdersRow = <OpenOrdersStrip sales={tillSales} currency={pricing.currency} listOpen={ordersListOpen}
+  // v2 cart/tabs.tsx uses useAwaitsStore to mark the current paid tab.
+  const stripSales = sale.stage.kind === 'receipt' && awaiting ? tillSales.map(tab => tab.current ? { ...tab, awaitingStore: true } : tab) : tillSales;
+  const openOrdersRow = <OpenOrdersStrip sales={stripSales} currency={pricing.currency} listOpen={ordersListOpen}
     onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)}
     onNew={sale.stage.kind === 'receipt' ? sale.newSale : () => { setOrdersListOpen(false); switchTo(null); }} />;
   // TallyUI's CartFoot draws v2's note row directly above Checkout.
@@ -878,12 +886,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </AlertDialog>}
   </>}>{cartContents}</RegisterGate>;
 
-  const paid = sale.stage.kind === 'receipt' ? sale.stage.posOrder : undefined;
-  const paidLive = recent.find(order => order.id === paid?.id);
-  // The completion snapshot never gains the store's refs; read the outbox row once it is there (#621).
-  const paidPosOrder = paidLive ?? paid;
-  // v2's "Awaiting store" headline while the paid sale's outbox entry is unsent (offline, or a send failed).
-  const awaiting = useAwaitingStore(paidLive, online, outboxState);
   usePaidPrintStyle(sale.stage.kind === 'receipt' && pathname === '/');
   const wide = width >= ROW_BREAKPOINT;
   // v2's divider: the products' (or tender's) share of a wide till, kept per store on this device (au3).
