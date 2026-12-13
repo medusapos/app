@@ -1,0 +1,143 @@
+{
+  "id": "01a26f6a-47bb-760e-a139-d5de93b81139",
+  "type": "order.create",
+  "version": 9,
+  "createdAt": "2026-12-13T12:39:25.883Z",
+  "deviceId": "dev",
+  "attempt": 1,
+  "payload": {
+    "clientOrderId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6922",
+    "createdAt": "2026-12-13T12:39:25.883Z",
+    "currency": "EUR",
+    "pricesIncludeTax": false,
+    "lines": [
+      {
+        "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6923",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 10,
+        "unitPriceMinor": 1000
+      },
+      {
+        "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6924",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 10,
+        "unitPriceMinor": 1000
+      },
+      {
+        "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6925",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 10,
+        "unitPriceMinor": 1000
+      }
+    ],
+    "coupons": [
+      {
+        "code": "a",
+        "couponId": "PROMO-a",
+        "discountMinor": 20000,
+        "discountTaxMinor": 3800,
+        "lines": [
+          {
+            "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6923",
+            "discountMinor": 6667,
+            "discountTaxMinor": 1267
+          },
+          {
+            "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6924",
+            "discountMinor": 6667,
+            "discountTaxMinor": 1267
+          },
+          {
+            "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6925",
+            "discountMinor": 6666,
+            "discountTaxMinor": 1266
+          }
+        ]
+      },
+      {
+        "code": "b",
+        "couponId": "PROMO-b",
+        "discountMinor": 10000,
+        "discountTaxMinor": 1900,
+        "lines": [
+          {
+            "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6923",
+            "discountMinor": 3333,
+            "discountTaxMinor": 633
+          },
+          {
+            "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6924",
+            "discountMinor": 3333,
+            "discountTaxMinor": 633
+          },
+          {
+            "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6925",
+            "discountMinor": 3334,
+            "discountTaxMinor": 634
+          }
+        ]
+      }
+    ],
+    "payments": [
+      {
+        "clientPaymentId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6926",
+        "method": "cash",
+        "amountMinor": 0,
+        "tenderedMinor": 0,
+        "changeMinor": 0
+      }
+    ],
+    "subtotalMinor": 0,
+    "taxMinor": 0,
+    "totalMinor": 0,
+    "display": {
+      "currency": "EUR",
+      "exponent": 2,
+      "taxInclusive": false,
+      "subtotalMinor": 30000,
+      "discountMinor": 30000,
+      "taxMinor": 0,
+      "totalMinor": 0,
+      "lines": [
+        {
+          "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6923",
+          "amountMinor": 10000,
+          "discounts": []
+        },
+        {
+          "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6924",
+          "amountMinor": 10000,
+          "discounts": []
+        },
+        {
+          "clientLineId": "01a26f6a-47b6-7a4f-b907-7bd6a01c6925",
+          "amountMinor": 10000,
+          "discounts": []
+        }
+      ],
+      "orderDiscountMinor": 0,
+      "coupons": [
+        {
+          "code": "a",
+          "amountMinor": 20000
+        },
+        {
+          "code": "b",
+          "amountMinor": 10000
+        }
+      ]
+    },
+    "taxByRate": [
+      {
+        "ratePpm": 190000,
+        "netMinor": 0,
+        "taxMinor": 0,
+        "grossMinor": 0
+      }
+    ],
+    "customer": null
+  }
+}
