@@ -1,0 +1,99 @@
+{
+  "id": "01a26f45-673b-7971-b64e-c94646c76e6f",
+  "type": "order.create",
+  "version": 9,
+  "createdAt": "2026-12-13T11:59:09.115Z",
+  "deviceId": "dev",
+  "attempt": 1,
+  "payload": {
+    "clientOrderId": "01a26f45-6735-7997-9e83-39c828faaf62",
+    "createdAt": "2026-12-13T11:59:09.115Z",
+    "currency": "EUR",
+    "pricesIncludeTax": true,
+    "lines": [
+      {
+        "clientLineId": "01a26f45-6735-7997-9e83-39c828faaf63",
+        "variantId": "VARIANT",
+        "title": "Item",
+        "quantity": 1,
+        "unitPriceMinor": 1190
+      }
+    ],
+    "coupons": [
+      {
+        "code": "a",
+        "couponId": "PROMO-a",
+        "discountMinor": 84,
+        "discountTaxMinor": 16,
+        "lines": [
+          {
+            "clientLineId": "01a26f45-6735-7997-9e83-39c828faaf63",
+            "discountMinor": 84,
+            "discountTaxMinor": 16
+          }
+        ]
+      },
+      {
+        "code": "b",
+        "couponId": "PROMO-b",
+        "discountMinor": 100,
+        "discountTaxMinor": 19,
+        "lines": [
+          {
+            "clientLineId": "01a26f45-6735-7997-9e83-39c828faaf63",
+            "discountMinor": 100,
+            "discountTaxMinor": 19
+          }
+        ]
+      }
+    ],
+    "payments": [
+      {
+        "clientPaymentId": "01a26f45-6735-7997-9e83-39c828faaf64",
+        "method": "cash",
+        "amountMinor": 971,
+        "tenderedMinor": 971,
+        "changeMinor": 0
+      }
+    ],
+    "subtotalMinor": 816,
+    "taxMinor": 155,
+    "totalMinor": 971,
+    "display": {
+      "currency": "EUR",
+      "exponent": 2,
+      "taxInclusive": true,
+      "subtotalMinor": 1190,
+      "discountMinor": 219,
+      "taxMinor": 155,
+      "totalMinor": 971,
+      "lines": [
+        {
+          "clientLineId": "01a26f45-6735-7997-9e83-39c828faaf63",
+          "amountMinor": 1190,
+          "discounts": []
+        }
+      ],
+      "orderDiscountMinor": 0,
+      "coupons": [
+        {
+          "code": "a",
+          "amountMinor": 100
+        },
+        {
+          "code": "b",
+          "amountMinor": 119
+        }
+      ]
+    },
+    "taxByRate": [
+      {
+        "ratePpm": 190000,
+        "netMinor": 816,
+        "taxMinor": 155,
+        "grossMinor": 971
+      }
+    ],
+    "customer": null
+  }
+}

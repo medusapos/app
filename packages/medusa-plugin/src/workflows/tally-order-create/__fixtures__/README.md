@@ -11,6 +11,7 @@
   - The first is the 990 vs 971 repro of TallyUI #787: 3.19.0 sends the line's `discountMinor` as 84 instead of 100.
   - So the plugin refuses a coupon beside a tax-inclusive till discount until a payload carries per-line coupon amounts
     (front desk ruling, 2026-11-12).
+- `order-create-coupon-envelopes-stacked-2026-12-13/`: two v9 sales recorded with `node record.mjs exclusive` and `node record.mjs inclusive`: a fixed €200 coupon followed by a 100% coupon capped at each of three €100 net lines’ remaining value, and a mixed-tax-mode stack on a gross line.
 
 The two 2026-09-30 sets are copied unchanged from the recording handoffs (`~/agent/handoff/order-create-envelopes-2026-09-30/`
 and `~/agent/handoff/register-envelopes-2026-09-30/`), whose READMEs describe how they were made. They are the
