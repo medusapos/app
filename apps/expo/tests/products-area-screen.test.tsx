@@ -497,6 +497,24 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByTestId('product-table-head-actions').style.width).toBe('56px');
     });
 
+    it('keeps the image column 64px wide, also after the name column resizes', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.getByTestId('product-table-head-image').style.width).toBe('64px');
+      const width = 120;
+      act(() => {
+        for (const head of screen.getAllByTestId(/^product-table-head-/)) {
+          const node = head as HTMLElement & { __reactLayoutHandler?: (event: unknown) => void };
+          node.__reactLayoutHandler?.({ nativeEvent: { layout: { width: head.dataset.testid === 'product-table-head-actions' ? 50 : width } } });
+        }
+      });
+      fireEvent.keyDown(screen.getByTestId('product-table-resize-name'), { key: 'ArrowRight' });
+      const imageHead = screen.getByTestId('product-table-head-image');
+      expect(imageHead.style.width).toBe('64px');
+      expect(imageHead.style.flex).toBe('');
+    });
+
     it('n follows the search, the category and the In Stock pill; m stays the catalogue', () => {
       stubStorage();
       sessionState.session = session;
