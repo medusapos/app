@@ -232,7 +232,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             } else {
               const updated = await saveCustomerEdits((id, patch) => connector.updateCustomer!(context, id, patch),
                 editing, values, billing, shipping);
-              if (updated) setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
+              if (updated) {
+                setList((list) => ({ ...list, customers: list.customers.map((customer) => customer.id === editing.id ? updated : customer) }));
+                toast.show(updated.name);
+              }
             }
             createdCustomer.current = null;
             setEditing(null);

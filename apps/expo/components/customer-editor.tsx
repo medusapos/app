@@ -163,7 +163,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   const shown = message ? <Text accessibilityRole="alert" className="text-sm text-destructive">{message}</Text> : null;
   const saveButton = <Button testID="customer-save" disabled={saving || values.email.trim() === '' || !countryValid || !shippingCountryValid}
     onPress={submit}>
-    <Text>{saveLabel}</Text>
+    <Text>{saving ? 'Saving…' : saveLabel}</Text>
   </Button>;
   return layout ? <>{layout({ form, message: shown, save: saveButton })}</> : <>{form}{shown}{saveButton}</>;
 }

@@ -40,6 +40,19 @@ const matchNames = (query: string) => { change('Country search', query);
   return Array.from(screen.getByTestId('customer-billing-country-matches').querySelectorAll('[role=option]'), (row) => row.textContent); };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
+it('disables Save and shows Saving… until the save finishes', async () => {
+  let finish!: () => void;
+  const save = () => new Promise<void>((resolve) => { finish = resolve; });
+  render(<CustomerEditor customer={null} save={save} saveLabel="Add Customer" onUnauthorized={vi.fn()} />);
+  changeForm('email@example.com', 'ada@example.com');
+  await submit();
+  const button = screen.getByTestId('customer-save');
+  expect(button.textContent).toBe('Saving…');
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => { finish(); });
+  expect(button.textContent).toBe('Add Customer');
+});
+
 describe('CustomerEditor billing', () => {
   it('sends the new billing address with trimmed names and an uppercase country', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
