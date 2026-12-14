@@ -37,10 +37,10 @@
     ],
     "overrides": {
       "@tallyui/core": "6.31.0",
-      "@tallyui/components": "6.30.0",
+      "@tallyui/components": "6.31.0",
       "@tallyui/database": "6.31.0",
       "@tallyui/pos": "6.31.0",
-      "@tallyui/primitives": "6.30.0",
+      "@tallyui/primitives": "6.31.0",
       "@tallyui/theme": "6.31.0",
       "@tallyui/connector-medusa": "6.31.0",
       "@tallyui/storage-sqlite": "6.31.0"
