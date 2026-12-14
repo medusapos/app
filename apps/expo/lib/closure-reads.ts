@@ -1,4 +1,4 @@
-import { ConnectorUnauthorizedError, type ClosureReads, type Correction, type StoreClosure, type TallyConnector } from '@tallyui/core';
+import { ConnectorUnauthorizedError, countNoteOf, type ClosureReads, type Correction, type StoreClosure, type TallyConnector } from '@tallyui/core';
 import { CLOSURE_RECOUNT_PLUGIN_CONTRACT } from './plugin-contract';
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -15,6 +15,8 @@ export function toStoreClosure(detail: unknown): StoreClosure {
     unsyncedCount: detail.unsyncedCount as number };
   if (typeof detail.businessDay === 'string') closure.businessDay = detail.businessDay;
   if (typeof detail.closedBy === 'string') closure.closedBy = { id: detail.closedBy };
+  const countNote = countNoteOf(detail.countNote);
+  if (typeof countNote === 'string') closure.countNote = countNote;
   for (const key of ['expected', 'tillExpected', 'counted', 'variance'] as const) {
     const value = key === 'expected' && !('expected' in detail) ? detail.tillExpected : detail[key];
     if (record(value) && Object.values(value).every(Number.isFinite)) closure[key] = value as Record<string, number>;
