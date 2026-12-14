@@ -42,6 +42,7 @@ vi.mock('../lib/store-settings', async (importOriginal) => ({
 }));
 
 const session = { baseUrl: 'https://store.test', email: 'cashier@store.test', token: 'jwt' };
+const lineTaxRounding = { granularity: 'per_line_items', mode: 'half_up' } as const;
 const settings: StoreSettings = {
   storeName: 'Test shop', currency: 'EUR', location: { id: 'loc', name: 'Copenhagen', countryCode: 'dk' },
 };
@@ -592,6 +593,49 @@ describe('store settings flow', () => {
     await act(async () => { fetched({ ...settings, location: { ...settings.location, countryCode: 'de' } }); });
     await vi.waitFor(() => expect(storeSettings.mock.calls.map((call) => call[1])).toEqual([{ country: 'dk' }, { country: 'de' }]));
     await pos();
+  });
+
+  it('carries the session tax rounding into the sync context and offline pricing cache (C1)', async () => {
+    storeSettings.mockResolvedValue(pricing);
+    const caps = { orderCreate: 3, taxRounding: lineTaxRounding };
+    vi.mocked(useSession).mockReturnValue({ ...signedIn(), session: { ...session, capabilities: caps } });
+    render(<ProductsScreen />);
+    await pos();
+    expect(vi.mocked(useReplicatedProducts).mock.lastCall![1].capabilities).toStrictEqual(caps);
+    await waitFor(() => expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRounding).toEqual(lineTaxRounding));
+  });
+
+  it('keeps the sync context without re-resolving when tax rounding is equal after token refresh (C2)', async () => {
+    storeSettings.mockResolvedValue(pricing);
+    const handlers = signedIn();
+    const caps = { orderCreate: 3, taxRounding: lineTaxRounding };
+    vi.mocked(useSession).mockReturnValue({ ...handlers, session: { ...session, capabilities: caps } });
+    const view = render(<ProductsScreen />);
+    await pos();
+    const context = vi.mocked(useReplicatedProducts).mock.lastCall![1];
+    vi.mocked(useSession).mockReturnValue({ ...handlers, session: { ...session, token: 'jwt-refreshed',
+      capabilities: { ...caps, taxRounding: { ...lineTaxRounding } } } });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    await pos();
+    expect(vi.mocked(useReplicatedProducts).mock.lastCall![1]).toBe(context);
+    expect(storeSettings).toHaveBeenCalledOnce();
+  });
+
+  it('creates a new sync context carrying the changed tax rounding (C3)', async () => {
+    storeSettings.mockResolvedValue(pricing);
+    const handlers = signedIn();
+    const caps = { orderCreate: 3, taxRounding: lineTaxRounding };
+    vi.mocked(useSession).mockReturnValue({ ...handlers, session: { ...session, capabilities: caps } });
+    const view = render(<ProductsScreen />);
+    await pos();
+    const context = vi.mocked(useReplicatedProducts).mock.lastCall![1];
+    const changed = { ...caps, taxRounding: { granularity: 'per_order', mode: 'half_up' } as const };
+    vi.mocked(useSession).mockReturnValue({ ...handlers, session: { ...session, capabilities: changed } });
+    await act(async () => { view.rerender(<ProductsScreen />); });
+    await pos();
+    const next = vi.mocked(useReplicatedProducts).mock.lastCall![1];
+    expect(next).not.toBe(context);
+    expect(next.capabilities).toStrictEqual(changed);
   });
 
   it('keeps the sync context and its capabilities through a token refresh, without re-resolving, and sends the new token', async () => {
