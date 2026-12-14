@@ -75,6 +75,7 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await wedgeScan(page, 'ZZZ-NOPE', { enter: true });
   await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
   await expect(page.getByTestId('scan-toast')).toContainText('ZZZ-NOPE — not in this store');
+  await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveValue('ZZZ-NOPE');
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
 });
