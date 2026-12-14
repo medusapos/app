@@ -424,6 +424,30 @@ describe('store settings flow', () => {
     expect(result.current?.taxClasses).toContainEqual({ id: 'override:txr_red', label: 'Reduced' });
   });
 
+  it('taxes a newly added Shirt at the shown rate after the previous country resolves last', async () => {
+    saveCachedSettings(localStorage, session.baseUrl, { ...settings, location: { ...settings.location, countryCode: 'de' } });
+    let fetched!: (value: StoreSettings) => void;
+    vi.mocked(fetchStoreSettings).mockReturnValue(new Promise((resolve) => { fetched = resolve; }));
+    let resolveOlder!: (value: PricingSettings) => void;
+    const older = new Promise<PricingSettings>((resolve) => { resolveOlder = resolve; });
+    storeSettings.mockImplementation(async function (this: TallyConnector, _context, choice) {
+      const resolved = choice?.country === 'de' ? await older : reducedPricing;
+      hydrateMedusaTaxOverrides(this, resolved);
+      return resolved;
+    });
+    render(<ProductsScreen />);
+    await waitFor(() => expect(storeSettings.mock.calls.map((call) => call[1])).toEqual([{ country: 'de' }]));
+    await act(async () => { fetched(settings); });
+    await pos();
+    expect(storeSettings.mock.calls.map((call) => call[1])).toEqual([{ country: 'de' }, { country: 'dk' }]);
+    await act(async () => { resolveOlder({ ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] }); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    expect(within(taxRow).getByText('€1.20')).toBeTruthy();
+  });
+
   it('taxes a newly added Shirt at the held rate after a reconnect re-indexes the connector', async () => {
     saveCachedSettings(localStorage, session.baseUrl, settings);
     vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.'))

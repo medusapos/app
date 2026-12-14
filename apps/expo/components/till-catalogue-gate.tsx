@@ -128,8 +128,15 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: { get Authorization() { return authHeaders(token.current).Authorization; } },
     ...(orderCreate === undefined ? {} : { capabilities: { orderCreate } }) }), [session.baseUrl, attempt, country, orderCreate]);
+  const shown = useRef<{ pricing: PricingSettings; syncContext: SyncContext } | null>(null);
+  const settingsConnector = useMemo<TallyConnector>(() => connector.storeSettings ? { ...connector,
+    async storeSettings(...args) {
+      try { return await connector.storeSettings!(...args); }
+      finally { if (shown.current) hydrateMedusaTaxOverrides(connector, shown.current.pricing); }
+    },
+  } : connector, [connector]);
   const store = useStoreSettings({
-    connector, context, loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
+    connector: settingsConnector, context, loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
     onSaveError: (error) => console.warn('Could not save the till\'s store settings choice:', error),
   });
@@ -142,7 +149,6 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   }, [online, store]);
   // A Retry never unmounts the POS or ends its sale (a money rule): the POS keeps the settings it shows (the same
   // object, so the tax context and replication stay) while a retry loads or fails, and until it resolves to new ones.
-  const shown = useRef<{ pricing: PricingSettings; syncContext: SyncContext } | null>(null);
   const pricing = useMemo(() => {
     const previous = shown.current?.pricing ?? null;
     if (store.state === 'ready') return previous && JSON.stringify(previous) === JSON.stringify(store.settings) ? previous : store.settings;
@@ -191,6 +197,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   if (store.state === 'error' && !pos) return hidden ? null : <SettingsMessage text={store.nextRetryAt !== undefined ? SETTINGS_RETRYING
     : store.error instanceof Error ? store.error.message : String(store.error)} actions={{ Retry: store.retry }} />;
   if (!pos) return hidden ? null : <SettingsMessage text="Loading store settings…" actions={{}} />;
+  // This render-time side effect is idempotent, and the app never abandons renders (no transitions or Suspense).
   hydrateMedusaTaxOverrides(connector, pos.pricing);
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}
