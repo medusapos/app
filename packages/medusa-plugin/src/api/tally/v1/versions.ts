@@ -13,7 +13,8 @@ export const LINE_TAX = { none: false, classes: false }
 // Version 2 adds take-over fields to the open (ADR to follow).
 // Version 3 adds approval to the closure (ADR 0023); the other commands are unchanged at 3.
 // Version 4 adds the optional openingFloat to the closure (TallyUI 6.11.0, desk ruling 2026-12-04); the other commands are unchanged at 4.
-export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3, 4]
+// Version 5 adds the optional countNote to the closure (TallyUI #1218, desk ruling 2026-12-14); the other commands are unchanged at 5.
+export const SUPPORTED_REGISTER_VERSIONS: readonly number[] = [1, 2, 3, 4, 5]
 // The order.refund versions this plugin accepts (TallyUI ADR-080, ADR 0026).
 // Version 2 adds cashRoundingMinor (TallyUI#1530, ADR 0026 decision 9).
 export const SUPPORTED_ORDER_REFUND_VERSIONS: readonly number[] = [1, 2]
@@ -46,8 +47,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 21 adds terminal card legs on order.create and terminal on /info, the store's Stripe reader (ADR 0027)
 // Contract 22 adds order.refund to a terminal card leg's own Stripe payment, card first; cash refunds capped at the cash part (ADR 0027 PR 3)
 // Contract 23 adds modifiedAfter on GET /tally/v1/orders: an order is returned when anything this endpoint's response carries about its money changed at or after the instant (#1283)
+// Contract 24 adds countNote on each GET /tally/v1/registers/{id}/closures row and on GET /tally/v1/closures/{id} (register 5, TallyUI #1218)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 23
+export const PLUGIN_CONTRACT = 24
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

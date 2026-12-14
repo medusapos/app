@@ -13,6 +13,7 @@ export const TallyRegisterClosure = model.define('tally_register_closure', {
   approval_id: model.text().nullable(),
   till_expected: model.json(),
   counted: model.json(),
+  count_note: model.text().nullable(),
   expected: model.json().nullable(),
   variance: model.json().nullable(),
   // The migration uses bigint for this integer; results use JSON numeric values.

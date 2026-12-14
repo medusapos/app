@@ -11,6 +11,7 @@ import { TallyRegisterApproval } from './models/tally-register-approval'
 import { TallyRegisterClosureCorrection } from './models/tally-register-closure-correction'
 import { recountVariance, sameRecount } from '../../api/tally/v1/closures/recount'
 import { sessionTakesMoney } from './session-open'
+import { countNoteForStorage } from './count-note'
 import type {
   RegisterCommandResult, RegisterCounters, RegisterOutcome, RegisterSessionOpenInput,
   RegisterSessionTransitionInput, RegisterMovementRecordInput, RegisterMovementVoidInput,
@@ -40,6 +41,7 @@ const CLOSURE_JSON = `json_build_object(
       'business_day', c.business_day, 'opened_at', c.opened_at, 'closed_at', c.closed_at,
       'closed_by', c.closed_by, 'approved_by', c.approved_by, 'approval_id', c.approval_id,
       'till_expected', c.till_expected, 'counted', c.counted,
+      'count_note', c.count_note,
       'period_sales_total_minor', c.period_sales_total_minor, 'period_refunds_total_minor', c.period_refunds_total_minor,
       'perpetual_sales_total_minor', c.perpetual_sales_total_minor, 'perpetual_refunds_total_minor', c.perpetual_refunds_total_minor,
       'till_period_refunds_total_minor', c.till_period_refunds_total_minor,
@@ -325,14 +327,14 @@ export default class TallyRegisterModuleService extends MedusaService({
           ? await em.execute(`insert into tally_register_closure
             (id, session_id, register_id, number, business_day, opened_at, closed_at, closed_by, approved_by,
              till_expected, counted, period_sales_total_minor, period_refunds_total_minor, perpetual_sales_total_minor,
-             perpetual_refunds_total_minor, unsynced_count, unsynced_total_minor, software_version, order_ids, movement_ids, approval_id, till_period_refunds_total_minor, expected, variance)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?::jsonb, ?::jsonb)
+             perpetual_refunds_total_minor, unsynced_count, unsynced_total_minor, software_version, order_ids, movement_ids, approval_id, till_period_refunds_total_minor, expected, variance, count_note)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?::jsonb, ?::jsonb, ?)
             on conflict do nothing returning id`,
           [p.closureId, p.sessionId, p.registerId, p.number, p.businessDay ?? null, p.openedAt, p.closedAt, p.closedBy ?? null,
             approval ? approval.approved_by : p.approvedBy ?? null, JSON.stringify(p.tillExpected), JSON.stringify(p.counted), p.periodSalesTotalMinor,
             refunds.period, p.perpetualSalesTotalMinor, refunds.perpetual, p.unsyncedCount, p.unsyncedTotalMinor,
             p.softwareVersion, JSON.stringify(p.orderIds), JSON.stringify(p.movementIds), approval?.id ?? null, refunds.till,
-            expected === undefined ? null : JSON.stringify(expected), variance === undefined ? null : JSON.stringify(variance)]) : []
+            expected === undefined ? null : JSON.stringify(expected), variance === undefined ? null : JSON.stringify(variance), countNoteForStorage(p.countNote)]) : []
         if (inserted.length) {
           await em.execute(`update tally_register set last_closure_number = ?,
             perpetual_sales_total_minor = greatest(perpetual_sales_total_minor, ?),
