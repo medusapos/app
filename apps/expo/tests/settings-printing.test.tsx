@@ -695,6 +695,27 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(PRINTER_REFUSALS.vendor);
   });
 
+  it("kicks the pin picked in the unsaved form", async () => {
+    const dialog = await addPrinterForm();
+    if (!dialog.queryByTestId('printer-form-drawer-pin5')) fireEvent.click(dialog.getByTestId('printer-form-open-drawer'));
+    fireEvent.click(dialog.getByTestId('printer-form-drawer-pin5'));
+    vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', drawerConnector: 'pin5' }));
+  });
+
+  it("a slower earlier Test Print never overwrites a later Open drawer's status", async () => {
+    const dialog = await addPrinterForm();
+    let fail!: (error: unknown) => void;
+    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((_, reject) => { fail = reject; }));
+    vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-test')); });
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
+    await act(async () => { fail(new PrintError('failed', 'unreachable')); });
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
+  });
+
   it('hides Open drawer for the System connection', async () => {
     const dialog = await addPrinterForm();
     fireEvent.click(dialog.getByTestId('printer-form-connection-system'));
