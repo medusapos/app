@@ -60,6 +60,11 @@ export function openCashDrawer(orders: RxCollection<PosOrder> | null): Promise<v
   })().catch((error: unknown) => { console.warn('Could not open the cash drawer:', error); });
 }
 
+/** Opens this printer's drawer without printing and rejects if the kick fails. */
+export async function openDrawerOn(profile: PrinterProfile): Promise<void> {
+  return printToNetwork(profile, openDrawerJob(profile, `drawer-${++jobCount}`));
+}
+
 /**
  * Settings' Test print to a network printer: the sample sale as a receipt in the printer's language. Its drawer pulse is left off, so a
  * test print never opens the drawer.

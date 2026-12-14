@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAutoPrintReceipt } from './printing-settings';
 import { BUILT_IN_PRINTER } from './printers';
 import { sampleReceipt } from './receipt-templates';
-import { drawerPrinter, isStoredOpensDrawer, openCashDrawer, printReceiptToNetwork, printTestReceipt, printToNetwork, useCashDrawerOnSale } from './thermal-printing';
+import { drawerPrinter, isStoredOpensDrawer, openCashDrawer, openDrawerOn, printReceiptToNetwork, printTestReceipt, printToNetwork, useCashDrawerOnSale } from './thermal-printing';
 
 addRxPlugin(RxDBDevModePlugin);
 
@@ -100,6 +100,37 @@ describe('drawer pulse bytes', () => {
     expect(await bytesSent(star)).toEqual([0x1b, 0x70, 0x00, 25, 250]);
     expect(await bytesSent({ ...star, drawerConnector: 'pin5' })).toEqual([...escpos().pulse('pin5').bytes()]);
     expect(await bytesSent({ ...star, drawerConnector: 'pin5' })).toEqual([0x1b, 0x70, 0x01, 25, 250]);
+  });
+});
+
+describe('openDrawerOn', () => {
+  it('posts only the Epson drawer pulse', async () => {
+    await openDrawerOn(epson);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(EPOS_URL, expect.objectContaining({ method: 'POST' }));
+    expect(sentHex()).toEqual(['1014010003']);
+    const xml = new DOMParser().parseFromString(String(fetchMock.mock.calls[0]![1].body), 'application/xml');
+    expect(Array.from(xml.querySelector('epos-print')!.children, (element) => element.tagName)).toEqual(['command']);
+  });
+
+  it('posts only the StarPRNT drawer pulse', async () => {
+    await openDrawerOn({ ...star, language: 'star-prnt' });
+    const raw = String(fetchMock.mock.calls[0]![1].body).match(/<rawData>([^<]+)<\/rawData>/)![1];
+    expect(Buffer.from(raw, 'base64').toString('hex')).toBe('1b07141407');
+  });
+
+  it('rejects when the printer is unreachable', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(openDrawerOn(epson)).rejects.toThrow();
+  });
+
+  it('rejects when the printer answers success="false"', async () => {
+    answer('<response success="false" code="EPTR_COVER_OPEN" status="0" battery="0"/>');
+    await expect(openDrawerOn(epson)).rejects.toThrow();
+  });
+
+  it('rejects a system profile without sending anything', async () => {
+    await expect(openDrawerOn({ ...epson, connectionType: 'system' })).rejects.toMatchObject({ code: 'unsupported' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

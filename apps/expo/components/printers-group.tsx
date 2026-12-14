@@ -13,7 +13,7 @@ import { useOutboxOrders } from '../lib/outbox-context';
 import { deletePrinter, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
-import { printTestReceipt } from '../lib/thermal-printing';
+import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 
 type PrintStatus = 'printing' | 'sent' | 'failed';
 
@@ -26,6 +26,7 @@ const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
 </>);
 const VENDORS: Record<string, string> = { epson: 'Epson', star: 'Star', generic: 'Generic' };
 const NETWORK_FAILED = "Couldn't print. Check the printer's address and that it is on.";
+const DRAWER_FAILED = "Couldn't open the drawer. Check the printer's address and that it is on.";
 
 // MedusaPOS's receipt printer page, which v2's "Having trouble?" link opens (pinned by medusapos/web#308).
 export const PRINTER_GUIDE_URL = 'https://medusapos.com/docs/receipt-printers';
@@ -56,8 +57,8 @@ export function PrintersGroup({ session }: { session: Session }) {
   const [status, setStatus] = useState<Record<string, PrintStatus>>({});
   const pending = useRef(new Set<string>());
   const [editing, setEditing] = useState<{ printer?: PrinterProfile } | null>(null);
-  const [formTest, setFormTest] = useState<{ status: PrintStatus; name: string; failure?: string } | null>(null);
-  // Each opening of the form is its own; a test print from an earlier opening never shows its outcome here.
+  const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string } | null>(null);
+  // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
   const [deleting, setDeleting] = useState<PrinterProfile | null>(null);
   const store = () => {
@@ -86,16 +87,18 @@ export function PrintersGroup({ session }: { session: Session }) {
     if (refused === null) closeForm();
     return refused;
   };
-  const formTestPrint = (draft: PrinterFormDraft) => {
+  const runFormAction = (draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string, networkFailure: string) => {
+    const mine = ++opening.current;
     const refusal = printerDraftRefusal({ ...draft, autoOpenDrawer: false });
-    if (refusal) return setFormTest({ status: 'failed', name: draft.name, failure: refusal });
-    const mine = opening.current;
-    setFormTest({ status: 'printing', name: draft.name });
-    const settle = (next: PrintStatus, failure?: string) => { if (opening.current === mine) setFormTest({ status: next, name: draft.name, failure }); };
-    const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? NETWORK_FAILED
+    if (refusal) return setFormTest({ status: 'failed', message: refusal });
+    setFormTest({ status: 'printing', message: '' });
+    const settle = (status: PrintStatus, message: string) => { if (opening.current === mine) setFormTest({ status, message }); };
+    const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? networkFailure
       : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
-    printTestReceipt({ ...draft, id: 'draft' }, store()).then(() => settle('sent'), (error: unknown) => settle('failed', failure(error)));
+    send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction(draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_FAILED);
+  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction(draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
     if (collection) deletePrinter(collection, profile.id).catch((error: unknown) => console.warn('Could not delete the printer:', error));
@@ -189,9 +192,9 @@ export function PrintersGroup({ session }: { session: Session }) {
           </DialogClose>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
-          <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} />
-          {formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{`Sent to ${formTest.name}`}</Text>
-            : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.failure!}
+          <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
+          {formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
+            : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
         </ScrollView>
       </DialogContent>
