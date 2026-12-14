@@ -107,11 +107,34 @@ describe('closure-print on a native till', () => {
 });
 
 describe('the last closure on a native till', () => {
-  function mount() {
-    render(<><LastClosureSheet register={{ ...openRegisterFixture().register, lastClosure: closure() }} currency="EUR" store={SHOP}
+  function mount(lastClosure = closure()) {
+    render(<><LastClosureSheet register={{ ...openRegisterFixture().register, lastClosure }} currency="EUR" store={SHOP}
       open onOpenChange={vi.fn()} /><PortalHost /></>);
     return within(screen.getByTestId('last-closure'));
   }
+  it('shows the count note on the sheet', () => {
+    const sheet = mount(closure({ breakdowns: { variance_note: 'Two coins found under the tray' } }));
+    expect(sheet.getByTestId('last-closure-count-note').textContent).toBe('Note · Two coins found under the tray');
+  });
+  it('omits a whitespace-only count note from the sheet', () => {
+    const sheet = mount(closure({ breakdowns: { variance_note: '   ' } }));
+    expect(sheet.queryByTestId('last-closure-count-note')).toBeNull();
+  });
+  it('omits a missing count note from the sheet', () => {
+    expect(mount().queryByTestId('last-closure-count-note')).toBeNull();
+  });
+  it('prints the count note as literal text', async () => {
+    const sheet = mount(closure({ breakdowns: { variance_note: '<b>Tom & "Ann"</b>' } }));
+    await act(async () => { fireEvent.click(sheet.getByTestId('last-closure-print')); });
+    const note = printed()[0].querySelector('[data-testid="z-count-note"]');
+    expect(note?.textContent).toBe('Note · <b>Tom & "Ann"</b>');
+    expect(note?.querySelector('b')).toBeNull();
+  });
+  it('omits a whitespace-only count note from the printed Z', async () => {
+    const sheet = mount(closure({ breakdowns: { variance_note: '   ' } }));
+    await act(async () => { fireEvent.click(sheet.getByTestId('last-closure-print')); });
+    expect(printed()[0].querySelector('[data-testid="z-count-note"]')).toBeNull();
+  });
   it('Print closure prints the Z report through the OS dialog', async () => {
     const sheet = mount();
     expect(sheet.getByTestId('last-closure-print').textContent).toBe('Print closure');
