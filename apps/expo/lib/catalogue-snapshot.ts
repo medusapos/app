@@ -44,11 +44,16 @@ export function catalogueStatus(count: number, state: SyncState): CatalogueSnaps
   return state === 'error' || state === 'offline' ? 'error' : 'loading';
 }
 
-/** Reconciled stock over replicated stock (ADR-060), sellable products only, sorted by name: what the Sale lists. */
-export function sellableCatalogue(products: readonly unknown[], connector: TallyConnector, overlay: Map<string, unknown> | undefined) {
+/** All replicated products with reconciled stock overlaid, sorted by name. */
+export function overlaidCatalogue(products: readonly unknown[], connector: TallyConnector, overlay: Map<string, unknown> | undefined) {
   const traits = connector.traits.product;
   return products.map((doc) => withStockOverlay(doc, connector.reconcile?.stock, overlay))
-    .filter(traits.isSellable).sort((a, b) => traits.getName(a).localeCompare(traits.getName(b)));
+    .sort((a, b) => traits.getName(a).localeCompare(traits.getName(b)));
+}
+
+/** Reconciled stock over replicated stock (ADR-060), sellable products only, sorted by name: what the Sale lists. */
+export function sellableCatalogue(products: readonly unknown[], connector: TallyConnector, overlay: Map<string, unknown> | undefined) {
+  return overlaidCatalogue(products, connector, overlay).filter(connector.traits.product.isSellable);
 }
 
 const subscribe = (listener: () => void) => {

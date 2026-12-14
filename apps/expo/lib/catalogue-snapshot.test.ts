@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ProductTraits, TallyConnector } from '@tallyui/core';
 import {
-  catalogueStatus, publishCatalogue, sellableCatalogue, useCatalogueSnapshot, withdrawCatalogue, type CatalogueSnapshot,
+  catalogueStatus, overlaidCatalogue, publishCatalogue, sellableCatalogue, useCatalogueSnapshot, withdrawCatalogue, type CatalogueSnapshot,
 } from './catalogue-snapshot';
 import type { SyncState } from './use-replicated-products';
 
@@ -102,5 +102,18 @@ describe('sellableCatalogue', () => {
     const listed = sellableCatalogue(products, connector, new Map([['a', 7]])) as Doc[];
     expect(listed.map(({ id }) => id)).toEqual(['a', 'z']);
     expect(listed.map(({ stock }) => stock)).toEqual([7, 1]);
+  });
+
+  it('S1h keeps drafts in name order until filtered for sale', () => {
+    const products: Doc[] = [
+      { id: '1', title: 'Zebra', status: 'published' },
+      { id: '2', title: 'Apple', status: 'published' },
+      { id: '3', title: 'Mango', status: 'draft', stock: 1 },
+    ];
+    const overlay = new Map([['3', 7]]);
+    expect(overlaidCatalogue(products, connector, overlay)).toEqual([
+      products[1], { ...products[2], stock: 7 }, products[0],
+    ]);
+    expect(sellableCatalogue(products, connector, overlay)).toEqual([products[1], products[0]]);
   });
 });
