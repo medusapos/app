@@ -1,5 +1,6 @@
 import type { PaymentMethodKind } from '@tallyui/core' with { 'resolution-mode': 'import' }
-import type { RegisterClosureSubmitPayload, RegisterClosureSubmitV3Payload, RegisterClosureSubmitV4Payload, RegisterMovementRecordPayload, RegisterMovementVoidPayload,
+import { MAX_COUNT_NOTE_CODE_POINTS } from '../../modules/tally-register/count-note'
+import type { RegisterClosureSubmitPayload, RegisterClosureSubmitV3Payload, RegisterClosureSubmitV4Payload, RegisterClosureSubmitV5Payload, RegisterMovementRecordPayload, RegisterMovementVoidPayload,
   RegisterSessionOpenPayload, RegisterSessionOpenV2Payload, RegisterSessionTransitionPayload } from '../../modules/tally-register/types'
 import { MAX_PAYLOAD_ERRORS } from '../tally-order-create/payload-shape'
 
@@ -34,6 +35,11 @@ const CLOSURE_V4_FIELDS = fields<RegisterClosureSubmitV4Payload>({ closureId: tr
   counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
   perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
   movementIds: true, approval: true, openingFloat: true })
+const CLOSURE_V5_FIELDS = fields<RegisterClosureSubmitV5Payload>({ closureId: true, sessionId: true, registerId: true,
+  number: true, businessDay: true, openedAt: true, closedAt: true, closedBy: true, approvedBy: true, tillExpected: true,
+  counted: true, periodSalesTotalMinor: true, periodRefundsTotalMinor: true, perpetualSalesTotalMinor: true,
+  perpetualRefundsTotalMinor: true, unsyncedCount: true, unsyncedTotalMinor: true, softwareVersion: true, orderIds: true,
+  movementIds: true, approval: true, openingFloat: true, countNote: true })
 // The only keys of the declared maps counted and tillExpected: PaymentMethodKind (@tallyui/core 2.0.0 src/types/commands.ts:68).
 const PAYMENT_METHODS = Object.keys({ cash: true, external: true } satisfies Record<PaymentMethodKind, true>)
 
@@ -48,6 +54,7 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
   if (!object(payload)) return ['payload: expected an object']
   for (const key of Object.keys(payload)) {
     const known = (type === 'register.session.open' && version >= 2 ? OPEN_V2_FIELDS
+      : type === 'register.closure.submit' && version >= 5 ? CLOSURE_V5_FIELDS
       : type === 'register.closure.submit' && version >= 4 ? CLOSURE_V4_FIELDS
       : type === 'register.closure.submit' && version >= 3 ? CLOSURE_V3_FIELDS : REGISTER_FIELDS.get(type))?.includes(key) ?? false
     if (!known && errors.length < MAX_PAYLOAD_ERRORS) errors.push(`payload.${key}: unknown field for ${type} version ${version}`)
@@ -128,6 +135,12 @@ export function registerPayloadErrors(type: string, payload: unknown, version = 
             'openingFloat.expectedMinor', 'a safe integer >= 0')
           if (varianceMinor !== undefined) check(Number.isSafeInteger(varianceMinor), 'openingFloat.varianceMinor', 'a safe integer')
         }
+      }
+      if (version >= 5 && payload.countNote !== undefined) {
+        const note = payload.countNote
+        check(typeof note === 'string' && note.trim().length > 0 && Array.from(note).length <= MAX_COUNT_NOTE_CODE_POINTS,
+          'countNote', 'a non-blank string of at most 1000 code points')
+        if (typeof note === 'string') check(!note.includes('\u0000'), 'countNote', 'a string without NUL characters')
       }
       for (const field of ['orderIds', 'movementIds']) {
         const value = payload[field]

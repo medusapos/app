@@ -28,7 +28,7 @@ export type RegisterSessionOpenInput = RegisterSessionOpenV2Payload & { deviceId
 export type RegisterSessionTransitionInput = RegisterSessionTransitionPayload & { contract?: number }
 export type RegisterMovementRecordInput = RegisterMovementRecordPayload & { contract?: number }
 export type RegisterMovementVoidInput = RegisterMovementVoidPayload & { contract?: number }
-export type RegisterClosureSubmitInput = RegisterClosureSubmitV4Payload & { contract?: number; commandId?: string; thresholdMinor?: number
+export type RegisterClosureSubmitInput = RegisterClosureSubmitV5Payload & { contract?: number; commandId?: string; thresholdMinor?: number
   /** Contract 3 with unsyncedCount 0, or a false unsynced claim (the server holds every orderIds sale): the server's expected figures, which then decide the approval gate (ADR 0023). */
   serverExpected?: () => Promise<Record<string, number> | undefined>
   /** Under the same condition: the session's applied refunds, which replace a differing periodRefundsTotalMinor (#544). */
@@ -59,9 +59,12 @@ export interface RegisterClosureSubmitV4Payload extends RegisterClosureSubmitV3P
   // TallyUI 6.11.0 closure v4: the till's frozen opening float; informational, not stored.
   openingFloat?: { countedMinor: number; expectedMinor?: number; varianceMinor?: number };
 }
+// TallyUI #1218: the cashier's optional note from the count screen.
+export interface RegisterClosureSubmitV5Payload extends RegisterClosureSubmitV4Payload { countNote?: string }
 
 /** A stored closure as closureHistory reads it: the submitted record plus its session's store, device and opener. */
 export interface StoredClosure {
+  count_note: string | null
   id: string; session_id: string; register_id: string; number: number
   business_day: string | null; opened_at: string; closed_at: string
   closed_by: string | null; approved_by: string | null; approval_id: string | null

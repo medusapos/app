@@ -60,7 +60,14 @@ describe('toClosureHistoryRow', () => {
     unsynced_count: 2, unsynced_total_minor: 500, software_version: '1.0',
     order_ids: ['order_1'], movement_ids: ['movement_1'],
     opening_float_minor: null,
+    count_note: null,
   }
+
+  it('a stored count_note is returned as countNote; null leaves no key', () => {
+    const note = '<b>&"counted"</b>\ntwice'
+    expect(toClosureHistoryRow({ ...stored, count_note: note }).countNote).toBe(note)
+    expect(toClosureHistoryRow(stored)).not.toHaveProperty('countNote')
+  })
 
   it('toClosureHistoryRow carries openingFloatMinor as a number and omits it when the session float is null', () => {
     expect(toClosureHistoryRow({ ...stored, opening_float_minor: '250' }).openingFloatMinor).toBe(250)

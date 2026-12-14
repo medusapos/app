@@ -208,12 +208,12 @@ medusaIntegrationTestRunner({
       expect((await post([opening])).data.results[0].status).toBe('applied')
     })
 
-    it('an unsupported register version is rejected unsupported_version with data.register 4 and is not stored', async () => {
+    it('an unsupported register version is rejected unsupported_version with data.register 5 and is not stored', async () => {
       const opening = open()
-      const response = await post([{ ...opening, version: 5 }])
+      const response = await post([{ ...opening, version: 6 }])
       expect(response.status).toBe(200)
       expect(response.data.results[0]).toMatchObject({ id: opening.id, status: 'rejected', error: {
-        code: 'unsupported_version', data: { register: 4 },
+        code: 'unsupported_version', data: { register: 5 },
       } })
       expect(await ledger.listTallyCommands({ id: opening.id })).toHaveLength(0)
       expect((await post([opening])).data.results[0].status).toBe('applied')
@@ -256,14 +256,14 @@ medusaIntegrationTestRunner({
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
       expect(response.data).toEqual({
-        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4], 'order.refund': [1, 2], sync: [1] },
+        contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4, 5], 'order.refund': [1, 2], sync: [1] },
         taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
         registerApproval: { thresholdMinor: 500 },
         lineTax: { none: false, classes: false },
         coupons: true,
         cashRounding: true,
         chargeTaxMode: true,
-        pluginContract: 23,
+        pluginContract: 24,
         pluginVersion: require('../../package.json').version,
         medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
@@ -988,6 +988,40 @@ medusaIntegrationTestRunner({
         expect(response.data.results.map(result => result.status)).toEqual(['applied', 'applied', 'applied'])
         return submission
       }
+
+      it("a v5 closure's countNote is stored cleaned and returned on GET closures rows and GET /tally/v1/closures/{id}; a v5 closure without one has no countNote key", async () => {
+        const registerId = randomUUID()
+        const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        const cleaned = '<b>&"quotes"</b>\nverified'
+        for (const [number, countNote] of [[1, '<b>&"quotes"</b>\n\u0007verified'], [2, undefined]] as const) {
+          const opening = open(registerId)
+          const submission = closure(opening.payload, number)
+          const payload = { ...submission.payload, counted: { cash: 100 }, tillExpected: { cash: 100 },
+            ...(countNote === undefined ? {} : { countNote }) }
+          const response = await post([opening, close(opening.payload.sessionId), { ...submission, version: 5, payload }])
+          expect(response.data.results.map(result => result.status)).toEqual(['applied', 'applied', 'applied'])
+          expect(await knex('tally_register_closure').where('id', payload.closureId).select('count_note'))
+            .toEqual([{ count_note: countNote === undefined ? null : cleaned }])
+          const list = await api.get(`/tally/v1/registers/${registerId}/closures`, { headers })
+          const detail = await api.get(`/tally/v1/closures/${payload.closureId}`, { headers })
+          for (const row of [list.data.closures[0], detail.data.closure]) {
+            expect(row.closureId).toBe(payload.closureId)
+            if (countNote === undefined) expect(row).not.toHaveProperty('countNote')
+            else expect(row.countNote).toBe(cleaned)
+          }
+        }
+      })
+
+      it('a v4 closure carrying countNote is rejected invalid_payload and not stored', async () => {
+        const opening = open()
+        const submission = closure(opening.payload)
+        const response = await post([opening, close(opening.payload.sessionId), { ...submission, version: 4,
+          payload: { ...submission.payload, counted: { cash: 100 }, countNote: 'counted twice' } }])
+        expect(response.data.results.map(result => result.status)).toEqual(['applied', 'applied', 'rejected'])
+        expect(response.data.results[2]).toMatchObject({ id: submission.id, error: { code: 'invalid_payload' } })
+        const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        expect(await knex('tally_register_closure').where('id', submission.payload.closureId)).toHaveLength(0)
+      })
 
       it('GET /tally/v1/registers/{id}/closures lists closures newest first with the stored figures and pages with limit and before; 404 unknown register, 400 bad limit, 401 without auth', async () => {
         const registerId = randomUUID()

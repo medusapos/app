@@ -9,6 +9,7 @@ it('adds the corrections count to every list row without changing its other fiel
     business_day: '2026-01-01', opened_at: '2026-01-01T08:00:00Z', closed_at: '2026-01-01T10:00:00Z',
     opened_by: 'opener', closed_by: 'closer', approved_by: null, approval_id: null, store_key: null, device_name: null,
     opening_float_minor: 10, till_expected: { cash: 110 }, counted: { cash: 110 },
+    count_note: null,
     period_sales_total_minor: 100, period_refunds_total_minor: 0, perpetual_sales_total_minor: number * 100,
     perpetual_refunds_total_minor: 0, till_period_refunds_total_minor: null, unsynced_count: 0, unsynced_total_minor: 0,
     software_version: '1.0', order_ids: [], movement_ids: [],

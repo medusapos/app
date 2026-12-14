@@ -16,6 +16,30 @@ const closure = {
   unsyncedCount: 0, unsyncedTotalMinor: 0, tillExpected: { cash: 150 }, counted: { cash: 150 }, orderIds: ['o'], movementIds: ['m'],
 }
 
+it('a v5 closure accepts countNote', () => {
+  expect(registerPayloadErrors('register.closure.submit', { ...closure, countNote: 'counted\u0007 twice' }, 5)).toEqual([])
+})
+
+it('a v4 closure refuses countNote as an unknown field', () => {
+  expect(registerPayloadErrors('register.closure.submit', { ...closure, countNote: 'counted twice' }, 4))
+    .toEqual(['payload.countNote: unknown field for register.closure.submit version 4'])
+})
+
+it('a v5 closure refuses a blank, an over-long or a NUL-bearing countNote, and no error contains the note', () => {
+  const marker = 'private-cashier-note'
+  const shape = 'a non-blank string of at most 1000 code points'
+  for (const [countNote, expected] of [[' \t ', shape], [marker.padEnd(1001, 'x'), shape], [123, shape],
+    [marker + '\u0000', 'a string without NUL characters']] as const) {
+    const errors = registerPayloadErrors('register.closure.submit', { ...closure, countNote }, 5)
+    expect(errors).toEqual([`payload.countNote: expected ${expected}`])
+    for (const error of errors) expect(error).not.toContain(marker)
+  }
+})
+
+it('a v5 closure accepts a note of exactly 1000 code points with an emoji', () => {
+  expect(registerPayloadErrors('register.closure.submit', { ...closure, countNote: 'a'.repeat(999) + '😀' }, 5)).toEqual([])
+})
+
 it('a v4 closure accepts openingFloat', () => {
   for (const openingFloat of [
     { countedMinor: 5000 },

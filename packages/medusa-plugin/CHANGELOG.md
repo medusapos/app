@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Configure allowed card readers, the default reader and the checkout lock on the Medusa Admin Store settings page.
+- Register version 5 (plugin contract 24): a closure can carry the cashier's count note, stored in the new nullable `count_note` column on `tally_register_closure` (migration `Migration20261214120000`) and returned as `countNote` on closure reads.
 
 ## 0.3.0 — 2026-12-09
 
