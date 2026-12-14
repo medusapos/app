@@ -143,11 +143,14 @@ test('the Products area keeps its category across a page load and narrows with a
   await expect(category).toHaveText('Food');
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
   await expect(rows.filter({ hasText: 'E2E product 1' })).toHaveCount(0);
-  const inStock = area(page).getByTestId('filter-chip-inStock');
+  const inStock = area(page).getByTestId('filter-chip-group-stock');
   await expect(inStock).toBeVisible();
-  await expect(inStock).toHaveAttribute('aria-pressed', 'false');
+  await expect(inStock).toHaveText('In Stock');
+  await expect(area(page).getByTestId('filter-chip-group-stock-remove')).toHaveCount(0);
   await inStock.click();
-  await expect(inStock).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('filter-chip-group-stock-in_stock').click();
+  await expect(inStock).toHaveText('In Stock');
+  await expect(area(page).getByTestId('filter-chip-group-stock-remove')).toBeVisible();
   await expect(rows.filter({ hasText: 'E2E product 3' }).first()).toBeVisible();
   await area(page).getByTestId('filter-chip-category-remove').click();
   await expect(category).toHaveText('Category');

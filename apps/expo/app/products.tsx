@@ -4,7 +4,7 @@ import { Redirect, Stack, usePathname } from 'expo-router';
 import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
-import type { Cashier, ProductEdit } from '@tallyui/core';
+import type { Cashier, ProductEdit, StockLevel } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
@@ -28,10 +28,10 @@ import { withStockEdit } from '../lib/stock-levels';
 import {
   PRODUCTS_ADMIN_NOTE_EDIT_STOCK,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
-  filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
+  filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
   productAreaRows, productAreaStockLine, productTypeIds, PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
-  PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL,
+  PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
   type ProductAreaItem, type ProductAreaRow,
@@ -232,7 +232,7 @@ export default function ProductsAreaScreen() {
   const [tagId, setTagId] = useState<string | null>(() => session ? loadProductsAreaTag(defaultStorage(), session.baseUrl) : null);
   // The collection choice is for this visit only, as In stock and On sale are.
   const [collectionId, setCollectionId] = useState<string | null>(null);
-  const [inStockOnly, setInStockOnly] = useState(false);
+  const [stockStatus, setStockStatus] = useState<StockLevel['status'] | null>(null);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
   const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '');
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
@@ -301,10 +301,10 @@ export default function ProductsAreaScreen() {
   const collections = useMemo(() => ready ? listProductCollections(ready.products, collectionTitles) : [], [ready, collectionTitles]);
   const activeCollection = collections.find((collection) => collection.id === collectionId) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
-  const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsInStock(
+  const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsByStockStatus(
     filterProductAreaRowsByCollection(filterProductAreaRowsByTag(filterProductAreaRowsByCategory(rows, activeId), activeTagId),
-      activeCollectionId), inStockOnly), onSaleOnly),
-  [rows, activeId, activeTagId, activeCollectionId, inStockOnly, onSaleOnly]);
+      activeCollectionId), stockStatus), onSaleOnly),
+  [rows, activeId, activeTagId, activeCollectionId, stockStatus, onSaleOnly]);
   const items = useMemo(() => filterProductAreaRows(chipRows, search), [chipRows, search]);
   // v2's Variations choice is the Sale's own setting: 'list' opens a product in place, 'popover' is Expanded rows here.
   const { settings: productSettings, save: saveProductSettings } = useProductSettings(defaultStorage(), session?.baseUrl ?? '');
@@ -353,18 +353,18 @@ export default function ProductsAreaScreen() {
     ready?.clearAndRefresh?.();
     scanToast.clear();
     setSearch('');
-    setInStockOnly(false);
+    setStockStatus(null);
     setOnSaleOnly(false);
   };
   const query = search.trim();
-  const parts = [query && `“${query}”`, inStockOnly && PRODUCTS_IN_STOCK_LABEL, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
+  const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label, onSaleOnly && PRODUCTS_ON_SALE_LABEL,
     activeTag?.value, activeCollection?.value].filter((part): part is string => !!part);
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
     <Button variant="ghost" size="sm" testID="products-clear-filters" onPress={() => {
       setSearch('');
-      setInStockOnly(false);
+      setStockStatus(null);
       setOnSaleOnly(false);
       setCollectionId(null);
       selectTag(null);
@@ -397,17 +397,17 @@ export default function ProductsAreaScreen() {
       }} />
       {!openMenu && <AreaAccountButton />}
     </View>
-    {/* v2's pill bar: In Stock, On Sale and Category, then Tags and Collections; the category and tag are kept per store, no
-      toggle is. The whole row scrolls sideways. */}
+    {/* In Stock follows On Sale and Category because TU orders group pills last, then come Tags and Collections.
+      Only the category and tag are kept per store. The whole row scrolls sideways. */}
     {ready ? <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="products-filter-row"
       style={{ flexGrow: 0 }} contentContainerClassName="flex-row items-center gap-2 px-4 py-2">
       <View style={{ flexShrink: 0 }}>
-        <ProductFilterBar chips={['inStock', 'onSale', 'category']} value={{ inStock: inStockOnly, featured: false, onSale: onSaleOnly }}
+        <ProductFilterBar chips={['onSale', 'category']} value={{ inStock: false, featured: false, onSale: onSaleOnly }}
           chipIcon={filterChipIcon}
-          onChange={(next) => {
-            setInStockOnly(next.inStock);
-            setOnSaleOnly(next.onSale);
-          }}
+          groupIcon={(id) => id === 'stock' ? filterChipIcon('inStock') : null}
+          onChange={(next) => setOnSaleOnly(next.onSale)}
+          termGroups={[{ id: 'stock', label: PRODUCTS_IN_STOCK_LABEL, options: PRODUCTS_STOCK_FILTER_OPTIONS, value: stockStatus ?? undefined,
+            onChange: (value) => setStockStatus((value as StockLevel['status'] | undefined) ?? null) }]}
           terms={categories.length ? { category: {
             options: categories.map((category) => ({ value: category.id, label: category.name })), value: activeId ?? undefined,
             onChange: (id) => {

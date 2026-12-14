@@ -1256,7 +1256,8 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Products');
     const products = page.getByRole('main', { name: 'Products' });
     await products.getByTestId('products-search').fill('watch');
-    await products.getByTestId('filter-chip-inStock').click();
+    await products.getByTestId('filter-chip-group-stock').click();
+    await page.getByTestId('filter-chip-group-stock-in_stock').click();
     await products.getByTestId('filter-chip-onSale').click();
     await expect(products.getByTestId('products-no-match')).toBeVisible();
     await expect(products.getByTestId('products-no-match')).toContainText('In Stock, On Sale');
