@@ -7,3 +7,11 @@ export function findEntryByScannedCode<Doc>(entries: CatalogueEntry<Doc>[], code
   const twin = retailCodeTwin(code);
   return twin === undefined ? undefined : entries.find(({ variant }) => variant.barcode?.trim() === twin);
 }
+
+/** Prefer a sellable scan match before reporting a product as not for sale (TallyUI#2366). */
+export function findScanTarget<Doc>(sellable: CatalogueEntry<Doc>[], all: CatalogueEntry<Doc>[], code: string): { entry: CatalogueEntry<Doc>; sellable: boolean } | undefined {
+  const listed = findEntryByScannedCode(sellable, code);
+  if (listed) return { entry: listed, sellable: true };
+  const entry = findEntryByScannedCode(all, code);
+  return entry ? { entry, sellable: false } : undefined;
+}

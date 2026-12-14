@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { catalogueEntries } from '@tallyui/pos';
-import { findEntryByScannedCode } from './scan-code';
+import { findEntryByScannedCode, findScanTarget } from './scan-code';
 
 const upc = '036000291452';
 const ean = '0036000291452';
@@ -31,5 +31,27 @@ describe('findEntryByScannedCode', () => {
   });
   it('matches the first barcode equal to the twin after trimming', () => {
     expect(findEntryByScannedCode([padded, short], ean)).toBe(padded);
+  });
+});
+
+describe('findScanTarget', () => {
+  const all = catalogueEntries([
+    { id: 'draft', title: 'Draft', status: 'draft', variants: [{ id: 'draft-size', sku: 'shared', barcode: ean, prices: [] }] },
+    { id: 'live', title: 'Live', status: 'published', variants: [{ id: 'live-size', sku: 'shared', prices: [] }] },
+  ], medusaConnector.traits.product);
+  const [draft, live] = all;
+  const sellable = [live];
+
+  it('S1a prefers a sellable match to an earlier draft with the same code', () => {
+    expect(findScanTarget(sellable, all, 'shared')).toEqual({ entry: live, sellable: true });
+  });
+
+  it('S1b finds a draft by its barcode or its retail twin', () => {
+    expect(findScanTarget(sellable, all, ean)).toEqual({ entry: draft, sellable: false });
+    expect(findScanTarget(sellable, all, upc)).toEqual({ entry: draft, sellable: false });
+  });
+
+  it('S1c returns undefined for an unknown code', () => {
+    expect(findScanTarget(sellable, all, 'unknown')).toBeUndefined();
   });
 });

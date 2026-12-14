@@ -3791,6 +3791,57 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
+  describe('with a replicated draft', () => {
+    beforeEach(() => {
+      const shown = vi.mocked(useReplicatedProducts).getMockImplementation()!;
+      vi.mocked(useReplicatedProducts).mockImplementation((...args) => {
+        const result = shown(...args);
+        return { ...result, products: [...result.products, { id: 'cap', title: 'Cap', status: 'draft', variants: [
+          { id: 'cap-red', title: 'Red', sku: 'CAP12', prices: [{ amount: 9, currency_code: 'eur' }] },
+          { id: 'cap-blue', title: 'Blue', sku: 'AB123', prices: [{ amount: 9, currency_code: 'eur' }] },
+        ] }] };
+      });
+    });
+
+    it('S1d refuses a wedge scan of a draft-only SKU without a scan toast or cart line', async () => {
+      await mount();
+      blurSearch();
+      wedgeScan('CAP12');
+      expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
+      expect(screen.queryByTestId('scan-toast')).toBeNull();
+      expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    });
+
+    it('S1e refuses a draft-only SKU on Enter instead of reporting a barcode miss', async () => {
+      await mount();
+      const search = screen.getByRole('searchbox');
+      fireEvent.change(search, { target: { value: 'CAP12' } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
+      expect(screen.queryByText('Barcode not found')).toBeNull();
+      expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    });
+
+    it('S1f adds the published product on both wedge scan and Enter for a shared SKU', async () => {
+      await mount();
+      blurSearch();
+      wedgeScan('AB123');
+      expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+      expect(screen.queryByRole('alert')).toBeNull();
+      const search = screen.getByRole('searchbox');
+      fireEvent.change(search, { target: { value: 'AB123' } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('S1g neither lists nor counts the replicated draft', async () => {
+      await mount();
+      expect(screen.queryByTestId('product-tile-Cap')).toBeNull();
+      expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 1 product');
+    });
+  });
+
   it('leaving the cart for the tender hides the Added to cart toast before SCAN_ADDED_TOAST_MS', async () => {
     await mount();
     blurSearch();

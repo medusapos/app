@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureSales, chooseRegion, ordersByClientId, sellBySku, signIn, test } from './helpers';
+import { adminToken, backend, captureSales, chooseRegion, ordersByClientId, sellBySku, signIn, test, wedgeScan } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // TallyUI store settings (TV4) and priced replication (D2b) against the seeded store: regions
@@ -71,8 +71,15 @@ test('an unlisted product stays hidden', async ({ page }) => {
   await expect(emptyTitle).toBeVisible();
   await expect(emptyTitle).toHaveText('No products match "E2E-U".');
   await expect(page.getByText(/Up to date · 5 products · 1 not sold in this channel · 0 matching/)).toBeVisible();
+  // S1 (TallyUI#2366): its own code is refused as not for sale, typed or scanned, and it stays unlisted.
   await search.press('Enter');
-  await expect(search).toHaveValue('E2E-U');
+  await expect(page.getByRole('alert').filter({ hasText: 'Not for sale at this till' })).toBeVisible();
+  await expect(page.getByText(/Up to date · 5 products · 1 not sold in this channel/)).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await wedgeScan(page, 'E2E-U', { enter: true });
+  await expect(page.getByRole('alert').filter({ hasText: 'Not for sale at this till' })).toBeVisible();
+  await expect(page.getByTestId('scan-toast')).toHaveCount(0);
+  await expect(page.getByTestId('cart-checkout')).toHaveCount(0);
 });
 
 // A new pricing context is a new product cache and a pull from no checkpoint. Germany gets its own
