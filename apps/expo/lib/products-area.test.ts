@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProductTraits, VariantSummary } from '@tallyui/core';
 import {
-  filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsInStock,
+  filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS, saveProductsAreaCategory,
   filterPlaceRowsByOptions, variantAttributes,
@@ -187,18 +187,18 @@ describe('STOCK_STATUS_DOTS', () => {
   });
 });
 
-describe('filterProductAreaRowsInStock', () => {
+describe('filterProductAreaRowsByStockStatus', () => {
   const row = (id: string, stockStatus: ProductAreaRow['stockStatus']): ProductAreaRow => ({ id, name: id, sku: id, barcode: '',
     price: '€1.00', stock: '1', stockStatus, categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
     type: '', attributes: '' });
   const rows = [row('in', 'in_stock'), row('back', 'backorder'), row('out', 'out_of_stock'), row('unknown', 'unknown')];
 
   it('returns the same array when off', () => {
-    expect(filterProductAreaRowsInStock(rows, false)).toBe(rows);
+    expect(filterProductAreaRowsByStockStatus(rows, null)).toBe(rows);
   });
 
-  it('keeps only in-stock rows when on', () => {
-    expect(filterProductAreaRowsInStock(rows, true).map((r) => r.id)).toEqual(['in']);
+  it.each([['in_stock', 'in'], ['out_of_stock', 'out'], ['backorder', 'back']] as const)('keeps only %s rows', (status, id) => {
+    expect(filterProductAreaRowsByStockStatus(rows, status).map((row) => row.id)).toEqual([id]);
   });
 });
 

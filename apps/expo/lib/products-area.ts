@@ -131,6 +131,10 @@ export const PRODUCTS_EMPTY_DESCRIPTION = 'Products you add to the store will ap
 export const PRODUCTS_NONE_MATCH = (total: number, parts: string[]): string =>
   `None of the ${total} product${total === 1 ? '' : 's'} match ${parts.join(', ')}`;
 export const PRODUCTS_IN_STOCK_LABEL = 'In Stock';
+// v2's stock status pill offers these choices in this order.
+export const PRODUCTS_STOCK_FILTER_OPTIONS = [
+  { value: 'in_stock', label: 'In Stock' }, { value: 'out_of_stock', label: 'Out of Stock' }, { value: 'backorder', label: 'On Backorder' },
+] as const;
 export const PRODUCTS_ON_SALE_LABEL = 'On Sale';
 export const PRODUCTS_TAGS_LABEL = 'Tags';
 export const PRODUCTS_TAGS_SEARCH = 'Search Tags';
@@ -333,10 +337,10 @@ export function filterProductAreaRows(rows: ProductAreaRow[], query: string): Pr
   });
 }
 
-/** Only rows in stock when `inStockOnly`; off returns the same array. */
-export function filterProductAreaRowsInStock(rows: ProductAreaRow[], inStockOnly: boolean): ProductAreaRow[] {
-  if (!inStockOnly) return rows;
-  return rows.filter((row) => row.stockStatus === 'in_stock');
+/** Only rows with the picked stock status; off returns the same array. */
+export function filterProductAreaRowsByStockStatus(rows: ProductAreaRow[], status: StockLevel['status'] | null): ProductAreaRow[] {
+  if (status === null) return rows;
+  return rows.filter((row) => row.stockStatus === status);
 }
 
 /** Only rows on a Medusa sale price list (`onSale`) when `onSaleOnly`; off returns the same array. */
