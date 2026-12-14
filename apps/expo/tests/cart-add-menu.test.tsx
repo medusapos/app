@@ -228,7 +228,7 @@ it('refuses a 65-character SKU inline and accepts it when shortened to 64', asyn
   const input = form.getByTestId('charge-form-sku-input');
   fireEvent.change(input, { target: { value: 'X'.repeat(65) } });
   click('Add to Cart');
-  expect(within(screen.getByTestId('cart-add-dialog')).getByText('SKU must be 64 characters or fewer.')).toBeTruthy();
+  expect(within(screen.getByTestId('cart-add-dialog')).getByText('Use at most 64 characters for the SKU.')).toBeTruthy();
   expect(screen.queryByText('Engraving')).toBeNull();
   fireEvent.change(input, { target: { value: 'X'.repeat(64) } });
   click('Add to Cart');

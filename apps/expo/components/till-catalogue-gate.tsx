@@ -4,6 +4,7 @@ import { AppText as Text } from './app-text';
 import { Stack } from 'expo-router';
 
 import { StoreSettingsChoiceScreen } from '@tallyui/components';
+import { hydrateMedusaTaxOverrides } from '@tallyui/connector-medusa';
 import { SignInError, type ServerCapabilities, type StoreSettings as PricingSettings, type SyncContext, type TallyConnector } from '@tallyui/core';
 import { TaxProvider, taxProviderProps, useStoreSettings, withPricingContext } from '@tallyui/pos';
 
@@ -145,9 +146,15 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   const pricing = useMemo(() => {
     const previous = shown.current?.pricing ?? null;
     if (store.state === 'ready') return previous && JSON.stringify(previous) === JSON.stringify(store.settings) ? previous : store.settings;
-    if (store.state === 'error') return previous ?? loadCachedPricing(defaultStorage(), session.baseUrl);
+    if (store.state === 'error') {
+      if (previous) return previous;
+      const cached = loadCachedPricing(defaultStorage(), session.baseUrl);
+      // TallyUI 6.29.0 requires restoring the connector's tax overrides before selling on cached settings.
+      if (cached) hydrateMedusaTaxOverrides(connector, cached);
+      return cached;
+    }
     return store.state === 'loading' ? previous : null;
-  }, [store, session.baseUrl]);
+  }, [store, session.baseUrl, connector]);
   useEffect(() => { if (store.state === 'ready') saveCachedPricing(defaultStorage(), session.baseUrl, store.settings); }, [store, session.baseUrl]);
   const live = useMemo(() => pricing && { pricing, syncContext: withPricingContext(context, pricing) }, [context, pricing]);
   // A sale in progress keeps the POS on what it shows (prices, tax, catalogue, currency; a money rule): new

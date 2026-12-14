@@ -296,6 +296,19 @@ describe('pricing cache', () => {
     expect(loadCachedPricing(storage, session.baseUrl)).toEqual(pricing);
     expect(loadCachedPricing(storage, 'https://other.test')).toEqual(withoutContext);
   });
+  it('round-trips tax rates with their product override rules', () => {
+    const storage = memoryStorage();
+    const allTaxRates = [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },
+      rules: [{ reference: 'product', referenceId: 'shirt' }] }];
+    saveCachedPricing(storage, session.baseUrl, { ...pricing, allTaxRates });
+    expect(loadCachedPricing(storage, session.baseUrl)).toStrictEqual({ ...pricing, allTaxRates });
+  });
+  it('omits malformed tax rates without losing the cached pricing', () => {
+    const storage = memoryStorage();
+    const allTaxRates = [{ id: 'txr_red', name: 'Reduced', rate: 10, location: { country: 'dk' } }];
+    storage.setItem(`medusapos.pricing.${session.baseUrl}`, JSON.stringify({ ...pricing, allTaxRates }));
+    expect(loadCachedPricing(storage, session.baseUrl)).toStrictEqual(pricing);
+  });
   it.each([
     '{', 'null', '{}', '[]', JSON.stringify({ ...pricing, currency: 1 }),
     JSON.stringify({ ...pricing, pricesIncludeTax: 'true' }),

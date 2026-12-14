@@ -398,6 +398,18 @@ describe('store settings flow', () => {
     expect(vi.mocked(useReplicatedProducts).mock.lastCall![1].pricingContext).toEqual(pricing.pricingContext);
   });
 
+  it('an offline start on cached pricing taxes a product at its Medusa override rate', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_red': 100000 },
+      allTaxRates: [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] });
+    storeSettings.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<ProductsScreen />);
+    await pos();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    expect(within(taxRow).getByText('€1.20')).toBeTruthy();
+  });
+
   it('shows a non-offline settings status as one amber notice and no Retry link', async () => {
     saveCachedSettings(localStorage, session.baseUrl, settings);
     saveCachedPricing(localStorage, session.baseUrl, pricing);

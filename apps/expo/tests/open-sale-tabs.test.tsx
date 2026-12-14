@@ -430,7 +430,7 @@ it.each([1280, 390])('a line the cart refuses stops the reopen and says the tab 
   await mount(); add();
   if (width === 390) expect(screen.queryByTestId('cart-header')).toBeNull();
   await act(async () => { reopen(storeOrder([['Shirt', 'blue', 2], ['Cap', 'cap-std', 1], ['Hat', 'red', 1]])); });
-  expect(screen.getByTestId('open-sale-refusal').textContent).toBe('Reopened only part of order #1007: No EUR price for Cap');
+  expect(screen.getByTestId('open-sale-refusal').textContent).toBe('Reopened only part of order #1007: Not for sale at this till');
   expect(saleTabs().getAllByRole('tab')).toHaveLength(2);
   expect(cartLineCells('Shirt')).toEqual(width === 390 ? ['2', 'Shirt', '€24.00'] : ['2', 'Shirt', '€12.00', '€24.00']);
   const cart = within(screen.getByTestId('cart-header').parentElement!);
