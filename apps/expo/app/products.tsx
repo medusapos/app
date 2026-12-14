@@ -5,7 +5,7 @@ import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { Cashier, ProductEdit } from '@tallyui/core';
-import { catalogueEntries, listCategories, useProductEdit, type ProductEditController, type ProductSort } from '@tallyui/pos';
+import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -21,6 +21,7 @@ import { filterChipIcon } from '../components/filter-chip-icons';
 import { PRODUCTS_COLLECTIONS_COPY, ProductsTagsChip } from '../components/products-tags-chip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
+import { useAreaSort } from '../lib/area-sort';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
@@ -162,6 +163,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
 const PHONE_BREAKPOINT = 600;
 // The table's default order, so both layouts list rows alike.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
+const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === field && sortValue !== undefined);
 
 // The phone row's right side: the price over the stock line.
 function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | 'stock' | 'stockStatus'> }) {
@@ -323,7 +325,7 @@ export default function ProductsAreaScreen() {
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
   const toggleVariations = useCallback((id: string) => inPlace ? openPlace(id)
     : setOpenChoices((choices) => ({ ...choices, [id]: !isOpen(id) })), [inPlace, isOpen, openPlace]);
-  const [sort, setSort] = useState<ProductSort | null>(NAME_SORT);
+  const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
   const optionsEmptiedPlace = useMemo(() => {

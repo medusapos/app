@@ -10,13 +10,14 @@ import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
-import { CustomersTable } from '../components/customers-table';
+import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField } from '../components/customers-table';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
 import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { RecordJsonView } from '../components/record-json-view';
 import { StripHeightContext } from '../components/store-refused';
+import { useAreaSort } from '../lib/area-sort';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { useCustomerColumns } from '../lib/customer-columns';
 import { saveCustomerEdits } from '../lib/save-customer-edits';
@@ -72,6 +73,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const keepListOnRead = useRef(false);
   const createdCustomer = useRef<Customer | null>(null);
   const columns = useCustomerColumns(defaultStorage(), session.baseUrl);
+  const [sort, setSort] = useAreaSort(defaultStorage(), session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
@@ -174,7 +176,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>) : null;
   const list = (
     <ScrollView testID="customers-list" className="flex-1">
-      <CustomersTable customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setTab('view'); setEditing(customer); } : undefined} />
+      <CustomersTable sort={sort} onSortChange={setSort} customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setTab('view'); setEditing(customer); } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"

@@ -200,6 +200,18 @@ describe('CustomersTable', () => {
     expect(ariaSort('email')).toBe('none');
   });
 
+  it('reports the requested sort and keeps showing the controlled sort', () => {
+    const onSortChange = vi.fn();
+    const { rerender } = render(<CustomersTable customers={unsorted} sort={null} onSortChange={onSortChange} />);
+    expect(rowOrder()).toEqual(['mia', 'ben', 'zoe', 'cal']);
+    fireEvent.click(sortHeader('email'));
+    expect(onSortChange).toHaveBeenCalledWith({ field: 'email', dir: 'asc' });
+    expect(ariaSort('email')).toBe('none');
+    rerender(<CustomersTable customers={unsorted} sort={{ field: 'email', dir: 'desc' }} onSortChange={onSortChange} />);
+    expect(ariaSort('email')).toBe('descending');
+    expect(rowOrder()).toEqual(['cal', 'ben', 'mia', 'zoe']);
+  });
+
   it('a Last name tap reverses the opening order and a second tap restores it, missing last names last', () => {
     render(<CustomersTable customers={unsorted} />);
     expect(screen.getByLabelText('Sort by Last name')).toBe(sortHeader('lastName'));
