@@ -58,7 +58,7 @@ export async function priceCoupons(
     }
   }
   type BudgetTotal = number | ReturnType<typeof MathBN.add>
-  let budgetRefused = false
+  let refused = false
   const check = (result: typeof resolved[number], computed: Awaited<ReturnType<typeof promotions.computeActions>>,
     budgetTotals: Map<string, BudgetTotal>) => {
     if ('ok' in result) return result
@@ -68,7 +68,7 @@ export async function priceCoupons(
       : actionsForCode.some(action => action.action === 'campaignBudgetExceeded') ? 'budget_exceeded' : undefined
     const actions = actionsForCode.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
     if (storeCode) {
-      if (actions.length) budgetRefused = true
+      refused = true
       return { code, ok: false, storeCode, message: messages[storeCode] } satisfies CouponRefused
     }
     const budget = promotion.campaign?.budget
@@ -77,7 +77,7 @@ export async function priceCoupons(
       for (const amount of budget.type === 'usage' ? [1] : actions.map(action => action.amount)) {
         const sum = MathBN.add(running, amount)
         if (MathBN.gt(sum, budget.limit)) {
-          budgetRefused = true
+          refused = true
           return { code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded } satisfies CouponRefused
         }
         running = budget.type === 'spend' ? new BigNumber(sum).numeric : sum
@@ -96,7 +96,7 @@ export async function priceCoupons(
     return entries.map(result => check(result, computed, budgetTotals))
   }
   const checked = await run(resolved)
-  if (budgetRefused) {
+  if (refused) {
     const kept: number[] = []
     for (const [index, result] of resolved.entries()) {
       if ('ok' in result) continue
@@ -105,7 +105,7 @@ export async function priceCoupons(
       const candidate = trial[kept.length]
       if ('ok' in candidate) checked[index] = candidate
       else if (trial.some(entry => 'ok' in entry)) {
-        // A candidate can only affect a kept code through the line base, so any resulting refusal is a budget refusal.
+        // Within one pricing, a kept code can only be refused for budget due to line base the candidate takes. If another sale uses up the kept code's usage limit between trials, we still report budget_exceeded for the candidate; completion refuses the sale, so nothing is over-accepted.
         checked[index] = { code: result.code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded }
       } else {
         indices.forEach((position, offset) => { checked[position] = trial[offset] })

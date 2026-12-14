@@ -504,6 +504,39 @@ medusaIntegrationTestRunner({
         ])
       })
 
+      it.each(['kept', 'refused'])('reprices a kept buyget after a refusal with no adjustment (%s code first)', async first => {
+        const kept = `Z-${randomUUID()}`, refused = `0-${randomUUID()}`
+        const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
+        const rules = [{ attribute: 'items.product.id', operator: 'in' as const, values: [variant.product_id!] }]
+        const [campaign] = await promotions.createCampaigns([{
+          name: 'Buyget budget', campaign_identifier: randomUUID(), budget: { type: 'spend', limit: 5, used: 0, currency_code: 'eur' },
+        }])
+        for (const [code, maxQuantity] of [[refused, 1], [kept, 2]] as const) {
+          await promotions.createPromotions({
+            code, type: 'buyget', status: 'active', is_tax_inclusive: false,
+            ...(code === refused ? { campaign_id: campaign.id } : {}),
+            application_method: {
+              type: 'percentage', target_type: 'items', allocation: 'each', value: 100, max_quantity: maxQuantity,
+              buy_rules_min_quantity: 1, apply_to_quantity: 1, buy_rules: rules, target_rules: rules,
+            },
+          })
+        }
+        const context = await buildCouponContext(container, {}, { currency: 'EUR', lines: [{
+          lineId: 'line-a', variantId: data.variantA, quantity: 4, netMinor: 4000, taxInclusive: false, taxRatePpm: 190000,
+        }] })
+        const codes = first === 'kept' ? [kept, refused] : [refused, kept]
+        const actions = await promotions.computeActions(codes, context.compute, { prevent_auto_promotions: true })
+        const refusedActions = actions.filter(action => action.code === refused)
+        expect(refusedActions).toContainEqual(expect.objectContaining({ action: 'campaignBudgetExceeded' }))
+        expect(refusedActions).not.toContainEqual(expect.objectContaining({ action: 'addItemAdjustment' }))
+        const [alone] = await priceCoupons(container, context, [kept])
+        if (!alone.ok) throw new Error(JSON.stringify(alone))
+        expect(alone.lines).toEqual([{ lineId: 'line-a', amountMinor: 2000 }])
+        expect(await priceCoupons(container, context, codes)).toMatchObject(codes.map(code => code === kept
+          ? { code, ok: true, lines: alone.lines }
+          : { code, ok: false, storeCode: 'budget_exceeded' }))
+      })
+
       it.each([5, 10])('refuses a %i coupon when three spend actions round past its limit', async value => {
         const { codes, context } = await campaignWithCodes('spend', value, [value], 0, 3)
         expect(await priceCoupons(container, context, codes)).toMatchObject([
