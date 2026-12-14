@@ -2067,6 +2067,33 @@ describe('the Regular price edit', () => {
     expect(screen.getByTestId('product-edit-error-v1').textContent).toBe('Enter a number.');
     expect(productEdit.update).not.toHaveBeenCalled();
   });
+
+  it('E1: Escape restores the price and blurs without writing', async () => {
+    const { productEdit } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    await act(async () => { input.focus(); });
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: '12.50' } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(input.value).toBe('10.00');
+    expect(document.activeElement).not.toBe(input);
+    await act(async () => { fireEvent.blur(input); });
+    expect(productEdit.update).not.toHaveBeenCalled();
+  });
+
+  it('E2: Escape clears the price error and restores the price without writing', async () => {
+    const { productEdit } = setUp();
+    await mountRead();
+    const input = await openInput(productEdit);
+    await typeAndBlur(input, 'abc');
+    expect(screen.getByTestId('product-edit-error-v1')).toBeTruthy();
+    await act(async () => { input.focus(); });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(screen.queryByTestId('product-edit-error-v1')).toBeNull();
+    expect(input.value).toBe('10.00');
+    expect(productEdit.update).not.toHaveBeenCalled();
+  });
 });
 
 describe('the Stock count edit', () => {
@@ -2180,6 +2207,32 @@ describe('the Stock count edit', () => {
       expect(writes()).toEqual([]);
     }
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('E4: Escape restores the count and blurs without writing', async () => {
+    const { writes } = setUp();
+    await mountRead();
+    const input = await openInput();
+    await act(async () => { input.focus(); });
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: '9' } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(input.value).toBe('6');
+    expect(document.activeElement).not.toBe(input);
+    await act(async () => { fireEvent.blur(input); });
+    expect(writes()).toEqual([]);
+  });
+
+  it('E5: Escape clears the stock error and restores the count without writing', async () => {
+    const { writes } = setUp();
+    await mountRead();
+    const input = await openInput();
+    await typeAndBlur(input, '-1');
+    expect(screen.getByTestId('product-edit-stock-error-v1')).toBeTruthy();
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(screen.queryByTestId('product-edit-stock-error-v1')).toBeNull();
+    expect(input.value).toBe('6');
+    expect(writes()).toEqual([]);
   });
 
   it('S7: a store configuration message appears once, not as a row error or notice', async () => {

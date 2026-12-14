@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, View, type TextInput } from 'react-native';
 import { minorUnitDigits, useFormatMoney, useMoneyFormat, type ProductEditSnapshot } from '@tallyui/core';
 import { InputField, parsePrice, Text } from '@tallyui/components';
 import { STANDALONE_FIELD } from './standalone-field';
@@ -42,13 +42,14 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   const cell = target ? edit.stateOf(target) : null;
   const snapshot = cell?.snapshot;
   const price = snapshot?.basePrice;
+  const input = useRef<TextInput>(null), cancelling = useRef(false);
+  const snapshotText = price ? inputText(price.amount, price.currency, format?.decimalSeparator || '.') : '';
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   useEffect(() => {
-    const fresh = snapshot?.basePrice;
-    setText(fresh ? inputText(fresh.amount, fresh.currency, format?.decimalSeparator || '.') : '');
+    setText(snapshotText);
     setError(undefined);
-  }, [snapshot, format]);
+  }, [snapshot, format, snapshotText]);
 
   if (!target || !cell) return <>{readOnly}</>;
   const commit = () => {
@@ -69,7 +70,15 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
     </> : <InputField testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
       className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'} ${STANDALONE_FIELD}`}
       value={cell.phase === 'open' || cell.phase === 'saving' ? text : regularPrice}
-      onFocus={() => edit.open(target, 'basePrice')} onBlur={commit} onSubmitEditing={commit}
+      ref={input} onKeyPress={({ nativeEvent }) => {
+        if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
+        setText(snapshotText);
+        setError(undefined);
+        cancelling.current = true;
+        input.current?.blur();
+        cancelling.current = false;
+      }}
+      onFocus={() => edit.open(target, 'basePrice')} onBlur={() => { if (!cancelling.current) commit(); }} onSubmitEditing={commit}
       onChangeText={(next) => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />}
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-busy-${id}`} /> : null}
     {error ? <Text className="text-xs text-destructive" testID={`product-edit-error-${id}`}>{error}</Text> : null}

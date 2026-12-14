@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, View, type TextInput } from 'react-native';
 import { InputField, Text } from '@tallyui/components';
 import type { ProductEditController } from '@tallyui/pos';
 import type { ProductAreaItem } from '../lib/products-area';
@@ -13,7 +13,9 @@ export function EditableStockCount({ row, edit, readOnly }: {
   const { id } = row, target = edit.targetOf(row), cell = target ? edit.stateOf(target) : null;
   const snapshot = cell?.snapshot, stock = snapshot?.stockOnHand;
   const [text, setText] = useState(''), [error, setError] = useState<string>();
-  useEffect(() => { setText(String(snapshot?.stockOnHand?.quantity ?? '')); setError(undefined); }, [snapshot]);
+  const input = useRef<TextInput>(null), cancelling = useRef(false);
+  const snapshotText = String(stock?.quantity ?? '');
+  useEffect(() => { setText(snapshotText); setError(undefined); }, [snapshot, snapshotText]);
   if (!target || !cell || (cell.phase === 'open' && !stock)) return <>{readOnly}</>;
   const commit = () => {
     if (cell.phase !== 'open' || !stock) return;
@@ -26,7 +28,15 @@ export function EditableStockCount({ row, edit, readOnly }: {
     <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel="Stock" inputMode="numeric"
       className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums text-foreground ${STANDALONE_FIELD}`}
       value={cell.phase === 'open' || cell.phase === 'saving' ? text : row.stock} onFocus={() => edit.open(target, 'stockOnHand')}
-      onBlur={commit} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />
+      ref={input} onKeyPress={({ nativeEvent }) => {
+        if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
+        setText(snapshotText);
+        setError(undefined);
+        cancelling.current = true;
+        input.current?.blur();
+        cancelling.current = false;
+      }}
+      onBlur={() => { if (!cancelling.current) commit(); }} onSubmitEditing={commit} onChangeText={next => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-stock-busy-${id}`} /> : null}
     {error ? <Text className="text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{error}</Text> : null}
     {notice ? <View className="flex-row items-center gap-2" testID={`product-edit-stock-notice-${id}`}>
