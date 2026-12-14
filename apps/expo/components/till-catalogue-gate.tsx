@@ -205,6 +205,6 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}
       onStoreReachable={() => { props.retrySettings?.(); if (store.state === 'error') store.retry(); }}
-      settingsStatus={props.settingsStatus ?? (store.state === 'choose' || store.state === 'unsupported' ? 'Store settings changed; this applies after the current sale' : null)} />
+      settingsStatus={props.settingsStatus ?? (store.state === 'choose' || store.state === 'unsupported' || (store.state === 'ready' && store.heldBack) ? 'Store settings changed; this applies after the current sale' : null)} />
   </TaxProvider>;
 }

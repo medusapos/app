@@ -492,6 +492,34 @@ describe('store settings flow', () => {
     expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRatesPpm).toEqual(otherPricing.taxRatesPpm);
   }, 20000);
 
+  it('a sale held on live settings shows the settings-changed notice while newer settings wait, and clears it on release', async () => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.'))
+      .mockResolvedValue({ ...settings, location: { ...settings.location, countryCode: 'de' } });
+    const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
+    storeSettings.mockImplementation(async (_context, choice) => choice?.country === 'de' ? otherPricing : reducedPricing);
+    const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
+    const pull = vi.mocked(useReplicatedProducts);
+    const view = render(<><ProductsScreen /><PortalHost /></>);
+    await pos();
+    pull.mockReturnValue({ ...pull.mock.results[0].value, products: [cap, shirt] });
+    view.rerender(<><ProductsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('product-tile-Cap'));
+    expect(screen.queryByTestId('till-settings-notice')).toBeNull();
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(storeSettings).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ country: 'de' })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(within(screen.getByTestId('till-settings-notice')).getByText('Store settings changed; this applies after the current sale')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    removeLine('Cap');
+    removeLine('Shirt');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByTestId('till-settings-notice')).toBeNull();
+  }, 20000);
+
   it('a sale started offline on cached pricing keeps its rates when the store comes back, and the next sale takes the new ones', async () => {
     saveCachedPricing(localStorage, session.baseUrl, reducedPricing);
     const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
