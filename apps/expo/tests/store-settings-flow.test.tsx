@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import ProductsScreen from '../app/index';
-import { StoreSettingsGate } from '../components/till-catalogue-gate';
+import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { storeConfig } from '../lib/config';
 import { DEMO_ACCOUNTS } from '../lib/demo';
 import { PortalHost } from '@tallyui/primitives';
@@ -490,6 +491,91 @@ describe('store settings flow', () => {
     expect(otherAdoptions()).toHaveLength(1);
     expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRatesPpm).toEqual(otherPricing.taxRatesPpm);
   }, 20000);
+
+  it('a sale started offline on cached pricing keeps its rates when the store comes back, and the next sale takes the new ones', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, reducedPricing);
+    const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(otherPricing);
+    const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
+    const pull = vi.mocked(useReplicatedProducts);
+    const view = render(<><ProductsScreen /><PortalHost /></>);
+    await pos();
+    pull.mockReturnValue({ ...pull.mock.results[0].value, products: [cap, shirt] });
+    view.rerender(<><ProductsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('product-tile-Cap'));
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = () => within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    expect(within(taxRow()).getByText('€2.40')).toBeTruthy();
+
+    removeLine('Cap');
+    removeLine('Shirt');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(within(taxRow()).getByText('€2.28')).toBeTruthy();
+  }, 20000);
+
+  it('a sale started while a reconnect read is pending keeps the rates it started on', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, reducedPricing);
+    const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
+    let resolveRead!: (value: PricingSettings) => void;
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
+    const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
+    const pull = vi.mocked(useReplicatedProducts);
+    const view = render(<><ProductsScreen /><PortalHost /></>);
+    await pos();
+    pull.mockReturnValue({ ...pull.mock.results[0].value, products: [cap, shirt] });
+    view.rerender(<><ProductsScreen /><PortalHost /></>);
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByTestId('product-tile-Cap'));
+    await act(async () => { resolveRead(otherPricing); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    expect(within(taxRow).getByText('€2.40')).toBeTruthy();
+  }, 20000);
+
+  it('the tax index ends every commit on the pricing a held offline sale shows, whatever re-renders the gate', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, reducedPricing);
+    const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
+    let resolveRead!: (value: PricingSettings) => void;
+    storeSettings.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
+    const taxClasses: (string | undefined)[] = [];
+    let lastRates: PricingSettings['taxRatesPpm'] | undefined;
+    function Leaf(props: TillCatalogueLeafProps) {
+      useEffect(() => { props.onBusy(true); }, []);
+      useEffect(() => {
+        taxClasses.push(props.connector.traits.product.getTaxClass!({ id: 'shirt' } as never));
+        lastRates = props.pricing.taxRatesPpm;
+      });
+      return null;
+    }
+    await act(async () => { render(<StoreSettingsGate session={session} Leaf={Leaf} signOut={vi.fn()}
+      onUnauthorized={vi.fn()} onNoPosAccess={vi.fn()} onCapabilities={vi.fn()} />); });
+    await waitFor(() => expect(taxClasses.length).toBeGreaterThan(0));
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(storeSettings).toHaveBeenCalledTimes(2));
+    const beforeResolve = taxClasses.length;
+    await act(async () => { resolveRead(otherPricing); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(taxClasses.length).toBeGreaterThan(beforeResolve);
+    expect(taxClasses).toEqual(Array(taxClasses.length).fill('override:txr_red'));
+    expect(lastRates).toEqual(reducedPricing.taxRatesPpm);
+  });
 
   it('shows a non-offline settings status as one amber notice and no Retry link', async () => {
     saveCachedSettings(localStorage, session.baseUrl, settings);

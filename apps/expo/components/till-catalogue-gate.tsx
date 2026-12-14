@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Stack } from 'expo-router';
@@ -131,6 +131,9 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     headers: { get Authorization() { return authHeaders(token.current).Authorization; } },
     ...(orderCreate === undefined ? {} : { capabilities: { orderCreate, ...(taxRounding && { taxRounding }) } })
   }), [session.baseUrl, attempt, country, orderCreate, taxRoundingKey]);
+  // A Retry never unmounts the POS or ends its sale (a money rule): the POS keeps the settings it shows (the same
+  // object, so the tax context and replication stay) while a retry loads or fails, and until it resolves to new ones.
+  const shown = useRef<{ pricing: PricingSettings; syncContext: SyncContext } | null>(null);
   const [busy, setBusy] = useState(false);
   const store = useStoreSettings({
     // A sale in progress holds TallyUI's settings and tax index too (6.31.0).
@@ -139,6 +142,11 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
     onSaveError: (error) => console.warn('Could not save the till\'s store settings choice:', error),
   });
+  // An offline or mid-retry sale can hold pricing TallyUI isn't holding: end each commit on the rates the POS shows.
+  // Keep this after useStoreSettings: its adopt is a layout effect of this component too, and must run first.
+  useLayoutEffect(() => {
+    if (shown.current) hydrateMedusaTaxOverrides(connector, shown.current.pricing);
+  });
   const online = useNetworkOnline();
   const wasOnline = useRef(online);
   // The till re-reads failed pricing settings when the network comes back (row 93).
@@ -146,9 +154,6 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     if (!wasOnline.current && online && store.state === 'error') store.retry();
     wasOnline.current = online;
   }, [online, store]);
-  // A Retry never unmounts the POS or ends its sale (a money rule): the POS keeps the settings it shows (the same
-  // object, so the tax context and replication stay) while a retry loads or fails, and until it resolves to new ones.
-  const shown = useRef<{ pricing: PricingSettings; syncContext: SyncContext } | null>(null);
   const pricing = useMemo(() => {
     const previous = shown.current?.pricing ?? null;
     if (store.state === 'ready') return previous && JSON.stringify(previous) === JSON.stringify(store.settings) ? previous : store.settings;
