@@ -10,6 +10,7 @@ import {
   DEFAULT_PRODUCT_FILTERS, posProductColumns, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
+import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
   capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
@@ -465,11 +466,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The Products area reads this catalogue; it stays live while the area is pushed over the Sale.
   const catalogueState = catalogueStatus(products.length, state);
   const catalogueSyncing = pullState === 'syncing' || pullState === 'connecting';
+  const taxClasses = useMemo(() => medusaTaxClassLabels(pricing), [pricing]);
   useEffect(() => {
-    publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency,
+    publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, taxClasses,
       status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, syncing: catalogueSyncing,
       lastSyncedAt, pullState: pullState, syncContext, productEdit: connector.productEdit });
-  }, [session.baseUrl, sorted, traits, pricing.currency, catalogueState, error, syncNow, clearCatalogue, catalogueSyncing, syncContext,
+  }, [session.baseUrl, sorted, traits, pricing.currency, taxClasses, catalogueState, error, syncNow, clearCatalogue, catalogueSyncing, syncContext,
     lastSyncedAt, pullState, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();

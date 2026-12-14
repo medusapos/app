@@ -7,6 +7,8 @@ import type { SyncState } from './use-replicated-products';
 export type CatalogueSnapshot = {
   owner: 'sale' | 'products' | 'reports' | 'health'; baseUrl: string; products: readonly unknown[]; traits: ProductTraits; currency: string;
   status: 'loading' | 'ready' | 'error'; error?: string; retry?: () => void;
+  // Display only, for the Products sheet.
+  taxClasses?: ReadonlyArray<{ id: string; label: string }>;
   // The owner's sync arrow: a sync, a Clear and Refresh, and whether a pull is running.
   sync?: () => void; clearAndRefresh?: () => void; syncing?: boolean;
   // When the owner's pull last finished and its current state.

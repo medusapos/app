@@ -286,7 +286,7 @@ describe('store settings choice', () => {
 });
 
 describe('pricing cache', () => {
-  it('round-trips per backend, with and without a pricing context', () => {
+  it('round-trips legacy pricing without allTaxRates per backend, with and without a pricing context', () => {
     const storage = memoryStorage();
     expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
     saveCachedPricing(storage, session.baseUrl, pricing);
@@ -308,6 +308,16 @@ describe('pricing cache', () => {
     const allTaxRates = [{ id: 'txr_red', name: 'Reduced', rate: 10, location: { country: 'dk' } }];
     storage.setItem(`medusapos.pricing.${session.baseUrl}`, JSON.stringify({ ...pricing, allTaxRates }));
     expect(loadCachedPricing(storage, session.baseUrl)).toStrictEqual(pricing);
+  });
+  it.each([
+    { ...pricing, taxRatesPpm: { ...pricing.taxRatesPpm, 'override:txr_red': 100000 } },
+    { ...pricing, pricingContext: { ...pricing.pricingContext, tax_province: 'ca' } },
+  ])('refuses cached pricing that needs allTaxRates to index overrides: %j', (cached) => {
+    const storage = memoryStorage();
+    saveCachedPricing(storage, session.baseUrl, cached);
+    expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
+    storage.setItem(`medusapos.pricing.${session.baseUrl}`, JSON.stringify({ ...cached, allTaxRates: [{}] }));
+    expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
   });
   it.each([
     '{', 'null', '{}', '[]', JSON.stringify({ ...pricing, currency: 1 }),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import type { TillCatalogueLeafProps } from './till-catalogue-gate';
@@ -10,11 +11,12 @@ export function CatalogueRead({ session, connector, syncContext, onUnauthorized,
   const catalogue = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, connector, stockOverlay]);
   const status = catalogueStatus(products.length, state);
   const syncing = state === 'syncing' || state === 'connecting';
+  const taxClasses = useMemo(() => medusaTaxClassLabels(pricing), [pricing]);
   useEffect(() => {
     publishCatalogue({ owner, baseUrl: session.baseUrl, products: catalogue, traits: connector.traits.product,
-      currency: pricing.currency, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing,
+      currency: pricing.currency, taxClasses, status, error: error ?? undefined, retry, sync: syncNow, clearAndRefresh, syncing,
       lastSyncedAt, pullState: state, syncContext, productEdit: connector.productEdit });
-  }, [owner, session.baseUrl, catalogue, connector, pricing.currency, status, error, retry, syncNow, clearAndRefresh, syncing, lastSyncedAt, state, syncContext, connector.productEdit]);
+  }, [owner, session.baseUrl, catalogue, connector, pricing.currency, taxClasses, status, error, retry, syncNow, clearAndRefresh, syncing, lastSyncedAt, state, syncContext, connector.productEdit]);
   useEffect(() => () => withdrawCatalogue(owner), [owner]);
   return null;
 }

@@ -148,13 +148,10 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     if (store.state === 'ready') return previous && JSON.stringify(previous) === JSON.stringify(store.settings) ? previous : store.settings;
     if (store.state === 'error') {
       if (previous) return previous;
-      const cached = loadCachedPricing(defaultStorage(), session.baseUrl);
-      // TallyUI 6.29.0 requires restoring the connector's tax overrides before selling on cached settings.
-      if (cached) hydrateMedusaTaxOverrides(connector, cached);
-      return cached;
+      return loadCachedPricing(defaultStorage(), session.baseUrl);
     }
     return store.state === 'loading' ? previous : null;
-  }, [store, session.baseUrl, connector]);
+  }, [store, session.baseUrl]);
   useEffect(() => { if (store.state === 'ready') saveCachedPricing(defaultStorage(), session.baseUrl, store.settings); }, [store, session.baseUrl]);
   const live = useMemo(() => pricing && { pricing, syncContext: withPricingContext(context, pricing) }, [context, pricing]);
   // A sale in progress keeps the POS on what it shows (prices, tax, catalogue, currency; a money rule): new
@@ -194,6 +191,7 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   if (store.state === 'error' && !pos) return hidden ? null : <SettingsMessage text={store.nextRetryAt !== undefined ? SETTINGS_RETRYING
     : store.error instanceof Error ? store.error.message : String(store.error)} actions={{ Retry: store.retry }} />;
   if (!pos) return hidden ? null : <SettingsMessage text="Loading store settings…" actions={{}} />;
+  hydrateMedusaTaxOverrides(connector, pos.pricing);
   return <TaxProvider {...taxProviderProps(pos.pricing)}>
     <Leaf {...props} pricing={pos.pricing} syncContext={pos.syncContext} onBusy={setBusy}
       onStoreReachable={() => { props.retrySettings?.(); if (store.state === 'error') store.retry(); }}

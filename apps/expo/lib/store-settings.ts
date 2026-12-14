@@ -160,6 +160,8 @@ export function loadCachedPricing(storage: SessionStorage | null, baseUrl: strin
       && isRecord(entry.location) && !Array.isArray(entry.location)
       && (entry.rules === undefined || (Array.isArray(entry.rules) && entry.rules.every((rule) =>
         isRecord(rule) && typeof rule.reference === 'string' && typeof rule.referenceId === 'string'))));
+    if (!validRates && (Object.keys(value.taxRatesPpm).some((key) => key.startsWith('override:'))
+      || value.pricingContext?.tax_province !== undefined)) return null;
     return {
       currency: value.currency, pricesIncludeTax: value.pricesIncludeTax,
       taxRatesPpm: value.taxRatesPpm as PricingSettings['taxRatesPpm'],
