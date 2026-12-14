@@ -439,12 +439,13 @@ medusaIntegrationTestRunner({
 
     describe('campaign budget across coupon actions', () => {
       async function campaignWithCodes(type: 'spend' | 'usage', limit: number | null, values: number[], used = 0,
-        lineCount = 2, method: 'fixed' | 'percentage' = 'fixed') {
+        lineCount = 2, methods: 'fixed' | 'percentage' | ('fixed' | 'percentage')[] = 'fixed') {
         const [campaign] = await promotions.createCampaigns([{
           name: 'Shared coupon budget', campaign_identifier: randomUUID(), budget: { type, limit, used, currency_code: 'eur' },
         }])
         const codes = values.map((_, index) => `${['X', 'Y', 'Z'][index]}-${randomUUID()}`)
         for (const [index, code] of codes.entries()) {
+          const method = Array.isArray(methods) ? methods[index] : methods
           await promotions.createPromotions({
             code, type: 'standard', status: 'active', campaign_id: campaign.id,
             application_method: { type: method, target_type: 'items', allocation: 'across', value: values[index],
@@ -515,6 +516,23 @@ medusaIntegrationTestRunner({
           { code: codes[0], ok: true, lines: alone.lines }, { code: codes[1], ok: false, storeCode: 'budget_exceeded' },
         ])
         await registerPriced(priced[0])
+      })
+
+      it('reprices the earlier kept coupon when a later coupon is accepted', async () => {
+        sale.lines[0].netMinor = 2000
+        const { codes, context } = await campaignWithCodes('spend', 13, [10, 60, 5], 0, 1, ['percentage', 'percentage', 'fixed'])
+        const priced = await priceCoupons(container, context, codes)
+        const [first, second] = await priceCoupons(container, context, codes.slice(0, 2))
+        if (!first.ok || !second.ok) throw new Error(JSON.stringify([first, second]))
+        expect(first.lines).toEqual([{ lineId: 'line-a', amountMinor: 80 }])
+        expect(second.lines).toEqual([{ lineId: 'line-a', amountMinor: 1200 }])
+        expect(priced).toMatchObject([
+          { code: codes[0], ok: true, lines: first.lines },
+          { code: codes[1], ok: true, lines: second.lines },
+          { code: codes[2], ok: false, storeCode: 'budget_exceeded' },
+        ])
+        await registerPriced(priced[0])
+        await registerPriced(priced[1])
       })
 
       it.each([
