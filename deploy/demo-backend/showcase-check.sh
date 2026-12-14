@@ -17,7 +17,7 @@ createdb medusapos_showcase_check
 cd dev/medusa-store/apps/backend
 npx medusa db:migrate
 npx medusa db:migrate:search
-for seed in seed-tax-rates seed-e2e seed-demo-showcase seed-demo-presentation; do
+for seed in seed-tax-rates seed-e2e seed-demo-showcase seed-demo-presentation seed-demo-promotions; do
   npx medusa exec "./src/scripts/$seed.ts"
 done
 npx medusa user -e cashier@demo.medusapos.com -p demo1234
@@ -28,11 +28,15 @@ SELECT md5(string_agg(row, E'\n' ORDER BY row)) FROM (
   SELECT row_to_json(p)::text AS row FROM product p UNION ALL SELECT row_to_json(v)::text FROM product_variant v
   UNION ALL SELECT row_to_json(c)::text FROM product_category c UNION ALL SELECT row_to_json(i)::text FROM inventory_level i
   UNION ALL SELECT row_to_json(c)::text FROM customer c UNION ALL SELECT row_to_json(o)::text FROM "order" o
+  UNION ALL SELECT row_to_json(p)::text FROM promotion p
+  UNION ALL SELECT row_to_json(c)::text FROM promotion_campaign c
+  UNION ALL SELECT row_to_json(b)::text FROM promotion_campaign_budget b
   UNION ALL SELECT row_to_json(p)::text FROM price p) data
 SQL
 )
 before=$(psql -XAt -v ON_ERROR_STOP=1 -c "$snapshot_sql")
 npx medusa exec ./src/scripts/seed-demo-showcase.ts
+npx medusa exec ./src/scripts/seed-demo-promotions.ts
 after=$(psql -XAt -v ON_ERROR_STOP=1 -c "$snapshot_sql")
 [[ "$before" == "$after" ]]
 echo 'Idempotency: unchanged'
@@ -41,6 +45,7 @@ SELECT count(*) AS published_products FROM product WHERE status = 'published' AN
 SELECT count(*) AS showcase_products FROM product WHERE handle LIKE 'showcase-%' AND deleted_at IS NULL;
 SELECT count(*) AS customers FROM customer WHERE deleted_at IS NULL;
 SELECT count(*) AS showcase_orders FROM "order" WHERE metadata->>'showcase_order' IS NOT NULL AND deleted_at IS NULL;
+SELECT count(*) AS demo_promotions FROM promotion WHERE code IN ('WELCOME10', 'SPRING15', 'TREAT20') AND deleted_at IS NULL;
 SELECT count(*) AS demo_users FROM "user" WHERE email IN ('cashier@demo.medusapos.com', 'manager@demo.medusapos.com') AND deleted_at IS NULL;
 SQL
 dropdb medusapos_showcase_check
