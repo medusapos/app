@@ -35,6 +35,7 @@ export function closureReportHtml(document: ClosureDocument): string {
   const { store, fiscal, register, closure: z, order } = document;
   const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
   const title = `Z report · Closure #${fiscal.receipt_number}`;
+  const note = (z.breakdowns as Record<string, unknown>).variance_note;
   const approver = z.approved_by ? String(z.breakdowns.labels.approved_by_name || z.approved_by) : null;
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head>
@@ -57,6 +58,7 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${z.breakdowns.movements.map((movement) => row(movement.type_label,
       `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
   </tbody></table></section>` : ''}
+  ${typeof note === 'string' && note.trim() ? `<p class="note" data-testid="z-count-note">Note · ${escapeHtml(note)}</p>` : ''}
   ${z.tax_rounding_note ? `<p class="note">${escapeHtml(z.tax_rounding_note)}</p>` : ''}
   ${z.unsynced_count > 0 ? `<p class="warning">${escapeHtml(`${z.unsynced_count} ${z.unsynced_count === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`)}</p>` : ''}
   ${approver ? `<p class="approved">Approved by ${escapeHtml(approver)}</p>` : ''}

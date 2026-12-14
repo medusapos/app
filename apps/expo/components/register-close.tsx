@@ -206,6 +206,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
   const approver = z.approved_by ? String(z.breakdowns.labels.approved_by_name || z.approved_by) : null;
   const unsynced = z.unsynced_count;
   const movements = z.breakdowns.movements;
+  const note = (z.breakdowns as Record<string, unknown>).variance_note;
   const print = async () => {
     setBusy(true);
     setError('');
@@ -246,6 +247,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
           {movements.map((movement) => <Row key={movement.id} label={movement.type_label}
             value={`${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`} />)}
         </View> : null}
+        {typeof note === 'string' && note.trim() ? <Text testID="last-closure-count-note">{`Note · ${note}`}</Text> : null}
         {z.tax_rounding_note ? <Text testID="last-closure-tax-rounding-note">{z.tax_rounding_note}</Text> : null}
         {unsynced > 0 ? <Text testID="last-closure-unsynced" accessibilityRole="alert" className="text-warning">
           {`${unsynced} ${unsynced === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`}</Text> : null}
