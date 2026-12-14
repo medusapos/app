@@ -704,6 +704,53 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', drawerConnector: 'pin5' }));
   });
 
+  it('a second Test Print while the first is pending sends nothing, and the form says it is sending', async () => {
+    const dialog = await addPrinterForm();
+    let settle!: () => void;
+    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
+    const button = dialog.getByTestId('printer-form-test');
+    fireEvent.click(button);
+    await act(async () => { fireEvent.click(button); });
+    expect(printTestReceipt).toHaveBeenCalledTimes(1);
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sending to Counter…');
+    await act(async () => { settle(); });
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Sent to Counter');
+    await act(async () => { fireEvent.click(button); });
+    expect(printTestReceipt).toHaveBeenCalledTimes(2);
+  });
+
+  it('a second Open drawer while the first is pending kicks once', async () => {
+    const dialog = await addPrinterForm();
+    let settle!: () => void;
+    vi.mocked(openDrawerOn).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
+    const button = dialog.getByTestId('printer-form-drawer-kick');
+    fireEvent.click(button);
+    await act(async () => { fireEvent.click(button); });
+    expect(openDrawerOn).toHaveBeenCalledTimes(1);
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Opening the drawer…');
+    await act(async () => { settle(); });
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
+    await act(async () => { fireEvent.click(button); });
+    expect(openDrawerOn).toHaveBeenCalledTimes(2);
+  });
+
+  it('a send still pending from a closed form does not hold the reopened form', async () => {
+    const dialog = await addPrinterForm();
+    let settle!: () => void;
+    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; })).mockResolvedValueOnce(undefined);
+    fireEvent.click(dialog.getByTestId('printer-form-test'));
+    fireEvent.click(dialog.getByTestId('printer-dialog-close'));
+    await waitFor(() => expect(screen.queryByTestId('printer-dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Add printer' }));
+    const reopened = within(await screen.findByTestId('printer-dialog'));
+    fireEvent.change(reopened.getByTestId('printer-form-name'), { target: { value: 'Counter' } });
+    fireEvent.click(reopened.getByTestId('printer-form-vendor-epson'));
+    fireEvent.change(reopened.getByTestId('printer-form-address'), { target: { value: '10.0.0.5' } });
+    await act(async () => { fireEvent.click(reopened.getByTestId('printer-form-test')); });
+    expect(printTestReceipt).toHaveBeenCalledTimes(2);
+    await act(async () => { settle(); });
+  });
+
   it("a slower earlier Test Print never overwrites a later Open drawer's status", async () => {
     const dialog = await addPrinterForm();
     let fail!: (error: unknown) => void;
