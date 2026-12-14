@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Stack } from 'expo-router';
@@ -138,6 +138,10 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     connector, context, loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
     onSaveError: (error) => console.warn('Could not save the till\'s store settings choice:', error),
+  });
+  // An offline or mid-retry sale can hold pricing TallyUI isn't holding: end each commit on the rates the POS shows.
+  useLayoutEffect(() => {
+    if (shown.current) hydrateMedusaTaxOverrides(connector, shown.current.pricing);
   });
   const online = useNetworkOnline();
   const wasOnline = useRef(online);
