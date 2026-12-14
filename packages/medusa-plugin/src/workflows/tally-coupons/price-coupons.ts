@@ -1,5 +1,5 @@
 import type { AddItemAdjustmentAction, MedusaContainer, PromotionDTO } from '@medusajs/framework/types'
-import { MathBN, Modules } from '@medusajs/framework/utils'
+import { BigNumber, MathBN, Modules } from '@medusajs/framework/utils'
 import { escapeLike } from '../tally-order-create/customer-email'
 import type { CouponContext } from './coupon-context'
 import { roundCouponLines } from './coupon-line-rounding'
@@ -57,12 +57,10 @@ export async function priceCoupons(
       resolved.push({ code, promotion })
     }
   }
-  const computed = await promotions.computeActions(
-    resolved.flatMap(result => 'promotion' in result ? [result.promotion.code!] : []),
-    context.compute, { prevent_auto_promotions: true },
-  )
-  const budgetTotals = new Map<string, ReturnType<typeof MathBN.add>>()
-  const checked = resolved.map(result => {
+  type BudgetTotal = number | ReturnType<typeof MathBN.add>
+  let budgetRefused = false
+  const check = (result: typeof resolved[number], computed: Awaited<ReturnType<typeof promotions.computeActions>>,
+    budgetTotals: Map<string, BudgetTotal>) => {
     if ('ok' in result) return result
     const { code, promotion } = result
     const actionsForCode = computed.filter(action => action.code === promotion.code)
@@ -72,17 +70,45 @@ export async function priceCoupons(
     const actions = actionsForCode.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
     const budget = promotion.campaign?.budget
     if (actions.length && budget?.limit && (budget.type === 'spend' || budget.type === 'usage')) {
-      const used = budgetTotals.get(budget.id) ?? budget.used ?? 0
-      const total = budget.type === 'usage' ? MathBN.add(used, 1)
-        : actions.reduce((sum, action) => MathBN.add(sum, action.amount), MathBN.convert(used))
-      if (MathBN.gt(total, budget.limit)) {
-        return { code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded } satisfies CouponRefused
+      let running: BudgetTotal = budgetTotals.get(budget.id) ?? budget.used ?? 0
+      for (const amount of budget.type === 'usage' ? [1] : actions.map(action => action.amount)) {
+        const sum = MathBN.add(running, amount)
+        if (MathBN.gt(sum, budget.limit)) {
+          budgetRefused = true
+          return { code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded } satisfies CouponRefused
+        }
+        running = budget.type === 'spend' ? new BigNumber(sum).numeric : sum
       }
-      // Conservatively count the code even if all its line shares later round to zero.
-      budgetTotals.set(budget.id, total)
+      // Counting a code whose shares later round to zero can over-refuse compared with Medusa, never over-accept.
+      budgetTotals.set(budget.id, running)
     }
     return { code, promotion, actions }
-  })
+  }
+  const run = async (entries: typeof resolved) => {
+    const computed = await promotions.computeActions(
+      entries.flatMap(result => 'promotion' in result ? [result.promotion.code!] : []),
+      context.compute, { prevent_auto_promotions: true },
+    )
+    const budgetTotals = new Map<string, BudgetTotal>()
+    return entries.map(result => check(result, computed, budgetTotals))
+  }
+  const checked = await run(resolved)
+  if (budgetRefused) {
+    const kept: number[] = []
+    for (const [index, result] of resolved.entries()) {
+      if ('ok' in result) continue
+      const indices = [...kept, index]
+      const trial = await run(indices.map(position => resolved[position]))
+      const candidate = trial[kept.length]
+      if ('ok' in candidate) checked[index] = candidate
+      else if (trial.some(entry => 'ok' in entry)) {
+        checked[index] = { code: result.code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded }
+      } else {
+        indices.forEach((position, offset) => { checked[position] = trial[offset] })
+        kept.push(index)
+      }
+    }
+  }
   const taken = new Map<string, number>()
   const price = (result: typeof checked[number]): CouponPricing => {
     if (!('actions' in result)) return result
