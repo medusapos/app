@@ -190,12 +190,14 @@ describe('register strip', () => {
     });
 
     it.each([
-      [1, false, '1 no-sale'], [2, false, '2 no-sales'], [0, false, null], [2, true, null],
-    ] as const)('shows the no-sale note for count %i, blind %s: %s', (noSales, blind, expected) => {
+      [1, 0, false, '1 no-sale'], [2, 0, false, '2 no-sales'], [0, 0, false, null], [2, 0, true, null],
+      [0, 1, false, '1 void'], [0, 3, false, '3 voids'], [2, 1, false, '2 no-sales · 1 void'],
+      [1, 2, true, null], [0, undefined, false, null],
+    ] as const)('shows the note for noSales %i, voids %s, blind %s: %s', (noSales, voids, blind, expected) => {
       openRegister();
       const zero = { count: 0, amountMinor: 0 };
       const terms = { floatMinor: 0, cashSales: zero, cashRefunds: zero, lateCashRefunds: zero, paidIn: zero,
-        paidOut: zero, noSales, otherTenders: {}, sessionSalesMinor: 0, expected: { cash: 0 } };
+        paidOut: zero, noSales, ...(voids === undefined ? {} : { voids }), otherTenders: {}, sessionSalesMinor: 0, expected: { cash: 0 } };
       render(<RegisterStrip register={{ ...useRegister().register, terms, blind }} ctx={ctx} />);
       const note = screen.queryByTestId('register-strip-note');
       if (expected === null) expect(note).toBeNull();
