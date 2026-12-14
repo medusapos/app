@@ -262,7 +262,7 @@ export default function ProductsAreaScreen() {
   // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set; the › Open product column is always last.
   const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
     id === 'name' || columns.settings[id as ProductsAreaColumn]).concat({
-    id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's add-column ACTION_WIDTH: an sm IconButton plus cell padding.
+    id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
     render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
       testID={`product-open-${row.id}`} accessibilityLabel="Open product"
       onPress={() => setOpenProductId(row.kind === 'product' ? row.id : owners.get(row.id) ?? null)}><ChevronRightIcon size={16} /></IconButton>,

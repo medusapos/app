@@ -466,10 +466,12 @@ describe('ProductsAreaScreen', () => {
       publishCatalogue(sale());
       mount();
       const width = 120;
+      // A flexing › column would be measured narrow (as on a real tablet) and leave no room to widen (TallyUI#2369);
+      // with its fixed width it has no layout handler, so the 50 never applies.
       act(() => {
         for (const head of screen.getAllByTestId(/^product-table-head-/)) {
           const node = head as HTMLElement & { __reactLayoutHandler?: (event: unknown) => void };
-          node.__reactLayoutHandler?.({ nativeEvent: { layout: { width } } });
+          node.__reactLayoutHandler?.({ nativeEvent: { layout: { width: head.dataset.testid === 'product-table-head-actions' ? 50 : width } } });
         }
       });
       fireEvent.keyDown(screen.getByTestId('product-table-resize-name'), { key: 'ArrowRight' });
