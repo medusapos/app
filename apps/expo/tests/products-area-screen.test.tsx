@@ -452,6 +452,39 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByTestId('products-settings-button')).toBeTruthy();
     });
 
+    it('shows a resize handle for name but not image or actions', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.getByTestId('product-table-resize-name')).toBeTruthy();
+      expect(screen.queryByTestId('product-table-resize-image')).toBeNull();
+      expect(screen.queryByTestId('product-table-resize-actions')).toBeNull();
+    });
+
+    it('widens the name column with ArrowRight immediately after mount', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      const width = 120;
+      // A flexing › column would be measured narrow (as on a real tablet) and leave no room to widen (TallyUI#2369);
+      // with its fixed width it has no layout handler, so the 50 never applies.
+      act(() => {
+        for (const head of screen.getAllByTestId(/^product-table-head-/)) {
+          const node = head as HTMLElement & { __reactLayoutHandler?: (event: unknown) => void };
+          node.__reactLayoutHandler?.({ nativeEvent: { layout: { width: head.dataset.testid === 'product-table-head-actions' ? 50 : width } } });
+        }
+      });
+      fireEvent.keyDown(screen.getByTestId('product-table-resize-name'), { key: 'ArrowRight' });
+      expect(screen.getByTestId('product-table-head-name').style.width).toBe(`${width + 16}px`);
+    });
+
+    it('keeps the actions column 56px wide', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      expect(screen.getByTestId('product-table-head-actions').style.width).toBe('56px');
+    });
+
     it('n follows the search, the category and the In stock chip; m stays the catalogue', () => {
       stubStorage();
       sessionState.session = session;
