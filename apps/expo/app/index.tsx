@@ -843,7 +843,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const appliedCoupons = couponsEnabled(session.capabilities) ? <AppliedCoupons key={sale.order.id} sale={removedToast.sale} /> : null;
   const cartContents = !settling && <>
     {/* v2's Open orders list takes the cart's place beside the strip. */}
-    {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
+    {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> : <>
     {/* v2's header: "Customer" and its chip from the left edge, "+" and Cart settings at the right (row 04a). */}
     <View testID="cart-header" className="flex-row items-center gap-4 px-3">
@@ -1024,7 +1024,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </View>
       {headerControls}
     </View>
-    {ordersListOpen ? <OpenOrdersList sales={tillSales} currency={pricing.currency}
+    {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
       <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
         taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} methods={methods} />}

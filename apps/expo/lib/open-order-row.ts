@@ -12,7 +12,8 @@ export function openOrderAge(parkedAt: string | undefined, nowMs: number): strin
 }
 
 /** An open sale is a till-local draft, not a Medusa order, so its state is the till's own. */
-export function openOrderState(sale: Pick<OpenSale, 'current' | 'paidMinor' | 'balanceDueMinor'>): 'On the till' | 'Partly paid' | 'Parked' {
+export function openOrderState(sale: Pick<OpenSale, 'current' | 'paidMinor' | 'balanceDueMinor' | 'awaitingStore'>): 'Paid · awaiting store' | 'On the till' | 'Partly paid' | 'Parked' {
+  if (sale.awaitingStore === true) return 'Paid · awaiting store';
   if (sale.current) return 'On the till';
   return isPartlyPaid(sale) ? 'Partly paid' : 'Parked';
 }
