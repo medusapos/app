@@ -3,7 +3,7 @@
 set -euo pipefail
 
 cd /src/app/dev/medusa-store/apps/backend/.medusa/server
-for seed in seed-tax-rates seed-e2e seed-demo-showcase seed-demo-presentation; do
+for seed in seed-tax-rates seed-e2e seed-demo-showcase seed-demo-presentation seed-demo-promotions; do
   /src/app/dev/medusa-store/node_modules/.bin/medusa exec "./src/scripts/$seed.js"
 done
 

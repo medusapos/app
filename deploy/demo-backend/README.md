@@ -106,6 +106,20 @@ container, from `/src/app/dev/medusa-store/apps/backend/.medusa/server`,
 then take a new golden snapshot. Without that re-snapshot, the nightly
 reset restores the old store name and tax-exclusive prices.
 
+### Demo promotions
+
+The demo-only seed adds three manual item coupons to the till's Coupons rail. E2E never runs it.
+
+- `WELCOME10`: 10% off, with no campaign.
+- `SPRING15`: 15% off, labelled “Spring sale” in the rail.
+- `TREAT20`: 20% off, labelled “Treat yourself”. Its €5 spend budget refuses a sale
+  when the discount exceeds €5 (more than about €25 of goods with the full budget).
+
+For the **live** demo, the front desk must run
+`medusa exec ./src/scripts/seed-demo-promotions.js` once in the running
+container, from `/src/app/dev/medusa-store/apps/backend/.medusa/server`,
+then take a new golden snapshot. The nightly reset restores the `TREAT20` budget from that snapshot.
+
 ## Showcase catalogue (item 44)
 
 `seed-showcase.sh` adds 26 curated products across six categories, eight fictional
