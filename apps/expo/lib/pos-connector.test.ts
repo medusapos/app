@@ -42,7 +42,9 @@ it('builds a connector with its own reconcile feed on every call', () => {
   expect(a.replication!.products).not.toBe(b.replication!.products);
   expect(a.reconcile!.ids!.enqueue).not.toBe(b.reconcile!.ids!.enqueue);
   expect(a.schemas).toBe(b.schemas);
-  expect(a.traits).toBe(b.traits);
+  expect(a.traits).not.toBe(b.traits);
+  expect(a.traits.product.getTaxClass).toBeTypeOf('function');
+  expect(b.traits.product.getTaxClass).toBeTypeOf('function');
 });
 
 it('its id is POS_CONNECTOR_ID', () => {

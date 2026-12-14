@@ -187,8 +187,7 @@ describe('tap race when new store settings land (#58 review)', () => {
   });
 
   it('a refused add does not leave the settings hold on: the next store settings still apply', async () => {
-    // A Cap priced only in USD: @tallyui/pos 2.0.0 addEntryToCart throws CartError(`No EUR price for Cap`) (sale/cart.ts:17),
-    // and useSale.add catches it into `error` (sale/use-sale.ts:195-197), so the tap's onBusy(true) meets an empty cart.
+    // A Cap priced only in USD: useSale.add reports `Not for sale at this till`, so the tap's onBusy(true) meets an empty cart.
     const replicated = vi.mocked(useReplicatedProducts).getMockImplementation()!;
     vi.mocked(useReplicatedProducts).mockImplementation((...args) => {
       const result = replicated(...args);
@@ -197,7 +196,7 @@ describe('tap race when new store settings land (#58 review)', () => {
     });
     const retry = await idleWithRetryInFlight();
     fireEvent.click(screen.getByTestId('product-tile-Cap'));
-    expect(screen.getByRole('alert').textContent).toBe('No EUR price for Cap');
+    expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
     expect(screen.queryByRole('button', { name: 'Edit quantity of Cap' })).toBeNull();
     await germanyLands(retry);
     expect(region()).toBe('reg_de');

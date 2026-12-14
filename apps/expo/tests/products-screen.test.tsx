@@ -238,7 +238,8 @@ describe('ProductsScreen first pull failure', () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state, error }));
     await mount();
     expect(screen.queryByLabelText('Loading products…') !== null).toBe(loading);
-    expect(screen.queryByText('No products yet.') !== null).toBe(!loading);
+    if (loading) expect(screen.queryByText('No products yet.')).toBeNull();
+    else expect(screen.getByText('No products yet.', { ignore: 'script, style, [data-testid="catalogue-status"]' })).toBeTruthy();
   });
 });
 
@@ -3773,7 +3774,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     expect(screen.getByTestId('scan-toast').textContent).not.toContain('Barcode not found');
   });
 
-  // TallyUI's sale.add refuses a product with no price in the sale's currency (addEntryToCart's CartError `No EUR price`).
+  // TallyUI's sale.add refuses a product with no price in the sale's currency: `Not for sale at this till`.
   it('a refused add clears the Added to cart toast and shows none of its own', async () => {
     const shown = vi.mocked(useReplicatedProducts).getMockImplementation()!;
     vi.mocked(useReplicatedProducts).mockImplementation((...args) => {
@@ -3786,7 +3787,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     wedgeScan('AB123');
     expect(screen.getByTestId('scan-toast').textContent).toContain('Added to cart');
     wedgeScan('CAP12');
-    expect(screen.getByRole('alert').textContent).toBe('No EUR price for Cap');
+    expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
@@ -4322,7 +4323,7 @@ describe('ProductsScreen sale filter pills', () => {
     fireEvent.click(screen.getByTestId('filter-chip-onSale'));
     pick('filter-chip-group-tag', 'ptag_seasonal');
     expect(tiles()).toEqual([]);
-    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.getByText(note, { ignore: 'script, style, [data-testid="catalogue-status"]' })).toBeTruthy();
     type('zzz');
     expect(screen.queryByText(note)).toBeNull();
     type('');

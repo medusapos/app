@@ -65,6 +65,15 @@ it('opens the owning product sheet from each top-level phone row', () => {
   }
 });
 
+it('shows the override label rather than its key in the Tax row', () => {
+  mount(sale({ traits: { ...medusaProductTraits, getTaxClass: () => 'override:txr_red' },
+    taxClasses: [{ id: 'override:txr_red', label: 'Reduced' }] }));
+  press('product-open-v1');
+  const sheet = within(screen.getByTestId(sheetId));
+  expect(sheet.getByTestId(`${sheetId}-readonly-tax`).textContent).toBe('Reduced');
+  expect(sheet.queryByText('override:txr_red')).toBeNull();
+});
+
 it('shows the owning product and its JSON without editing, even when the table can edit', () => {
   vi.mocked(useEditProducts).mockReturnValue(true);
   const productEdit = { read: vi.fn<ProductEdit['read']>(), update: vi.fn<ProductEdit['update']>() };

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices } from '@tallyui/core';
+import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
+import { hydrateMedusaTaxOverrides } from '@tallyui/connector-medusa';
+import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import ProductsScreen from '../app/index';
 import { StoreSettingsGate } from '../components/till-catalogue-gate';
 import { storeConfig } from '../lib/config';
@@ -48,6 +50,9 @@ const pricing: PricingSettings = {
   pricingContext: { region_id: 'reg_eu', currency_code: 'eur', publishable_key: 'pk_1' },
 };
 const regions = [{ id: 'reg_eu', name: 'Europe' }, { id: 'reg_de', name: 'Germany' }];
+const reducedPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_red': 100000 },
+  allTaxRates: [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },
+    rules: [{ reference: 'product', referenceId: 'shirt' }, { reference: 'product', referenceId: 'cap' }] }] };
 const channels = [{ id: 'pk_1', name: 'Shop' }, { id: 'pk_2', name: 'Web' }];
 const shirt = { id: 'shirt', title: 'Shirt', status: 'published',
   variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE', prices: [{ amount: 12, currency_code: 'eur' }] }] };
@@ -396,6 +401,54 @@ describe('store settings flow', () => {
     expect(screen.queryByText('Offline')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(vi.mocked(useReplicatedProducts).mock.lastCall![1].pricingContext).toEqual(pricing.pricingContext);
+  });
+
+  it('an offline start on cached pricing taxes a product at its Medusa override rate', async () => {
+    saveCachedPricing(localStorage, session.baseUrl, { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_red': 100000 },
+      allTaxRates: [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] });
+    storeSettings.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<ProductsScreen />);
+    await pos();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    expect(within(taxRow).getByText('€1.20')).toBeTruthy();
+  });
+
+  it('publishes the online override labels with the Sale catalogue', async () => {
+    storeSettings.mockResolvedValue(reducedPricing);
+    render(<ProductsScreen />);
+    await pos();
+    const { result } = renderHook(useCatalogueSnapshot);
+    expect(result.current?.owner).toBe('sale');
+    expect(result.current?.taxClasses).toContainEqual({ id: 'override:txr_red', label: 'Reduced' });
+  });
+
+  it('taxes a newly added Shirt at the held rate after a reconnect re-indexes the connector', async () => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.'))
+      .mockResolvedValue({ ...settings, location: { ...settings.location, countryCode: 'de' } });
+    const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
+    storeSettings.mockImplementation(async function (this: TallyConnector, _context, choice) {
+      const resolved = choice?.country === 'de' ? otherPricing : reducedPricing;
+      hydrateMedusaTaxOverrides(this, resolved);
+      return resolved;
+    });
+    const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
+    const pull = vi.mocked(useReplicatedProducts);
+    const view = render(<ProductsScreen />);
+    await pos();
+    pull.mockReturnValue({ ...pull.mock.results[0].value, products: [cap, shirt] });
+    view.rerender(<ProductsScreen />);
+    fireEvent.click(screen.getByTestId('product-tile-Cap'));
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRatesPpm).toEqual(otherPricing.taxRatesPpm));
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    expect(within(taxRow).getByText('€2.40')).toBeTruthy();
   });
 
   it('shows a non-offline settings status as one amber notice and no Retry link', async () => {

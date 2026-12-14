@@ -319,7 +319,7 @@ describe('sale', () => {
   it('reports CartError without adding an unpriced line', () => {
     render(<SaleHarness />);
     act(() => sale.add({ ...entries[0], variant: { ...entries[0].variant, prices: [] } }, traits));
-    expect(screen.getByRole('alert').textContent).toBe('No EUR price for Shirt · Blue');
+    expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
     expect(sale.order.lineItems).toEqual([]);
   });
 

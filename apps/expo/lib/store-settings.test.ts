@@ -286,7 +286,7 @@ describe('store settings choice', () => {
 });
 
 describe('pricing cache', () => {
-  it('round-trips per backend, with and without a pricing context', () => {
+  it('round-trips legacy pricing without allTaxRates per backend, with and without a pricing context', () => {
     const storage = memoryStorage();
     expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
     saveCachedPricing(storage, session.baseUrl, pricing);
@@ -295,6 +295,29 @@ describe('pricing cache', () => {
     expect(storage.getItem(`medusapos.pricing.${session.baseUrl}`)).toBe(JSON.stringify(pricing));
     expect(loadCachedPricing(storage, session.baseUrl)).toEqual(pricing);
     expect(loadCachedPricing(storage, 'https://other.test')).toEqual(withoutContext);
+  });
+  it('round-trips tax rates with their product override rules', () => {
+    const storage = memoryStorage();
+    const allTaxRates = [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },
+      rules: [{ reference: 'product', referenceId: 'shirt' }] }];
+    saveCachedPricing(storage, session.baseUrl, { ...pricing, allTaxRates });
+    expect(loadCachedPricing(storage, session.baseUrl)).toStrictEqual({ ...pricing, allTaxRates });
+  });
+  it('omits malformed tax rates without losing the cached pricing', () => {
+    const storage = memoryStorage();
+    const allTaxRates = [{ id: 'txr_red', name: 'Reduced', rate: 10, location: { country: 'dk' } }];
+    storage.setItem(`medusapos.pricing.${session.baseUrl}`, JSON.stringify({ ...pricing, allTaxRates }));
+    expect(loadCachedPricing(storage, session.baseUrl)).toStrictEqual(pricing);
+  });
+  it.each([
+    { ...pricing, taxRatesPpm: { ...pricing.taxRatesPpm, 'override:txr_red': 100000 } },
+    { ...pricing, pricingContext: { ...pricing.pricingContext, tax_province: 'ca' } },
+  ])('refuses cached pricing that needs allTaxRates to index overrides: %j', (cached) => {
+    const storage = memoryStorage();
+    saveCachedPricing(storage, session.baseUrl, cached);
+    expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
+    storage.setItem(`medusapos.pricing.${session.baseUrl}`, JSON.stringify({ ...cached, allTaxRates: [{}] }));
+    expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
   });
   it.each([
     '{', 'null', '{}', '[]', JSON.stringify({ ...pricing, currency: 1 }),

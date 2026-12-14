@@ -8,7 +8,7 @@ import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSet
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
-import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
   PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
@@ -285,7 +285,9 @@ describe('ProductsAreaScreen', () => {
     capabilities.mockResolvedValue({ orderCreate: 3, taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' } });
     storeSettings.mockReset()
       .mockRejectedValueOnce(new StoreSettingsError('choice_required', 'Choose', { regions: [{ id: 'reg_eu', name: 'Europe' }] }))
-      .mockResolvedValueOnce(pricing);
+      .mockResolvedValueOnce({ ...pricing, taxRatesPpm: { default: 250000, 'override:txr_red': 100000 },
+        allTaxRates: [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },
+          rules: [{ reference: 'product', referenceId: 'p1' }] }] });
     sessionState.session = session;
     await mountRead();
     expect((await screen.findAllByTestId(/^choice-option-/)).length).toBeGreaterThan(0);
@@ -296,6 +298,9 @@ describe('ProductsAreaScreen', () => {
     expect(vi.mocked(useReplicatedProducts).mock.lastCall![1])
       .toMatchObject({ baseUrl: session.baseUrl, pricingContext: pricing.pricingContext });
     expect(loadSettingsChoice(localStorage, session.baseUrl)).toEqual({ region: 'reg_eu' });
+    const { result } = renderHook(useCatalogueSnapshot);
+    expect(result.current?.owner).toBe('products');
+    expect(result.current?.taxClasses).toContainEqual({ id: 'override:txr_red', label: 'Reduced' });
   });
 
   const categorized: Doc[] = [

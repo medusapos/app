@@ -67,7 +67,9 @@ test('an unlisted product stays hidden', async ({ page }) => {
   await signIn(page);
   const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
   await search.fill('E2E-U');
-  await expect(page.getByText('No products match "E2E-U".', { exact: true })).toBeVisible();
+  const emptyTitle = page.getByTestId('catalogue-empty-title');
+  await expect(emptyTitle).toBeVisible();
+  await expect(emptyTitle).toHaveText('No products match "E2E-U".');
   await expect(page.getByText(/Up to date · 5 products · 1 not sold in this channel · 0 matching/)).toBeVisible();
   await search.press('Enter');
   await expect(search).toHaveValue('E2E-U');

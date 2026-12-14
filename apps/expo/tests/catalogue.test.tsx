@@ -151,7 +151,7 @@ describe('Catalogue', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSelect).not.toHaveBeenCalled();
     expect(input.value).toBe('missing');
-    expect(screen.getByText('No products match "missing".')).toBeTruthy();
+    expect(screen.getByText('No products match "missing".', { ignore: 'script, style, [data-testid="catalogue-status"]' })).toBeTruthy();
   });
   it('selects a single variant by tapping its product', () => {
     const { onSelect } = mount();
@@ -220,7 +220,7 @@ describe('Catalogue', () => {
     expect(screen.queryByText('No products yet.')).toBeNull();
     cleanup();
     mount([], new Date('2026-10-06T10:00:00Z'));
-    expect(screen.getByText('No products yet.')).toBeTruthy();
+    expect(screen.getByText('No products yet.', { ignore: 'script, style, [data-testid="catalogue-status"]' })).toBeTruthy();
     expect(screen.queryByLabelText('Loading products…')).toBeNull();
   });
   it('renders a stock badge on every tile from the tile\'s own (already-overlaid) product, without an "as of"', () => {
