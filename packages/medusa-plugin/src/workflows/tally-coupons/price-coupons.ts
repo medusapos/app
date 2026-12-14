@@ -68,7 +68,7 @@ export async function priceCoupons(
       : actionsForCode.some(action => action.action === 'campaignBudgetExceeded') ? 'budget_exceeded' : undefined
     const actions = actionsForCode.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
     if (storeCode) {
-      refused = true
+      if (storeCode === 'budget_exceeded') refused = true
       return { code, ok: false, storeCode, message: messages[storeCode] } satisfies CouponRefused
     }
     const budget = promotion.campaign?.budget

@@ -504,6 +504,40 @@ medusaIntegrationTestRunner({
         ])
       })
 
+      it.each(['first', 'last'])('keeps both discounts when a used-up coupon is %s', async position => {
+        const codeA = `A-${randomUUID()}`, codeB = `B-${randomUUID()}`, codeC = `C-${randomUUID()}`
+        const [campaign] = await promotions.createCampaigns([{
+          name: 'Coupon spend budget', campaign_identifier: randomUUID(), budget: { type: 'spend', limit: 1.5, used: 0, currency_code: 'eur' },
+        }])
+        await promotions.createPromotions({
+          code: codeA, type: 'standard', status: 'active', campaign_id: campaign.id,
+          application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 10 },
+        })
+        await promotions.createPromotions({
+          code: codeB, type: 'standard', status: 'active',
+          application_method: { type: 'percentage', target_type: 'items', allocation: 'across', value: 60 },
+        })
+        await promotions.createPromotions({
+          code: codeC, type: 'standard', status: 'active', limit: 1,
+          application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' },
+        })
+        const usage = [{ action: 'addItemAdjustment', code: codeC, amount: 1 }]
+        await promotions.registerUsage(usage, { customer_id: null, customer_email: null })
+        const context = await buildCouponContext(container, {}, { currency: 'EUR', lines: [{
+          lineId: 'line-a', variantId: data.variantA, quantity: 1, netMinor: 2000, taxInclusive: false, taxRatePpm: 190000,
+        }] })
+        const codes = position === 'first' ? [codeC, codeA, codeB] : [codeA, codeB, codeC]
+        const actions = await promotions.computeActions(codes, context.compute, { prevent_auto_promotions: true })
+        expect(actions).toContainEqual(expect.objectContaining({ code: codeC, action: 'promotionLimitExceeded' }))
+        const kept = await priceCoupons(container, context, [codeA, codeB])
+        expect(kept).toMatchObject([
+          { code: codeA, ok: true, lines: [{ lineId: 'line-a', amountMinor: 80 }] },
+          { code: codeB, ok: true, lines: [{ lineId: 'line-a', amountMinor: 1200 }] },
+        ])
+        const refused = { code: codeC, ok: false, storeCode: 'limit_reached', message: 'This coupon has been used up.' }
+        expect(await priceCoupons(container, context, codes)).toEqual(position === 'first' ? [refused, ...kept] : [...kept, refused])
+      })
+
       it.each(['kept', 'refused'])('reprices a kept buyget after a refusal with no adjustment (%s code first)', async first => {
         const kept = `Z-${randomUUID()}`, refused = `0-${randomUUID()}`
         const variant = await container.resolve(Modules.PRODUCT).retrieveProductVariant(data.variantA)
