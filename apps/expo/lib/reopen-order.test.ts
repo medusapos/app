@@ -24,6 +24,22 @@ it('drops a reopen taken by another store and returns a matching request only on
 });
 
 describe('buildReopenCart', () => {
+  const taxIds = [{ type: 'eu_vat', value: 'DE123456789', country: 'DE' }];
+  const customer = { id: 'ada', name: 'Ada Lovelace' };
+  const taxedOrder = order([], { ...customer, taxIds });
+
+  it('copies customer tax IDs when enabled', () => {
+    expect(buildReopenCart(taxedOrder, lookup, { taxIds: true })).toStrictEqual({ lines: [], customer: { ...customer, taxIds } });
+  });
+
+  it('omits customer tax IDs by default', () => {
+    expect(buildReopenCart(taxedOrder, lookup)).toStrictEqual({ lines: [], customer });
+  });
+
+  it('keeps an order with tax IDs but no customer id a guest', () => {
+    expect(buildReopenCart(order([], { taxIds }), lookup, { taxIds: true })).toStrictEqual({ lines: [], customer: null });
+  });
+
   it("builds the order's lines with their quantities and its customer, from the catalogue", () => {
     const placed = order([line('Red hat', 3, 'red'), line('Blue shirt', 1, 'blue')],
       { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.test' });

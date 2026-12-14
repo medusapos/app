@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
-import { REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
+import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
@@ -373,6 +373,24 @@ it("a reopen request parks the open sale and starts a new tab with the order's l
   const current = saleTabs().getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')!;
   expect(within(current).getByTestId(/-who$/).textContent).toBe('Ada Lovelace');
   expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
+});
+
+it.each([
+  { orderCreate: INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, country: 'DE', keepsIds: true },
+  { orderCreate: INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, country: 'DEU', keepsIds: false },
+  { orderCreate: 4, country: 'DE', keepsIds: false },
+])('reopens the customer at orderCreate $orderCreate with tax ID country $country (keeps IDs: $keepsIds)', async ({ orderCreate, country, keepsIds }) => {
+  const session = useSession().session!;
+  const caps = { ...session.capabilities, orderCreate };
+  vi.mocked(useSession).mockReturnValue(sessionFixture({ ...session, capabilities: caps }));
+  capabilities.mockResolvedValue(caps);
+  const order = storeOrder([['Shirt', 'blue', 1]]);
+  const taxIds = [{ type: 'eu_vat', value: 'DE123456789', country }];
+  await mount();
+  await act(async () => { reopen({ ...order, customer: { ...order.customer, taxIds } }); });
+  await newSale();
+  const [reopened] = await drafts().find().exec();
+  expect(JSON.parse(reopened.data).customer).toStrictEqual(keepsIds ? { ...order.customer, taxIds } : order.customer);
 });
 
 it('keeps refreshed default addresses off a reopened order for the same customer', async () => {
