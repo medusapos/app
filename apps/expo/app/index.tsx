@@ -443,7 +443,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (!reopenRequest || !entries.length || pullState === 'syncing' || pullState === 'connecting') return;
     const order = takeReopen(session.baseUrl); if (!order) return;
     const refuse = (message: string) => { setSwitchRefusal(message); if (phone) setCartOpen(true); };
-    const cart = buildReopenCart(order, (variantId) => entries.find(({ variant }) => variant.id === variantId));
+    const cart = buildReopenCart(order, (variantId) => entries.find(({ variant }) => variant.id === variantId),
+      { taxIds: (sale.capabilities?.orderCreate ?? 0) >= INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION });
     if (typeof cart === 'string') { refuse(cart); return; }
     if (counting) { refuse(REGISTER_CLOSING); return; }
     void sale.switchSale(null).then((refused) => {
@@ -461,7 +462,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         if (total > 1) sale.setQuantity(added.lineId, total);
       }
       customerGeneration.current++;
-      sale.setCustomer(cart.customer);
+      if (cart.customer?.taxIds) {
+        const { taxIds, ...customer } = cart.customer;
+        sale.setCustomer(customer);
+        sale.setTaxIds(taxIds);
+      } else sale.setCustomer(cart.customer);
       if (phone) setCartOpen(true);
     });
   }, [reopenRequest, entries, pullState]); // On a request (or the catalogue and pull it waits for), not on every sale change.

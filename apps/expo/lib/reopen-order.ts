@@ -12,22 +12,23 @@ export type ReopenCart<Entry> = {
  * Orders' Reopen, Medusa's way: a new sale carrying the store order's lines and customer, priced from the till's
  * catalogue as any added product is; the placed order is never edited. A line without a variant (a custom line), or
  * whose variant the catalogue no longer sells, refuses the whole order, naming the first such line.
- * The reopened sale keeps the order's own customer addresses and sends them at order.create.
+ * The reopened sale keeps the order's own customer addresses and, when enabled, its customer tax IDs.
  */
-export function buildReopenCart<Entry>(order: StoreOrder, lookup: (variantId: string) => Entry | undefined): ReopenCart<Entry> | string {
+export function buildReopenCart<Entry>(order: StoreOrder, lookup: (variantId: string) => Entry | undefined, options?: { taxIds?: boolean }): ReopenCart<Entry> | string {
   const lines: ReopenCart<Entry>['lines'] = [];
   for (const line of order.lines) {
     const entry = line.variantId === undefined ? undefined : lookup(line.variantId);
     if (entry === undefined) return `Can't reopen: "${line.name}" is no longer for sale.`;
     lines.push({ entry, quantity: line.quantity });
   }
-  const { id, name, email } = order.customer ?? {};
+  const { id, name, email, taxIds } = order.customer ?? {};
   // A till order's shipping_address is the store's location (plugin plan.ts, desk S1 = a); equal billing is the same fallback.
   const storeBilling = order.clientOrderId !== undefined && order.billingAddress && order.shippingAddress &&
     JSON.stringify(order.billingAddress, Object.keys(order.billingAddress).sort()) === JSON.stringify(order.shippingAddress, Object.keys(order.shippingAddress).sort());
   // A customer the store gave no id is a guest here: setCustomer names a store customer by its id.
   const customer = id ? {
     id, name: name || email || '', ...(email ? { email } : {}),
+    ...(options?.taxIds === true && taxIds?.length ? { taxIds } : {}),
     ...(order.billingAddress && !storeBilling ? { billing: order.billingAddress } : {}),
     ...(order.shippingAddress && order.clientOrderId === undefined ? { shipping: order.shippingAddress } : {}),
   } : null;

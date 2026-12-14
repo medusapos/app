@@ -234,7 +234,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       refundStamps={storeRefundStamps}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
       shipping={openStore ? orderShippingCell({ kind: 'store', key: openStore.id, order: openStore }, store.shipping) : undefined}
-      taxIds={openStore ? store.taxIds.get(openStore.id) ?? undefined : undefined}
+      taxIds={openStore?.customer?.taxIds}
       note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
       cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}
       tillKind={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names a single kind.

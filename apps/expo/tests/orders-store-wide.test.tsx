@@ -1113,6 +1113,20 @@ describe('orders on a phone (row 10.5)', () => {
   });
 });
 
+describe("a store order's tax IDs (TU 6.32.0 StoreOrder.customer.taxIds)", () => {
+  it("the detail sheet lists the customer's tax IDs the store order carries", async () => {
+    setWindowWidth(390, 844);
+    const taxIds = [{ type: 'eu_vat', value: 'DE123456789', country: 'DE' }];
+    listOrders.mockResolvedValue(page([storeOrder(2, { customer: { id: 'ada', name: 'Ada Lovelace', taxIds } })]));
+    await mount();
+    await settle();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: 'Open order #1002' }));
+    await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getByTestId('store-order-detail-tax-ids').textContent).toContain('DE123456789');
+  });
+});
+
 describe('Order Settings (row 10.1)', () => {
   const open = () => fireEvent.click(screen.getByTestId('orders-settings-button'));
   const column = (id: string) => screen.getByTestId(`orders-settings-column-${id}`);
