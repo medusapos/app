@@ -11,17 +11,23 @@ import { formatShortDay } from '../lib/format-date';
 import { AppText as Text } from './app-text';
 import { PHONE_BREAKPOINT } from './orders-table';
 
-type SortField = 'firstName' | 'lastName' | 'email' | 'createdAt';
+const sortFields = ['firstName', 'lastName', 'email', 'createdAt'] as const;
+type SortField = typeof sortFields[number];
+export const isCustomerSortField = (field: string): field is SortField => sortFields.some((id) => id === field);
 // v2's opening order for the customers table.
 export const DEFAULT_CUSTOMER_SORT: ProductSort = { field: 'lastName', dir: 'asc' };
 
 // v2's customers table, with a multi-line billing address. Below PHONE_BREAKPOINT it is v2's phone list instead: one row
 // per customer, avatar, name over email, billing city and country at the right, as in v2's customers/row.tsx.
-export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS, order = DEFAULT_CUSTOMER_COLUMN_ORDER, emptyState }: {
+export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_COLUMNS, order = DEFAULT_CUSTOMER_COLUMN_ORDER, emptyState,
+  sort: controlledSort = DEFAULT_CUSTOMER_SORT, onSortChange }: {
+  sort?: ProductSort | null; onSortChange?: (sort: ProductSort | null) => void;
   emptyState?: ReactNode;
   customers: Customer[]; onOpen?: (customer: Customer) => void; columns?: CustomerColumnSettings; order?: CustomerColumn[];
 }) {
-  const [sort, setSort] = useState<ProductSort | null>(DEFAULT_CUSTOMER_SORT);
+  const [localSort, setLocalSort] = useState<ProductSort | null>(DEFAULT_CUSTOMER_SORT);
+  const sort = onSortChange ? controlledSort : localSort;
+  const setSort = onSortChange ?? setLocalSort;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   if (customers.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   // Never sort by a column the cashier has hidden.

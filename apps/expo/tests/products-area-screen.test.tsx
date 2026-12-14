@@ -135,6 +135,32 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
+  it('saves the chosen SKU sort for this store', () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true }));
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    fireEvent.click(screen.getByTestId('product-table-sort-sku'));
+    expect(JSON.parse(localStorage.getItem('medusapos.products-sort.https://store.test')!)).toEqual({ field: 'sku', dir: 'asc' });
+  });
+
+  it('opens with the stored descending SKU sort', () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true }));
+    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'sku', dir: 'desc' }));
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(screen.getByTestId('product-table-sort-sku-desc')).toBeTruthy();
+  });
+
+  it('opens on Product, A to Z when the stored sort names a column that cannot sort', () => {
+    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'stock', dir: 'desc' }));
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(screen.getByTestId('product-table-sort-name-asc')).toBeTruthy();
+  });
+
   it('shows the Offline mark before the search while offline', () => {
     vi.mocked(useNetworkOnline).mockReturnValue(false);
     sessionState.session = session;
