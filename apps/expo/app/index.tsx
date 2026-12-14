@@ -39,7 +39,7 @@ import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
-import { findEntryByScannedCode } from '../lib/scan-code';
+import { findScanTarget } from '../lib/scan-code';
 import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
@@ -68,7 +68,7 @@ import { settlesLater, storePaymentMethods } from '../lib/card-payments';
 import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
-import { catalogueStatus, publishCatalogue, sellableCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
+import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { createMedusaDiscountCodes } from '../lib/coupons';
 import { loadCustomerAddresses } from '../lib/customer-billing';
 import { MEDUSA_TAX_ID_TYPES } from '../lib/customer-tax-ids';
@@ -284,9 +284,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     }
   }, [recent, session.baseUrl, session.email]);
   // Reconciled stock over replicated stock, for everything the catalogue shows (ADR-060).
-  const sorted = useMemo(() => sellableCatalogue(products, connector, stockOverlay), [products, stockOverlay]);
+  const catalogued = useMemo(() => overlaidCatalogue(products, connector, stockOverlay), [products, stockOverlay]);
+  const sorted = useMemo(() => catalogued.filter(traits.isSellable), [catalogued]);
   const categoryCount = useMemo(() => listCategories(sorted, traits).length, [sorted, traits]);
   const entries = useMemo(() => catalogueEntries(sorted, traits), [sorted]);
+  const allEntries = useMemo(() => catalogueEntries(catalogued, traits), [catalogued]);
   entriesRef.current = entries;
   // TU#1899: a reopened sale's "No longer sold" mark lifts once the loaded catalogue sells the variant again. Undefined
   // while loading, and a new lookup for each catalogue, as useSale checks each (cart, lookup) pair once.
@@ -518,8 +520,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const onScan = (code: string) => {
     if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
-    const entry = findEntryByScannedCode(entries, code);
-    if (!entry) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
+    const hit = findScanTarget(entries, allEntries, code);
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
+    const { entry } = hit;
+    // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
+    if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); showAdded(entry, add(entry)); return; }
     // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
     if (filters.inStock && entry.variant.stock.status === 'out_of_stock') {
       playScanFeedback(scannerSettings, 'failure');
@@ -750,14 +755,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
-    <Catalogue key={catalogueKey} products={sorted} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
+    <Catalogue key={catalogueKey} products={catalogued} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       pullError={error}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
       lastStockCheckAt={lastStockCheckAt} hour12={hour12} minCodeLength={scannerSettings.minChars}
       codePrefix={scannerSettings.prefix} codeSuffix={scannerSettings.suffix}
       onCodeMiss={(code) => {
         if (counting) { scanToast.show({ kind: 'counting' }); return; }
-        const hit = findEntryByScannedCode(entries, code);
+        const hit = findScanTarget(entries, allEntries, code)?.entry;
         if (hit) { showAdded(hit, add(hit)); clearCatalogueQuery(); return; }
         if (searchProducts(sorted, code, catalogueTraits).length === 0) scanToast.show({ kind: 'not-found', code });
       }}
