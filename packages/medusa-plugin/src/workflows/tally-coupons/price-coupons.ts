@@ -66,8 +66,11 @@ export async function priceCoupons(
     const actionsForCode = computed.filter(action => action.code === promotion.code)
     const storeCode = actionsForCode.some(action => action.action === 'promotionLimitExceeded') ? 'limit_reached'
       : actionsForCode.some(action => action.action === 'campaignBudgetExceeded') ? 'budget_exceeded' : undefined
-    if (storeCode) return { code, ok: false, storeCode, message: messages[storeCode] } satisfies CouponRefused
     const actions = actionsForCode.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
+    if (storeCode) {
+      if (actions.length) budgetRefused = true
+      return { code, ok: false, storeCode, message: messages[storeCode] } satisfies CouponRefused
+    }
     const budget = promotion.campaign?.budget
     if (actions.length && budget?.limit && (budget.type === 'spend' || budget.type === 'usage')) {
       let running: BudgetTotal = budgetTotals.get(budget.id) ?? budget.used ?? 0
@@ -102,6 +105,7 @@ export async function priceCoupons(
       const candidate = trial[kept.length]
       if ('ok' in candidate) checked[index] = candidate
       else if (trial.some(entry => 'ok' in entry)) {
+        // A candidate can only affect a kept code through the line base, so any resulting refusal is a budget refusal.
         checked[index] = { code: result.code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded }
       } else {
         indices.forEach((position, offset) => { checked[position] = trial[offset] })
