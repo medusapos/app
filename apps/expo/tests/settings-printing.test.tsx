@@ -12,7 +12,7 @@ import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { addPrinterProfileCollection, PrintError, SYSTEM_PRINTER_ID, type PosOrder, type PrinterProfile, type PrinterProfileCollection } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER, PRINTER_REFUSALS, printTestPage } from '../lib/printers';
-import { printTestReceipt } from '../lib/thermal-printing';
+import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 import { loadReceiptPrinter, printReceiptPage, saveReceiptPrinter } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -50,9 +50,9 @@ vi.mock('../lib/printers', async (importOriginal) => ({
 vi.mock('../lib/outbox-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
 }));
-// A network printer's Test print, observed; the drawer and the queue stay real.
+// Observe the printer form actions; the queue stays real.
 vi.mock('../lib/thermal-printing', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../lib/thermal-printing')>(), printTestReceipt: vi.fn(),
+  ...await importOriginal<typeof import('../lib/thermal-printing')>(), printTestReceipt: vi.fn(), openDrawerOn: vi.fn(),
 }));
 // Metro's choice of native-print: the OS print dialog on a native till, none on the web.
 vi.mock('../lib/native-print', () => ({ get nativePrintHtml() { return Platform.OS === 'web' ? undefined : async () => {}; } }));
@@ -667,6 +667,38 @@ describe('Settings › Printing › Printers, network printers', () => {
     } finally { open.mockRestore(); }
     expect(screen.getByTestId('printer-dialog')).toBeTruthy();
     expect(await saved()).toEqual([]);
+  });
+
+  it('opens the draft printer drawer without printing or saving', async () => {
+    const dialog = await addPrinterForm();
+    vi.mocked(openDrawerOn).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(openDrawerOn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'draft', name: 'Counter', vendor: 'epson', address: '10.0.0.5' }));
+    expect(dialog.getByTestId('printer-form-test-status').textContent).toBe('Cash drawer opened');
+    expect(printTestReceipt).not.toHaveBeenCalled();
+    expect(await saved()).toEqual([]);
+  });
+
+  it('offers help when opening the drawer fails', async () => {
+    const dialog = await addPrinterForm();
+    vi.mocked(openDrawerOn).mockRejectedValueOnce(new PrintError('failed', 'unreachable'));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe("Couldn't open the drawer. Check the printer's address and that it is on.");
+    expect(within(dialog.getByTestId('printer-form-test-status')).getByTestId('printer-form-test-status-help').textContent).toBe('Having trouble?');
+  });
+
+  it('refuses to open a Generic printer drawer', async () => {
+    const dialog = await addPrinterForm();
+    fireEvent.click(dialog.getByTestId('printer-form-vendor-generic'));
+    await act(async () => { fireEvent.click(dialog.getByTestId('printer-form-drawer-kick')); });
+    expect(openDrawerOn).not.toHaveBeenCalled();
+    expect(dialog.getByTestId('printer-form-test-status-title').textContent).toBe(PRINTER_REFUSALS.vendor);
+  });
+
+  it('hides Open drawer for the System connection', async () => {
+    const dialog = await addPrinterForm();
+    fireEvent.click(dialog.getByTestId('printer-form-connection-system'));
+    expect(dialog.queryByTestId('printer-form-drawer-kick')).toBeNull();
   });
 
   // The #597 review: a draft no browser can print to says why, not "is it on?"; any other failure keeps that text.
