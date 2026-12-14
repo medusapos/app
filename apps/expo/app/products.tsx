@@ -129,7 +129,7 @@ function VariationsToggle({ item }: { item: ProductItem }) {
 
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
-  { id: 'image', header: 'Image', hideHeader: true, flex: 0.75, render: (row) => <ProductThumb row={row} size={40} /> },
+  { id: 'image', header: 'Image', hideHeader: true, flex: 0.75, resizable: false, render: (row) => <ProductThumb row={row} size={40} /> },
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
@@ -262,7 +262,7 @@ export default function ProductsAreaScreen() {
   // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set; the › Open product column is always last.
   const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
     id === 'name' || columns.settings[id as ProductsAreaColumn]).concat({
-    id: 'actions', header: 'Actions', hideHeader: true, flex: 0.5,
+    id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's add-column ACTION_WIDTH: an sm IconButton plus cell padding.
     render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
       testID={`product-open-${row.id}`} accessibilityLabel="Open product"
       onPress={() => setOpenProductId(row.kind === 'product' ? row.id : owners.get(row.id) ?? null)}><ChevronRightIcon size={16} /></IconButton>,
@@ -443,6 +443,7 @@ export default function ProductsAreaScreen() {
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
+        resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openDoc !== undefined ? <ProductEditSheet doc={openDoc} traits={ready.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
