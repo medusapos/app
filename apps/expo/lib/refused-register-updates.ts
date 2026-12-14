@@ -1,6 +1,6 @@
 import { isRegisterRequeueable, type RegisterCommand } from '@tallyui/pos';
 
-export type RefusedRegisterRow = { commandId: string; label: { text: string; amountMinor?: number }; requeueable: boolean };
+export type RefusedRegisterRow = { commandId: string; movementId?: string; label: { text: string; amountMinor?: number }; requeueable: boolean };
 
 export function refusedRegisterUpdates(commands: readonly RegisterCommand[], registerId: string): RefusedRegisterRow[] {
   return commands.flatMap(({ commandId, registerId: owner, syncStatus, type, payload, error }) => {
@@ -24,6 +24,7 @@ export function refusedRegisterUpdates(commands: readonly RegisterCommand[], reg
         amountMinor = (payload.counted as Record<string, number> | undefined)?.cash;
         break;
     }
-    return [{ commandId, label: { text, amountMinor }, requeueable: isRegisterRequeueable(code) }];
+    return [{ commandId, label: { text, amountMinor }, requeueable: isRegisterRequeueable(code),
+      ...(type === 'register.movement.record' && typeof payload.movementId === 'string' ? { movementId: payload.movementId } : {}) }];
   });
 }

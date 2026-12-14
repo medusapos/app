@@ -17,6 +17,7 @@ import { useSession } from '../lib/session-context';
 import { formatShiftDuration } from '../lib/shift-duration';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
+import { useRefusedRegisterNotice } from './refused-register-chip';
 import { RegisterConflictCard } from './register-conflict';
 import { RegisterOpenToast, useRegisterOpenToast } from './register-open-toast';
 import { WarningIcon } from './warning-icon';
@@ -140,6 +141,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const { approve, dialog } = useApprove(signedIn?.baseUrl ?? '', online, refused);
   const { orders } = useOutboxContext();
   const { toast, show, undo, close } = useMovementToast();
+  const { notice, movementIds } = useRefusedRegisterNotice(currency);
   // Show the movement toast after the register records the movement.
   const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions,
     recordMovement: async (input: Parameters<typeof register.actions.recordMovement>[0]) => {
@@ -161,7 +163,10 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const opener = signedIn ? openerName(register.session?.opened_by, signedIn.email, signedIn.name || signedIn.email) : null;
   return <>
     {/* v2's Pay in / Pay out take the amount on a keypad at every size (DEMO 09d.2). */}
+    {/* v2 keeps its refused-update notice in the register panel (cart LEDGER 57).
+        The header chip keeps refused rows reachable when no RegisterPanel shows. */}
     <RegisterPanel register={drawerRegister} currency={currency} registerName={registerName ?? undefined} open={open}
+      notices={notice ?? undefined} refusedMovementIds={movementIds}
       movementKeypad
       movementInline
       onOpenDrawer={() => void openCashDrawer(orders)}
