@@ -28,6 +28,11 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: 
   const open = session?.status === 'open';
   const active = open || session?.status === 'counting';
   const equation = active && terms && blind !== true ? registerStripEquation(terms) : null;
+  const voids = terms?.voids ?? 0;
+  const note = equation && terms ? [
+    terms.noSales > 0 ? `${terms.noSales} ${terms.noSales === 1 ? 'no-sale' : 'no-sales'}` : '',
+    voids > 0 ? `${voids} ${voids === 1 ? 'void' : 'voids'}` : '',
+  ].filter(Boolean).join(' · ') : '';
   const closedAt = lastClosure ? formatClosureDate(lastClosure.closed_at, ctx) : null;
   const today = formatClosureDate(new Date().toISOString(), ctx).date_ymd;
   const openedAt = active && session ? formatClosureDate(session.opened_at_gmt, ctx) : null;
@@ -78,8 +83,8 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: 
         <Text className="text-primary-foreground">{ctx.formatMoney(minorToDecimal(equation.expectedMinor, ctx.exponent))}</Text>
       </View>
     </View> : null}
-    {equation && terms && terms.noSales > 0 ? <Text testID="register-strip-note" className="text-right text-sm text-muted-foreground">
-      {`${terms.noSales} ${terms.noSales === 1 ? 'no-sale' : 'no-sales'}`}
+    {note ? <Text testID="register-strip-note" className="text-right text-sm text-muted-foreground">
+      {note}
     </Text> : null}
   </View>
   {/* Reports has no connection state of its own; the re-approval dialog checks the store is reachable itself. */}
