@@ -131,7 +131,10 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
     headers: { get Authorization() { return authHeaders(token.current).Authorization; } },
     ...(orderCreate === undefined ? {} : { capabilities: { orderCreate, ...(taxRounding && { taxRounding }) } })
   }), [session.baseUrl, attempt, country, orderCreate, taxRoundingKey]);
+  const [busy, setBusy] = useState(false);
   const store = useStoreSettings({
+    // A sale in progress holds TallyUI's settings and tax index too (6.31.0).
+    hold: busy,
     connector, context, loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
     onSaveError: (error) => console.warn('Could not save the till\'s store settings choice:', error),
@@ -159,7 +162,6 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   const live = useMemo(() => pricing && { pricing, syncContext: withPricingContext(context, pricing) }, [context, pricing]);
   // A sale in progress keeps the POS on what it shows (prices, tax, catalogue, currency; a money rule): new
   // settings, and the choose, unsupported or error screens, wait until the sale is idle.
-  const [busy, setBusy] = useState(false);
   const held = busy && shown.current !== null;
   if (!held) shown.current = live;
   const regionNames = useRef(new Map<string, string>());

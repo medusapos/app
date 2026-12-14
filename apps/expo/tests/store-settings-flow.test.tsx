@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignInError, StoreSettingsError, type StoreSettings as PricingSettings, type StoreSettingsChoices, type TallyConnector } from '@tallyui/core';
-import { hydrateMedusaTaxOverrides } from '@tallyui/connector-medusa';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import ProductsScreen from '../app/index';
 import { StoreSettingsGate } from '../components/till-catalogue-gate';
@@ -427,18 +426,14 @@ describe('store settings flow', () => {
     expect(result.current?.taxClasses).toContainEqual({ id: 'override:txr_red', label: 'Reduced' });
   });
 
-  it('taxes a newly added Shirt at the held rate after a reconnect re-indexes the connector', async () => {
+  it('taxes a newly added Shirt at the held rate after a reconnect reads another country’s settings', async () => {
     saveCachedSettings(localStorage, session.baseUrl, settings);
     vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.'))
       .mockResolvedValue({ ...settings, location: { ...settings.location, countryCode: 'de' } });
     const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
       allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
         rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
-    storeSettings.mockImplementation(async function (this: TallyConnector, _context, choice) {
-      const resolved = choice?.country === 'de' ? otherPricing : reducedPricing;
-      hydrateMedusaTaxOverrides(this, resolved);
-      return resolved;
-    });
+    storeSettings.mockImplementation(async (_context, choice) => choice?.country === 'de' ? otherPricing : reducedPricing);
     const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
     const pull = vi.mocked(useReplicatedProducts);
     const view = render(<ProductsScreen />);
@@ -448,11 +443,53 @@ describe('store settings flow', () => {
     fireEvent.click(screen.getByTestId('product-tile-Cap'));
     act(() => { window.dispatchEvent(new Event('offline')); });
     await act(async () => { window.dispatchEvent(new Event('online')); });
-    await waitFor(() => expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRatesPpm).toEqual(otherPricing.taxRatesPpm));
+    await waitFor(() => expect(storeSettings).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ country: 'de' })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     const taxRow = within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
     expect(within(taxRow).getByText('€2.40')).toBeTruthy();
+    expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRatesPpm).toEqual(reducedPricing.taxRatesPpm);
   });
+
+  it("a held sale's settings release when the sale ends: the newest are adopted once and the next sale is taxed at them", async () => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new AppStoreSettingsError('unreachable', 'Could not reach the backend.'))
+      .mockResolvedValue({ ...settings, location: { ...settings.location, countryCode: 'de' } });
+    const otherPricing: PricingSettings = { ...pricing, taxRatesPpm: { default: 250000, 'override:txr_other': 190000 },
+      allTaxRates: [{ id: 'txr_other', name: 'Other', rate: '19', location: { country: 'de' },
+        rules: [{ reference: 'product', referenceId: 'shirt' }] }] };
+    const adopted: PricingSettings[] = [];
+    storeSettings.mockImplementationOnce(async function (this: TallyConnector) {
+      const adopt = this.adoptStoreSettings!;
+      this.adoptStoreSettings = (value) => { adopted.push(value); adopt.call(this, value); };
+      return reducedPricing;
+    }).mockImplementation(async (_context, choice) => choice?.country === 'de' ? otherPricing : reducedPricing);
+    const cap = { ...shirt, id: 'cap', title: 'Cap', variants: [{ ...shirt.variants[0], id: 'cap-blue' }] };
+    const pull = vi.mocked(useReplicatedProducts);
+    const view = render(<><ProductsScreen /><PortalHost /></>);
+    await pos();
+    pull.mockReturnValue({ ...pull.mock.results[0].value, products: [cap, shirt] });
+    view.rerender(<><ProductsScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('product-tile-Cap'));
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(storeSettings).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ country: 'de' })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    const taxRow = () => within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0');
+    const otherAdoptions = () => adopted.filter((value) => 'override:txr_other' in value.taxRatesPpm);
+    expect(within(taxRow()).getByText('€2.40')).toBeTruthy();
+    expect(otherAdoptions()).toHaveLength(0);
+    removeLine('Cap');
+    removeLine('Shirt');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(otherAdoptions()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(within(taxRow()).getByText('€2.28')).toBeTruthy();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(otherAdoptions()).toHaveLength(1);
+    expect(loadCachedPricing(localStorage, session.baseUrl)?.taxRatesPpm).toEqual(otherPricing.taxRatesPpm);
+  }, 20000);
 
   it('shows a non-offline settings status as one amber notice and no Retry link', async () => {
     saveCachedSettings(localStorage, session.baseUrl, settings);
