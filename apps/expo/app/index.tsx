@@ -521,10 +521,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (counting) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'counting' }); return; }
     if (sale.stage.kind === 'receipt') { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'paid' }); return; }
     const hit = findScanTarget(entries, allEntries, code);
-    if (!hit) { playScanFeedback(scannerSettings, 'failure'); scanToast.show({ kind: 'not-found', code }); return; }
+    // v2's use-barcode.ts leaves missed or unlisted codes in search and clears it on a successful add.
+    if (!hit) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); scanToast.show({ kind: 'not-found', code }); return; }
     const { entry } = hit;
     // TallyUI#2366: let sale.add explain why an unlisted match isn't for sale.
-    if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); showAdded(entry, add(entry)); return; }
+    if (!hit.sellable) { playScanFeedback(scannerSettings, 'failure'); setCatalogueQuery(code); showAdded(entry, add(entry)); return; }
     // v2's use-barcode.ts: backorder still adds, as v2's sellable includes it.
     if (filters.inStock && entry.variant.stock.status === 'out_of_stock') {
       playScanFeedback(scannerSettings, 'failure');
@@ -532,7 +533,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       return;
     }
     playScanFeedback(scannerSettings, 'success');
-    showAdded(entry, add(entry));
+    const added = add(entry);
+    if (typeof added === 'object') clearCatalogueQuery();
+    showAdded(entry, added);
   };
   const showAdded = (entry: Parameters<typeof add>[0], added: ReturnType<typeof add>) => {
     if (typeof added === 'object') scanToast.show({ kind: 'added',

@@ -3655,6 +3655,16 @@ describe('ProductsScreen sold-out scans', () => {
     expect(toast.getByText('ZEB-1')).toBeTruthy();
   });
 
+  it('A1d preserves the typed search when a device scan is out of stock', async () => {
+    const scan = await mountWithHub();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'Ap' } });
+    scan('ZEB-1');
+    expect(within(screen.getByTestId('scan-toast')).getByText('Zebra out of stock')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Edit quantity of / })).toBeNull();
+    expect(search.value).toBe('Ap');
+  });
+
   it.each([['backorder', 'PEA-1', 'Pear'], ['in-stock', 'APP-1', 'Apple']])(
     'adds a %s variant while In Stock is lit', async (_status, code, name) => {
       const scan = await mountWithHub();
@@ -3755,6 +3765,24 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     noShirtLine();
   });
 
+  it('A1a shows the unknown wedge code in the blurred sale search', async () => {
+    await mount();
+    blurSearch();
+    wedgeScan('NOPE1');
+    expect(screen.getByTestId('scan-toast').textContent).toContain('Barcode not found');
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('NOPE1');
+  });
+
+  it('A1c clears the typed search when a wedge scan adds a Shirt', async () => {
+    await mount();
+    const search = screen.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'Sh' } });
+    blurSearch();
+    wedgeScan('AB123');
+    expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
+    expect(search.value).toBe('');
+  });
+
   it('a scan with nothing focused shows the Added to cart toast naming the product', async () => {
     await mount();
     blurSearch();
@@ -3810,6 +3838,14 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
       expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
       expect(screen.queryByTestId('scan-toast')).toBeNull();
       expect(screen.getByText('Tap a product to start a sale')).toBeTruthy();
+    });
+
+    it('A1b shows the draft-only wedge code in the sale search', async () => {
+      await mount();
+      blurSearch();
+      wedgeScan('CAP12');
+      expect(screen.getByRole('alert').textContent).toBe('Not for sale at this till');
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('CAP12');
     });
 
     it('S1e refuses a draft-only SKU on Enter instead of reporting a barcode miss', async () => {
