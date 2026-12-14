@@ -33,7 +33,7 @@ export async function priceCoupons(
   const now = Date.now()
   for (const code of codes) {
     const matches = await promotions.listPromotions({ code: { $ilike: escapeLike(code) } }, {
-      relations: ['application_method', 'campaign'], take: null,
+      relations: ['application_method', 'campaign', 'campaign.budget'], take: null,
     })
     const promotion = matches.find(match => match.code === code) ?? (matches.length === 1 ? matches[0] : undefined)
     if (!promotion) {
@@ -61,15 +61,32 @@ export async function priceCoupons(
     resolved.flatMap(result => 'promotion' in result ? [result.promotion.code!] : []),
     context.compute, { prevent_auto_promotions: true },
   )
-  const taken = new Map<string, number>()
-  const price = (result: typeof resolved[number]): CouponPricing => {
+  const budgetTotals = new Map<string, ReturnType<typeof MathBN.add>>()
+  const checked = resolved.map(result => {
     if ('ok' in result) return result
     const { code, promotion } = result
     const actionsForCode = computed.filter(action => action.code === promotion.code)
     const storeCode = actionsForCode.some(action => action.action === 'promotionLimitExceeded') ? 'limit_reached'
       : actionsForCode.some(action => action.action === 'campaignBudgetExceeded') ? 'budget_exceeded' : undefined
-    if (storeCode) return { code, ok: false, storeCode, message: messages[storeCode] }
+    if (storeCode) return { code, ok: false, storeCode, message: messages[storeCode] } satisfies CouponRefused
     const actions = actionsForCode.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
+    const budget = promotion.campaign?.budget
+    if (actions.length && budget?.limit && (budget.type === 'spend' || budget.type === 'usage')) {
+      const used = budgetTotals.get(budget.id) ?? budget.used ?? 0
+      const total = budget.type === 'usage' ? MathBN.add(used, 1)
+        : actions.reduce((sum, action) => MathBN.add(sum, action.amount), MathBN.convert(used))
+      if (MathBN.gt(total, budget.limit)) {
+        return { code, ok: false, storeCode: 'budget_exceeded', message: messages.budget_exceeded } satisfies CouponRefused
+      }
+      // Conservatively count the code even if all its line shares later round to zero.
+      budgetTotals.set(budget.id, total)
+    }
+    return { code, promotion, actions }
+  })
+  const taken = new Map<string, number>()
+  const price = (result: typeof checked[number]): CouponPricing => {
+    if (!('actions' in result)) return result
+    const { code, promotion, actions } = result
     const exact = actions.map(action => {
       const line = context.lines.find(line => line.lineId === action.item_id)!
       const item = context.compute.items!.find(item => item.id === action.item_id)!
@@ -88,7 +105,7 @@ export async function priceCoupons(
     for (const { lineId, amountMinor } of lines) taken.set(lineId, (taken.get(lineId) ?? 0) + amountMinor)
     return { code, ok: true, couponId: promotion.id, promotionCode: promotion.code!, lines, actions }
   }
-  const ordered = resolved.map((result, index) => ({ result, index, code: 'promotion' in result ? result.promotion.code! : result.code }))
+  const ordered = checked.map((result, index) => ({ result, index, code: 'promotion' in result ? result.promotion.code! : result.code }))
   ordered.sort((left, right) => left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
   const results: CouponPricing[] = []
   for (const { result, index } of ordered) results[index] = price(result)

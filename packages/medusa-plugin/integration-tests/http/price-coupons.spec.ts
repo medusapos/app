@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { IPromotionModuleService, MedusaContainer } from '@medusajs/framework/types'
+import type { AddItemAdjustmentAction, IPromotionModuleService, MedusaContainer } from '@medusajs/framework/types'
 import { Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { buildCouponContext, type CouponSale } from '../../src/workflows/tally-coupons/coupon-context'
@@ -435,6 +435,105 @@ medusaIntegrationTestRunner({
       }])
       const after = await promotions.retrieveCampaign(campaign.id, { relations: ['budget'] })
       expect(Number(after.budget!.used)).toBe(0)
+    })
+
+    describe('campaign budget across coupon actions', () => {
+      async function campaignWithCodes(type: 'spend' | 'usage', limit: number | null, values: number[], used = 0) {
+        const [campaign] = await promotions.createCampaigns([{
+          name: 'Shared coupon budget', campaign_identifier: randomUUID(), budget: { type, limit, used, currency_code: 'eur' },
+        }])
+        const codes = values.map((_, index) => `${['X', 'Y', 'Z'][index]}-${randomUUID()}`)
+        for (const [index, code] of codes.entries()) {
+          await promotions.createPromotions({
+            code, type: 'standard', status: 'active', campaign_id: campaign.id,
+            application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: values[index], currency_code: 'eur' },
+          })
+        }
+        sale.lines.push({ ...sale.lines[0], lineId: 'line-b', variantId: data.variantB })
+        const context = await buildCouponContext(container, {}, sale)
+        return { campaign, codes, context }
+      }
+
+      async function rawActions(code: string, context: Awaited<ReturnType<typeof buildCouponContext>>) {
+        const actions = await promotions.computeActions([code], context.compute, { prevent_auto_promotions: true })
+        expect(actions).toHaveLength(2)
+        expect(actions.map(action => action.action)).toEqual(['addItemAdjustment', 'addItemAdjustment'])
+        return actions.filter((action): action is AddItemAdjustmentAction => action.action === 'addItemAdjustment')
+      }
+
+      function register(code: string, actions: AddItemAdjustmentAction[]) {
+        return promotions.registerUsage(actions.map(action => ({ action: 'addItemAdjustment', code, amount: action.amount })),
+          { customer_id: null, customer_email: null })
+      }
+
+      function registerPriced(result: Awaited<ReturnType<typeof priceCoupons>>[number]) {
+        if (!result.ok) throw new Error(JSON.stringify(result))
+        return register(result.promotionCode, result.actions)
+      }
+
+      it.each([
+        { used: 0, value: 10, fits: true }, { used: 0, value: 10.01, fits: false },
+        { used: 3, value: 7, fits: true }, { used: 3, value: 7.01, fits: false },
+      ])('checks both actions of a $value coupon with $used already spent out of 10', async ({ used, value, fits }) => {
+        const { campaign, codes, context } = await campaignWithCodes('spend', 10, [value], used)
+        const [code] = codes
+        const [result] = await priceCoupons(container, context, codes)
+        if (fits) {
+          expect(result).toMatchObject({ code, ok: true, actions: [
+            { action: 'addItemAdjustment' }, { action: 'addItemAdjustment' },
+          ] })
+          await registerPriced(result)
+          expect(Number((await promotions.retrieveCampaign(campaign.id, { relations: ['budget'] })).budget!.used)).toBe(10)
+        } else {
+          expect(result).toEqual({ code, ok: false, storeCode: 'budget_exceeded', message: "This coupon's budget has run out." })
+          await expect(register(code, await rawActions(code, context))).rejects.toThrow('Promotion usage exceeds the budget limit.')
+        }
+      })
+
+      it.each(['X first', 'Y first'])('reserves spend in input order: %s', async order => {
+        const { codes, context } = await campaignWithCodes('spend', 10, [6, 6])
+        if (order === 'Y first') codes.reverse()
+        const priced = await priceCoupons(container, context, codes)
+        expect(priced).toMatchObject([
+          { code: codes[0], ok: true }, { code: codes[1], ok: false, storeCode: 'budget_exceeded' },
+        ])
+        const secondActions = await rawActions(codes[1], context)
+        await registerPriced(priced[0])
+        await expect(register(codes[1], secondActions)).rejects.toThrow('Promotion usage exceeds the budget limit.')
+      })
+
+      it('leaves the refused middle code’s budget available to a later code', async () => {
+        const { campaign, codes, context } = await campaignWithCodes('spend', 10, [6, 6, 4])
+        const priced = await priceCoupons(container, context, codes)
+        expect(priced).toMatchObject([
+          { code: codes[0], ok: true }, { code: codes[1], ok: false, storeCode: 'budget_exceeded' }, { code: codes[2], ok: true },
+        ])
+        await registerPriced(priced[0])
+        await registerPriced(priced[2])
+        expect(Number((await promotions.retrieveCampaign(campaign.id, { relations: ['budget'] })).budget!.used)).toBe(10)
+      })
+
+      it.each([1, 2])('charges usage once per code, not per action, with limit %i', async limit => {
+        const { campaign, codes, context } = await campaignWithCodes('usage', limit, [2, 2])
+        const priced = await priceCoupons(container, context, codes)
+        expect(priced).toMatchObject([
+          { code: codes[0], ok: true }, limit === 1 ? { code: codes[1], ok: false, storeCode: 'budget_exceeded' } : { code: codes[1], ok: true },
+        ])
+        const secondActions = await rawActions(codes[1], context)
+        await registerPriced(priced[0])
+        if (limit === 1) await expect(register(codes[1], secondActions)).rejects.toThrow('Promotion usage exceeds the budget limit.')
+        else await registerPriced(priced[1])
+        expect(Number((await promotions.retrieveCampaign(campaign.id, { relations: ['budget'] })).budget!.used)).toBe(limit)
+      })
+
+      it('prices both large coupons on an unlimited spend budget', async () => {
+        sale.lines[0].netMinor = 1000000
+        const { campaign, codes, context } = await campaignWithCodes('spend', null, [5000, 6000])
+        const priced = await priceCoupons(container, context, codes)
+        expect(priced).toMatchObject(codes.map(code => ({ code, ok: true })))
+        for (const result of priced) await registerPriced(result)
+        expect(Number((await promotions.retrieveCampaign(campaign.id, { relations: ['budget'] })).budget!.used)).toBe(11000)
+      })
     })
 
     it("buildCouponContext resolves the seed's region, channel and country, the customer's groups, and the product", async () => {
