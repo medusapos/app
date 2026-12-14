@@ -296,6 +296,25 @@ describe('pricing cache', () => {
     expect(loadCachedPricing(storage, session.baseUrl)).toEqual(pricing);
     expect(loadCachedPricing(storage, 'https://other.test')).toEqual(withoutContext);
   });
+  it.each([
+    { granularity: 'per_order', mode: 'half_away_from_zero' },
+    { granularity: 'per_line_items', mode: 'half_up' },
+    { granularity: 'woocommerce', roundAtSubtotal: true },
+    { granularity: 'custom' },
+  ] as const)("round-trips the store's tax rounding: $granularity", (taxRounding) => {
+    const storage = memoryStorage();
+    const cached = { ...pricing, taxRounding };
+    saveCachedPricing(storage, session.baseUrl, cached);
+    expect(loadCachedPricing(storage, session.baseUrl)).toStrictEqual(cached);
+  });
+  it.each([
+    { taxRounding: 'bogus' }, { taxRounding: { granularity: 'per_order' } },
+    { taxRounding: { granularity: 'woocommerce' } }, { taxRounding: [] }, { taxRounding: null },
+  ])('refuses cached pricing with a malformed tax rounding: %j', ({ taxRounding }) => {
+    const storage = memoryStorage();
+    storage.setItem(`medusapos.pricing.${session.baseUrl}`, JSON.stringify({ ...pricing, taxRounding }));
+    expect(loadCachedPricing(storage, session.baseUrl)).toBeNull();
+  });
   it('round-trips tax rates with their product override rules', () => {
     const storage = memoryStorage();
     const allTaxRates = [{ id: 'txr_red', name: 'Reduced', rate: '10', location: { country: 'dk' },

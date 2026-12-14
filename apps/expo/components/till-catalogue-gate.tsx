@@ -123,11 +123,14 @@ function PricingScreen({ Leaf, hidden, ...props }: PricingProps & GateProps) {
   // D1: the plugin taxes each order by the stock location's address, so the till's country is always its country.
   const country = settings.location.countryCode.toLowerCase();
   // Read per request (as the outbox's transport), so a token refresh keeps this identity and never re-resolves; a new country does.
-  // The capability is a value dependency: only a new order.create version makes a new context, never a new session object.
+  // Compare order.create and the parsed tax rounding rule by value so a rebuilt session keeps the same context.
   const orderCreate = session.capabilities?.orderCreate;
+  const taxRounding = session.capabilities?.taxRounding;
+  const taxRoundingKey = JSON.stringify(taxRounding);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: { get Authorization() { return authHeaders(token.current).Authorization; } },
-    ...(orderCreate === undefined ? {} : { capabilities: { orderCreate } }) }), [session.baseUrl, attempt, country, orderCreate]);
+    ...(orderCreate === undefined ? {} : { capabilities: { orderCreate, ...(taxRounding && { taxRounding }) } })
+  }), [session.baseUrl, attempt, country, orderCreate, taxRoundingKey]);
   const store = useStoreSettings({
     connector, context, loadChoice: () => ({ ...loadSettingsChoice(defaultStorage(), session.baseUrl), country }),
     saveChoice: (choice) => saveSettingsChoice(defaultStorage(), session.baseUrl, choice),
