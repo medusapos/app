@@ -277,7 +277,9 @@ describe('store settings flow', () => {
     const context = vi.mocked(useReplicatedProducts).mock.lastCall![1];
     expect(context).toMatchObject({ connectorId: POS_CONNECTOR_ID, baseUrl: session.baseUrl, pricingContext: pricing.pricingContext });
     expect({ ...context.headers }).toEqual({ Authorization: 'Bearer jwt' });
-    await waitFor(() => expect(loadCachedPricing(localStorage, session.baseUrl)).toEqual(pricing));
+    await waitFor(() => expect(loadCachedPricing(localStorage, session.baseUrl)).toEqual({
+      ...pricing, taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
+    }));
   });
 
   it('shows the choice screen for regions, persists the pick with the location\'s country, and opens the POS', async () => {

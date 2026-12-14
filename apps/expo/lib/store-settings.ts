@@ -1,4 +1,4 @@
-import type { StoreSettings as PricingSettings, StoreSettingsChoice } from '@tallyui/core';
+import { parseTaxRounding, type StoreSettings as PricingSettings, type StoreSettingsChoice } from '@tallyui/core';
 import { NO_POS_ACCESS_MESSAGE, type Session, type SessionStorage } from './session';
 import { authHeaders } from './pos-connector';
 
@@ -162,9 +162,12 @@ export function loadCachedPricing(storage: SessionStorage | null, baseUrl: strin
         isRecord(rule) && typeof rule.reference === 'string' && typeof rule.referenceId === 'string'))));
     if (!validRates && (Object.keys(value.taxRatesPpm).some((key) => key.startsWith('override:'))
       || value.pricingContext?.tax_province !== undefined)) return null;
+    const taxRounding = parseTaxRounding(value.taxRounding);
+    if (value.taxRounding !== undefined && taxRounding === undefined) return null;
     return {
       currency: value.currency, pricesIncludeTax: value.pricesIncludeTax,
       taxRatesPpm: value.taxRatesPpm as PricingSettings['taxRatesPpm'],
+      ...(taxRounding !== undefined && { taxRounding }),
       ...(validRates && { allTaxRates }),
       ...(value.pricingContext !== undefined && { pricingContext: value.pricingContext }),
     };
