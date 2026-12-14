@@ -162,11 +162,12 @@ describe('CustomersScreen', () => {
     expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
   });
 
-  it('closes without updating when nothing changed', async () => {
+  it('closes without updating or showing a toast when nothing changed', async () => {
     await editAda();
     await saveCustomer();
     expect(updateCustomer).not.toHaveBeenCalled();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
   });
 
   it('sends an empty phone to clear it', async () => {
@@ -262,7 +263,7 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
   });
 
-  it('an edit shows "Edit Ada Lovelace" and "Save customer" and shows no message', async () => {
+  it('an edit shows "Edit Ada Lovelace" and "Save customer", then "Ada Lovelace saved"', async () => {
     await editAda();
     expect(within(screen.getByTestId('customer-editor')).getByText('Edit Ada Lovelace')).toBeTruthy();
     expect(within(screen.getByTestId('customer-save')).getByText('Save customer')).toBeTruthy();
@@ -270,7 +271,7 @@ describe('CustomersScreen', () => {
     await saveCustomer();
     expect(updateCustomer).toHaveBeenCalledOnce();
     expect(screen.queryByTestId('customer-editor')).toBeNull();
-    expect(screen.queryByTestId('customer-saved-toast')).toBeNull();
+    expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
   });
 
   it('no message when the new customer\'s address is not saved', async () => {
