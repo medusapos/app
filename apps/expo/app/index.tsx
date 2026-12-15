@@ -694,11 +694,16 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const labels = useMemo(() => filterLabels(sorted, current, catalogueTraits), [sorted, current, catalogueTraits]);
   const activeFilterCount = [onSale, labels.tag, labels.collection, productSettings.browse === 'chips' && viewState.categoryId,
     filters.inStock && !initialInStock.current].filter(Boolean).length;
-  const matchNames = (filters: SavedFilters) => matchingProducts(sorted, filters, catalogueTraits, pricing.currency).map((doc) => catalogueTraits.getName(doc));
+  const matchNames = (filters: SavedFilters, search?: string) => {
+    const matches = matchingProducts(sorted, filters, catalogueTraits, pricing.currency);
+    const hits = search ? new Set(searchProducts(sorted, search, catalogueTraits)) : null;
+    return (hits ? matches.filter((doc) => hits.has(doc)) : matches).map((doc) => catalogueTraits.getName(doc));
+  };
   // A quick filter's Order by (as24): turning it on remembers the sort before it; turning it off, or applying a
   // button with no Order by, puts that back unless the cashier has changed the sort since.
   const quickSort = useRef<{ before: ProductSort; applied: ProductSort } | null>(null);
-  const onApply = (next: SavedFilters, sort?: ProductSort | null) => {
+  const onApply = (next: SavedFilters, sort?: ProductSort | null, search?: string) => {
+    if (search !== undefined) setCatalogueQuery(search);
     changeSaleFilters({ onSale: next.onSale, tag: next.tag, collection: next.collection });
     let nextSort = viewState.sort;
     if (sort) {
@@ -793,7 +798,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           onApply({ categoryId: productSettings.browse === 'tiles' ? viewState.categoryId : null, onSale: false, tag: null, collection: null });
           if (filters.inStock !== initialInStock.current) setInStock(initialInStock.current);
         }}><UiText>Clear all</UiText></Button>}
-        <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames}
+        <SavedFilterBar buttons={savedButtons.buttons} current={current} labels={labels} matchNames={matchNames} query={catalogueQuery}
           picked={picked} livePicks={(filters) => dropDeadPicks(filters, known)} sort={viewState.sort}
           labelsOf={(filters) => filterLabels(sorted, filters, catalogueTraits)}
           onApply={onApply} onAdd={savedButtons.add} onRemove={savedButtons.remove} onUpdate={savedButtons.update}

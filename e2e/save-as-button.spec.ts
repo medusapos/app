@@ -56,3 +56,27 @@ test('a saved Sale drinks button restores its filters and toggles off after relo
     expect(removed.ok, await removed.clone().text()).toBeTruthy();
   }
 });
+
+test('a search-only button restores the catalogue search and clears it on a second tap', async ({ page }) => {
+  await signIn(page);
+  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  await search.fill('E2E-2');
+  await expect(productTiles(page)).toHaveCount(1);
+  await page.getByTestId('save-as-button').click();
+  await page.getByTestId('save-as-row-search').click();
+  await page.getByTestId('save-as-name').fill('Product two');
+  await page.getByTestId('save-as-add').click();
+  const saved = page.getByTestId('saved-filter-0');
+  await search.fill('');
+  await expect(saved).toHaveAttribute('aria-pressed', 'false');
+  await saved.click();
+  await expect(search).toHaveValue('E2E-2');
+  await expect(productTiles(page)).toHaveCount(1);
+  await expect(saved).toHaveAttribute('aria-pressed', 'true');
+  await saved.click();
+  await expect(search).toHaveValue('');
+  await saved.click({ button: 'right' });
+  await page.getByTestId('saved-filter-remove').click();
+  await page.getByTestId('delete-quick-filter-confirm').click();
+  await expect(saved).toHaveCount(0);
+});

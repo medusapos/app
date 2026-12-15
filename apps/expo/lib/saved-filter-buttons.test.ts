@@ -43,6 +43,36 @@ it('round-trips buttons for this store only and warns if storage rejects a save'
   expect(warn).toHaveBeenCalledTimes(1);
 });
 
+it('loads only non-empty string searches and trims them', () => {
+  const raw = JSON.stringify([' wine ', '', '  ', 7, undefined].map((search) => ({ ...button, search })));
+  expect(loadSavedFilterButtons(memory([[key, raw]]), store)).toStrictEqual([{ ...button, search: 'wine' }, button, button, button, button]);
+});
+
+it('stores trimmed searches and omits cleared searches', () => {
+  const storage = memory();
+  const { result } = renderHook(() => useSavedFilterButtons(storage, store));
+  act(() => result.current.add('Wine', filters, ' wine '));
+  act(() => result.current.add('Drinks', filters, '  '));
+  const stored = () => JSON.parse(storage.getItem(key)!);
+  expect(stored()[0].search).toBe('wine');
+  expect(stored()[1]).not.toHaveProperty('search');
+  const { id } = result.current.buttons[0];
+  act(() => result.current.update(id, { search: null }));
+  expect(stored()[0]).not.toHaveProperty('search');
+  act(() => result.current.update(id, { search: ' wine ' }));
+  expect(stored()[0].search).toBe('wine');
+  act(() => result.current.update(id, { search: '  ' }));
+  expect(stored()[0]).not.toHaveProperty('search');
+});
+
+it('lights a button only when the trimmed query equals its saved search or the empty default', () => {
+  const wine = { ...button, search: 'wine' };
+  for (const query of ['wine', ' wine ']) expect(savedButtonLit(filters, wine, filters, undefined, query)).toBe(true);
+  for (const query of ['', 'win']) expect(savedButtonLit(filters, wine, filters, undefined, query)).toBe(false);
+  expect(savedButtonLit(filters, button, filters, undefined, '')).toBe(true);
+  expect(savedButtonLit(filters, button, filters, undefined, 'wine')).toBe(false);
+});
+
 it('appends and removes in both the hook state and stored list', () => {
   const storage = memory([[key, JSON.stringify([button])]]);
   const { result } = renderHook(() => useSavedFilterButtons(storage, store));
