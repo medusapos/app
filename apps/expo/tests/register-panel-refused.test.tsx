@@ -22,22 +22,23 @@ const payIn = { commandId: 'cmd-pay', movementId: 'm1', label: { text: 'Pay in',
 beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('localStorage', sessionStorage); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-async function mount(rows: RefusedRegisterRow[], forbidden = false) {
+async function mount(rows: RefusedRegisterRow[], forbidden = false, overrides: Partial<ReturnType<typeof useRegister>['register']> = {}) {
   const fixture = openRegisterFixture();
   const movement = { session_id: OPEN_SESSION.id, created_at_gmt: OPEN_SESSION.opened_at_gmt };
   const requeue = vi.fn(async () => 1);
+  const onOpenChange = vi.fn();
   vi.mocked(useRegister).mockReturnValue({ ...fixture, boundRegisterId: scope.registerId, refusedUpdates: rows,
     register: { ...fixture.register, movements: [
       { ...movement, id: 'm1', type: 'paid_in', amountMinor: 500, reason: 'Change' },
       { ...movement, id: 'm2', type: 'paid_out', amountMinor: 200, reason: 'Supplies' },
-    ] },
+    ], ...overrides },
     registerOutbox: { ...fixture.registerOutbox, requeue, state: { ...fixture.registerOutbox.state,
       refused: forbidden ? { status: 403, reason: 'forbidden' } : undefined } },
   });
   await act(async () => {
-    render(<><RegisterPanelSheet currency="EUR" store={{ name: 'Shop' }} online open onOpenChange={vi.fn()} /><PortalHost /></>);
+    render(<><RegisterPanelSheet currency="EUR" store={{ name: 'Shop' }} online open onOpenChange={onOpenChange} /><PortalHost /></>);
   });
-  return requeue;
+  return Object.assign(requeue, { onOpenChange });
 }
 
 function expandMovements() {
@@ -78,4 +79,18 @@ it('no notice or mark when POS access was refused', async () => {
   expect(screen.queryByTestId('register-panel-notices')).toBeNull();
   expandMovements();
   expect(screen.queryAllByTestId(/^movement-refused-/)).toHaveLength(0);
+});
+
+it('with no session, a set-aside of the last refused update closes the panel (#1302)', async () => {
+  const { onOpenChange } = await mount([{ ...payIn, requeueable: false }], false, { session: null });
+  const button = screen.getByTestId('register-refused-set-aside');
+  expect(screen.getByRole('button', { name: 'Set aside on this device' })).toBe(button);
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  await act(async () => { fireEvent.click(button); });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it('stays open while it still shows the session (#1302)', async () => {
+  const { onOpenChange } = await mount([payIn]);
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
 });

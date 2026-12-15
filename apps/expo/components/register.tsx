@@ -142,6 +142,11 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   const { orders } = useOutboxContext();
   const { toast, show, undo, close } = useMovementToast();
   const { notice, movementIds } = useRefusedRegisterNotice(currency);
+  const empty = !register.session && !register.lastClosure && !notice;
+  // TU's RegisterPanel draws nothing without a session, closure or notices; close it so the Sale's panelOpen can't pop it later unasked (#1302).
+  useEffect(() => {
+    if (open && empty) onOpenChange(false);
+  }, [open, empty, onOpenChange]);
   // Show the movement toast after the register records the movement.
   const drawerRegister = useMemo(() => ({ ...register, actions: { ...register.actions,
     recordMovement: async (input: Parameters<typeof register.actions.recordMovement>[0]) => {
