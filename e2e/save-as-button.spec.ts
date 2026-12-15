@@ -51,6 +51,18 @@ test('a saved Sale drinks button restores its filters and toggles off after relo
     await page.getByTestId('saved-filter-remove').click();
     await page.getByTestId('delete-quick-filter-confirm').click();
     await expect(saved).toHaveCount(0);
+
+    // Clear all resets only the filters, as it does in v2.
+    await onSale.click();
+    await categories.getByRole('radio', { name: 'Drinks', exact: true }).click();
+    await expect(productTiles(page)).toHaveCount(1);
+    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    await search.fill('E2E');
+    await page.getByTestId('sale-filter-clear-all').click();
+    await expect(search).toHaveValue('E2E');
+    await expect(onSale).toHaveAttribute('aria-pressed', 'false');
+    await expect(productTiles(page)).toHaveCount(5);
+    await search.fill('');
   } finally {
     const removed = await fetch(`${backend}/admin/price-lists/${priceListId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     expect(removed.ok, await removed.clone().text()).toBeTruthy();
