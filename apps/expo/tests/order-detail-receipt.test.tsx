@@ -242,6 +242,17 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(print).not.toHaveBeenCalled();
   });
 
+  it('shows each store address and phone line on the thermal reprint', async () => {
+    const receiptAddress = 'Street 1\n1165 Copenhagen\n+45 1234';
+    saveCachedSettings(localStorage, 'https://store.test', { ...settings, location: { ...settings.location, receiptAddress } });
+    saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
+    render(sheet(sale()));
+    fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+    const page = screen.getByTestId('receipt-thermal-frame').getAttribute('srcdoc')!;
+    const receipt = within(new DOMParser().parseFromString(page, 'text/html').body);
+    for (const line of receiptAddress.split('\n')) expect(receipt.getByText(line)).toBeTruthy();
+  });
+
   it("a synced sale's thermal reprint prints the same order reference as its other receipts", async () => {
     saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
     const order = { ...sale(), serverRefs: { orderId: 'server-order', displayId: '1042', totalMinor: 1200 } };

@@ -64,7 +64,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const [deleting, setDeleting] = useState<PrinterProfile | null>(null);
   const store = () => {
     const settings = loadCachedSettings(defaultStorage(), session.baseUrl);
-    return settings ? { name: settings.storeName, address: settings.location.addressLine, currency: settings.currency }
+    return settings ? { name: settings.storeName, address: settings.location.receiptAddress ?? settings.location.addressLine, currency: settings.currency }
       : { name: 'Your store', currency: 'USD' };
   };
   const testPrint = (profile: PrinterProfile) => {

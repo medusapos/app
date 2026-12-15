@@ -54,7 +54,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
   const samplePage = (template: Template) => {
     const settings = loadCachedSettings(defaultStorage(), session.baseUrl);
     const store = settings
-      ? { name: settings.storeName, address: settings.location.addressLine, currency: settings.currency }
+      ? { name: settings.storeName, address: settings.location.receiptAddress ?? settings.location.addressLine, currency: settings.currency }
       : { name: 'Your store', currency: 'USD' };
     return receiptHtmlPage(template.id, sampleReceipt(store));
   };
