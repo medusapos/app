@@ -353,8 +353,8 @@ test('the 58mm thermal page fits a phone frame unscaled', async ({ page }) => {
 // the frame, at its final size, still scrolls. Headless Chromium hides scrollbars, so a test without one proves nothing:
 // these take the `classic` context from helpers.ts.
 classic.describe('with a classic scrollbar', () => {
-  // This sale sells E2E-2 to E2E-5 too (and E2E-4B for six lines): give them back as well.
-  const more = ['E2E-2', 'E2E-3', 'E2E-4', 'E2E-5'];
+  // This sale sells E2E-2 to E2E-4 too (and E2E-4B for five lines): give them back as well.
+  const more = ['E2E-2', 'E2E-3', 'E2E-4'];
   let levels: typeof level[] | undefined;
   classic.beforeEach(async () => {
     levels = undefined;
@@ -367,10 +367,11 @@ classic.describe('with a classic scrollbar', () => {
     }
   });
 
-  // Five lines, paid exactly: an 80mm page about 548px tall. That is taller than the unscaled 520px frame, so the frame
+  // Four lines, paid exactly: an 80mm page about 548px tall. That is taller than the unscaled 520px frame, so the frame
   // scrolls when its page loads, but no taller than the frame once scaled to the page's own 399px at 390 wide
   // (520 x 399 / 356, about 583px): at its final size the frame does not scroll.
-  async function paidFiveLines(page: Page, extra: string[] = []) {
+  // The receipt header carries the register name and a two-line store address (#1358, #1359), so each count is one line fewer than before.
+  async function paidFourLines(page: Page, extra: string[] = []) {
     await signIn(page);
     const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
     for (const sku of ['E2E-1', ...more, ...extra]) {
@@ -387,7 +388,7 @@ classic.describe('with a classic scrollbar', () => {
   }
 
   classic('scrollbar: an 80mm page the scaled frame no longer scrolls fills the frame, with no strip for a stale scrollbar', async ({ page }) => {
-    const fit = await thermalFrame(page, 'thermal-80mm', { width: 390, height: 844 }, paidFiveLines);
+    const fit = await thermalFrame(page, 'thermal-80mm', { width: 390, height: 844 }, paidFourLines);
     expect(fit.classicBar).toBeGreaterThan(0);
     expect(fit.pageHeight).toBeGreaterThan(520);
     expect(fit.bar).toBe(0);
@@ -397,11 +398,11 @@ classic.describe('with a classic scrollbar', () => {
     expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
   });
 
-  // #677: six lines, an 80mm page about 584px tall. That is in the band between the frame's height at the page's own
+  // #677: five lines, an 80mm page about 584px tall. That is in the band between the frame's height at the page's own
   // 399px (520 x 399 / 356, about 583px) and at 399px plus the 15px scrollbar (520 x 414 / 356, about 605px): the
   // frame is widened just enough to stop scrolling, and Chromium's whole-pixel viewport must not leave it scrolling.
   classic('scrollbar: an 80mm page in the band between the two widths widens the frame until it no longer scrolls', async ({ page }) => {
-    const fit = await thermalFrame(page, 'thermal-80mm', { width: 390, height: 844 }, (p) => paidFiveLines(p, ['E2E-4B']));
+    const fit = await thermalFrame(page, 'thermal-80mm', { width: 390, height: 844 }, (p) => paidFourLines(p, ['E2E-4B']));
     expect(fit.classicBar).toBeGreaterThan(0);
     expect(fit.pageHeight).toBeGreaterThan(520 * Math.ceil(fit.pageRight) / 356);
     expect(fit.pageHeight).toBeLessThan(520 * (Math.ceil(fit.pageRight) + fit.classicBar) / 356);
