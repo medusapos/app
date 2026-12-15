@@ -1333,6 +1333,10 @@ describe('on a phone', () => {
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
     expect(texts('v1')).toEqual(['E2E product 1', 'E2E-1', '€10.00', '5 · In stock']);
     expect(texts('v4b')).toEqual(['B', 'E2E-4B', '€25.00', 'On backorder']);
+    const productName = within(screen.getByTestId('product-list-row-p4')).getByText('E2E product 4');
+    const singleVariantLabel = within(screen.getByTestId('product-list-row-v1')).getByText('E2E product 1');
+    expect(getComputedStyle(productName).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(singleVariantLabel).whiteSpace).toBe('nowrap');
   });
 
   // v2's phone row starts with the product's image tile while the Image column is on (its default).
@@ -1554,7 +1558,12 @@ describe('variation sub-rows', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(toggle().getAttribute('aria-label')).toBe('2 variations, E2E product 4');
     expect(within(screen.getByTestId('product-row-p4')).getByTestId('product-variations-p4')).toBeTruthy();
+    const productName = within(screen.getByTestId('product-row-p4')).getByText('E2E product 4');
+    expect(getComputedStyle(productName).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(productName).textOverflow).toBe('ellipsis');
     fireEvent.click(toggle());
+    const variantLabel = within(screen.getByTestId('product-row-v4a')).getByText('A');
+    expect(getComputedStyle(variantLabel).whiteSpace).not.toBe('nowrap');
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
     expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
     expect(cells('v4a')).toEqual(['A', 'E2E-4', '2', 'In stock', '€20.00']);

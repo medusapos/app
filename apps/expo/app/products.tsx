@@ -135,7 +135,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
   { id: 'name', header: 'Product', flex: 3, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
     row.kind === 'product' ? <View>
-      <Text className="font-semibold">{row.name}</Text>
+      <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       {row.options.map((line) => <Text key={line} className="text-sm text-muted-foreground">{line}</Text>)}
       <VariationsToggle item={row} />
     </View> : <VariantProductCell row={row} /> },
@@ -182,7 +182,7 @@ function PhoneRow({ row, image, onOpen }: { row: VariantItem; image: boolean; on
   return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
     {image ? <ProductThumb row={row} size={40} /> : null}
     <View className="min-w-0 flex-1">
-      <Text>{row.label}</Text>
+      <Text numberOfLines={1}>{row.label}</Text>
       {row.sku ? <Text className="text-sm text-muted-foreground">{row.sku}</Text> : null}
     </View>
     <PhonePriceStock row={row} />
@@ -196,7 +196,7 @@ function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: bo
   return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
     {image ? <ProductThumb row={item} size={40} /> : null}
     <View className="min-w-0 flex-1">
-      <Text>{item.name}</Text>
+      <Text numberOfLines={1}>{item.name}</Text>
       <VariationsToggle item={item} />
     </View>
     <PhonePriceStock row={item} />
