@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RegisterGate } from '../components/register';
-import { REGISTER_OPEN_TOAST_MS } from '../components/register-open-toast';
+import { REGISTER_OPEN_TOAST_MS, RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
 import { useRegister, type RegisterContextValue } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -34,15 +34,21 @@ function gate(session: typeof OPEN_SESSION | null, refusal?: Error, { lag = fals
     capabilities: {} as Session['capabilities'] } } as ReturnType<typeof useSession>);
   return openSession;
 }
-async function mount() {
-  const tree = () => <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
+function Harness({ withGate = true }: { withGate?: boolean }) {
+  const ctl = useRegisterOpenToast(context.register.session?.status);
+  return <>
+    {withGate && <RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }} openToast={ctl}>
       <span data-testid="cart-child">Cart</span>
-    </RegisterGate>;
+    </RegisterGate>}
+    {ctl.float !== null && <RegisterOpenToast float={ctl.float} />}
+  </>;
+}
+async function mount() {
   let view: ReturnType<typeof render>;
-  await act(async () => { view = render(tree()); });
+  await act(async () => { view = render(<Harness />); });
   return async (session: typeof OPEN_SESSION | null) => {
     context = { ...context, register: { ...context.register, session } } as RegisterContextValue;
-    await act(async () => { view.rerender(tree()); });
+    await act(async () => { view.rerender(<Harness />); });
   };
 }
 async function openWith(amount: string) {
@@ -117,6 +123,35 @@ describe("the register open toast (v2's Register open · float)", () => {
     await openWith('100.00');
     expect(toast()).not.toBeNull();
     await setSession({ ...OPEN_SESSION, status: 'closed' });
+    expect(toast()).toBeNull();
+  });
+
+  it('8. the toast keeps showing after the gate unmounts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    gate(null);
+    const view = render(<Harness />);
+    await openWith('100.00');
+    view.rerender(<Harness withGate={false} />);
+    expect(screen.queryByTestId('cart-child')).toBeNull();
+    expect(toast()?.textContent).toBe('Register open · float €100.00');
+    act(() => { vi.advanceTimersByTime(REGISTER_OPEN_TOAST_MS); });
+    expect(toast()).toBeNull();
+  });
+
+  it('9. RegisterOpenToast has no positioning wrapper of its own', () => {
+    // react-native-web drops className under jsdom, so the check is structural: the Toast is the component's root, and
+    // the till's toast host positions it (the browser proof of #1186 checks the stacking).
+    const { container } = render(<RegisterOpenToast float="€1.00" />);
+    expect(screen.getByTestId('register-open-toast').parentElement).toBe(container);
+  });
+
+  it('10. a gate without openToast opens without a toast', async () => {
+    const openSession = gate(null);
+    render(<RegisterGate currency="EUR" online refused={null} cartEmpty openSaleCount={0} focus={{ key: 0, handled: { current: 0 } }}>
+      <span data-testid="cart-child">Cart</span>
+    </RegisterGate>);
+    await openWith('100.00');
+    expect(openSession).toHaveBeenCalledWith(expect.objectContaining({ countedFloatMinor: 10000 }));
     expect(toast()).toBeNull();
   });
 });

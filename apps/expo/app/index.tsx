@@ -39,6 +39,7 @@ import { WarningIcon } from '../components/warning-icon';
 import { OpenOrdersList, OpenOrdersStrip } from '../components/open-orders';
 import { OrderDiscountRow, orderDiscountInRowMinor } from '../components/order-discount-row';
 import { ScanToast, scanAddedDescription, useScanToast } from '../components/scan-toast';
+import { RegisterOpenToast, useRegisterOpenToast } from '../components/register-open-toast';
 import { findScanTarget } from '../lib/scan-code';
 import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
@@ -225,6 +226,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // (useGatedSale) refuses until one is open; useSale pins the session in force at tender start (TallyUI #170), so a
   // close during the tender still reaches the stamp, which then makes the sale late.
   const { register, registerPending, registerOutbox, boundRegisterId, registerName } = useRegister();
+  const registerOpenToast = useRegisterOpenToast(register.session?.status);
   const priceCheckNotice = usePriceCheckNotice();
   // v2 dims the product side during the count (row 09e).
   const counting = register.session?.status === 'counting' || register.closing;
@@ -885,6 +887,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </>;
   // The register's picker or open card above the cart, the cart still usable below it (ADR 0017).
   const cart = settling ? <View testID="cart-settling" className="flex-1" /> : <RegisterGate currency={pricing.currency} storeName={storeName} printStore={receiptStore} online={online} refused={refused} cartEmpty={!sale.order.lineItems.length} openSaleCount={tillSales.length} focus={{ key: gateFocus, handled: gateFocusHandled }}
+    openToast={registerOpenToast}
     pinnedTop={cartSettings.settings.openOrders === 'top' && openOrdersRow} pinnedBottom={<>
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
     {switchRefusal ? <Text testID="open-sale-refusal" accessibilityRole="alert" className="px-3 py-1 text-destructive">{switchRefusal}</Text> : null}
@@ -1035,6 +1038,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} methods={methods} />}
     {openOrdersRow}
   </View> : null;
+  const registerOpenShown = registerOpenToast.float !== null && sale.stage.kind === 'cart';
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const restoredShown = offline.restored && sale.stage.kind === 'cart' && (!phone || !cartOpen);
   const scanToastShown = scanToast.toast !== null && (sale.stage.kind === 'cart' || (sale.stage.kind === 'receipt' && scanToast.toast.kind === 'paid'));
@@ -1124,9 +1128,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
                 onSelect={(tab) => setCartOpen(tab === 'cart')} />
             </>}
           {/* The till's one toast host, floating over the top of the screen in every layout; the empty sides stay tappable.
-              v2's "Device went offline" and "Connection restored" toasts show over the products only, the scan toasts
+              v2's "Device went offline" and "Connection restored" toasts show over the products only, the register-open and scan toasts
               and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage. */}
-          {(offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+            {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
             {scanToastShown && <ScanToast toast={scanToast.toast!} />}
