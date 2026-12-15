@@ -377,9 +377,13 @@ export const rows: CaptureRow[] = [
       });
     }
   } },
-  { id: '02b', title: 'Product table', state: 'Table view (a phone has no table view)', only: ['desktop', 'tablet'], reach: async (page) => {
+  { id: '02b', title: 'Product table', state: "Table view (a phone: v2's row view, j12-5; #1348)", reach: async (page, size) => {
     await page.getByTestId('view-toggle-table').click();
-    await expect(page.getByTestId('product-table-sort-name')).toBeVisible();
+    if (phone(size)) {
+      await expect(page.getByTestId(/^product-row-/).filter({ has: page.getByText('E2E product 1', { exact: true }) })).toBeVisible();
+    } else {
+      await expect(page.getByTestId('product-table-sort-name')).toBeVisible();
+    }
   } },
   { id: '02b.2', title: 'Table columns, SKU on', state: 'SKU turned on in Product settings › Columns; the table view shows the SKU column after Product Name (#1045)', only: ['desktop', 'tablet'], reach: async (page) => {
     const sku = page.getByTestId('product-settings-column-sku');
@@ -433,7 +437,7 @@ export const rows: CaptureRow[] = [
     await expect(tiles(page).first()).toContainText('SKU E2E-1');
     await expect(tiles(page).first()).not.toContainText('€');
   } },
-  { id: '02d.5', title: 'Columns', state: "Product settings scrolled to v2's Columns: Stock, SKU, Barcode and Categories under Product Name, then SKU, Barcode, Type and Stock (a phone has no table view, so no Columns; #1045)", only: ['desktop', 'tablet'], reach: async (page) => {
+  { id: '02d.5', title: 'Columns', state: "Product settings scrolled to v2's Columns: Stock, SKU, Barcode and Categories under Product Name, then SKU, Barcode, Type and Stock (every size since #1348; #1045)", reach: async (page) => {
     await page.getByTestId('product-settings-button').click();
     await expect(page.getByTestId('product-settings-sheet')).toBeVisible();
     await page.getByTestId('product-settings-column-stock').scrollIntoViewIfNeeded();
