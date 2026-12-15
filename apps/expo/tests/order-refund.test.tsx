@@ -14,6 +14,7 @@ import {
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
+import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { useRegister } from '../lib/register-context';
 import type { Session } from '../lib/session';
 import { useStoreOrderWithRefundLines } from '../lib/store-orders';
@@ -144,6 +145,65 @@ it('restarts the refund toast timeout, dismisses the text, and clears the timer 
     unmount();
     expect(vi.getTimerCount()).toBe(timers);
   } finally { vi.useRealTimers(); }
+});
+
+describe('Refund tax by rate (X3, ADR-097)', () => {
+  const vat = { label: 'VAT', code: 'vat', ratePpm: 190000, amountMinor: 56 };
+  const single: StoreOrder = { ...threeCents, taxLines: [vat] };
+  const singleUnitTax = { taxMinor: 19, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 99, taxMinor: 19 }] };
+  const mixed: StoreOrder = { ...single, taxMinor: 45, totalMinor: 342,
+    payments: [{ ...single.payments[0], amountMinor: 342 }],
+    lines: [centLine('a'), centLine('b'), { ...centLine('c'), taxMinor: 7, subtotalTaxMinor: 7, soldTaxMinor: 7 }],
+    taxLines: [{ ...vat, amountMinor: 38 }, { label: 'Reduced', code: 'reduced', ratePpm: 70000, amountMinor: 7 }] };
+  const shipped: StoreOrder = { ...single, taxMinor: 75, totalMinor: 472,
+    payments: [{ ...single.payments[0], amountMinor: 472 }], taxLines: [{ ...vat, amountMinor: 75 }],
+    shipping: [{ name: 'Delivery', totalMinor: 100, taxMinor: 19 }] };
+
+  beforeEach(() => { send.mockImplementation(async (batch) => applied(batch)); });
+
+  it.each([
+    { name: 'T1: cash assigns net 99 and tax 19 to VAT', store: single, local: order, destination: 'cash', tax: singleUnitTax },
+    { name: 'T2: card assigns net 99 and tax 19 to VAT', store: single, local: cardSale, destination: 'original_method', tax: singleUnitTax },
+    { name: 'T3: two rates leave tax 19 unassigned', store: mixed, local: order, destination: 'cash', tax: { taxMinor: 19 } },
+    { name: 'T4: all shipping adds net 100 and tax 19 to the item, giving net 199 and tax 38', store: shipped, local: order,
+      destination: 'cash', tax: { taxMinor: 38, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 199, taxMinor: 38 }] } },
+    { name: 'T7: no order rate rows leave tax 19 unassigned', store: threeCents, local: order, destination: 'cash', tax: { taxMinor: 19 } },
+  ])('$name', async ({ store, local, destination, tax }) => {
+    render(sheet({ store, local }));
+    const form = await openModal();
+    plus(form, 'a');
+    if (store === shipped) fireEvent.change(form.getByTestId('refund-shipping'), { target: { value: '1.19' } });
+    reason(form);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload.destination).toBe(destination);
+    expect(sent().payload).not.toHaveProperty('tax');
+    const record = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
+    expect(record.tax).toStrictEqual(tax);
+    if (!('rates' in tax)) expect(record.tax?.rates).toBeUndefined();
+  });
+
+  it.each([
+    { name: 'T5: emptying the own payment takes the −1 remainder and omits tax', empty: true, totalMinor: 353, tax: undefined },
+    { name: 'T6: a partial own-payment refund assigns net 99 and tax 19 to VAT', empty: false, totalMinor: 118, tax: singleUnitTax },
+  ])('$name', async ({ empty, totalMinor, tax }) => {
+    sessionState.session!.capabilities = { orderRefund: 2, pluginContract: 20 } as ServerCapabilities;
+    const { clientOrderId: _till, ...sale } = single;
+    const web: StoreOrder = { ...sale, lines: sale.lines.map(({ clientLineId: _line, ...line }) => line),
+      payments: [{ id: 'pay_1', method: 'pp_stripe', amountMinor: 353 }] };
+    render(<><StoreOrderDetailSheet order={web} refundOrder={web} refunds={refunds} onClose={vi.fn()} formatDate={(iso) => iso.slice(0, 10)} /><PortalHost /></>);
+    const form = await openModal();
+    expect(form.getByTestId('refund-destination-only')).toBeTruthy();
+    for (const id of empty ? ['a', 'b', 'c'] : ['a']) plus(form, id);
+    if (empty) expect(form.getByTestId('refund-remainder').textContent).toBe(money(-1));
+    reason(form);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload).toMatchObject({ destination: 'original_method', totalMinor });
+    expect(sent().payload).not.toHaveProperty('tax');
+    const record = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
+    expect(record.tax).toStrictEqual(tax);
+  });
 });
 
 describe('Refund in the Orders sheet (#569)', () => {

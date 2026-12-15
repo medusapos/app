@@ -2,7 +2,7 @@ import { useRef, useState, type JSX } from 'react';
 import { RefundModal, type RefundFormValue } from '@tallyui/components';
 import type { OrderRefundEnvelope, StoreOrder } from '@tallyui/core';
 import {
-  getDeviceId, mintUuid, RefundAnswerPendingError, submitOrderRefund, type PosOrder, type PosRefundCollection,
+  getDeviceId, mintUuid, RefundAnswerPendingError, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
 } from '@tallyui/pos';
 import { refundCashIncrementMinor } from '../lib/cash-rounding';
 import { ownPaymentRemainderPlan, REFUND_REASON_MAX, refundRequest, type RefundFormInput } from '../lib/refund';
@@ -41,7 +41,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const sessionId = register.session?.status === 'open' ? register.session.id : null;
   const ready = !!sessionId && !!boundRegisterId;
 
-  async function confirm(value: RefundFormValue) {
+  async function confirm(value: RefundFormValue, extra: { tax?: PosRefundTax }) {
     if (inFlight.current) return;
     if (!sessionId || !boundRegisterId) return setMessage(NOT_READY);
     if (value.reason.trim().length > REFUND_REASON_MAX) return setMessage(`Keep the reason to ${REFUND_REASON_MAX} characters.`);
@@ -56,7 +56,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
     inFlight.current = true;
     setMessage('');
     try {
-      const { outcome, record } = await submitOrderRefund({ refunds, transport: commandTransport(), envelope });
+      const { outcome, record } = await submitOrderRefund({ refunds, transport: commandTransport(), envelope, ...(extra.tax ? { tax: extra.tax } : {}) });
       if (outcome.kind === 'applied') { onApplied(record); return onClose(); }
       // A rejection is final for its command; the next confirm sends a new one for the same refund.
       if (outcome.kind === 'rejected') return setMessage(outcomeMessage(outcome));
@@ -73,6 +73,8 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const plan = ownPaymentRemainderPlan(input.remainderShareMinor);
   return <RefundModal open onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
     lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
+    // ADR-097: Medusa lines have no per-line tax rows, so TallyUI falls back to the order's single rate.
+    orderTaxLines={order.taxLines} shippingLines={order.shipping}
     refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
     refundVersion={input.refundVersion}
     cashRoundingMinor={input.ownPayment ? (input.lines.length ? order.cashRoundingMinor ?? 0 : 0) : input.remainderShareMinor + input.saleRoundingMinor}
