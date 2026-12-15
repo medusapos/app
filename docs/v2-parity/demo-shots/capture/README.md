@@ -6,11 +6,11 @@ Taken 2026-11-23 at `e52496f8` with TallyUI 4.1.0, by `pnpm capture` against the
 |---|---|---|---|---|---|
 | 01 | POS main, empty cart | Empty Sale | [desktop](01-desktop.jpg) | [tablet](01-tablet.jpg) | [phone](01-phone.jpg) |
 | 02a | Product tiles, search | Search box holding "product 4", grid filtered | [desktop](02a-desktop.jpg) | [tablet](02a-tablet.jpg) | [phone](02a-phone.jpg) |
-| 02b | Product table | Table view (a phone has no table view) | [desktop](02b-desktop.jpg) | [tablet](02b-tablet.jpg) | — |
+| 02b | Product table | Table view (a phone: v2's row view, j12-5; #1348) | [desktop](02b-desktop.jpg) | [tablet](02b-tablet.jpg) | [phone](02b-phone.jpg) |
 | 02b.2 | Table columns, SKU on | SKU turned on in Product settings › Columns; the table view shows the SKU column after Product Name (#1045) | [desktop](02b.2-desktop.jpg) | [tablet](02b.2-tablet.jpg) | — |
 | 02c | Variable product | Variant chooser open on E2E product 4 | [desktop](02c-desktop.jpg) | [tablet](02c-tablet.jpg) | [phone](02c-phone.jpg) |
 | 02d | Product display settings | Product display settings open | [desktop](02d-desktop.jpg) | [tablet](02d-tablet.jpg) | [phone](02d-phone.jpg) |
-| 02d.5 | Columns | Product settings scrolled to v2's Columns: Stock, SKU, Barcode and Categories under Product Name, then SKU, Barcode, Type and Stock (a phone has no table view, so no Columns; #1045) | [desktop](02d.5-desktop.jpg) | [tablet](02d.5-tablet.jpg) | — |
+| 02d.5 | Columns | Product settings scrolled to v2's Columns: Stock, SKU, Barcode and Categories under Product Name, then SKU, Barcode, Type and Stock (every size since #1348; #1045) | [desktop](02d.5-desktop.jpg) | [tablet](02d.5-tablet.jpg) | [phone](02d.5-phone.jpg) |
 | 02e | Category filter | Drinks chip selected | [desktop](02e-desktop.jpg) | [tablet](02e-tablet.jpg) | [phone](02e-phone.jpg) |
 | 02f | Barcode scan on the sale | Scan toast after a wedge scan of E2E-2 | [desktop](02f-desktop.jpg) | [tablet](02f-tablet.jpg) | [phone](02f-phone.jpg) |
 | 03a | Cart with items | Three lines in the cart | [desktop](03a-desktop.jpg) | [tablet](03a-tablet.jpg) | [phone](03a-phone.jpg) |
