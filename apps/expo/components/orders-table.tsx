@@ -10,7 +10,7 @@ import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
-import { DEFAULT_ORDER_SORT, isOrderSortField, type OrderSort } from '../lib/order-sort';
+import { isOrderSortField, type OrderSort } from '../lib/order-sort';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
@@ -95,7 +95,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
     : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false },
   [cashierNames, paymentKinds, cashiers]);
-  const active = phone || !sort ? undefined : sort.field === 'total' || columns[sort.field] ? sort : DEFAULT_ORDER_SORT;
+  const active = phone || !sort ? undefined : sort; // v2's DataTable only hides the column, so its sort stays active.
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
     const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
