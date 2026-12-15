@@ -794,7 +794,7 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByText(PRODUCTS_NONE_MATCH(4, ['“E2E-5”', 'In Stock', 'Seasonal']))).toBeTruthy();
     });
 
-    it('Clear filters takes the tag off and keeps the category', () => {
+    it('Clear filters takes the tag and the category off, as v2', () => {
       stubStorage();
       sessionState.session = session;
       publishCatalogue(sale({ products: tagged }));
@@ -805,10 +805,11 @@ describe('ProductsAreaScreen', () => {
       press('products-clear-filters');
       expect(chip().textContent).toBe('Tags');
       expect(screen.queryByTestId('products-tags-remove')).toBeNull();
-      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Drinks');
+      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
       cleanup();
       mountTags();
       expect(chip().textContent).toBe('Tags');
+      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
     });
 
     it('the cross takes the tag off without opening the list', () => {
@@ -932,6 +933,35 @@ describe('ProductsAreaScreen', () => {
       press(`products-collection-${id}`);
     };
     const search = (value: string) => fireEvent.change(screen.getByTestId('products-search'), { target: { value } });
+
+    it('Clear all shows at two filters and turns every filter off, keeping the search (R1)', async () => {
+      stub();
+      sessionState.session = session;
+      publishCatalogue(sale({ products: collected }));
+      await mountCollections();
+      await screen.findByTestId('products-collections');
+      press('filter-chip-onSale');
+      expect(screen.queryByTestId('products-filter-clear-all')).toBeNull();
+      pick('pcol_featured');
+      expect(within(screen.getByTestId('products-filter-row')).getByTestId('products-filter-clear-all').textContent).toBe('Clear all');
+      pickCategory('cat_drinks');
+      press('products-tags');
+      press(`products-tag-${organic.id}`);
+      pickStock('in_stock');
+      search('E2E-4');
+      press('products-filter-clear-all');
+      expect(screen.getByTestId('filter-chip-onSale').getAttribute('aria-pressed')).toBe('false');
+      expectStock(null);
+      expect(chip().textContent).toBe('Collections');
+      expect(screen.getByTestId('products-tags').textContent).toBe('Tags');
+      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+      expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4');
+      expect(screen.queryByTestId('products-filter-clear-all')).toBeNull();
+      cleanup();
+      await mountCollections();
+      expect(screen.getByTestId('products-tags').textContent).toBe('Tags');
+      expect(screen.getByTestId('filter-chip-category').textContent).toBe('Category');
+    });
 
     it('the Collections chip leads with the folder icon and no check', async () => {
       stub();
