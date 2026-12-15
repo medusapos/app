@@ -18,6 +18,8 @@ const TOP_FIELDS = since<OrderCreatePayloadV3 & { fees?: OrderCreateFee[]; shipp
   discountMinor: 2, display: 3, taxByRate: 3, sessionId: 3, fees: 5, shipping: 5, coupons: 6, note: 7, taxAddress: 8, meta: 12,
   // @tallyui/core 5.5.0/5.9.0 gate tax exemption per sale and its reason on capabilities; Infinity keeps both unknown at any version since this plugin declares neither taxExempt nor taxExemptReason.
   taxExempt: Infinity, taxExemptReason: Infinity,
+  // @tallyui/core 6.33.0 adds cashierCheckId at order.create 15; this plugin does not accept version 15, so the field stays unknown at any version.
+  cashierCheckId: Infinity,
   // ADR-094 gates cash roundings on the cashRounding capability, not the order.create version.
   cashRoundings: 1 })
 const ROUNDING_FIELDS = since<NonNullable<OrderCreatePayloadV3['cashRoundings']>[number]>({ paymentId: 1, minor: 1 })
