@@ -6,5 +6,5 @@ export const storeSettings = vi.fn<NonNullable<TallyConnector['storeSettings']>>
 
 export async function mockPosConnector(importOriginal: () => Promise<typeof import('../lib/pos-connector')>) {
   const actual = await importOriginal();
-  return { ...actual, createPosConnector: () => ({ ...actual.createPosConnector(), capabilities, storeSettings }) };
+  return { ...actual, createPosConnector: (...args: Parameters<typeof actual.createPosConnector>) => ({ ...actual.createPosConnector(...args), capabilities, storeSettings }) };
 }

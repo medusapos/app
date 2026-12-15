@@ -1,5 +1,5 @@
 import { SignInError } from '@tallyui/core';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authHeaders, createPosConnector, POS_CONNECTOR_ID } from './pos-connector';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -50,4 +50,39 @@ it('builds a connector with its own reconcile feed on every call', () => {
 it('its id is POS_CONNECTOR_ID', () => {
   expect(createPosConnector().id).toBe(POS_CONNECTOR_ID);
   expect(POS_CONNECTOR_ID).toBe('medusa');
+});
+
+describe('Till stock location (TU#2343)', () => {
+  const levelA = { location_id: 'sloc_a', stocked_quantity: 5, reserved_quantity: 1 };
+  const levelB = { location_id: 'sloc_b', stocked_quantity: 7, reserved_quantity: 0 };
+
+  it('P1 subtracts reserved stock at the till location', () => {
+    const doc = { variants: [{ manage_inventory: true, inventory_items: [
+      { required_quantity: 1, inventory: { location_levels: [levelA] } },
+    ] }] };
+    expect(createPosConnector('sloc_a').traits.product.getStock(doc).quantity).toBe(4);
+  });
+
+  it('P2 excludes stock at other locations', () => {
+    const doc = { variants: [{ manage_inventory: true, inventory_items: [
+      { required_quantity: 1, inventory: { location_levels: [levelA, levelB] } },
+    ] }] };
+    expect(createPosConnector('sloc_a').traits.product.getStock(doc).quantity).toBe(4);
+  });
+
+  it('P3 sums all levels when none has a location id', () => {
+    const levels = [{ stocked_quantity: 5, reserved_quantity: 1 }, { stocked_quantity: 7, reserved_quantity: 0 }];
+    const doc = { variants: [{ manage_inventory: true, inventory_items: [
+      { required_quantity: 1, inventory: { location_levels: levels } },
+    ] }] };
+    expect(createPosConnector('sloc_a').traits.product.getStock(doc).quantity).toBe(11);
+  });
+
+  it('P4 sums every location when the till location is omitted or empty', () => {
+    const doc = { variants: [{ manage_inventory: true, inventory_items: [
+      { required_quantity: 1, inventory: { location_levels: [levelA, levelB] } },
+    ] }] };
+    expect(createPosConnector().traits.product.getStock(doc).quantity).toBe(11);
+    expect(createPosConnector('').traits.product.getStock(doc).quantity).toBe(11);
+  });
 });
