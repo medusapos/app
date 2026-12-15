@@ -155,9 +155,16 @@ describe('Refund tax by rate (X3, ADR-097)', () => {
     payments: [{ ...single.payments[0], amountMinor: 342 }],
     lines: [centLine('a'), centLine('b'), { ...centLine('c'), taxMinor: 7, subtotalTaxMinor: 7, soldTaxMinor: 7 }],
     taxLines: [{ ...vat, amountMinor: 38 }, { label: 'Reduced', code: 'reduced', ratePpm: 70000, amountMinor: 7 }] };
+  const vatLine = { code: 'vat', ratePpm: 190000, amountMinor: 19 };
+  const reducedLine = { code: 'reduced', ratePpm: 70000, amountMinor: 7 };
+  const mixedRows: StoreOrder = { ...mixed, lines: mixed.lines.map(line => ({ ...line, taxLines: [line.id === 'c' ? reducedLine : vatLine] })) };
   const shipped: StoreOrder = { ...single, taxMinor: 75, totalMinor: 472,
     payments: [{ ...single.payments[0], amountMinor: 472 }], taxLines: [{ ...vat, amountMinor: 75 }],
     shipping: [{ name: 'Delivery', totalMinor: 100, taxMinor: 19 }] };
+  const mixedShipped: StoreOrder = { ...mixedRows, totalMinor: 461, taxMinor: 64,
+    payments: [{ ...mixedRows.payments[0], amountMinor: 461 }], taxLines: [{ ...vat, amountMinor: 57 }, { label: 'Reduced', ...reducedLine }],
+    shipping: [{ name: 'Delivery', totalMinor: 100, taxMinor: 19, taxLines: [vatLine] }] };
+  const reducedRate = { code: 'reduced', ratePpm: 70000, netMinor: 99, taxMinor: 7 };
 
   beforeEach(() => { send.mockImplementation(async (batch) => applied(batch)); });
 
@@ -165,14 +172,21 @@ describe('Refund tax by rate (X3, ADR-097)', () => {
     { name: 'T1: cash assigns net 99 and tax 19 to VAT', store: single, local: order, destination: 'cash', tax: singleUnitTax },
     { name: 'T2: card assigns net 99 and tax 19 to VAT', store: single, local: cardSale, destination: 'original_method', tax: singleUnitTax },
     { name: 'T3: two rates leave tax 19 unassigned', store: mixed, local: order, destination: 'cash', tax: { taxMinor: 19 } },
+    { name: 'T3b: two rates with line rows assign net 99 and tax 19 to VAT', store: mixedRows, local: order, destination: 'cash', tax: singleUnitTax },
+    { name: 'T3c: the reduced-rate line assigns net 99 and tax 7 to Reduced', store: mixedRows, local: order,
+      lines: ['c'], destination: 'cash', tax: { taxMinor: 7, rates: [reducedRate] } },
+    { name: 'T3d: one line at each rate gives one row per rate', store: mixedRows, local: order,
+      lines: ['a', 'c'], destination: 'cash', tax: { taxMinor: 26, rates: [...singleUnitTax.rates, reducedRate] } },
     { name: 'T4: all shipping adds net 100 and tax 19 to the item, giving net 199 and tax 38', store: shipped, local: order,
       destination: 'cash', tax: { taxMinor: 38, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 199, taxMinor: 38 }] } },
     { name: 'T7: no order rate rows leave tax 19 unassigned', store: threeCents, local: order, destination: 'cash', tax: { taxMinor: 19 } },
-  ])('$name', async ({ store, local, destination, tax }) => {
+    { name: 'T10: two rates plus all shipping add net 100 and tax 19 to VAT', store: mixedShipped, local: order,
+      destination: 'cash', tax: { taxMinor: 38, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 199, taxMinor: 38 }] } },
+  ])('$name', async ({ store, local, destination, tax, lines = ['a'] }) => {
     render(sheet({ store, local }));
     const form = await openModal();
-    plus(form, 'a');
-    if (store === shipped) fireEvent.change(form.getByTestId('refund-shipping'), { target: { value: '1.19' } });
+    for (const id of lines) plus(form, id);
+    if (store === shipped || store === mixedShipped) fireEvent.change(form.getByTestId('refund-shipping'), { target: { value: '1.19' } });
     reason(form);
     await submit(form);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
