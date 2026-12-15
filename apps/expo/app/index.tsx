@@ -650,7 +650,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [sheetFromArea, setSheetFromArea] = useState(false);
   useFrameAccountPublisher({ displayName, initials, open: () => { setSheetFromArea(true); setUserSheetOpen(true); } });
   // The receipt's and the last closure's store (ADR 0018).
-  const receiptStore = { name: settings.storeName, address: settings.location.addressLine };
+  const receiptStore = { name: settings.storeName, address: settings.location.receiptAddress ?? settings.location.addressLine };
   // On a phone the count (and a close to finish) is in the cart view, so it opens there even with an empty cart.
   const registerStatus = register.session?.status;
   useEffect(() => { if (phone && (registerStatus === 'counting' || registerStatus === 'closed')) setCartOpen(true); }, [phone, registerStatus]);

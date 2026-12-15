@@ -100,7 +100,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const refund = order && detailReceipt ? (detailReceipt.paidBack ? terminalRefundOwedMinor(order) : refundDueOf(order)) : 0;
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
-    storeName: settings?.storeName ?? '', storeAddress: settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
+    storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
     ...(order.cashierRef ? { cashier } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;

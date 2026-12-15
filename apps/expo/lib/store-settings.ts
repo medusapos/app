@@ -5,7 +5,7 @@ import { authHeaders } from './pos-connector';
 export type StoreSettings = {
   storeName: string;
   currency: string;
-  location: { id: string; name: string; addressLine?: string; countryCode: string };
+  location: { id: string; name: string; addressLine?: string; receiptAddress?: string; countryCode: string };
   salesChannel?: { id: string; name: string };
   regions?: { id: string; name: string; cashRoundingIncrement?: string }[];
   // Display only (Settings › Tax); the cart never reads it.
@@ -65,6 +65,9 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   }
   const countryCode = address.country_code.toLowerCase();
   const addressLine = [address.address_1, address.city].filter((part) => typeof part === 'string' && part).join(', ') || undefined;
+  const postalCity = [address.postal_code, address.city].filter((part) => typeof part === 'string' && part).join(' ');
+  const receiptAddress = [address.address_1, address.address_2, postalCity, address.province, address.phone]
+    .filter((part) => typeof part === 'string' && part).join('\n') || undefined;
   const salesChannel = channel.sales_channel;
   let regions: StoreSettings['regions'];
   // A failed regions read never blocks the till; an unknown region has no cash rounding.
@@ -91,7 +94,7 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   // from TallyUI's store settings (TV4).
   return {
     storeName: store.name, currency,
-    location: { id: location.id, name: location.name, addressLine, countryCode },
+    location: { id: location.id, name: location.name, addressLine, ...(receiptAddress && { receiptAddress }), countryCode },
     ...(isRecord(salesChannel) && typeof salesChannel.id === 'string' && typeof salesChannel.name === 'string' && salesChannel.name
       ? { salesChannel: { id: salesChannel.id, name: salesChannel.name } } : {}),
     ...(regions !== undefined && { regions }),
@@ -107,6 +110,7 @@ export function loadCachedSettings(storage: SessionStorage | null, baseUrl: stri
     const location = value.location;
     if (!isRecord(location) || typeof location.id !== 'string' || typeof location.name !== 'string'
       || typeof location.countryCode !== 'string'
+      || (location.receiptAddress !== undefined && typeof location.receiptAddress !== 'string')
       || (location.addressLine !== undefined && typeof location.addressLine !== 'string')) return null;
     const salesChannel = value.salesChannel;
     const regions = Array.isArray(value.regions) && value.regions.every((entry) =>
@@ -119,7 +123,8 @@ export function loadCachedSettings(storage: SessionStorage | null, baseUrl: stri
       ? value.taxRates.map(({ name, rate, isDefault }) => ({ name, ...(rate !== undefined && { rate }), isDefault })) : undefined;
     return {
       storeName: value.storeName, currency: value.currency,
-      location: { id: location.id, name: location.name, countryCode: location.countryCode, addressLine: location.addressLine },
+      location: { id: location.id, name: location.name, countryCode: location.countryCode, addressLine: location.addressLine,
+        ...(typeof location.receiptAddress === 'string' && { receiptAddress: location.receiptAddress }) },
       ...(isRecord(salesChannel) && typeof salesChannel.id === 'string' && typeof salesChannel.name === 'string'
         ? { salesChannel: { id: salesChannel.id, name: salesChannel.name } } : {}),
       ...(regions !== undefined && { regions }),

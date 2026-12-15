@@ -9,7 +9,7 @@ import {
 const session = { baseUrl: 'http://localhost:9000', email: 'admin@tally.test', token: 'jwt' };
 const settings: StoreSettings = {
   storeName: 'Default Store', currency: 'EUR',
-  location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', countryCode: 'dk' },
+  location: { id: 'loc_1', name: 'European Warehouse', addressLine: 'Street 1, Copenhagen', receiptAddress: 'Street 1\nCopenhagen', countryCode: 'dk' },
   salesChannel: { id: 'sc_1', name: 'Shop floor' },
   regions: [{ id: 'reg_de', name: 'Germany' }, { id: 'reg_eu', name: 'Europe' }],
 };
@@ -157,6 +157,21 @@ describe('fetchStoreSettings', () => {
     bodies[1] = { sales_channel: { stock_locations: [{ id: 'loc_1', name: 'Warehouse', address }] } };
     expect((await fetchStoreSettings(session, fetcher(bodies))).location.addressLine).toBe(addressLine);
   });
+  it.each([
+    [{ address_1: 'Nørregade 1', address_2: '2nd floor', postal_code: '1165', city: 'Copenhagen', province: 'Capital', phone: '+45 1234 5678' },
+      'Nørregade 1\n2nd floor\n1165 Copenhagen\nCapital\n+45 1234 5678'],
+    [{ city: 'Copenhagen' }, 'Copenhagen'],
+    [{ postal_code: '1165' }, '1165'],
+    [{ phone: '+45 1234 5678' }, '+45 1234 5678'],
+    [{}, undefined],
+  ] as const)('builds receipt lines from the available address parts: %j', async (parts, expected) => {
+    const bodies = resources();
+    const address = { country_code: 'DK', ...parts };
+    bodies[1] = { sales_channel: { stock_locations: [{ id: 'loc_1', name: 'Warehouse', address }] } };
+    const { location } = await fetchStoreSettings(session, fetcher(bodies));
+    expect(location.receiptAddress).toBe(expected);
+    if (expected === undefined) expect(location).not.toHaveProperty('receiptAddress');
+  });
 });
 
 describe('settings cache', () => {
@@ -233,6 +248,7 @@ describe('settings cache', () => {
     JSON.stringify({ ...settings, storeName: undefined }),
     JSON.stringify({ ...settings, location: { id: 'loc_1' } }),
     JSON.stringify({ ...settings, location: { ...settings.location, addressLine: 42 } }),
+    JSON.stringify({ ...settings, location: { ...settings.location, receiptAddress: 42 } }),
   ])('rejects malformed cached data %s', (value) => {
     const storage = memoryStorage();
     storage.setItem(`medusapos.settings.${session.baseUrl}`, value);
@@ -243,6 +259,7 @@ describe('settings cache', () => {
     const withoutAddress = { ...settings, location: { id: 'loc_1', name: 'Warehouse', countryCode: 'dk' } };
     saveCachedSettings(storage, session.baseUrl, withoutAddress);
     expect(loadCachedSettings(storage, session.baseUrl)).toEqual(withoutAddress);
+    expect(loadCachedSettings(storage, session.baseUrl)?.location).not.toHaveProperty('receiptAddress');
     const fail = () => { throw new Error('Storage unavailable'); };
     for (const unavailable of [null, { getItem: fail, setItem: fail, removeItem: fail }]) {
       expect(loadCachedSettings(unavailable, session.baseUrl)).toBeNull();
