@@ -15,11 +15,11 @@ const typeName = (value: string) => fireEvent.change(get('save-as-name'), { targ
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-type Options = { picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null };
+type Options = { picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null; query?: string };
 const bar = (picks: SavedFilters = current, buttons: SavedFilterButton[] = [], options: Options = {}) => <>
   <SavedFilterBar buttons={buttons} current={picks} {...options} labels={{ category: 'Drinks', tag: null, collection: null }}
     labelsOf={(filters) => ({ category: filters.categoryId && 'Drinks', tag: filters.tag && 'Red', collection: null })}
-    matchNames={(filters) => filters.onSale ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']}
+    matchNames={(filters, search) => filters.onSale || search === 'wine' ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']}
     onAdd={onAdd} onApply={onApply} onRemove={onRemove} onUpdate={onUpdate} onCustomise={onCustomise} /><PortalHost /></>;
 const mount = (...args: Parameters<typeof bar>) => render(bar(...args));
 
@@ -77,14 +77,14 @@ it('applies an unlit button, replacing other picks', () => {
   mount({ ...NO_SAVED_FILTERS, tag: 'organic' }, [button]);
   expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
   click('saved-filter-0');
-  expect(onApply).toHaveBeenCalledWith(current);
+  expect(onApply).toHaveBeenCalledWith(current, undefined, '');
 });
 
 it('clears all four filters when the button is lit', () => {
   mount(current, [button]);
   expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
   click('saved-filter-0');
-  expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS);
+  expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS, undefined, '');
 });
 
 it('removes a quick filter only after confirmation, without applying the filters', async () => {
@@ -116,7 +116,7 @@ it('identifies same-name buttons by position and applies the second one', () => 
   expect(get('saved-filter-0').textContent).toBe('Sale drinks');
   expect(get('saved-filter-1').textContent).toBe('Sale drinks');
   click('saved-filter-1');
-  expect(onApply).toHaveBeenCalledWith(second.filters);
+  expect(onApply).toHaveBeenCalledWith(second.filters, undefined, '');
 });
 
 it('does not light a button with a dead tag, and applies its remaining picks', () => {
@@ -124,7 +124,7 @@ it('does not light a button with a dead tag, and applies its remaining picks', (
   mount(picked, [{ ...button, filters: picked }], { picked, livePicks: (filters) => ({ ...filters, tag: null }) });
   expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
   click('saved-filter-0');
-  expect(onApply).toHaveBeenCalledWith(current);
+  expect(onApply).toHaveBeenCalledWith(current, undefined, '');
 });
 
 it('omits a dead tag from both the sheet and the saved filters', () => {
@@ -140,7 +140,7 @@ it('lights and clears a stored On Sale pick that is not in effect', () => {
   mount(NO_SAVED_FILTERS, [{ ...button, filters: picked }], { picked });
   expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
   click('saved-filter-0');
-  expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS);
+  expect(onApply).toHaveBeenCalledWith(NO_SAVED_FILTERS, undefined, '');
 });
 
 const sorted: SavedFilterButton = { ...button, sort: { field: 'price', dir: 'desc' } };
@@ -229,17 +229,73 @@ it('lights a button with an Order by only once the grid\'s sort matches it', () 
 it('applies a button\'s Order by when it turns on and no sort when it turns off', () => {
   const view = mount(NO_SAVED_FILTERS, [sorted]);
   click('saved-filter-0');
-  expect(onApply).toHaveBeenLastCalledWith(current, { field: 'price', dir: 'desc' });
+  expect(onApply).toHaveBeenLastCalledWith(current, { field: 'price', dir: 'desc' }, '');
   view.rerender(bar(current, [sorted], { sort: { field: 'price', dir: 'desc' } }));
   click('saved-filter-0');
-  expect(onApply).toHaveBeenLastCalledWith(NO_SAVED_FILTERS);
-  expect(onApply.mock.lastCall).toHaveLength(1);
+  expect(onApply).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, '');
+  expect(onApply.mock.lastCall).toHaveLength(3);
 });
 
 it('turns on a button whose filters match but whose Order by is not in force, with its sort', () => {
   mount(current, [sorted], { sort: { field: 'name', dir: 'desc' } });
   expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
   click('saved-filter-0');
-  expect(onApply).toHaveBeenCalledWith(current, { field: 'price', dir: 'desc' });
-  expect(onApply).not.toHaveBeenCalledWith(NO_SAVED_FILTERS);
+  expect(onApply).toHaveBeenCalledWith(current, { field: 'price', dir: 'desc' }, '');
+  expect(onApply).not.toHaveBeenCalledWith(NO_SAVED_FILTERS, undefined, '');
+});
+
+it('offers a search-only bookmark but saves the search only when ticked', () => {
+  mount(NO_SAVED_FILTERS, [], { query: 'wine' });
+  click('save-as-button'); typeName('Wines');
+  expect(get('save-as-row-search').getAttribute('aria-checked')).toBe('false');
+  expect(get('save-as-add').getAttribute('aria-disabled')).toBe('true');
+  click('save-as-row-search');
+  expect(get('save-as-matches').textContent).toBe('1 product match on this device');
+  click('save-as-add');
+  expect(onAdd).toHaveBeenCalledWith('Wines', NO_SAVED_FILTERS, 'wine');
+  click('save-as-button');
+  expect(get('save-as-row-search').getAttribute('aria-checked')).toBe('false');
+});
+
+it('saves just the picks when the search is not ticked', () => {
+  mount(current, [], { query: 'wine' });
+  click('save-as-button'); typeName('Drinks'); click('save-as-add');
+  expect(onAdd.mock.lastCall).toStrictEqual(['Drinks', current]);
+});
+
+it('applies the saved search and clears it on a second tap', () => {
+  const wine = { ...button, search: 'wine' };
+  const view = mount(current, [wine]);
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenLastCalledWith(current, undefined, 'wine');
+  view.rerender(bar(current, [wine], { query: 'wine' }));
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenLastCalledWith(NO_SAVED_FILTERS, undefined, '');
+});
+
+it('leaves matching picks unlit during a search and clears the search on tap', () => {
+  mount(current, [button], { query: 'tea' });
+  expect(get('saved-filter-0').getAttribute('aria-pressed')).toBe('false');
+  click('saved-filter-0');
+  expect(onApply).toHaveBeenCalledWith(current, undefined, '');
+});
+
+it('can remove and restore the original search alongside another condition', async () => {
+  const picks = { ...NO_SAVED_FILTERS, categoryId: 'drinks' };
+  const view = await openEditor({ ...button, filters: picks, search: 'wine' });
+  expect(get('edit-quick-filter-matches').textContent).toBe('1 product match on this device');
+  expect(get('edit-quick-filter-row-search').getAttribute('aria-checked')).toBe('true');
+  click('edit-quick-filter-row-search');
+  expect(onUpdate).toHaveBeenLastCalledWith('one', { search: null });
+  view.rerender(bar(NO_SAVED_FILTERS, [{ ...button, filters: picks }]));
+  expect(get('edit-quick-filter-matches').textContent).toBe('6 products match on this device');
+  click('edit-quick-filter-row-search');
+  expect(onUpdate).toHaveBeenLastCalledWith('one', { search: 'wine' });
+});
+
+it('disables the ticked search when it is the only condition', async () => {
+  await openEditor({ ...button, filters: NO_SAVED_FILTERS, search: 'wine' });
+  expect(get('edit-quick-filter-row-search').getAttribute('aria-checked')).toBe('true');
+  expect(get('edit-quick-filter-row-search').getAttribute('aria-disabled')).toBe('true');
 });

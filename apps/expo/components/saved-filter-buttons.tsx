@@ -11,7 +11,7 @@ import {
 } from '../lib/saved-filter-buttons';
 
 type Labels = { category: string | null; tag: string | null; collection: string | null };
-type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null };
+type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null; search?: string | null };
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
 const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
@@ -51,17 +51,17 @@ function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemov
 }
 
 // v2's Edit sheet: each change saves as it is made. The rows are the conditions the button held when the sheet opened.
-function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClose }: {
-  button: SavedFilterButton; original: SavedFilters; labels: Labels;
-  matchNames: (filters: SavedFilters) => string[]; onUpdate: (patch: Patch) => void; onClose: () => void;
+function EditQuickFilter({ button, original, originalSearch, labels, matchNames, onUpdate, onClose }: {
+  button: SavedFilterButton; original: SavedFilters; originalSearch?: string; labels: Labels;
+  matchNames: (filters: SavedFilters, search?: string) => string[]; onUpdate: (patch: Patch) => void; onClose: () => void;
 }) {
   const [name, setName] = useState(button.name);
-  const names = matchNames(button.filters);
+  const names = matchNames(button.filters, button.search);
   const rows = ([
     ['categoryId', `In category: ${labels.category ?? original.categoryId}`], ['onSale', 'On Sale'],
     ['tag', `Tag: ${labels.tag ?? original.tag}`], ['collection', `Collection: ${labels.collection ?? original.collection}`],
   ] as const).filter(([key]) => original[key]);
-  const ticked = rows.filter(([key]) => button.filters[key]).length;
+  const ticked = rows.filter(([key]) => button.filters[key]).length + (button.search ? 1 : 0);
   const order = QUICK_FILTER_ORDERS.find((entry) => entry.sort && sameSort(entry.sort, button.sort)) ?? QUICK_FILTER_ORDERS[0];
   return <DialogContent side="right" testID="edit-quick-filter-sheet" className="flex-col gap-4">
     <View className="flex-row items-center justify-between">
@@ -86,6 +86,11 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClo
           <Text>{label}</Text>
         </View>;
       })}
+      {originalSearch && <View className="flex-row items-center gap-3 py-3 border-b border-border">
+        <Checkbox testID="edit-quick-filter-row-search" accessibilityLabel={`Search: ${originalSearch}`} checked={Boolean(button.search)}
+          disabled={Boolean(button.search) && ticked === 1} onCheckedChange={(next) => onUpdate({ search: next ? originalSearch : null })} />
+        <Text>{`Search: ${originalSearch}`}</Text>
+      </View>}
     </View>
     <View>
       <Text testID="edit-quick-filter-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
@@ -112,14 +117,14 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onClo
   </DialogContent>;
 }
 
-export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, sort, labels, labelsOf, matchNames,
+export function SavedFilterBar({ buttons, current, picked = current, livePicks = (filters) => filters, sort, query = '', labels, labelsOf, matchNames,
   onApply, onAdd, onRemove, onUpdate, onCustomise }: {
-  buttons: readonly SavedFilterButton[]; current: SavedFilters;
+  buttons: readonly SavedFilterButton[]; current: SavedFilters; query?: string;
   picked?: SavedFilters; livePicks?: (filters: SavedFilters) => SavedFilters; sort?: ProductSort | null;
   labels: Labels; labelsOf: (filters: SavedFilters) => Labels;
   // The sort comes only with a tap that turns on a button with an Order by; without one the grid's sort is put back.
-  matchNames: (filters: SavedFilters) => string[]; onApply: (filters: SavedFilters, sort?: ProductSort | null) => void;
-  onAdd: (name: string, filters: SavedFilters) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
+  matchNames: (filters: SavedFilters, search?: string) => string[]; onApply: (filters: SavedFilters, sort?: ProductSort | null, search?: string) => void;
+  onAdd: (name: string, filters: SavedFilters, search?: string) => void; onRemove: (id: string) => void; onUpdate: (id: string, patch: Patch) => void;
   // v2's Customise filter bar in each saved button's menu: the app opens its Product settings sheet.
   onCustomise?: () => void;
 }) {
@@ -128,11 +133,13 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [unchecked, setUnchecked] = useState<(keyof SavedFilters)[]>([]);
+  const [searchTicked, setSearchTicked] = useState(false);
+  const term = query.trim();
   const active = livePicks(current);
   const kept = { categoryId: unchecked.includes('categoryId') ? null : active.categoryId,
     onSale: active.onSale && !unchecked.includes('onSale'), tag: unchecked.includes('tag') ? null : active.tag,
     collection: unchecked.includes('collection') ? null : active.collection };
-  const names = open ? matchNames(kept) : [];
+  const names = open ? matchNames(kept, searchTicked ? term : undefined) : [];
   const rows = [
     ['categoryId', `In category: ${labels.category ?? active.categoryId}`], ['onSale', 'On Sale'],
     ['tag', `Tag: ${labels.tag ?? active.tag}`], ['collection', `Collection: ${labels.collection ?? active.collection}`],
@@ -141,13 +148,13 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
     {buttons.map((button, index) => {
       const live = livePicks(button.filters);
       // As v2's, a tap follows the sort-aware lit state: an unlit chip turns on, even when only its sort is off.
-      const lit = savedButtonLit(picked, button, live, sort);
+      const lit = savedButtonLit(picked, button, live, sort, query);
       return <SavedButton key={button.id} button={button} index={index} lit={lit}
-        onApply={() => lit ? onApply(NO_SAVED_FILTERS) : button.sort ? onApply(live, button.sort) : onApply(live)}
+        onApply={() => lit ? onApply(NO_SAVED_FILTERS, undefined, '') : onApply(live, button.sort, button.search ?? '')}
         onEdit={() => setEditing(button)} onCustomise={onCustomise} onRemove={() => onRemove(button.id)} />;
     })}
-    {anyFilter(active) && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
-      setName(''); setUnchecked([]); setOpen(true);
+    {(anyFilter(active) || term !== '') && <IconButton testID="save-as-button" accessibilityLabel="Save as button" onPress={() => {
+      setName(''); setUnchecked([]); setSearchTicked(false); setOpen(true);
     }}><View className="text-muted-foreground"><BookmarkIcon size={16} /></View></IconButton>}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="save-as-sheet" className="flex-col gap-4">
@@ -174,6 +181,10 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
               onCheckedChange={(checked) => setUnchecked((prev) => checked ? prev.filter((item) => item !== key) : [...prev, key])} />
             <Text>{label}</Text>
           </View> : null)}
+          {term !== '' && <View className="flex-row items-center gap-3 py-3 border-b border-border">
+            <Checkbox testID="save-as-row-search" accessibilityLabel={`Search: ${term}`} checked={searchTicked} onCheckedChange={setSearchTicked} />
+            <Text>{`Search: ${term}`}</Text>
+          </View>}
         </View>
         <View>
           <Text testID="save-as-matches" className="text-sm font-medium">{`${names.length} ${names.length === 1 ? 'product' : 'products'} match on this device`}</Text>
@@ -181,14 +192,17 @@ export function SavedFilterBar({ buttons, current, picked = current, livePicks =
         </View>
         <View className="mt-auto flex-row justify-end gap-2 border-t border-border pt-4">
           <Button variant="outline" testID="save-as-cancel" onPress={() => setOpen(false)}><Text>Cancel</Text></Button>
-          <Button testID="save-as-add" disabled={!name.trim() || !anyFilter(kept)} onPress={() => { onAdd(name.trim(), kept); setOpen(false); }}>
+          <Button testID="save-as-add" disabled={!name.trim() || (!anyFilter(kept) && !searchTicked)} onPress={() => {
+            if (searchTicked) onAdd(name.trim(), kept, term); else onAdd(name.trim(), kept);
+            setOpen(false);
+          }}>
             <Text>Add to bar</Text>
           </Button>
         </View>
       </DialogContent>
     </Dialog>
     <Dialog open={Boolean(edited)} onOpenChange={(next) => { if (!next) setEditing(null); }}>
-      {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} labels={labelsOf(editing.filters)}
+      {editing && edited ? <EditQuickFilter key={editing.id} button={edited} original={editing.filters} originalSearch={editing.search} labels={labelsOf(editing.filters)}
         matchNames={matchNames} onUpdate={(patch) => onUpdate(editing.id, patch)} onClose={() => setEditing(null)} /> : null}
     </Dialog>
   </View>;
