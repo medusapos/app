@@ -86,3 +86,76 @@ describe('Till stock location (TU#2343)', () => {
     expect(createPosConnector('').traits.product.getStock(doc).quantity).toBe(11);
   });
 });
+
+describe('Till stock location tax (TU#2343)', () => {
+  const country = { id: 'tax_ca', country_code: 'ca', province_code: null, parent_id: null,
+    tax_rates: [{ id: 'gst', rate: 5, is_default: true, is_combinable: false }] };
+  const quebec = { id: 'tax_qc', country_code: 'ca', province_code: 'qc', parent_id: country.id,
+    tax_rates: [{ id: 'qst', rate: 9.975, is_default: true, is_combinable: true }] };
+  const ontario = { id: 'tax_on', country_code: 'ca', province_code: 'on', parent_id: country.id,
+    tax_rates: [{ id: 'hst', rate: 13, is_default: true, is_combinable: false }] };
+
+  function fixture(provinceRegion?: typeof quebec) {
+    const context = { connectorId: POS_CONNECTOR_ID, baseUrl: 'https://shop.test', headers: authHeaders('jwt'), signal: new AbortController().signal };
+    const urls: string[] = [];
+    const taxRegions = provinceRegion ? [country, provinceRegion] : [country];
+    const provinces: Record<string, string> = { sloc_qc: 'qc', sloc_on: 'on', sloc_ab: 'ab' };
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      const { pathname, searchParams } = new URL(url);
+      switch (pathname) {
+        case '/admin/stores':
+          return Response.json({ stores: [{ id: 'store', default_region_id: 'reg_ca' }] });
+        case '/admin/regions':
+          return Response.json({ regions: [{ id: 'reg_ca', currency_code: 'cad', countries: [{ iso_2: 'ca' }] }] });
+        case '/admin/price-preferences':
+          return Response.json({ price_preferences: [] });
+        case '/admin/api-keys':
+          return Response.json({ api_keys: [{ id: 'key', token: 'pk_test' }] });
+        case '/admin/tax-regions': {
+          const code = searchParams.get('country_code');
+          const regions = code === null ? taxRegions : taxRegions.filter(region => region.country_code === code);
+          return Response.json({ tax_regions: regions.slice(Number(searchParams.get('offset'))), count: regions.length });
+        }
+      }
+      const id = pathname.match(/^\/admin\/stock-locations\/([^/]+)$/)?.[1];
+      if (id && provinces[id]) {
+        return Response.json({ stock_location: { id, address: { country_code: 'ca', province: provinces[id] } } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    return { context, urls };
+  }
+
+  it('T1', async () => {
+    const { context, urls } = fixture(quebec);
+    const settings = await createPosConnector('sloc_qc').storeSettings!(context);
+    expect(settings.taxRatesPpm.default, urls.join('\n')).toBe(149750);
+    expect(settings.pricingContext).toHaveProperty('tax_province', 'qc');
+    expect(urls.filter(url => url.includes('/admin/stock-locations/'))).toEqual([
+      `${context.baseUrl}/admin/stock-locations/sloc_qc?fields=id,*address`,
+    ]);
+  });
+
+  it('T2', async () => {
+    const { context, urls } = fixture(ontario);
+    const settings = await createPosConnector('sloc_on').storeSettings!(context);
+    expect(settings.taxRatesPpm.default, urls.join('\n')).toBe(130000);
+    expect(settings.pricingContext).toHaveProperty('tax_province', 'on');
+  });
+
+  it('T3', async () => {
+    const { context, urls } = fixture();
+    const settings = await createPosConnector('sloc_ab').storeSettings!(context);
+    expect(settings.taxRatesPpm.default, urls.join('\n')).toBe(50000);
+    expect(settings.pricingContext).not.toHaveProperty('tax_province');
+  });
+
+  it('T4', async () => {
+    const { context, urls } = fixture(quebec);
+    const settings = await createPosConnector().storeSettings!(context);
+    expect(settings.taxRatesPpm.default).toBe(50000);
+    expect(settings.pricingContext).not.toHaveProperty('tax_province');
+    expect(urls.filter(url => url.includes('/admin/stock-locations/'))).toEqual([]);
+  });
+});
