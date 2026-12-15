@@ -301,6 +301,7 @@ export default function ProductsAreaScreen() {
   const collections = useMemo(() => ready ? listProductCollections(ready.products, collectionTitles) : [], [ready, collectionTitles]);
   const activeCollection = collections.find((collection) => collection.id === collectionId) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
+  const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
   const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsByStockStatus(
     filterProductAreaRowsByCollection(filterProductAreaRowsByTag(filterProductAreaRowsByCategory(rows, activeId), activeTagId),
       activeCollectionId), stockStatus), onSaleOnly),
@@ -346,6 +347,14 @@ export default function ProductsAreaScreen() {
     setTagId(id);
     saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
   };
+  const resetFilters = () => {
+    setOnSaleOnly(false);
+    setStockStatus(null);
+    setCollectionId(null);
+    selectTag(null);
+    setCategoryId(null);
+    saveProductsAreaCategory(defaultStorage(), session.baseUrl, null);
+  };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
   // Clear and Refresh empties the search and the In stock and On sale chips too, as the Sale's does; the kept category and tag stay.
@@ -364,10 +373,7 @@ export default function ProductsAreaScreen() {
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
     <Button variant="ghost" size="sm" testID="products-clear-filters" onPress={() => {
       setSearch('');
-      setStockStatus(null);
-      setOnSaleOnly(false);
-      setCollectionId(null);
-      selectTag(null);
+      resetFilters();
     }}><Text className="text-muted-foreground">Clear filters</Text></Button>
   </View> : optionsEmptiedPlace ? <Text className="text-center text-muted-foreground">{PRODUCTS_NONE_WITH_OPTIONS}</Text>
     : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
@@ -421,6 +427,9 @@ export default function ProductsAreaScreen() {
         {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId} onSelect={setCollectionId}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
+      {activeFilterCount >= 2 && <Button size="sm" variant="ghost" testID="products-filter-clear-all" onPress={resetFilters}>
+        <Text>Clear all</Text>
+      </Button>}
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
