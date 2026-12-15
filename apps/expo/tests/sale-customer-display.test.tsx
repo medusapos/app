@@ -100,3 +100,18 @@ it('SD-4: neither the cart nor the payment screen receives the Shirt SKU', async
   expect(service.showPayment.mock.lastCall?.[0]).toMatchObject({ lineItems: [{ name: 'Shirt' }] });
   expect(JSON.stringify([service.showCart.mock.calls, service.showPayment.mock.calls])).not.toContain('BLUE');
 });
+
+it('SD-5: a cash leg reaches the display named Cash', async () => {
+  await addShirt();
+  act(() => { observed.sale!.startTender('cash'); });
+  act(() => { observed.sale!.addTender({ method: 'cash', amountMinor: observed.sale!.order.balanceDueMinor }); });
+  expect(service.showPayment.mock.lastCall?.[1]).toMatchObject({ leg: { method: 'Cash' } });
+});
+
+it('SD-6: a split of cash and card terminal names both legs', async () => {
+  await addShirt();
+  act(() => { observed.sale!.startTender('cash'); });
+  act(() => { observed.sale!.addTender({ method: 'cash', amountMinor: 500 }); });
+  act(() => { observed.sale!.addTender({ method: 'external', methodId: 'external', amountMinor: observed.sale!.order.balanceDueMinor }); });
+  expect(service.showPayment.mock.lastCall?.[1]).toMatchObject({ legs: [{ method: 'Cash' }, { method: 'Card terminal' }] });
+});
