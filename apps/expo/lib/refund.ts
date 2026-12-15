@@ -96,11 +96,15 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
   };
 }
 
+export function refundEmptiesLines(value: RefundFormValue, input: Extract<RefundFormInput, { offered: true }>): boolean {
+  return value.lines.length > 0 && input.lines.every(({ id, quantity }) => (input.tillRefunded.get(id) ?? 0)
+    + (value.lines.find((line) => line.orderLineId === id)?.quantity ?? 0) >= quantity);
+}
+
 export function refundRequest(value: RefundFormValue, input: Extract<RefundFormInput, { offered: true }>): RefundFormValue {
   // The own-payment form already shows and sends the store's total (remainder share included); nothing is added behind it.
   if (input.ownPayment) return value;
-  const emptiesLines = value.lines.length > 0 && input.lines.every(({ id, quantity }) => (input.tillRefunded.get(id) ?? 0)
-    + (value.lines.find((line) => line.orderLineId === id)?.quantity ?? 0) >= quantity);
+  const emptiesLines = refundEmptiesLines(value, input);
   // ADR 0026 decision 9: the plugin prices the line remainder; only the sale's rounding goes back separately in v2.
   if (input.refundVersion === 2) {
     const { cashRoundingMinor: _formShare, ...request } = value;
