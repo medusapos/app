@@ -263,6 +263,13 @@ it('saves just the picks when the search is not ticked', () => {
   expect(onAdd.mock.lastCall).toStrictEqual(['Drinks', current]);
 });
 
+it('saves the ticked picks and the ticked search together', () => {
+  mount(current, [], { query: 'wine' });
+  click('save-as-button'); typeName('Sale drinks wine');
+  click('save-as-row-search'); click('save-as-add');
+  expect(onAdd).toHaveBeenCalledWith('Sale drinks wine', current, 'wine');
+});
+
 it('applies the saved search and clears it on a second tap', () => {
   const wine = { ...button, search: 'wine' };
   const view = mount(current, [wine]);
@@ -292,6 +299,16 @@ it('can remove and restore the original search alongside another condition', asy
   expect(get('edit-quick-filter-matches').textContent).toBe('6 products match on this device');
   click('edit-quick-filter-row-search');
   expect(onUpdate).toHaveBeenLastCalledWith('one', { search: 'wine' });
+});
+
+it('a category and a search: the category row is ticked and enabled, and unticking it keeps the search', async () => {
+  await openEditor({ ...button, filters: { ...NO_SAVED_FILTERS, categoryId: 'drinks' }, search: 'wine' });
+  for (const row of ['edit-quick-filter-row-category', 'edit-quick-filter-row-search']) {
+    expect(get(row).getAttribute('aria-checked')).toBe('true');
+    expect(get(row).getAttribute('aria-disabled')).not.toBe('true');
+  }
+  click('edit-quick-filter-row-category');
+  expect(onUpdate.mock.lastCall).toStrictEqual(['one', { filters: NO_SAVED_FILTERS }]);
 });
 
 it('disables the ticked search when it is the only condition', async () => {
