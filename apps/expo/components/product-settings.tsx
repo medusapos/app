@@ -31,9 +31,9 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 </>);
 
 export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfStock, onShowOutOfStockChange,
-  settings, save, reset, phone, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder }: ReturnType<typeof useProductSettings> & {
+  settings, save, reset, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder }: ReturnType<typeof useProductSettings> & {
   viewState: CatalogueViewState; onViewStateChange: (state: CatalogueViewState) => void;
-  showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; phone: boolean; categoryCount: number;
+  showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; categoryCount: number;
   // open/onOpenChange: the Sale's Customise filter bar opens this sheet. hideFilter: the Sale's Hide from bar, so a filter
   // switched off here is put back to how the panel starts; without it the switch only takes the filter off the bar.
   open?: boolean; onOpenChange?: (open: boolean) => void; hideFilter?: (id: FilterBarId) => void;
@@ -59,7 +59,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
           </IconButton>
         </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
-          {!phone && <>
+          <>
             <Text>View Mode</Text>
             <ToggleGroup type="single" variant="outline" attached aria-label="View Mode" value={viewState.view}
               onValueChange={(view) => { if (view === 'grid' || view === 'table') onViewStateChange({ ...viewState, view }); }}>
@@ -68,7 +68,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
                 <Text>{view === 'grid' ? 'Grid' : 'Table'}</Text>
               </ToggleGroupItem>)}
             </ToggleGroup>
-          </>}
+          </>
           <View className="flex-row items-center justify-between">
             <Text>Tile Size</Text>
             <Text testID="product-settings-tile-size-value">{viewState.gridColumns === 'auto' ? 'Auto' : viewState.gridColumns}</Text>
@@ -162,8 +162,8 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               onCheckedChange={(on) => save({ ...settings, tileFields: { ...settings.tileFields, [field]: on } })} />
             <Label nativeID={`product-settings-tile-field-${field}-label`}>{TILE_FIELD_LABELS[field]}</Label>
           </View>)}
-          {/* v2's Columns: the table view's, so the phone (grid only) has none. */}
-          {!phone && <View testID="product-settings-columns" className="gap-4">
+          {/* v2's Columns form shows on every device. */}
+          <View testID="product-settings-columns" className="gap-4">
             <Text>Columns</Text>
             <Text>Product Name</Text>
             {UNDER_NAME_LINES.map((line) => <View key={line} className="flex-row items-center gap-3 pl-6">
@@ -178,11 +178,11 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
                 onCheckedChange={(on) => save({ ...settings, tableColumns: { ...settings.tableColumns, show: { ...settings.tableColumns.show, [column]: on } } })} />
               <Label nativeID={`product-settings-column-${column}-label`}>{COLUMN_LABELS[column]}</Label>
             </View>)}
-          </View>}
+          </View>
         </ScrollView>
         <View className="mt-auto flex-row justify-between gap-2">
           <RestoreDefaultsButton testID="product-settings-restore" onPress={() => {
-            onViewStateChange({ ...DEFAULT_CATALOGUE_VIEW_STATE, sort: DEFAULT_CATALOGUE_SORT, categoryId: viewState.categoryId, ...(phone ? { view: 'grid' } : {}) });
+            onViewStateChange({ ...DEFAULT_CATALOGUE_VIEW_STATE, sort: DEFAULT_CATALOGUE_SORT, categoryId: viewState.categoryId });
             onShowOutOfStockChange(false); reset();
           }} />
           <Button variant="outline" testID="product-settings-close" onPress={() => setOpen(false)}><Text>Close</Text></Button>

@@ -381,7 +381,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const phone = width < PHONE_MAX_WIDTH || height < PHONE_MAX_HEIGHT;
   const dimmed = counting && !phone;
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
-    ...loadCatalogueView(defaultStorage(), session.baseUrl), ...(phone ? { view: 'grid' } : {}),
+    ...loadCatalogueView(defaultStorage(), session.baseUrl),
   })));
   const { settings: productSettings, save: saveProductSettings, reset: resetProductSettings } = useProductSettings(defaultStorage(), session.baseUrl);
   const { order: filterBarOrder, saveOrder: saveFilterBarOrder, resetOrder: resetFilterBarOrder } = useFilterBarOrder(defaultStorage(), session.baseUrl);
@@ -731,7 +731,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   if (saleFilters.collection !== null) termPicks.collection = saleFilters.collection;
   const productSettingsButton = <ProductSettingsButton viewState={viewState} onViewStateChange={onViewStateChange} categoryCount={categoryCount}
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
-    settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }} phone={phone}
+    settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
     open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}
     filterBarOrder={filterBarOrder} saveFilterBarOrder={saveFilterBarOrder} />;
   // TallyUI's bar always draws the toggle chips before the term pills, so the order holds within each kind.
@@ -754,7 +754,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {/* minCodeLength: below the till's minimum scan length, Enter in the search stays a search (ADR 0016). */}
     {/* codePrefix / codeSuffix: v2's scanner Prefix and Suffix come off before the Enter lookup (AUDIT 25). */}
     {/* onCodeMiss: text that names a product in TU's own search stays a search with no toast. */}
-    {/* showViewToggle: a phone stays on the grid, a table is unreadable at 360 wide; the view is kept per store on this device. */}
+    {/* v2 offers Grid/Table on every layout (screens/main/pos/products/index.tsx:589), kept per store on this device. */}
     {/* tableRow: v2's j12-5 puts the thumbnail first and "+" or "›" last; the thumbnail and "{count} variations" show variants in place. */}
     {/* The bar ends with v2's saved buttons and Save as button, kept per store on this device. */}
     {/* cartLines: the open sale's Medusa lines give each tile, and each variant in the drill, v2's in-cart count. */}
@@ -778,7 +778,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       }}
       onSelect={onCatalogueSelect} cartLines={sale.order.lineItems} footer={footer}
       query={catalogueQuery} onQueryChange={setCatalogueQuery} onResultsChange={setMatchingCount}
-      searchAccessory={productSettingsButton} showViewToggle={!phone} showCategoryNav
+      searchAccessory={productSettingsButton} showViewToggle showCategoryNav
       resizableColumns
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}

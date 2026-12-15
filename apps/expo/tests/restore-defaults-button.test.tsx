@@ -63,7 +63,7 @@ it.each([
   ['products', <ProductsAreaColumnsButton {...actions} settings={DEFAULT_PRODUCTS_AREA_COLUMNS} order={DEFAULT_PRODUCTS_AREA_COLUMN_ORDER}
     saveOrder={vi.fn()} variations={DEFAULT_PRODUCT_SETTINGS.variations} onVariationsChange={vi.fn()} />],
   ['product', <ProductSettingsButton {...actions} settings={DEFAULT_PRODUCT_SETTINGS} viewState={DEFAULT_CATALOGUE_VIEW_STATE}
-    onViewStateChange={vi.fn()} showOutOfStock onShowOutOfStockChange={vi.fn()} phone={false} categoryCount={0} />],
+    onViewStateChange={vi.fn()} showOutOfStock onShowOutOfStockChange={vi.fn()} categoryCount={0} />],
 ] as const)('places red-outline Restore before outline Close in the %s settings footer', (name, sheet) => {
   render(<>{sheet}<PortalHost /></>);
   fireEvent.click(screen.getByTestId(`${name}-settings-button`));

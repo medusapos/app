@@ -165,6 +165,8 @@ test.describe('at 1280 × 800', () => {
     await page.getByTestId('product-settings-close').click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByTestId('product-settings-button').click();
+    // On a phone, View Mode now heads the sheet as in v2, so Sort sits below the fold.
+    await desc.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     for (const control of [field, asc, desc]) await expect(control).toBeInViewport({ ratio: 1 });
     const sheet = await box('product-settings-sheet');
     [f, a] = [await box('product-settings-sort-field'), await box('product-settings-sort-asc')];
@@ -204,10 +206,13 @@ test.describe('at 1280 × 800', () => {
 test.describe('at 360 × 780', () => {
   test.use({ viewport: { width: 360, height: 780 } });
 
-  test('a phone shows the category nav and no grid/table toggle', async ({ page }) => {
+  test("a phone shows the category nav and v2's grid/table toggle, and switches to rows", async ({ page }) => {
     await signIn(page, 'Europe', false);
     await expect(categories(page).getByRole('radio', { name: 'Food', exact: true })).toBeVisible();
-    await expect(page.getByTestId('view-toggle')).toHaveCount(0);
+    await expect(page.getByTestId('view-toggle')).toBeVisible();
     await expect(tile(page, 'E2E product 1')).toBeVisible();
+    await page.getByTestId('view-toggle-table').click();
+    await expect(page.getByTestId(/^product-row-/).filter({ has: page.getByText('E2E product 1', { exact: true }) })).toBeVisible();
+    await page.getByTestId('view-toggle-grid').click();
   });
 });
