@@ -20,6 +20,14 @@ describe('openOrderAge', () => {
 
 describe('openOrderState', () => {
   it.each([
+    [true, true, 1000, 0, 'Paid · awaiting store'],
+    [true, false, 500, 1000, 'Paid · awaiting store'],
+    [false, true, 1000, 0, 'On the till'],
+  ] as const)('awaitingStore=%s, current=%s, paid=%i and due=%i shows %s', (awaitingStore, current, paidMinor, balanceDueMinor, expected) => {
+    expect(openOrderState({ awaitingStore, current, paidMinor, balanceDueMinor })).toBe(expected);
+  });
+
+  it.each([
     [false, 0, 'Parked'], [false, 500, 'Partly paid'],
     [true, 0, 'On the till'], [true, 500, 'On the till'],
   ] as const)('current=%s and paid=%i shows %s', (current, paidMinor, expected) => {

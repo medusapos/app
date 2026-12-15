@@ -64,7 +64,7 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
                   <ClockIcon size={12} />
                   <Text testID={`open-orders-row-${sale.id}-age`} className="text-xs text-muted-foreground">{age}</Text>
                 </>}
-                <View className="h-1.5 w-1.5 rounded-full bg-primary" />
+                <View className={`h-1.5 w-1.5 rounded-full ${sale.awaitingStore ? 'bg-warning' : 'bg-primary'}`} />
                 <Text testID={`open-orders-row-${sale.id}-state`} className="text-xs text-muted-foreground">{openOrderState(sale)}</Text>
               </View>
             </View>
