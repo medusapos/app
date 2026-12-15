@@ -131,6 +131,12 @@ export async function submitSignIn(page: Page, as = credentials) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+// Sale follows v2's device.ts phone boundary (ADR 0009, amended 2026-12-15).
+export function phoneViewport(page: Page): boolean {
+  const viewport = page.viewportSize();
+  return viewport !== null && (viewport.width < 768 || viewport.height < 480);
+}
+
 // ADR 0017: paying needs an open register session. Binds this fresh till to Register 1 through the picker and
 // opens it with `float` through the open card, both above the cart. On a phone they show in the cart view, which
 // the header's register state opens even with an empty cart (the state is gone once open); it then returns to Products. The store keeps one open session per
@@ -139,7 +145,7 @@ export async function submitSignIn(page: Page, as = credentials) {
 // Not `picker`: the till is bound already (a demo cashier's own register, D0), so its open card shows with no picker.
 // Returns the applied open (when `synced`).
 export async function openRegister(page: Page, float = '100.00', synced = true, picker = true) {
-  const phone = (page.viewportSize()?.width ?? 1280) < 600;
+  const phone = phoneViewport(page);
   await closeStoreRegister();
   const opened = synced && page.waitForResponse(response => isCommandPost(response.request())
     && (response.request().postDataJSON().commands as PostedCommand<unknown>[]).some(({ type }) => type === 'register.session.open'), { timeout: 30_000 });
@@ -166,7 +172,7 @@ export async function openRegister(page: Page, float = '100.00', synced = true, 
 // The register panel while a session is open: v2's one sheet (row 09c.5). Wide, the header's "Register ›", a phone (no
 // register row, row 17a) the avatar, opens the user sheet; its "Pay in · Pay out · Close register" row opens the panel.
 export async function openRegisterPanel(page: Page) {
-  if ((page.viewportSize()?.width ?? 1280) < 600) await page.getByTestId('user-menu').click();
+  if (phoneViewport(page)) await page.getByTestId('user-menu').click();
   else await page.getByRole('button', { name: 'Open register panel', exact: true }).click();
   await page.getByTestId('cashier-sheet-drawer').click();
   await expect(page.getByTestId('register-panel')).toBeVisible();
