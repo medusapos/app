@@ -382,13 +382,14 @@ describe('loadProductsAreaTag / saveProductsAreaTag', () => {
   });
 });
 
+const twoOf = (a: Partial<VariantSummary>, b: Partial<VariantSummary>): Doc => ({ id: 'mug', title: 'Mug', variants: [
+  { id: 'mug-a', title: 'A', prices: eur(2000), stock: { status: 'in_stock', quantity: 3 }, ...a },
+  { id: 'mug-b', title: 'B', prices: eur(2500), stock: { status: 'out_of_stock', quantity: 0 }, ...b }] });
+
 // v2's Expanded rows: a product with several variants has a row of its own.
 describe('productAreaProducts', () => {
   const shirt: Doc = { id: 'shirt', title: 'Shirt', variants: [
     { id: 'shirt-one', title: 'One size', sku: 'SHIRT', prices: eur(1250), stock: { status: 'in_stock', quantity: 7 } }] };
-  const twoOf = (a: Partial<VariantSummary>, b: Partial<VariantSummary>): Doc => ({ id: 'mug', title: 'Mug', variants: [
-    { id: 'mug-a', title: 'A', prices: eur(2000), stock: { status: 'in_stock', quantity: 3 }, ...a },
-    { id: 'mug-b', title: 'B', prices: eur(2500), stock: { status: 'out_of_stock', quantity: 0 }, ...b }] });
 
   it('gives no entry for a single-variant product and one for a two-variant product, with the price range', () => {
     const mug: Doc = { ...twoOf({ sku: 'MUG-A' }, { sku: 'MUG-B' }), thumbnail: 'https://img.test/mug.png',
@@ -396,6 +397,7 @@ describe('productAreaProducts', () => {
     expect(productAreaProducts([shirt], traits, 'EUR')).toEqual([]);
     expect(productAreaProducts([shirt, mug], traits, 'EUR')).toEqual([{ id: 'mug', name: 'Mug', options: [],
       optionFilters: [], variantOptions: { 'mug-a': {}, 'mug-b': {} },
+      variantStock: { 'mug-a': { status: 'in_stock', quantity: 3 }, 'mug-b': { status: 'out_of_stock', quantity: 0 } },
       variants: [{ id: 'mug-a', title: 'A' }, { id: 'mug-b', title: 'B' }], sku: '', barcode: '', price: '€20.00 – €25.00',
       regularPrice: '€20.00 – €25.00', salePrice: '', onSale: false,
       type: '', attributes: '', stock: '3', stockStatus: 'in_stock', categories: 'Kitchen',
@@ -520,6 +522,17 @@ describe('productAreaItems', () => {
     expect(ids(narrowed)).toEqual(['mug', 'mug-b', 'shirt-one']);
     expect(narrowed[0]).toMatchObject({ shown: 1 });
     expect(ids(productAreaItems(rows.filter((row) => row.id === 'shirt-one'), products, asc, open, valueOf))).toEqual(['shirt-one']);
+  });
+
+  it('under a picked stock status a product item summarises only its shown variants (#1328)', () => {
+    const docs = [twoOf({}, {})];
+    const rows = productAreaRows(docs, traits, 'EUR');
+    const products = productAreaProducts(docs, traits, 'EUR');
+    const shown = rows.filter((row) => row.id === 'mug-b');
+    expect(productAreaItems(shown, products, null, open, valueOf, 'out_of_stock')[0])
+      .toMatchObject({ kind: 'product', stockStatus: 'out_of_stock', stock: '0' });
+    expect(productAreaItems(shown, products, null, open, valueOf)[0])
+      .toMatchObject({ kind: 'product', stockStatus: 'in_stock', stock: '3' });
   });
 
   it("sorts name descending with each product's sub-rows directly under it, descending among themselves", () => {
