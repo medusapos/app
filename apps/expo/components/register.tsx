@@ -19,7 +19,6 @@ import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeAppr
 import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
 import { useRefusedRegisterNotice } from './refused-register-chip';
 import { RegisterConflictCard } from './register-conflict';
-import { RegisterOpenToast, useRegisterOpenToast } from './register-open-toast';
 import { WarningIcon } from './warning-icon';
 
 // RegisterColumn's Finish closing button's nativeID (TallyUI #175).
@@ -191,9 +190,11 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
  * the count (RegisterCount, ADR 0018) while counting, and for its Finish closing card when a session closed but its
  * closure didn't finish. A close here shows the closure sheet.
  */
-export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, printStore, pinnedTop, pinnedBottom, children }: {
+export function RegisterGate({ currency, storeName = '', online, refused, cartEmpty, openSaleCount, focus, printStore, openToast, pinnedTop, pinnedBottom, children }: {
   currency: string; storeName?: string; online: boolean; refused: string | null; cartEmpty: boolean; children: ReactNode;
   pinnedTop?: ReactNode; pinnedBottom?: ReactNode;
+  /** The till host's open toast. */
+  openToast?: { show: (float: string) => void };
   /** The Z report's store header, as RegisterClosedSheet's `store`. Given (and on the web), the count's Close reads
    *  "Close & print" and prints the closure it made. */
   printStore?: { name: string; address?: string };
@@ -262,15 +263,6 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   // Finish closing card (TallyUI #174), which resumes with the count and approver stored on the session. During a
   // close (`register.closing`, TallyUI #175) the column keeps the count instead, so the card never flashes.
   const column = { ...register, actions: { ...register.actions, closeSession: (input: CloseInput) => close.run(input, false) } };
-  // v2's "Register open · float €x" (row 09b), kept here as the card unmounts on open; a failed open rethrows as is.
-  const openToast = useRegisterOpenToast();
-  const seenOpen = useRef(false);
-  // A19: opening resolves before the live session arrives; it may then close within the toast's 3 s.
-  useEffect(() => {
-    if (openToast.float === null) return;
-    if (session?.status === 'open') seenOpen.current = true;
-    else if (seenOpen.current) openToast.hide();
-  }, [openToast, session?.status]);
   const openCarts = openCartsWarning(openSaleCount);
   const [lastClosureOpen, setLastClosureOpen] = useState(false);
   const showOpenCard = !!boundRegisterId && !session && !register.loading;
@@ -282,8 +274,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
     {boundRegisterId === null ? <RegisterPicker registers={registers} onPick={pick} /> : null}
     {/* While the bound register's session loads, RegisterColumn shows its own skeleton (#673), never this card. */}
     {showOpenCard ? <OpenRegisterCard className="shrink-0 [&_input]:min-w-0" register={register} currency={currency} keypad onOpened={(countedFloatMinor) => {
-      seenOpen.current = false;
-      openToast.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
+      openToast?.show(formatMoney({ currency, amount: countedFloatMinor }) ?? '');
     }} onLastClosure={showLastClosure ? () => setLastClosureOpen(true) : undefined} /> : null}
     {showLastClosure ? <LastClosureSheet register={register} currency={currency} store={printStore ?? { name: storeName }} open={lastClosureOpen} onOpenChange={setLastClosureOpen} /> : null}
     {session?.status === 'conflict' ? <RegisterConflictCard /> : null}
@@ -316,7 +307,6 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
       {cart}
     </RegisterColumn> : cart}
     {dialog}
-    {openToast.float !== null ? <RegisterOpenToast float={openToast.float} /> : null}
   </View>;
 }
 
