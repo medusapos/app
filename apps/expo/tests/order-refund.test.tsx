@@ -204,6 +204,33 @@ describe('Refund tax by rate (X3, ADR-097)', () => {
     const record = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
     expect(record.tax).toStrictEqual(tax);
   });
+
+  it.each([1, 2])('T8: v%i emptying till refund with a remainder omits tax', async (version) => {
+    sessionState.session = { ...sessionState.session!, capabilities: { ...REFUND_ON, orderRefund: version, pluginContract: 10 } };
+    render(sheet({ store: single, local: order }));
+    const form = await openModal();
+    for (const id of ['a', 'b', 'c']) plus(form, id);
+    reason(form);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ version, payload: { destination: 'cash' } });
+    expect(sent().payload).not.toHaveProperty('tax');
+    const record = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
+    expect(record.tax).toBeUndefined();
+  });
+
+  it('T9: refunding two of three till lines keeps net 198 and tax 38 at the VAT rate', async () => {
+    render(sheet({ store: single, local: order }));
+    const form = await openModal();
+    for (const id of ['a', 'b']) plus(form, id);
+    reason(form);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload.destination).toBe('cash');
+    expect(sent().payload).not.toHaveProperty('tax');
+    const record = (await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON();
+    expect(record.tax).toStrictEqual({ taxMinor: 38, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 198, taxMinor: 38 }] });
+  });
 });
 
 describe('Refund in the Orders sheet (#569)', () => {
