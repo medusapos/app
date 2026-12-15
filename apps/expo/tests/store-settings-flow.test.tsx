@@ -89,6 +89,51 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+describe('Till stock location (TU#2343)', () => {
+  const doc = { variants: [{ manage_inventory: true, inventory_items: [{ required_quantity: 1, inventory: { location_levels: [
+    { location_id: 'loc', stocked_quantity: 5, reserved_quantity: 1 },
+    { location_id: 'loc2', stocked_quantity: 7, reserved_quantity: 0 },
+  ] } }] }] };
+  const record = vi.fn((props: TillCatalogueLeafProps) => props.connector.traits.product.getStock(doc).quantity);
+  function Leaf(props: TillCatalogueLeafProps) {
+    useEffect(() => { record(props); });
+    return null;
+  }
+  const renderGate = () => render(<StoreSettingsGate session={session} Leaf={Leaf} signOut={vi.fn()}
+    onUnauthorized={vi.fn()} onNoPosAccess={vi.fn()} onCapabilities={vi.fn()} />);
+
+  beforeEach(() => {
+    saveCachedSettings(localStorage, session.baseUrl, settings);
+    saveCachedPricing(localStorage, session.baseUrl, pricing);
+    storeSettings.mockResolvedValue(pricing);
+  });
+
+  it('G1 counts only the till location when the fetch confirms it', async () => {
+    renderGate();
+    await waitFor(() => expect(record.mock.lastCall?.[0].settings).toBe(settings));
+    expect(record).toHaveLastReturnedWith(4);
+  });
+
+  it('G2 counts only the new location after the fetch changes it', async () => {
+    const next = { ...settings, location: { ...settings.location, id: 'loc2' } };
+    vi.mocked(fetchStoreSettings).mockResolvedValueOnce(next);
+    renderGate();
+    await waitFor(() => expect(record.mock.lastCall?.[0].settings).toBe(next));
+    expect(record).toHaveLastReturnedWith(7);
+  });
+
+  it('G3 keeps the cached connector when the fetch confirms the location', async () => {
+    let resolveRead!: (value: StoreSettings) => void;
+    vi.mocked(fetchStoreSettings).mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
+    renderGate();
+    await waitFor(() => expect(record).toHaveBeenCalled());
+    const before = record.mock.lastCall![0].connector;
+    await act(async () => { resolveRead(settings); });
+    expect(record.mock.lastCall![0].settings).toBe(settings);
+    expect(record.mock.lastCall![0].connector).toBe(before);
+  });
+});
+
 describe('store settings flow', () => {
   it('re-reads failed pricing settings when the store comes back while the device stays online', async () => {
     saveCachedPricing(localStorage, session.baseUrl, pricing);

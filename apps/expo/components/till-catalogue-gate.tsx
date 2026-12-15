@@ -39,7 +39,9 @@ type GateProps = SignedInProps & { Leaf: ComponentType<TillCatalogueLeafProps>; 
 
 export function StoreSettingsGate(props: GateProps) {
   const { session, onUnauthorized, onNoPosAccess, onCapabilities } = props;
-  const [connector] = useState(createPosConnector);
+  const [settings, setSettings] = useState(() => loadCachedSettings(defaultStorage(), session.baseUrl));
+  const locationId = settings?.location.id;
+  const connector = useMemo(() => createPosConnector(locationId), [locationId]);
   // Once per store (this screen is keyed by it): re-read the order.create capability a restored session was saved with (ADR-062).
   useEffect(() => {
     let active = true;
@@ -48,7 +50,6 @@ export function StoreSettingsGate(props: GateProps) {
       .catch((error: unknown) => { if (active && error instanceof SignInError && error.code === 'invalid_credentials') onUnauthorized(); });
     return () => { active = false; };
   }, [session.baseUrl, onCapabilities, onUnauthorized]);
-  const [settings, setSettings] = useState(() => loadCachedSettings(defaultStorage(), session.baseUrl));
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;

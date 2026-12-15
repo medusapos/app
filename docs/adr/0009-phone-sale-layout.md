@@ -70,3 +70,9 @@ TallyUI's `InCartBadge` with the sum of line quantities and is named "Cart",
 The bar shows no total (v2 shows none; the cart's Total is one tap away). The
 Cart view keeps a head row only for the register control. Tender and receipt
 hide the tab bar as before.
+
+## Amendment 2026-12-15: v2's boundary
+
+The Sale now uses `width < 768 || height < 480` for phone mode, matching v2's
+`device.ts` rule and the app frame, so a sideways phone gets the Products/Cart tabs.
+At 480 px high or more, the column runs from 768 to 899 px wide. The area tables keep their own 600 px breakpoint.
