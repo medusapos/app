@@ -111,3 +111,12 @@ it('R10: a 200 recount with invalid JSON or a null body rejects', async () => {
     await expect(reads.recount(context, detail.closureId, input)).rejects.toThrow("Couldn't record the recount.");
   }
 });
+
+it('R11: maps the count note, cleaned, and leaves it out when blank', () => {
+  expect(toStoreClosure({ ...detail, countNote: '  Short by 2.00, drawer jammed \u0007 ' }).countNote).toBe('Short by 2.00, drawer jammed');
+  expect(toStoreClosure({ ...detail, countNote: 'a'.repeat(1200) }).countNote).toBe('a'.repeat(1000));
+  for (const inputDetail of [{ ...detail, countNote: '   ' }, { ...detail, countNote: 42 }, detail]) {
+    const mapped = toStoreClosure(inputDetail);
+    expect('countNote' in mapped).toBe(false);
+  }
+});
