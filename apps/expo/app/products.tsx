@@ -129,7 +129,7 @@ function VariationsToggle({ item }: { item: ProductItem }) {
 
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
-  { id: 'image', header: 'Image', hideHeader: true, flex: 0.75, resizable: false, render: (row) => <ProductThumb row={row} size={40} /> },
+  { id: 'image', header: 'Image', hideHeader: true, width: 64, render: (row) => <ProductThumb row={row} size={40} /> },
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
