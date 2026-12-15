@@ -4,7 +4,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { orderReference } from '@tallyui/components';
 import { createOrderBuilder, finalizeOrder, type PosOrder, type PrinterProfile } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FittedReceiptFrame, fittedFrameWidth, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { FittedReceiptFrame, fittedFrameWidth, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 
 afterEach(cleanup);
@@ -76,6 +76,11 @@ describe('ThermalPaidReceipt', () => {
     builder.addPayment({ method: 'cash', amountMinor: 1500 });
     return builder.getSnapshot();
   };
+  it('keeps the register ID and includes the register name only when supplied', () => {
+    const args = { order: order(), store: { name: 'Corner Shop' }, cashier: 'Brenda', registerId: 'register-1' };
+    expect(paidReceiptData({ ...args, registerName: 'Front till' }).register).toEqual({ id: 'register-1', name: 'Front till' });
+    expect(paidReceiptData(args).register).toEqual({ id: 'register-1', name: '' });
+  });
   const mount = () => {
     const page = thermalPaidPage({ paper: '80mm', order: order(), store: { name: 'Corner Shop', address: '1 High St' },
       cashier: 'Brenda', registerId: 'register-1' });

@@ -59,7 +59,7 @@ export function chosenNetworkPrinter(templateId: ReceiptTemplateId, printers: Pr
 
 // The sale as a thermal template prints it, in place of the Standard receipt: the same buildReceiptData call and config
 // TallyUI's Receipt makes, rendered for the template's paper.
-export function paidReceiptData({ order, posOrder, store, cashier, registerId, paymentMethods, awaitingStore }: {
+export function paidReceiptData({ order, posOrder, store, cashier, registerId, registerName, paymentMethods, awaitingStore }: {
   order: SentOrder;
   posOrder?: PosOrder;
   awaitingStore?: boolean;
@@ -67,9 +67,11 @@ export function paidReceiptData({ order, posOrder, store, cashier, registerId, p
   store: { name: string; address?: string };
   cashier: string;
   registerId: string;
+  registerName?: string;
 }): ReceiptData {
   const receipt = buildReceiptData(order, {
     storeName: store.name, storeAddress: store.address, cashier, register: registerId, paymentMethods,
+    registerName,
     ...(awaitingStore === true ? { awaitingStore: true } : {}),
   }, posOrder);
   return posOrder ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(posOrder) } } : receipt;

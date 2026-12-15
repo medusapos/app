@@ -41,10 +41,11 @@ export function CartNoteRow({ note, onPress }: { note: string; onPress: () => vo
  * As in v2 it opens over the products, away from the cart. Form also holds Custom fields on stores that accept order.create 12.
  * Sync order, Currency and Tax exempt are not offered here.
  */
-export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSide, phone, order, store, cashier, registerId, onVoid, customFields }: {
+export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSide, phone, order, store, cashier, registerId, registerName, onVoid, customFields }: {
   open: boolean; onOpenChange: (open: boolean) => void; value: string; onChangeText: (text: string) => void;
   cartSide: 'left' | 'right'; phone: boolean; order: SentOrder; store: { name: string; address?: string };
   cashier: string; registerId: string; onVoid?: () => void;
+  registerName?: string;
   customFields?: OrderNoteSheetProps['customFields'];
 }) {
   const edge = sheetEdge(cartSide, phone);
@@ -85,10 +86,12 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
       {receipt ? <ScrollView testID="cart-note-receipt-view" dataSet={{ print: 'receipt' }} className="flex-1">
         {/* A native till prints the Standard page through the OS print dialog; the web keeps TallyUI's own Print receipt. */}
         {nativePrintHtml ? <Receipt order={order} store={store} cashier={cashier} registerId={registerId} taxLabel={receiptTaxLabel}
+          registerName={registerName}
           formatDate={formatReceiptDate} actions={<PaidFooter doneLabel="Back" newSale={() => setReceipt(false)}
             printedLabel={paidPrintedLabel(undefined, Platform.OS)}
-            print={() => printSalePage(standardReceiptPage(paidReceiptData({ order, store, cashier, registerId })))} />} />
+            print={() => printSalePage(standardReceiptPage(paidReceiptData({ order, store, cashier, registerId, registerName })))} />} />
         : <Receipt order={order} store={store} cashier={cashier} registerId={registerId} taxLabel={receiptTaxLabel}
+          registerName={registerName}
           formatDate={formatReceiptDate} doneLabel="Back" newSale={() => setReceipt(false)} />}
       </ScrollView> : <Tabs value={tab} onValueChange={setTab}>
         <View className="flex-1 gap-2">

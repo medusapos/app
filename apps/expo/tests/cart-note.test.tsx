@@ -239,12 +239,14 @@ it('the JSON tab shows the open sale as JSON, read-only', async () => {
 
 it("Print shows the sale's draft receipt, and Back returns to the tabs", async () => {
   vi.stubGlobal('print', vi.fn());
+  vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(), registerName: 'Front till' });
   await mount();
   openOrderDetails();
   fireEvent.click(screen.getByTestId('cart-note-print'));
   const receipt = screen.getByTestId('cart-note-receipt-view');
   expect(receipt.textContent).toContain('(draft)');
   expect(receipt.textContent).toContain('Shirt');
+  expect(within(receipt).getByTestId('receipt-register').textContent).toBe('Register: Front till');
   fireEvent.click(within(receipt).getByRole('button', { name: 'Back' }));
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(field()).toBeTruthy();
@@ -254,6 +256,15 @@ it("Print shows the sale's draft receipt, and Back returns to the tabs", async (
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(screen.getByTestId('cart-order-tab-form').getAttribute('aria-selected')).toBe('true');
   expect(field()).toBeTruthy();
+});
+
+it('omits the register line from the draft receipt when the till is unbound', async () => {
+  vi.stubGlobal('print', vi.fn());
+  vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(), boundRegisterId: null, registerName: null });
+  await mount();
+  openOrderDetails();
+  fireEvent.click(screen.getByTestId('cart-note-print'));
+  expect(within(screen.getByTestId('cart-note-receipt-view')).queryByTestId('receipt-register')).toBeNull();
 });
 
 it('Void in the sheet closes it and asks first', async () => {
