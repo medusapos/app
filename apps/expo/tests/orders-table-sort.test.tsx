@@ -57,13 +57,13 @@ it('sorts order numbers numerically', () => {
   expect(displayed()).toEqual(['till', '8', '9', '10']);
 });
 
-it('displays the default sort without changing a hidden sort choice', () => {
+it('keeps sorting by a hidden column, as v2 (#1323)', () => {
   render(table({ field: 'number', dir: 'asc' }, { ...DEFAULT_ORDER_COLUMNS, number: false }));
   const head = screen.getByTestId('orders-sort-date');
   expect(head.textContent).toBe('Date Created');
-  expect(within(head).getByTestId('orders-sort-date-desc')).toBeTruthy();
+  expect(within(head).queryByTestId('orders-sort-date-desc')).toBeNull();
   expect(within(head).queryByTestId('orders-sort-date-asc')).toBeNull();
-  expect(displayed()).toEqual(newest);
+  expect(displayed()).toEqual(['till', '8', '9', '10']);
   expect(onSortChange).not.toHaveBeenCalled();
 });
 

@@ -30,8 +30,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
   const setSort = onSortChange ?? setLocalSort;
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   if (customers.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
-  // Never sort by a column the cashier has hidden.
-  const activeSort = sort && columns[sort.field as SortField] ? sort : null;
+  const activeSort = sort; // v2's DataTable only hides the column, so its sort stays active.
   const rows = sortProducts(customers, activeSort, (customer, field) => customer[field as SortField]);
   const rowProps = (customer: Customer) => ({ testID: `customer-row-${customer.id}`,
     accessibilityLabel: [customer.name, customer.email, customer.phone].filter(Boolean).join(', ') });

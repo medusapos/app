@@ -193,9 +193,9 @@ describe('CustomersTable', () => {
     }
   });
 
-  it('opens in the given order when the Last name column is hidden', () => {
+  it('opens in Last name order when the Last name column is hidden, as v2 (#1323)', () => {
     render(<CustomersTable customers={unsorted} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, lastName: false }} />);
-    expect(rowOrder()).toEqual(['mia', 'ben', 'zoe', 'cal']);
+    expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
     expect(ariaSort('firstName')).toBe('none');
     expect(ariaSort('email')).toBe('none');
   });
@@ -273,12 +273,13 @@ describe('CustomersTable', () => {
     expect(within(sortHeader('email')).queryByTestId('customers-sort-email-desc')).toBeNull();
   });
 
-  it('shows the given order again when the sorted column is hidden', () => {
+  it('keeps sorting by a hidden column, as v2 (#1323)', () => {
     const { rerender } = render(<CustomersTable customers={unsorted} />);
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
     rerender(<CustomersTable customers={unsorted} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, lastName: false }} />);
-    expect(rowOrder()).toEqual(['mia', 'ben', 'zoe', 'cal']);
+    expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
     expect(screen.queryByTestId('customers-sort-lastName')).toBeNull();
+    expect(screen.queryAllByTestId(/^customers-sort-.*-(asc|desc)$/)).toHaveLength(0);
   });
 
   it('renders nothing for no customers', () => {
