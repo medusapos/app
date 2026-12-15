@@ -334,9 +334,9 @@ export default function ProductsAreaScreen() {
     return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
   }, [items, narrowed, place]);
   const phoneItems = useMemo(() => !phone ? [] : place ? productAreaPlaceItems(narrowed, place, NAME_SORT, valueOf)
-    : productAreaItems(items, products, NAME_SORT, isOpen, valueOf), [phone, place, narrowed, items, products, isOpen]);
+    : productAreaItems(items, products, NAME_SORT, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, isOpen, stockStatus]);
   const tableItems = useMemo(() => phone ? [] : place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
-    : productAreaItems(items, products, sort, isOpen, valueOf), [phone, place, narrowed, items, products, sort, isOpen]);
+    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, sort, isOpen, stockStatus]);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).

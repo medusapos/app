@@ -656,6 +656,20 @@ describe('ProductsAreaScreen', () => {
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
     });
 
+    it('under On Backorder a mixed product row reads its shown backorder sub-row (#1328)', () => {
+      sessionState.session = session;
+      publishCatalogue(sale());
+      mount();
+      press('product-variations-p4');
+      pickStock('backorder');
+      const stockCells = () => ['product-stock-status-p4', 'product-stock-p4'].map((id) =>
+        within(screen.getByTestId('product-row-p4')).getByTestId(id).textContent);
+      expect(rowIds()).toEqual(['p4', 'v4b']);
+      expect(stockCells()).toEqual(['On backorder', 'On backorder']);
+      press('filter-chip-group-stock-remove');
+      expect(stockCells()).toEqual(['In stock', 'In stock']);
+    });
+
     it('hides the Tags column by default even when the catalogue has tags', () => {
       stubStorage();
       sessionState.session = session;

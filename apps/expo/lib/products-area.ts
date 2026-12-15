@@ -199,6 +199,7 @@ export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'saleP
   options: string[];
   optionFilters: ProductOptionFilter[];
   variantOptions: Record<string, Record<string, string>>;
+  variantStock: Record<string, StockLevel>;
   // Its variant rows' ids in catalogue order, with the variant's title (its id when it has none).
   variants: { id: string; title: string }[];
 };
@@ -210,6 +211,13 @@ const rangeLabel = (range?: { min: Money; max: Money }) => {
   return range.min.amount === range.max.amount ? min : `${min} – ${formatMoney(range.max) ?? '—'}`;
 };
 const STATUS_ORDER: StockLevel['status'][] = ['in_stock', 'backorder', 'out_of_stock'];
+function stockSummary(levels: StockLevel[]) {
+  const stockStatus = STATUS_ORDER.find((status) => levels.some((level) => level.status === status)) ?? 'unknown';
+  const quantities = levels.map((level) => level.quantity);
+  const stock = quantities.every((quantity) => typeof quantity === 'number')
+    ? quantities.reduce((sum: number, quantity) => sum + quantity!, 0).toLocaleString() : STOCK_STATUS_LABELS[stockStatus];
+  return { stockStatus, stock };
+}
 
 /** One entry per product with more than one sellable variant; a single-variant product stays a plain variant row. */
 export function productAreaProducts(products: readonly unknown[], traits: ProductTraits, currency: string,
@@ -229,8 +237,7 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
       return [{ id, title, values: [...ordered].map((value) => ({ id: value, value })) }];
     });
     const categories = productCategories(product, traits);
-    const stockStatus = STATUS_ORDER.find((status) => variants.some((variant) => variant.stock.status === status)) ?? 'unknown';
-    const quantities = variants.map((variant) => variant.stock.quantity);
+    const variantStock = Object.fromEntries(variants.map(({ id, stock }) => [id, stock]));
     // TallyUI's getVariantOptions when it gives groups; else the cached document's own options.
     const groups = traits.getVariantOptions?.(product) ?? [];
     const regular = variants.map((variant) => resolvePrice(variant.prices, currency)).flatMap((resolved) =>
@@ -244,9 +251,7 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
       sku: '', barcode: '', salePrice: '', onSale: false, attributes: '', type: productTypeValue(product, types),
       price: rangeLabel(resolvePriceRange(variants, currency)),
       regularPrice: rangeLabel(resolvePriceRange(regular, currency)),
-      stock: quantities.every((quantity) => typeof quantity === 'number')
-        ? quantities.reduce((sum: number, quantity) => sum + quantity!, 0).toLocaleString() : STOCK_STATUS_LABELS[stockStatus],
-      stockStatus,
+      variantStock, ...stockSummary(variants.map(({ stock }) => stock)),
       categories: categories.map((category) => category.name).join(', '),
       categoryIds: categories.map((category) => category.id),
       tagIds: productTags(product).map((tag) => tag.id),
@@ -271,7 +276,8 @@ export type ProductAreaItem = ({ kind: 'product' } & ProductAreaProduct & { show
 /** The filtered variant rows as v2's Expanded rows: a product row stands in for its variants, which follow it as sub-rows
  * (only those shown) while it is open. Top-level items, and each product's sub-rows among themselves, follow `sort`. */
 export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaProduct[], sort: ProductSort | null,
-  isOpen: (productId: string) => boolean, valueOf: (item: ProductAreaItem, field: string) => ProductSortValue): ProductAreaItem[] {
+  isOpen: (productId: string) => boolean, valueOf: (item: ProductAreaItem, field: string) => ProductSortValue,
+  stockStatus?: StockLevel['status'] | null): ProductAreaItem[] {
   const owners = new Map(products.flatMap((product) => product.variants.map((variant) => [variant.id, product] as const)));
   // Each product's shown variant rows, by product id; the product takes its first shown variant's place.
   const subRows = new Map<string, ProductAreaRow[]>();
@@ -283,7 +289,8 @@ export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaP
     subRows.get(product.id)!.push(row);
   }
   const items = top.map((entry): ProductAreaItem => 'variants' in entry
-    ? { ...entry, kind: 'product', shown: subRows.get(entry.id)!.length, open: isOpen(entry.id) }
+    ? { ...entry, ...(stockStatus ? stockSummary(subRows.get(entry.id)!.map(({ id }) => entry.variantStock[id])) : {}),
+      kind: 'product', shown: subRows.get(entry.id)!.length, open: isOpen(entry.id) }
     : { ...entry, kind: 'variant', sub: false, label: entry.name });
   return sortProducts(items, sort, valueOf).flatMap((item) => {
     if (item.kind !== 'product' || !item.open) return [item];
