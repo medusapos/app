@@ -38,6 +38,21 @@ test('the Customers area adds a customer', async ({ page }) => {
   expect(customers[0]).toMatchObject({ email, first_name: 'Nia' });
 });
 
+test('the Customers area says a duplicate email is taken (R2)', async ({ page }) => {
+  const token = await adminToken();
+  const email = `dup-${crypto.randomUUID()}@example.com`;
+  await createAdminCustomer(token, email, 'Ada', 'Lovelace');
+  await signIn(page);
+  await openArea(page, 'Customers');
+  await page.getByTestId('customers-add').click();
+  await page.getByPlaceholder('email@example.com').fill(email);
+  await page.getByPlaceholder('First name').fill('Nia');
+  await page.getByTestId('customer-save').click();
+  await expect(page.getByText('A customer with this email already exists. Find them with the customer search.', { exact: true })).toBeVisible();
+  await expect(page.getByText("Couldn't save the customer. Try again.", { exact: true })).not.toBeVisible();
+  await expect(page.getByText(/has_account/)).toHaveCount(0);
+});
+
 test('the Customers area adds a customer with a billing address', async ({ page }) => {
   const token = await adminToken();
   const email = `billing-${crypto.randomUUID()}@example.com`;

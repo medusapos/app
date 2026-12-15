@@ -11,6 +11,13 @@ import { EMAIL_SHAPE } from '../lib/email-shape';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
+export const CUSTOMER_EMAIL_TAKEN = 'A customer with this email already exists. Find them with the customer search.';
+
+/** Medusa's duplicate message: dev/medusa-store/node_modules/@medusajs/utils/dist/dal/mikro-orm/db-error-mapper.js:20-28. */
+export function isCustomerEmailTaken(error: unknown): boolean {
+  return error instanceof CustomerServiceError && error.code === 'invalid'
+    && /^Customer with email: .+ already exists\.$/.test(error.message);
+}
 
 type Addresses = { billing?: CustomerAddress; shipping?: CustomerAddress };
 /** Shipping starts as "Same as billing" when there is none stored or its six fields match billing's. */
@@ -99,6 +106,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
         setMessage(BILLING_NOT_SAVED);
         if (error.cause instanceof ConnectorUnauthorizedError && error.cause.code === 'unauthorized') onUnauthorized();
       } else if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+      else if (isCustomerEmailTaken(error)) setEmailError(CUSTOMER_EMAIL_TAKEN);
       else if (error instanceof CustomerServiceError && error.code === 'invalid') setMessage(error.message);
       else if (error instanceof CustomerServiceError && error.code === 'network') setMessage(NETWORK_ERROR_TEXT);
       else setMessage(CUSTOMER_SAVE_FAILED);
