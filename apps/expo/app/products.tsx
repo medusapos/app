@@ -301,6 +301,7 @@ export default function ProductsAreaScreen() {
   const collections = useMemo(() => ready ? listProductCollections(ready.products, collectionTitles) : [], [ready, collectionTitles]);
   const activeCollection = collections.find((collection) => collection.id === collectionId) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
+  const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
   const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsByStockStatus(
     filterProductAreaRowsByCollection(filterProductAreaRowsByTag(filterProductAreaRowsByCategory(rows, activeId), activeTagId),
       activeCollectionId), stockStatus), onSaleOnly),
@@ -334,9 +335,9 @@ export default function ProductsAreaScreen() {
     return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
   }, [items, narrowed, place]);
   const phoneItems = useMemo(() => !phone ? [] : place ? productAreaPlaceItems(narrowed, place, NAME_SORT, valueOf)
-    : productAreaItems(items, products, NAME_SORT, isOpen, valueOf), [phone, place, narrowed, items, products, isOpen]);
+    : productAreaItems(items, products, NAME_SORT, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, isOpen, stockStatus]);
   const tableItems = useMemo(() => phone ? [] : place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
-    : productAreaItems(items, products, sort, isOpen, valueOf), [phone, place, narrowed, items, products, sort, isOpen]);
+    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, sort, isOpen, stockStatus]);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -345,6 +346,14 @@ export default function ProductsAreaScreen() {
   const selectTag = (id: string | null) => {
     setTagId(id);
     saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
+  };
+  const resetFilters = () => {
+    setOnSaleOnly(false);
+    setStockStatus(null);
+    setCollectionId(null);
+    selectTag(null);
+    setCategoryId(null);
+    saveProductsAreaCategory(defaultStorage(), session.baseUrl, null);
   };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
@@ -364,10 +373,7 @@ export default function ProductsAreaScreen() {
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : rows.length, parts)}</Text>
     <Button variant="ghost" size="sm" testID="products-clear-filters" onPress={() => {
       setSearch('');
-      setStockStatus(null);
-      setOnSaleOnly(false);
-      setCollectionId(null);
-      selectTag(null);
+      resetFilters();
     }}><Text className="text-muted-foreground">Clear filters</Text></Button>
   </View> : optionsEmptiedPlace ? <Text className="text-center text-muted-foreground">{PRODUCTS_NONE_WITH_OPTIONS}</Text>
     : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
@@ -421,6 +427,9 @@ export default function ProductsAreaScreen() {
         {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId} onSelect={setCollectionId}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
+      {activeFilterCount >= 2 && <Button size="sm" variant="ghost" testID="products-filter-clear-all" onPress={resetFilters}>
+        <Text>Clear all</Text>
+      </Button>}
     </ScrollView> : null}
     <View className="px-4 pb-2">
       <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>

@@ -945,6 +945,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       ?? (paid?.customer && paid.customer.id === defaultCustomer?.id ? defaultCustomer?.email : undefined)}
     send={(orderId, email) => connector.emailReceipt!(syncContext, orderId, email)} onUnauthorized={onUnauthorized} /> : undefined;
   const paidArgs = sale.stage.kind === 'receipt' ? { order: sale.stage.order, awaitingStore: awaiting,
+    registerName: registerName ?? undefined,
     posOrder: paidPosOrder, paymentMethods: methods, store: receiptStore, cashier: session.name || session.email, registerId } : undefined;
   const thermalArgs = paper && paidArgs ? { paper, ...paidArgs } : undefined;
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
@@ -963,6 +964,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidReceiptRef = useRef<View>(null);
   const downloadPdf = Platform.OS === 'web' && sale.stage.kind === 'receipt' ? (() => {
     const fileName = receiptPdfFileName(paidReceiptData({ order: sale.stage.order, posOrder: paidPosOrder, store: receiptStore,
+      registerName: registerName ?? undefined,
       cashier: session.name || session.email, registerId, paymentMethods: methods }).header.orderNumber);
     return () => downloadReceiptPdf(page !== undefined ? { html: page }
       : { element: (paidReceiptRef.current as unknown as HTMLElement).lastElementChild as HTMLElement }, fileName);
@@ -988,6 +990,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <ReceiptZoom>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
+            registerName={registerName ?? undefined}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
         </View>}</ReceiptZoom>
@@ -1093,6 +1096,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         } : undefined}
         onChangeText={(text) => sale.setNote(clampNote(text))} cartSide={cartSettings.settings.cartSide} phone={phone}
         order={sale.order} store={receiptStore} cashier={session.name || session.email} registerId={registerId}
+        registerName={registerName ?? undefined}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
       <EarlierSaleNote saving={sale.saving} receipt={sale.stage.kind === 'receipt'} />
       {sale.stage.kind === 'receipt' ? wide ? <View testID="paid-layout" className="flex-1 flex-row">

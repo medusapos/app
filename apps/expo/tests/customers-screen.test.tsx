@@ -11,6 +11,7 @@ import { defaultStorage, type Session } from '../lib/session';
 import { saveCachedSettings } from '../lib/store-settings';
 import CustomersScreen, { CUSTOMERS_PAGE_SIZE, LOADING_CUSTOMERS_TEXT, NETWORK_ERROR_TEXT, NO_CUSTOMERS_TEXT, NO_MATCH_TEXT, SEARCH_ERROR_TEXT, SEARCH_HINT, SEARCHING_TEXT } from '../app/customers';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
+import { CUSTOMER_EMAIL_TAKEN, CUSTOMER_SAVE_FAILED } from '../components/customer-editor';
 import { CUSTOMER_SAVED_TOAST_MS } from '../components/customer-saved-toast';
 import { setWindowWidth } from './window-width';
 
@@ -194,6 +195,27 @@ describe('CustomersScreen', () => {
     expect((screen.getByPlaceholderText('email@example.com') as HTMLInputElement).value).toBe('taken@example.com');
   });
 
+  it('shows a duplicate email under Email and keeps the changed value on Edit', async () => {
+    const message = 'Customer with email: taken@example.com, has_account: false, already exists.';
+    updateCustomer.mockRejectedValue(new CustomerServiceError('invalid', message, { status: 400 }));
+    await editAda();
+    changeField('email@example.com', 'taken@example.com');
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe(CUSTOMER_EMAIL_TAKEN);
+    expect((screen.getByPlaceholderText('email@example.com') as HTMLInputElement).value).toBe('taken@example.com');
+    expect(screen.queryByText(CUSTOMER_SAVE_FAILED)).toBeNull();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it('shows a general save error, not an Email error, on a 500 update', async () => {
+    updateCustomer.mockRejectedValue(new CustomerServiceError('server', 'HTTP 500', { status: 500 }));
+    await editAda();
+    changeField('email@example.com', 'changed@example.com');
+    await saveCustomer();
+    expect(within(screen.getByTestId('customer-editor')).getByRole('alert').textContent).toBe(CUSTOMER_SAVE_FAILED);
+    expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
+  });
+
   it('reports unauthorized updates to the session', async () => {
     updateCustomer.mockRejectedValue(new ConnectorUnauthorizedError('expired', 401));
     await editAda();
@@ -231,6 +253,19 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customer-form-email-error')).toBeNull();
     await saveCustomer();
     expect(createCustomer).toHaveBeenCalledExactlyOnceWith(context, { email: 'ada@example.com' });
+  });
+
+  it('shows a duplicate email under Email and keeps the typed value on Add', async () => {
+    const message = 'Customer with email: taken@example.com, has_account: false, already exists.';
+    createCustomer.mockRejectedValue(new CustomerServiceError('invalid', message, { status: 400 }));
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'taken@example.com');
+    await saveCustomer();
+    expect(screen.getByTestId('customer-form-email-error').textContent).toBe(CUSTOMER_EMAIL_TAKEN);
+    expect((screen.getByPlaceholderText('email@example.com') as HTMLInputElement).value).toBe('taken@example.com');
+    expect(screen.queryByText(CUSTOMER_SAVE_FAILED)).toBeNull();
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it('adds a customer with only the supplied fields and shows the new row', async () => {
