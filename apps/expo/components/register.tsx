@@ -150,7 +150,7 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
       return row;
     } } }), [register, currency, show]);
   if (!register.session && register.lastClosure && !register.approvalNeeded) {
-    return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} />;
+    return <LastClosureSheet register={register} currency={currency} store={store} open={open} onOpenChange={onOpenChange} notice={notice ?? undefined} />;
   }
   // ADR 0023: the store's new proof for the refused closure's session and variance; not live at the store, offline.
   const reapprove = async (needed: ApprovalNeeded) => {
