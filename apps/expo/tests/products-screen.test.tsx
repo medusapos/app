@@ -1565,6 +1565,25 @@ describe('ProductsScreen cart settings', () => {
       expect(screen.queryByTestId('till-panels-handle')).toBeNull();
       expect(screen.getByTestId('till-panels').style.flexDirection).toBe('column');
     });
+
+    it.each([
+      ['L1', 844, 390],
+      ['L2', 767, 1024],
+      ['L4', 1024, 479],
+    ] as const)('%s: shows the phone tabs at %i × %i', async (_label, width, height) => {
+      setWindowWidth(width, height);
+      await mount();
+      expect(screen.queryByTestId('phone-tab-bar')).toBeTruthy();
+      expect(within(screen.getByTestId('phone-tab-bar')).getByRole('tab', { name: 'Products' })).toBeTruthy();
+      expect(screen.queryByTestId('till-panels')).toBeNull();
+    });
+
+    it('L3: stacks the panes without tabs at 768 × 480', async () => {
+      setWindowWidth(768, 480);
+      await mount();
+      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('column');
+      expect(screen.queryByTestId('phone-tab-bar')).toBeNull();
+    });
   });
 
   it('moves open orders from below checkout to above the cart header', async () => {

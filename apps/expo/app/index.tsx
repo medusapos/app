@@ -129,9 +129,10 @@ const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when 
 // TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
 const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 
-// ADR 0009: phone mode below 600 px.
-const PHONE_BREAKPOINT = 600;
-// ADR 0009: from 600 px, products and cart stack in a column below 900 px and sit in a row from 900 px.
+// ADR 0009 (amended 2026-12-15): v2's device.ts uses phone mode when narrower than 768 or shorter than 480.
+const PHONE_MAX_WIDTH = 768;
+const PHONE_MAX_HEIGHT = 480;
+// ADR 0009: from 768 px, non-phone layouts stack in a column below 900 px and sit in a row from 900 px.
 const ROW_BREAKPOINT = 900;
 // Smallest width of each wide pane: both keep their search row and totals readable at the 900 px breakpoint.
 const MIN_PANE_WIDTH = 320;
@@ -375,9 +376,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     markBusy('payment', sale.stage.kind === 'tender');
     return () => markBusy('payment', false);
   }, [sale.stage.kind]);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   // Phone mode (ADR 0009): products or the cart at full height, the tender over both; a new sale starts on products.
-  const phone = width < PHONE_BREAKPOINT;
+  const phone = width < PHONE_MAX_WIDTH || height < PHONE_MAX_HEIGHT;
   const dimmed = counting && !phone;
   const [viewState, setViewState] = useState(() => withCatalogueSort(normalizeCatalogueViewState({
     ...loadCatalogueView(defaultStorage(), session.baseUrl), ...(phone ? { view: 'grid' } : {}),

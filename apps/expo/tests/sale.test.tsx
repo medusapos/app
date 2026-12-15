@@ -376,6 +376,7 @@ describe('sale', () => {
 
 describe('store settings on the POS screen', () => {
   it('renders cached settings immediately and keeps the POS, with no Offline line, when the fetch is unreachable', async () => {
+    setWindowWidth(1280, 800);
     saveCachedSettings(localStorage, session.baseUrl, settings);
     vi.mocked(fetchStoreSettings).mockRejectedValue(new StoreSettingsError('unreachable', 'Could not reach the backend.'));
     render(<ProductsScreen />);
@@ -395,6 +396,7 @@ describe('store settings on the POS screen', () => {
   });
 
   it('shows an error without a cache and Retry refetches and saves the settings', async () => {
+    setWindowWidth(1280, 800);
     vi.mocked(fetchStoreSettings).mockRejectedValueOnce(new StoreSettingsError('unreachable', 'Could not reach the backend.'));
     render(<ProductsScreen />);
     expect(await screen.findByText('Could not reach the backend.')).toBeTruthy();

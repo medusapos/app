@@ -234,8 +234,8 @@ test('a paid sale waiting on the Sale screen leaves Orders printing its own page
 });
 
 test('the paid receipt prints whole on a short window', async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 420 });
   await paidWithChange(page);
+  await page.setViewportSize({ width: 1024, height: 420 });
   await page.emulateMedia({ media: 'print' });
   // On screen the receipt scrolls above the bar; a print unclips it, so the tender and change rows reach the page.
   const scroll = page.getByTestId('paid-scroll');
