@@ -75,7 +75,8 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const plan = ownPaymentRemainderPlan(input.remainderShareMinor);
   return <RefundModal open onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
     lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
-    // ADR-097: Medusa lines have no per-line tax rows, so TallyUI falls back to the order's single rate.
+    // ADR-097: since @tallyui 6.33.0 (TallyUI#2417) lines and shipping carry Medusa's per-line tax rows, so a refund records
+    // its tax by rate; a line without rows falls back to the order's single rate.
     orderTaxLines={order.taxLines} shippingLines={order.shipping}
     refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
     refundVersion={input.refundVersion}

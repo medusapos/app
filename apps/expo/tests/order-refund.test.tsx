@@ -180,7 +180,7 @@ describe('Refund tax by rate (X3, ADR-097)', () => {
     { name: 'T4: all shipping adds net 100 and tax 19 to the item, giving net 199 and tax 38', store: shipped, local: order,
       destination: 'cash', tax: { taxMinor: 38, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 199, taxMinor: 38 }] } },
     { name: 'T7: no order rate rows leave tax 19 unassigned', store: threeCents, local: order, destination: 'cash', tax: { taxMinor: 19 } },
-    { name: 'T8: two rates plus all shipping add net 100 and tax 19 to VAT', store: mixedShipped, local: order,
+    { name: 'T10: two rates plus all shipping add net 100 and tax 19 to VAT', store: mixedShipped, local: order,
       destination: 'cash', tax: { taxMinor: 38, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 199, taxMinor: 38 }] } },
   ])('$name', async ({ store, local, destination, tax, lines = ['a'] }) => {
     render(sheet({ store, local }));
