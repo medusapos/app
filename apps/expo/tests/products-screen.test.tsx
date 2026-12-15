@@ -1102,21 +1102,33 @@ describe('Product settings sheet', () => {
     expect(selectedSorts()).toEqual(['Name', 'product-settings-sort-asc']);
   });
 
-  it('loads saved preferences, but keeps a phone on the grid and hides View Mode even after restore', async () => {
-    setWindowWidth(390, 800);
+  it('on a phone, loads a saved table view and offers View Mode, as v2 (P3)', async () => {
+    setWindowWidth(360, 780);
     localStorage.setItem(viewKey, JSON.stringify({ ...DEFAULT_CATALOGUE_VIEW_STATE, view: 'table', gridColumns: 3, categoryId: 'fruit' }));
     localStorage.setItem(settingsKey, JSON.stringify({ variations: 'popover' }));
     await mount();
-    expect(tiles()).toEqual(['product-tile-Apple', 'product-tile-Zebra']);
+    expect(screen.getByTestId('product-row-apple')).toBeTruthy();
+    expect(tiles()).toEqual([]);
+    expect(screen.getByTestId('view-toggle')).toBeTruthy();
     click('button');
-    expect(screen.queryByText('View Mode')).toBeNull();
-    expect(screen.queryByTestId('product-settings-view-table')).toBeNull();
+    expect(screen.getByText('View Mode')).toBeTruthy();
+    expect(screen.getByTestId('product-settings-view-table').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('product-settings-columns')).toBeTruthy();
     expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('3');
     expect(tileSize()).toBe('3');
     expect(screen.getByTestId('product-settings-variations-popover').getAttribute('aria-pressed')).toBe('true');
     click('restore');
-    expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', view: 'grid', sort: nameAsc });
+    expect(JSON.parse(localStorage.getItem(viewKey)!)).toEqual({ ...DEFAULT_CATALOGUE_VIEW_STATE, categoryId: 'fruit', sort: nameAsc });
     expect(tiles()).toEqual(['product-tile-Apple']);
+  });
+
+  it('on a phone the Grid/Table toggle switches to rows and the choice is kept (P3)', async () => {
+    setWindowWidth(360, 780);
+    await mount();
+    fireEvent.click(screen.getByTestId('view-toggle-table'));
+    expect(screen.getByTestId('product-row-apple')).toBeTruthy();
+    expect(tiles()).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(viewKey)!).view).toBe('table');
   });
 
   it('moving the Tile Size slider stores the same gridColumns the buttons stored', async () => {
