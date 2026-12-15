@@ -58,6 +58,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const pending = useRef(new Set<string>());
   const [editing, setEditing] = useState<{ printer?: PrinterProfile } | null>(null);
   const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string } | null>(null);
+  const formPending = useRef(new Set<'test' | 'drawer'>());
   // An earlier action or opening must not overwrite the current form status.
   const opening = useRef(0);
   const [deleting, setDeleting] = useState<PrinterProfile | null>(null);
@@ -79,26 +80,32 @@ export function PrintersGroup({ session }: { session: Session }) {
       : printTestReceipt(profile, store());
     printed.then(() => settle('sent'), () => settle('failed'));
   };
-  const openForm = (printer?: PrinterProfile) => { opening.current += 1; setFormTest(null); setEditing({ printer }); };
-  const closeForm = () => { opening.current += 1; setFormTest(null); setEditing(null); };
+  const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
+  const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
   const save = async (draft: PrinterFormDraft) => {
     if (!collection) return 'The printer was not saved. Try again.';
     const refused = await savePrinter(collection, draft, editing?.printer?.id);
     if (refused === null) closeForm();
     return refused;
   };
-  const runFormAction = (draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string, networkFailure: string) => {
+  const runFormAction = (kind: 'test' | 'drawer', draft: PrinterFormDraft, send: (profile: PrinterProfile) => Promise<void>, success: string, networkFailure: string) => {
+    const actions = formPending.current;
+    if (actions.has(kind)) return;
     const mine = ++opening.current;
     const refusal = printerDraftRefusal({ ...draft, autoOpenDrawer: false });
     if (refusal) return setFormTest({ status: 'failed', message: refusal });
-    setFormTest({ status: 'printing', message: '' });
-    const settle = (status: PrintStatus, message: string) => { if (opening.current === mine) setFormTest({ status, message }); };
+    actions.add(kind);
+    setFormTest({ status: 'printing', message: kind === 'test' ? `Sending to ${draft.name}…` : 'Opening the drawer…' });
+    const settle = (status: PrintStatus, message: string) => {
+      actions.delete(kind);
+      if (opening.current === mine) setFormTest({ status, message });
+    };
     const failure = (error: unknown) => !(error instanceof PrintError && error.code === 'unsupported') ? networkFailure
       : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const formTestPrint = (draft: PrinterFormDraft) => runFormAction(draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_FAILED);
-  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction(draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_FAILED);
+  const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
     if (collection) deletePrinter(collection, profile.id).catch((error: unknown) => console.warn('Could not delete the printer:', error));
@@ -193,7 +200,7 @@ export function PrintersGroup({ session }: { session: Session }) {
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-4">
           <PrinterForm printer={editing.printer} onSave={save} onCancel={closeForm} onTest={formTestPrint} onOpenDrawer={formOpenDrawer} />
-          {formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
+          {formTest?.status === 'printing' || formTest?.status === 'sent' ? <Text testID="printer-form-test-status" className="text-sm text-muted-foreground">{formTest.message}</Text>
             : formTest?.status === 'failed' ? <Notice tone="bad" testID="printer-form-test-status" title={formTest.message}
               actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: 'printer-form-test-status-help' }]} /> : null}
         </ScrollView>
