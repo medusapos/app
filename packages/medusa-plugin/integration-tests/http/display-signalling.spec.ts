@@ -473,5 +473,70 @@ medusaIntegrationTestRunner({
       service().advanceClock(60_000)
       await expect(service().readAdvertisement(token, source)).resolves.toEqual(service().customerDisplay())
     })
+
+    it('H24: replaying the unseen successor retired by a lost-answer retry drops the display', async () => {
+      const { s, ctx, d, device, displayId, token } = await pairedDisplay(await makeHarness())
+      service().advanceClock(0)
+      const first = await s.renew!(d, token)
+      const second = await s.renew!(d, token)
+      expect(second.token).not.toBe(first.token)
+      expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+      await expect(s.readSnapshot(d, first.token)).rejects.toMatchObject({ code: 'token_refused' })
+      expect(await s.list(ctx, device)).toEqual([])
+    })
+
+    it('H25: after overlap each token call with the still-unexpired superseded token drops the display', async () => {
+      for (const call of ['readSnapshot', 'displaySendSignal', 'displayReceiveSignals', 'renew'] as const) {
+        const { s, ctx, d, device, displayId, token } = await pairedDisplay(await makeHarness())
+        service().advanceClock(0)
+        await s.renew!(d, token)
+        service().advanceClock(TOKEN_OVERLAP_MS + 1)
+        expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+        const calls = {
+          readSnapshot: () => s.readSnapshot(d, token),
+          displaySendSignal: () => s.displaySendSignal(d, token, { type: 'ice', payload: 'test' }),
+          displayReceiveSignals: () => s.displayReceiveSignals(d, token),
+          renew: () => s.renew!(d, token),
+        }
+        await expect(calls[call]()).rejects.toMatchObject({ code: 'token_refused' })
+        expect(await s.list(ctx, device)).toEqual([])
+      }
+    })
+
+    it('H26: claiming with a superseded-past-overlap or retired token neither moves nor drops the display', async () => {
+      for (const kind of ['superseded', 'retired']) {
+        const { s, ctx, d, device, displayId, token } = await pairedDisplay(await makeHarness())
+        service().advanceClock(0)
+        const first = await s.renew!(d, token)
+        let oldToken = token
+        if (kind === 'retired') {
+          await s.renew!(d, token)
+          oldToken = first.token
+        } else {
+          service().advanceClock(TOKEN_OVERLAP_MS + 1)
+        }
+        const { code } = await s.mint(ctx, device)
+        expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+        const claim = await s.claim(d, { code, displayName: 'Second counter', token: oldToken })
+        await s.confirm(ctx, device, (await s.pending(ctx, device))[0].claimId)
+        const collected = await s.collect(d, claim.claimSecret)
+        if (collected.status !== 'paired') throw new Error('not paired')
+        expect(collected.displayId).not.toBe(displayId)
+        expect((await s.list(ctx, device)).map(row => row.displayId).sort()).toEqual([displayId, collected.displayId].sort())
+      }
+    })
+
+    it('H27: a superseded token past its own expiry is refused without dropping the display', async () => {
+      const harness = await makeHarness()
+      service().advanceClock(0)
+      const { s, ctx, d, device, displayId, token } = await pairedDisplay(harness)
+      service().advanceClock(30 * DAY - 60_000)
+      const successor = await s.renew!(d, token)
+      await s.readSnapshot(d, successor.token)
+      service().advanceClock(TOKEN_OVERLAP_MS + 1)
+      expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+      await expect(s.readSnapshot(d, token)).rejects.toMatchObject({ code: 'token_refused' })
+      expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+    })
   },
 })
