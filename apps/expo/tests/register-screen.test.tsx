@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
   bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
-  voidMovement, type LogEntry, type PosOrder,
+  voidMovement, type Closure, type LogEntry, type PosOrder,
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
@@ -977,7 +977,7 @@ describe('closing the register', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open register panel' }));
     const figures = within(await screen.findByTestId('last-closure'));
     const context = closureContext('EUR', { name: 'Store' });
-    const report = buildClosureDocument((await closures())[0], context);
+    const report = buildClosureDocument((await closures())[0] as Closure, context);
     expect(report.closure.breakdowns.payment_methods).toEqual(expect.arrayContaining([
       expect.objectContaining({ method: 'cash', name: 'Cash' }), expect.objectContaining({ method: 'external', name: 'Card terminal' }),
     ]));
