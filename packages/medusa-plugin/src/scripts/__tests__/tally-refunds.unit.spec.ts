@@ -29,3 +29,10 @@ it('lists a refund mismatch after moves, with both figures in major units', asyn
   expect(info.mock.calls.flat()).toEqual(['no parked refunds', 'moved refunds', 'refund mismatches',
     'order order_1 (#12), payment pay_1, PaymentIntent pi_1, stripe_less, Stripe 0.250 kwd, Medusa 1.000 kwd, at 2026-12-16T12:00:00.000Z'])
 })
+
+it('omits the refund mismatches header when there are no mismatches', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [] })
+  await tallyRefunds(args)
+  expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds']])
+})

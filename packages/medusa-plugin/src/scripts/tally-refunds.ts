@@ -24,7 +24,7 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
     for (const row of moved) {
       logger.info(`refund ${row.id}, command ${row.command_id}, order ${row.order_id} (#${row.display_id}), from session ${row.from_session_id}, to session ${row.to_session_id}, at ${row.at}, status ${row.status}`)
     }
-    logger.info('refund mismatches')
+    if (mismatches.length) logger.info('refund mismatches')
     for (const row of mismatches) {
       const decimals = currencyDecimals(row.currency_code)
       logger.info(`order ${row.order_id} (#${row.display_id}), payment ${row.paymentId}, PaymentIntent ${row.paymentIntentId}, ${row.kind}, Stripe ${minorToMajor(row.stripeMinor, decimals)} ${row.currency_code}, Medusa ${minorToMajor(row.medusaMinor, decimals)} ${row.currency_code}, at ${row.at}`)
