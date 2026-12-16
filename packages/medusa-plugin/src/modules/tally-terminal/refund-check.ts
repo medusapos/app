@@ -10,9 +10,12 @@ export const REFUND_COUNTED_STATUSES = ['succeeded', 'pending', 'requires_action
 export async function stripeRefundedMinor(stripe: Pick<StripeTerminal, 'listRefunds'>, paymentIntentId: string, settledBeforeMs = Infinity): Promise<number | null> {
   try {
     const { data, has_more } = await stripe.listRefunds({ payment_intent: paymentIntentId })
-    if (has_more) return null
+    if (!Array.isArray(data) || has_more !== false) return null
     let total = 0
     for (const refund of data) {
+      if (refund === null || typeof refund !== 'object') return null
+      if (!Number.isSafeInteger(refund.amount) || refund.amount < 0) return null
+      if (typeof refund.status !== 'string' || !Number.isFinite(refund.created)) return null
       if (refund.payment_intent !== paymentIntentId || refund.created * 1000 > settledBeforeMs) return null
       if (REFUND_COUNTED_STATUSES.includes(refund.status)) total += refund.amount
     }
@@ -23,7 +26,7 @@ export async function stripeRefundedMinor(stripe: Pick<StripeTerminal, 'listRefu
 }
 
 export function compareRefunds(stripeMinor: number | null, medusaMinor: number): 'match' | 'unknown' | 'stripe_more' | 'stripe_less' {
-  if (stripeMinor === null) return 'unknown'
+  if (stripeMinor === null || !Number.isSafeInteger(stripeMinor)) return 'unknown'
   if (stripeMinor === medusaMinor) return 'match'
   return stripeMinor > medusaMinor ? 'stripe_more' : 'stripe_less'
 }

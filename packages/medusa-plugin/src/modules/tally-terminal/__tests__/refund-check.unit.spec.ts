@@ -59,6 +59,24 @@ it('returns unknown rather than a partial total when there are more refunds', as
   expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
 })
 
+it.each([
+  { field: 'amount', value: undefined },
+  { field: 'amount', value: '400' },
+  { field: 'amount', value: 1.5 },
+  { field: 'amount', value: -1 },
+  { field: 'status', value: undefined },
+  { field: 'created', value: undefined },
+])('returns unknown for refund $field set to $value', async ({ field, value }) => {
+  const data = [{ ...refund(400, 'succeeded'), [field]: value }]
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data, has_more: false }))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
+})
+
+it.each([{ data: '', has_more: false }, { data: [] }])('returns unknown for malformed refund page %j', async page => {
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(page))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
+})
+
 it('returns unknown if even an uncounted refund belongs to another PaymentIntent', async () => {
   const data = [refund(500, 'succeeded'), { ...refund(100, 'failed'), payment_intent: 'pi_other' }]
   jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data, has_more: false }))
@@ -79,6 +97,10 @@ it('compares known minor-unit totals and never treats an unknown total as a mism
   expect(compareRefunds(500, 500)).toBe('match')
   expect(compareRefunds(501, 500)).toBe('stripe_more')
   expect(compareRefunds(499, 500)).toBe('stripe_less')
+})
+
+it('treats a NaN Stripe total as unknown', () => {
+  expect(compareRefunds(NaN, 400)).toBe('unknown')
 })
 
 describe('checkResumeRefunds', () => {
