@@ -24,6 +24,7 @@ import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findO
   requestedReturnUnits, requestReturn } from './workflow'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
+import { checkResumeRefunds } from '../../modules/tally-terminal/refund-check'
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 
 type Raw = { value: string }
@@ -549,6 +550,8 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
       clientRefundId: row.client_refund_id, refundId: row.id, step: 'payment', reason: 'payment_provider', message }), updated_at: knex.fn.now() })
     throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
   }
+  await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
+    rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
   if (moneyNotSent && (await knex('tally_command').where({ id: commandId }).first('needs_admin_reason'))?.needs_admin_reason?.reason !== 'money_unconfirmed') {
     throw new Error(`Refund ${row.id} is not parked money_unconfirmed; resume money-not-sent is only for that. Use tally-ledger-resolve resume, or apply <medusaRefundId>; nothing written`)
   }

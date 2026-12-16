@@ -6,6 +6,7 @@ import { TALLY_TERMINAL_MODULE } from '.'
 import { TALLY_LEDGER_MODULE } from '../tally-ledger'
 import type TallyLedgerModuleService from '../tally-ledger/service'
 import { TerminalLegBusyError, withTerminalLegLocks } from './leg-lock'
+import { reconcileTerminalRefunds } from './refund-reconcile'
 import type TallyTerminalModuleService from './service'
 import type { TallyTerminalPaymentRecord } from './service'
 import { StripeTerminalError, StripeUnavailableError } from './stripe-terminal'
@@ -63,4 +64,6 @@ export async function sweepTerminalLegs(container: MedusaContainer, now = new Da
       logger.warn(`tally terminal sweep: ${action} of ${row.client_payment_id} skipped: ${reason}`)
     }
   }
+  try { await reconcileTerminalRefunds(container, now) }
+  catch { logger.warn('tally terminal sweep: refund reconciliation failed') }
 }

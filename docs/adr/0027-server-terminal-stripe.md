@@ -128,6 +128,7 @@ Authorize, capture, cancel and refund go through `authorizePaymentSession`, `cap
 - `terminal.readers.processPaymentIntent`
 - `terminal.readers.cancelAction`
 - `paymentIntents.retrieve`, read only
+- `refunds.list` (`GET /v1/refunds`), read only: the sweep's and card resume's refund check (R4, #1108)
 - in test mode only, `testHelpers.terminal.readers.presentPaymentMethod`
 
 **No call that creates, captures, cancels or refunds a PI happens outside the payment module.**
@@ -258,7 +259,7 @@ order.create needs **no new version**:
   - The plugin cancels the PI. `holdReleased` is true only when that cancel answered `canceled`.
   - The applied result carries the warning `payment_capture_failed {clientPaymentId, paymentIntentId, holdReleased}`, and the order is unpaid in Admin.
 - **Timeout or 5xx:** `capture_state = uncertain`, warning `payment_capture_uncertain`, no cancel. The sweeper below settles it later.
-- **A crash between commit and capture** leaves `recorded` and `capture_state = none`. A retry of the command answers the stored result (`execute.ts:47-48`). The **capture sweeper**, a scheduled job every 15 minutes, captures rows that are `recorded` and `none` or `uncertain`. It also cancels rows still `pending` after 15 minutes (A4) and rows still `authorized` with no order after 36 hours (D2). It takes each row's leg lock and re-reads the row and the PI under it (A1). The provider tolerates a PI that already succeeded (`stripe-base.js:183-199`), so this is idempotent.
+- **A crash between commit and capture** leaves `recorded` and `capture_state = none`. A retry of the command answers the stored result (`execute.ts:47-48`). The **capture sweeper**, a scheduled job every 15 minutes, captures rows that are `recorded` and `none` or `uncertain`. It also cancels rows still `pending` after 15 minutes (A4) and rows still `authorized` with no order after 36 hours (D2). It takes each row's leg lock and re-reads the row and the PI under it (A1). The provider tolerates a PI that already succeeded (`stripe-base.js:183-199`), so this is idempotent. The same job then runs the R4 refund check (#1108): it writes only a note and a marker, never money or a figure.
 - `resume.ts:31-35` learns that a collection on the terminal provider is ours to capture, not `needs_admin`.
 
 **order.create refused after authorization.** No order is written, and the hold stays on the card:

@@ -525,6 +525,22 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "stripe_mismatch_at": {
+          "name": "stripe_mismatch_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
         "cash_rounding_minor": {
           "name": "cash_rounding_minor",
           "type": "bigint",

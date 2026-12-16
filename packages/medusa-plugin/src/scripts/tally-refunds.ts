@@ -17,12 +17,17 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
   const [action, orderId, medusaRefundId, flag] = args
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   if (action === 'list' && args.length === 1) {
-    const { parked: rows, moved } = await listParkedRefunds(container)
+    const { parked: rows, moved, mismatches } = await listParkedRefunds(container)
     if (!rows.length) logger.info('no parked refunds')
     for (const row of rows) logger.info(parkedRefundLine(row))
     logger.info('moved refunds')
     for (const row of moved) {
       logger.info(`refund ${row.id}, command ${row.command_id}, order ${row.order_id} (#${row.display_id}), from session ${row.from_session_id}, to session ${row.to_session_id}, at ${row.at}, status ${row.status}`)
+    }
+    if (mismatches.length) logger.info('refund mismatches')
+    for (const row of mismatches) {
+      const decimals = currencyDecimals(row.currency_code)
+      logger.info(`order ${row.order_id} (#${row.display_id}), payment ${row.paymentId}, PaymentIntent ${row.paymentIntentId}, ${row.kind}, Stripe ${minorToMajor(row.stripeMinor, decimals)} ${row.currency_code}, Medusa ${minorToMajor(row.medusaMinor, decimals)} ${row.currency_code}, at ${row.at}`)
     }
     return
   }

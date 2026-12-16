@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/frame
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { Migration20261210140000 } from '../../src/modules/tally-ledger/migrations/Migration20261210140000'
+import { stripeTerminal, StripeUnavailableError } from '../../src/modules/tally-terminal/stripe-terminal'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
@@ -245,6 +246,49 @@ medusaIntegrationTestRunner({
       expect(await ledger(item.id)).toMatchObject({ status: 'applied' })
       expect(await amounts(sale)).toEqual([[sale.card, 4]])
       expect(fakeStripe.counters.refunds).toBe(1)
+    })
+    it.each([
+      { situation: 'unreadable Stripe with money-not-sent', stripeMinor: null, medusaMinor: 0, moneyNotSent: true },
+      { situation: 'unreadable Stripe with plain resume', stripeMinor: null, medusaMinor: 0, moneyNotSent: false },
+      { situation: 'a dashboard refund', stripeMinor: 400, medusaMinor: 0, moneyNotSent: true },
+      { situation: 'an earlier failed Stripe refund', stripeMinor: 0, medusaMinor: 400, moneyNotSent: true },
+    ])('pending card stays parked: $situation', async ({ stripeMinor, medusaMinor, moneyNotSent }) => {
+      const sale = await sell(3, 400, 1200)
+      if (medusaMinor === 400) {
+        expect(await result(refund(sale, 1, 400))).toMatchObject(applied(400, { external: 400 }))
+        fakeStripe.setRefundStatus(fakeStripe.refunds()[0].id, 'failed')
+      }
+      const item = refund(sale, 1, 400)
+      await parkCard(sale, item, false)
+      if (stripeMinor === null) fakeStripe.failNext('/v1/refunds', 'network')
+      if (stripeMinor === 400) {
+        const terminal = await db()('tally_terminal_payment').where({ client_payment_id: sale.cardId }).first('payment_intent_id')
+        fakeStripe.addDashboardRefund(terminal.payment_intent_id, 400)
+      }
+      const before = await row(item.id), commandBefore = await ledger(item.id), amountsBefore = await amounts(sale), count = fakeStripe.counters.refunds
+      const message = stripeMinor === null ? `Stripe could not be read for payment ${sale.card}` :
+        `Stripe shows ${stripeMinor} refunded on payment ${sale.card}, Medusa ${medusaMinor}; check both in Medusa Admin and the Stripe dashboard`
+      await expect(resolve(item.id, 'resume', ...(moneyNotSent ? ['money-not-sent'] : []))).rejects.toThrow(new Error(
+        `Refund ${before.id}: ${message}; it stays parked; nothing written`))
+      expect(await row(item.id)).toEqual(before)
+      expect(await ledger(item.id)).toEqual(commandBefore)
+      expect(await amounts(sale)).toEqual(amountsBefore)
+      expect(fakeStripe.counters.refunds).toBe(count)
+      if (stripeMinor === null && moneyNotSent) {
+        await resolve(item.id, 'resume', 'money-not-sent')
+        expect(await ledger(item.id)).toMatchObject({ status: 'applied' })
+        expect(await amounts(sale)).toEqual([[sale.card, 4]])
+        expect(fakeStripe.counters.refunds).toBe(1)
+      }
+    })
+    it('resumes a cash-only remainder without reading Stripe', async () => {
+      const { sale, item } = await interruptCash(false)
+      fakeStripe.failNext('/v1/refunds', 'network')
+      await resolve(item.id, 'resume', 'money-not-sent')
+      expect(await ledger(item.id)).toMatchObject({ status: 'applied' })
+      expect(await amounts(sale)).toEqual([[sale.card, 6], [sale.system, 2]])
+      expect(fakeStripe.counters.refunds).toBe(1)
+      await expect(stripeTerminal('sk_test_x').listRefunds()).rejects.toBeInstanceOf(StripeUnavailableError)
     })
     it('move refuses a refund whose card entry is recorded', async () => {
       const { sale, item } = await interruptCash(false), before = await row(item.id), commandBefore = await ledger(item.id)

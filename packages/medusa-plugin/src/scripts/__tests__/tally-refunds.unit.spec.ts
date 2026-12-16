@@ -1,4 +1,8 @@
-import { parkedRefundLine } from '../tally-refunds'
+import type { ExecArgs } from '@medusajs/framework/types'
+import { listParkedRefunds } from '../../workflows/tally-order-refund/admin'
+import tallyRefunds, { parkedRefundLine } from '../tally-refunds'
+
+jest.mock('../../workflows/tally-order-refund/admin', () => ({ listParkedRefunds: jest.fn() }))
 
 describe('parkedRefundLine', () => {
   const row = { id: 'refund_1', command_id: 'cmd_1', order_id: 'order_1', display_id: 12, session_id: 'session_1',
@@ -13,4 +17,22 @@ describe('parkedRefundLine', () => {
   it('leaves the line unchanged for zero rounding', () => {
     expect(parkedRefundLine({ ...row, cash_rounding_minor: '0' })).toBe('refund refund_1, command cmd_1, order order_1 (#12), session session_1 (open, closure filed: false), 10.00 eur, step issue, reason amount_mismatch, updated_at 2026-11-30T09:00:00.000Z')
   })
+})
+
+it('lists a refund mismatch after moves, with both figures in major units', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [{
+    order_id: 'order_1', display_id: 12, currency_code: 'kwd', paymentId: 'pay_1', paymentIntentId: 'pi_1',
+    kind: 'stripe_less', stripeMinor: 250, medusaMinor: 1000, at: '2026-12-16T12:00:00.000Z',
+  }] })
+  await tallyRefunds(args)
+  expect(info.mock.calls.flat()).toEqual(['no parked refunds', 'moved refunds', 'refund mismatches',
+    'order order_1 (#12), payment pay_1, PaymentIntent pi_1, stripe_less, Stripe 0.250 kwd, Medusa 1.000 kwd, at 2026-12-16T12:00:00.000Z'])
+})
+
+it('omits the refund mismatches header when there are no mismatches', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [] })
+  await tallyRefunds(args)
+  expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds']])
 })

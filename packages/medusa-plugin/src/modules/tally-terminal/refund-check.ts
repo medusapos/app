@@ -1,0 +1,47 @@
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+import { stripeFor } from '../../workflows/tally-order-create/terminal-legs'
+import type { RefundPayment } from '../../workflows/tally-order-refund/money-plan'
+import type { StripeTerminal } from './stripe-terminal'
+
+// Ruling (b): a pending refund counts as fine. Failed or canceled refunds moved no money.
+export const REFUND_COUNTED_STATUSES = ['succeeded', 'pending', 'requires_action']
+
+export async function stripeRefundedMinor(stripe: Pick<StripeTerminal, 'listRefunds'>, paymentIntentId: string, settledBeforeMs = Infinity): Promise<number | null> {
+  try {
+    const { data, has_more } = await stripe.listRefunds({ payment_intent: paymentIntentId })
+    if (!Array.isArray(data) || has_more !== false) return null
+    let total = 0
+    for (const refund of data) {
+      if (refund === null || typeof refund !== 'object') return null
+      if (!Number.isSafeInteger(refund.amount) || refund.amount < 0) return null
+      if (typeof refund.status !== 'string' || !Number.isFinite(refund.created)) return null
+      if (refund.payment_intent !== paymentIntentId || refund.created * 1000 > settledBeforeMs) return null
+      if (REFUND_COUNTED_STATUSES.includes(refund.status)) total += refund.amount
+    }
+    return total
+  } catch {
+    return null
+  }
+}
+
+export function compareRefunds(stripeMinor: number | null, medusaMinor: number): 'match' | 'unknown' | 'stripe_more' | 'stripe_less' {
+  if (stripeMinor === null || !Number.isSafeInteger(stripeMinor)) return 'unknown'
+  if (stripeMinor === medusaMinor) return 'match'
+  return stripeMinor > medusaMinor ? 'stripe_more' : 'stripe_less'
+}
+
+export async function checkResumeRefunds(container: MedusaContainer, refundId: string,
+  payments: Pick<RefundPayment, 'id' | 'terminalClientPaymentId' | 'refundedMinor'>[]) {
+  for (const payment of payments) {
+    const terminal = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
+      .where({ client_payment_id: payment.terminalClientPaymentId }).whereNull('deleted_at').first('payment_intent_id')
+    let stripeMinor: number | null
+    try {
+      stripeMinor = terminal?.payment_intent_id ? await stripeRefundedMinor(stripeFor(container), terminal.payment_intent_id) : null
+    } catch { stripeMinor = null }
+    const comparison = compareRefunds(stripeMinor, payment.refundedMinor)
+    if (comparison === 'unknown') throw new Error(`Refund ${refundId}: Stripe could not be read for payment ${payment.id}; it stays parked; nothing written`)
+    if (comparison !== 'match') throw new Error(`Refund ${refundId}: Stripe shows ${stripeMinor} refunded on payment ${payment.id}, Medusa ${payment.refundedMinor}; check both in Medusa Admin and the Stripe dashboard; it stays parked; nothing written`)
+  }
+}

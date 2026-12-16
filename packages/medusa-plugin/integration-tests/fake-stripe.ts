@@ -2,6 +2,8 @@
 // so the payment-stripe provider's nested SDK copy gets this class, and the specs point the plugin's fetch client at
 // `fakeStripeFetch`. It rejects what Stripe rejects: a fake that accepts more than Stripe hides real failures.
 
+import type { StripeRefund } from '../src/modules/tally-terminal/stripe-terminal'
+
 type LastPaymentError = { code: string; decline_code?: string; message: string }
 export type FakePaymentIntent = {
   id: string; object: 'payment_intent'; amount: number; amount_capturable: number; amount_received: number
@@ -21,11 +23,12 @@ type CaptureFailure = { kind: 'network' } | { kind: 'refused'; intentStatus: str
 
 const state = {
   intents: new Map<string, FakePaymentIntent>(),
+  refunds: new Map<string, StripeRefund & { object: 'refund' }>(),
   readers: new Map<string, FakeReader>(),
   // Readers mid-authorization: cancel_action answers terminal_reader_busy.
   authorizing: new Set<string>(),
   idempotency: new Map<string, string>(),
-  failures: [] as Array<{ path: string; code: string }>,
+  failures: [] as Array<{ path: string; code: string; paymentIntent?: string }>,
   // Paths whose next request is applied and then answers with a network failure (the response is lost).
   lost: [] as string[],
   // The SDK's next captures fail: `network` before applying, `refused` after the PaymentIntent moved to `intentStatus`.
@@ -60,10 +63,17 @@ function intent(id: string): FakePaymentIntent {
   return found
 }
 
-function takeFailure(path: string): string | undefined {
-  const index = state.failures.findIndex(failure => path === failure.path || path.endsWith(failure.path))
+function takeFailure(path: string, paymentIntent: string | null): string | undefined {
+  const index = state.failures.findIndex(failure => path.endsWith(failure.path) && (!failure.paymentIntent || failure.paymentIntent === paymentIntent))
   if (index < 0) return undefined
   return state.failures.splice(index, 1)[0].code
+}
+
+function storeRefund(paymentIntentId: string, amount: number, options: { status?: string; created?: number } = {}) {
+  const refund = { id: nextId('re'), object: 'refund' as const, amount, currency: intent(paymentIntentId).currency,
+    status: options.status ?? 'succeeded', payment_intent: paymentIntentId, created: options.created ?? Math.floor(Date.now() / 1000) }
+  state.refunds.set(refund.id, refund)
+  return copy(refund)
 }
 
 // The SDK surface `@medusajs/payment-stripe` (dist/core/stripe-base.js) reaches on the payment session paths.
@@ -141,7 +151,7 @@ export default class Stripe {
       const found = intent(params.payment_intent)
       if (found.status !== 'succeeded') throw new FakeStripeError('charge_not_captured', 'This charge has not been captured')
       state.counters.refunds++
-      return { id: nextId('re'), object: 'refund', amount: params.amount ?? found.amount_received, payment_intent: found.id }
+      return storeRefund(found.id, params.amount ?? found.amount_received)
     },
   }
 }
@@ -186,6 +196,17 @@ function readerFor(id: string) {
 }
 
 function rest(method: string, path: string, query: URLSearchParams, form: URLSearchParams): unknown {
+  if (method === 'GET' && path === '/v1/refunds') {
+    const paymentIntent = query.get('payment_intent')
+    const since = query.get('created[gte]')
+    const after = query.get('starting_after')
+    const limit = Number(query.get('limit') ?? 10)
+    const refunds = [...state.refunds.values()].reverse().sort((left, right) => right.created - left.created)
+    const start = after === null ? 0 : refunds.findIndex(refund => refund.id === after) + 1
+    const matches = refunds.slice(start).filter(refund => (paymentIntent === null || refund.payment_intent === paymentIntent)
+      && (since === null || refund.created >= Number(since)))
+    return { object: 'list', data: matches.slice(0, limit), has_more: matches.length > limit, url: path }
+  }
   if (method === 'GET' && path === '/v1/terminal/readers') {
     const location = query.get('location')
     const data = [...state.readers.values()].filter(reader => !location || reader.location === location)
@@ -248,12 +269,12 @@ export async function fakeStripeFetch(input: string | URL | Request, init?: Requ
     held.reached()
     await held.released
   }
-  const failure = takeFailure(url.pathname)
+  const failure = takeFailure(url.pathname, url.searchParams.get('payment_intent'))
   if (failure === 'network') throw new TypeError('fetch failed')
   const lostIndex = state.lost.findIndex(lost => url.pathname.endsWith(lost))
   const lose = lostIndex >= 0 && state.lost.splice(lostIndex, 1).length > 0
   try {
-    if (failure) throw new FakeStripeError(failure, `Injected ${failure}`, failure === 'resource_missing' ? 404 : 400)
+    if (failure) throw new FakeStripeError(failure, `Injected ${failure}`, failure === 'server_error' ? 500 : failure === 'resource_missing' ? 404 : 400)
     const body = rest(method, url.pathname, url.searchParams, new URLSearchParams(typeof init?.body === 'string' ? init.body : ''))
     if (lose) throw new TypeError('fetch failed')
     return Response.json(body)
@@ -288,7 +309,7 @@ export const fakeStripe = {
   },
   present(readerId: string, cardNumber: string) { present(readerId, cardNumber) },
   /** The next request whose path ends with `path` fails with `code`; `network` makes the fetch reject. */
-  failNext(path: string, code: string) { state.failures.push({ path, code }) },
+  failNext(path: string, code: string, paymentIntent?: string) { state.failures.push({ path, code, paymentIntent }) },
   /** The next request whose path ends with `path` is applied (state and counters move), then the fetch rejects. */
   loseNextResponse(path: string) { state.lost.push(path) },
   failNextCapture(failure: CaptureFailure) { state.captureFailures.push(failure) },
@@ -306,10 +327,14 @@ export const fakeStripe = {
   setIntentStatus(id: string, status: string) { setStatus(intent(id), status) },
   intent(id: string) { return copy(intent(id)) },
   intents() { return [...state.intents.values()].map(copy) },
+  addDashboardRefund: storeRefund,
+  setRefundStatus(id: string, status: string) { state.refunds.get(id)!.status = status },
+  refunds() { return [...state.refunds.values()].map(copy) },
   reader(id: string) { return copy(readerFor(id)) },
   get counters() { return { ...state.counters } },
   reset() {
     state.intents.clear()
+    state.refunds.clear()
     state.readers.clear()
     state.authorizing.clear()
     state.idempotency.clear()

@@ -89,7 +89,7 @@ export async function terminalRowsFor(container: MedusaContainer, payload: Pick<
 }
 
 /** The fetch client, built as the terminal routes build it (terminal-service.ts `context()`). */
-function stripeFor(container: MedusaContainer): StripeTerminal {
+export function stripeFor(container: MedusaContainer): StripeTerminal {
   const config = terminalConfig(container, container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions())
   // A broken setup with a live hold is transient: the hold is kept until the store fixes it.
   if (!config.ok) throw new Error(`terminal setup: ${config.problem}`)
