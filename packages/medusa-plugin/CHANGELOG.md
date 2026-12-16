@@ -4,6 +4,11 @@
 
 - Configure allowed card readers, the default reader and the checkout lock on the Medusa Admin Store settings page.
 - Register version 5 (plugin contract 24): a closure can carry the cashier's count note, stored in the new nullable `count_note` column on `tally_register_closure` (migration `Migration20261214120000`) and returned as `countNote` on closure reads.
+- Card refund checks against Stripe (#1108):
+  - **Sweep.** Every 15 minutes the sweep compares Stripe's refunded total with Medusa's for each till card payment that had a refund in the last 30 days. When they differ, it flags the refunds and leaves a note; `tally-refunds list` shows them under "refund mismatches". It changes no session or closure figure. Payments are capped per sweep.
+  - **Resuming a card refund.** It now reads Stripe first. If Stripe can't be read, or doesn't agree, the refund stays parked and pays nothing.
+  - **Migration.** `Migration20261216120000` adds the nullable `stripe_mismatch_at` column to `tally_refund`. Run `npx medusa db:migrate`.
+  - **Stripe key.** The plugin now makes a new read-only Stripe call, `GET /v1/refunds`. A restricted Stripe key needs the Refunds read permission.
 
 ## 0.3.0 — 2026-12-09
 
