@@ -1349,6 +1349,20 @@ describe('Product settings sheet', () => {
       expect(JSON.parse(localStorage.getItem(settingsKey)!).browse).toBe('chips');
     });
 
+    it('keeps the category open when a saved quick filter also applies a search in tiles mode', async () => {
+      localStorage.setItem(settingsKey, JSON.stringify({ browse: 'tiles' }));
+      localStorage.setItem('medusapos.saved-filter-buttons.https://store.test',
+        JSON.stringify([{ id: 'one', name: 'Fruit A', filters: { categoryId: 'fruit' }, search: 'App' }]));
+      await mount();
+      expect(screen.getByTestId('category-tile-all')).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId('saved-filter-0'));
+      expect(screen.queryByTestId('category-tile-all')).toBeNull();
+      expect(tiles()).toEqual(['product-tile-Apple']);
+      expect(screen.getByTestId('saved-filter-0').getAttribute('aria-pressed')).toBe('true');
+      expect(JSON.parse(localStorage.getItem(viewKey)!)).toMatchObject({ categoryId: 'fruit' });
+    });
+
     it("keeps Categories across a remount for the same store, and never takes another store's", async () => {
       localStorage.setItem('medusapos.product-settings.https://other.test', JSON.stringify({ browse: 'tiles' }));
       await mount();
