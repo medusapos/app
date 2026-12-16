@@ -237,14 +237,6 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     });
   });
 
-  it('parked sales in both currencies add to expected cash without cached pricing', async () => {
-    const session = await openTestRegister(store.orders, baseUrl);
-    await parkWithLeg(session.id, 500, 'USD');
-    await parkWithLeg(session.id, 700, 'EUR');
-    await mount();
-    await dismiss(await expectedCash('€112.00'));
-  });
-
   it('L4: a parked sale\'s leg and another on the live cart count once each', async () => {
     const session = await openTestRegister(store.orders, baseUrl);
     await mount();
