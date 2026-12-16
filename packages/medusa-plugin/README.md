@@ -263,6 +263,38 @@ A run that has lost its order lock stops at its next step and leaves its row for
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-ledger-resolve.js <commandId> move [<sessionId>]` moves a refund whose session stopped taking money to an open session (by default its register's live session), appends a `tally_refund_moves` audit entry without replacing other metadata, then resumes it; a named session on another register logs which drawer pays.
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js baseline <orderId> <medusaRefundId> [hand-made] <reason words...>` (`hand-made` is a plain word because `medusa exec` refuses dashed arguments) records a hand-made refund's id, amount, time and required reason in `tally_refund_baselines` for the never-twice check, preserving other metadata; an equal-amount pending till refund requires `apply` if it is its own money, or `hand-made` if an admin made it, then the admin runs `resume`.
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js list` lists every parked refund, oldest first, with its order, session, amount, step, reason and update time, followed by every move audit entry with its refund's current status.
+
+### Undoing a card refund that Stripe failed
+
+`npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js refund-failed <commandId>`
+undoes a till card refund that Medusa recorded but Stripe later marked failed or canceled (the sweep lists it under "refund mismatches").
+Run it after the refund's register session has closed.
+
+**What it does.** In one transaction it:
+- removes the Medusa refund and the order transaction Medusa wrote for it;
+- recomputes the payment's refunded amount;
+- appends a `late_refund` correction to the session's filed closure;
+- marks the mismatch note resolved.
+
+The order then shows the money as still owed to the customer: paid and transaction total back to the sale, refunded 0, pending difference minus the refund.
+
+**When it refuses.** It refuses and writes nothing whenever it can't prove which refund failed. That includes:
+- Stripe can't be read;
+- Stripe shows no unused failed refund of that amount;
+- two refunds of the same amount can't be told apart.
+
+When in doubt, the command refuses.
+
+**Gaps that need a manual correction.** Medusa Admin 2.21 cannot do these corrections:
+- It has no way to void a refund or remove an order transaction.
+- It refuses a credit line on an order with nothing pending.
+- A second Admin refund pays out again.
+
+Until the plugin covers these cases (#1396), they need a hand-written `medusa exec` script or SQL from someone who knows Medusa's order versions:
+- **Credit line.** The order has a live credit line. Medusa adds one for an amount-only (goodwill or shipping) refund, or an Admin refund, on a fully paid order, and it can't be traced back to its refund.
+- **Order transaction.** The refund has no live order transaction, or more than one.
+- **Clock skew.** The database clock is more than 60 s fast or 120 s slow against Stripe, so a genuine failure falls outside the window the command matches in. Fix the clock and run it again.
+- **Stripe-only refunds.** A refund was made only in the Stripe dashboard, or a provider timeout left a Stripe refund with no Medusa row, in the same two minutes as two refunds of the same amount. The command can pair the wrong refund only in this rare case.
 **Backfill for rejects made before the marking.** A store needs it only if an admin ran `tally-ledger-resolve reject`
 before the release that added the `tally_rejected` marker (#121): those cancelled orders still count in register figures.
 The script is manual; nothing runs it automatically. On a real store, plan the run with the store's owner, because it changes

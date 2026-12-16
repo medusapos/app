@@ -32,7 +32,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const closure = await trx('tally_register_closure').where({ session_id: row.session_id }).whereNull('deleted_at').forUpdate().first('id')
     if (!closure) return refuse(`Session ${row.session_id} has no filed closure`)
     const creditLine = await trx('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at').first('id')
-    if (creditLine) return refuse(`Order ${orderId} has a live credit line; undoing this refund here would leave its store credit behind; undo it in Medusa Admin`)
+    if (creditLine) return refuse(`Order ${orderId} has a live credit line; this command cannot undo the refund without leaving the store credit behind. It needs a manual correction; see the operator docs`)
 
     const entries: MoneyEntry[] = row.medusa_refunds
     const active = entries.filter(entry => entry.refundId && !entry.failedAt)
@@ -85,6 +85,9 @@ export async function refundFailed(container: MedusaContainer, commandId: string
       return refuse(`Medusa refunds ${members} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
     }
 
+    const transactions = await trx('order_transaction').where({ order_id: orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at').forUpdate().select('id')
+    if (!transactions.length) return refuse(`Refund ${refundId} has no live order transaction; it needs a manual correction; see the operator docs`)
+    if (transactions.length > 1) return refuse(`Refund ${refundId} has ${transactions.length} live order transactions; it needs a manual correction; see the operator docs`)
     if (!await trx('refund').where({ id: refundId, payment_id: paymentId }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() })) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
     const collectionId = payment.payment_collection_id
     const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
@@ -92,13 +95,12 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: sum.value, raw_refunded_amount: { value: sum.value, precision: 20 } })
     const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata')
     const version = order.version, amount = minorToMajor(amountMinor, decimals)
-    await trx('order_transaction').insert({ id: generateEntityId(undefined, 'ordtrx'), order_id: orderId, version, amount, raw_amount: { value: amount, precision: 20 },
-      currency_code: payment.currency_code.toLowerCase(), reference: 'tally_refund_failed', reference_id: refundId })
+    await trx('order_transaction').where({ id: transactions[0].id }).update({ deleted_at: trx.fn.now() })
     const summary = await trx('order_summary').where({ order_id: orderId, version }).whereNull('deleted_at').forUpdate().first('id', 'totals')
     if (!summary) return refuse(`Order ${orderId} has no summary for version ${version}`)
     const totals = summary.totals
-    for (const key of ['paid_total', 'transaction_total', 'pending_difference']) {
-      const op = key === 'pending_difference' ? MathBN.sub : MathBN.add
+    for (const key of ['refunded_total', 'transaction_total', 'pending_difference']) {
+      const op = key === 'transaction_total' ? MathBN.add : MathBN.sub
       const total = new BigNumber(op(totals[`raw_${key}`]?.value ?? totals[key], amount))
       totals[key] = total.toJSON()
       totals[`raw_${key}`] = { ...total.raw, value: trimZeros(total.raw.value) }
