@@ -64,14 +64,52 @@ describe('orderDetailFigures', () => {
     expect(figures.total).toBe(money(order.totalMinor));
   });
 
-  it('omits per-rate rows for a tax-exempt sale', () => {
+  it('marks each included tax rate on a till sale and keeps its receipt amount', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: {
+      pricesIncludeTax: true, getTaxRatePpm: (taxClass) => taxClass === 'reduced' ? 70_000 : 190_000,
+    } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1190, currency: 'EUR' } });
+    builder.addLine({ productId: 'book', name: 'Book', taxClass: 'reduced', unitPrice: { amount: 535, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot());
+    const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
+    const { taxLines } = orderDetailFigures(order);
+    expect(taxLines.map((line) => line.label)).toEqual(['incl. VAT 19%', 'incl. VAT 7%']);
+    expect(taxLines.map((line) => line.amount)).toEqual(receipt.totals.taxLines.map((line) =>
+      formatMoney({ amount: line.amountMinor, currency: receipt.currency })));
+  });
+
+  it('shows one zero Tax exempt row for a tax-exempt sale', () => {
     const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 190_000 } });
     builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
     builder.setTaxExempt(true);
     builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
     const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5, taxExempt: true } });
-    expect(buildReceiptDataFromPosOrder(order, { storeName: '' }).totals.taxExempt).toBe(true);
-    expect(orderDetailFigures(order).taxLines).toEqual([]);
+    const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
+    expect(receipt.totals.taxExempt).toBe(true);
+    expect(receipt.totals.taxMinor).toBe(0);
+    expect(orderDetailFigures(order).taxLines).toEqual([{ label: 'Tax exempt', amount: formatMoney({ amount: 0, currency: 'EUR' }) }]);
+  });
+
+  it('sums both shipping lines on a till sale', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+    builder.addShipping({ name: 'Courier', amountMinor: 500 });
+    builder.addShipping({ name: 'Express', amountMinor: 250 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    expect(orderDetailFigures(order).shipping).toBe(formatMoney({ amount: 750, currency: 'EUR' }));
+  });
+
+  it('shows a line discount when there is no order discount', () => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    const lineId = builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+    builder.applyLineDiscount(lineId, { type: 'fixed', value: 150 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
+    expect(receipt.totals.discountMinor).toBeGreaterThan(0);
+    expect(orderDetailFigures(order).discount).toBe(`-${formatMoney({ amount: receipt.totals.discountMinor, currency: receipt.currency })}`);
   });
 });
 

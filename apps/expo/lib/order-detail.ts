@@ -28,10 +28,13 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
     ...(receipt.totals.discountMinor > 0 ? { discount: `-${money(receipt.totals.discountMinor)}` } : {}),
     ...(receipt.shipping.length > 0 ? { shipping: money(receipt.shipping.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
     ...(receipt.fees.length > 0 ? { fees: money(receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
-    // TallyUI's taxExempt note calls for one “Tax exempt” row instead of per-rate rows.
-    taxLines: receipt.totals.taxExempt ? [] : receipt.totals.taxLines.map((line) => ({
-      label: taxLabel ? taxLabel(line.ratePpm) : line.label, amount: money(line.amountMinor),
-    })),
+    // Match the receipt: one zero row for an untaxed exempt sale, otherwise mark included tax on each rate.
+    taxLines: receipt.totals.taxExempt && receipt.totals.taxMinor === 0
+      ? [{ label: 'Tax exempt', amount: money(0) }]
+      : receipt.totals.taxLines.map((line) => ({
+        label: (receipt.totals.taxInclusive ? 'incl. ' : '') + (taxLabel ? taxLabel(line.ratePpm) : line.label),
+        amount: money(line.amountMinor),
+      })),
   };
 }
 
