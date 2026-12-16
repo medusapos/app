@@ -445,12 +445,12 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
     if (!order.tillId) {
       const options = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions()
       if (!order.salesChannelId || order.salesChannelId !== await saleChannelId(container.resolve(ContainerRegistrationKeys.QUERY), options)) {
-        return rejected(id, 'not_till_order', 'This order was taken on another sales channel, so this till cannot refund it.')
+        return rejected(id, 'not_till_order', "This order was taken on another sales channel, so the till can't refund it. Refund it in Medusa Admin.")
       }
     }
     if (order.state) return rejected(id, 'order_state', `This order is ${order.state}.`, { state: order.state })
     const refused = refusedPayment(order)
-    if (refused) return rejected(id, 'order_state', `This sale was paid through ${refused.providerId}, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.`, { paymentProvider: refused.providerId })
+    if (refused) return rejected(id, 'order_state', `This sale was paid through ${refused.providerId}, which the till can't refund. Refund it in Medusa Admin.`, { paymentProvider: refused.providerId })
     if (!order.tillId && payload.destination !== 'original_method') return rejected(id, 'order_state',
       'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', { reason: 'own_payment_only' })
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)

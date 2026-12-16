@@ -1454,7 +1454,7 @@ medusaIntegrationTestRunner({
       await otherProvider(till.orderId)
       const order = refund(till)
       expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
-        message: "This sale was paid through pp_stripe_stripe, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.",
+        message: "This sale was paid through pp_stripe_stripe, which the till can't refund. Refund it in Medusa Admin.",
         data: { paymentProvider: 'pp_stripe_stripe' } } }])
       expect(await knexOf()('tally_refund').where({ order_id: till.orderId })).toEqual([])
       expect(await returns(till.orderId)).toEqual([])
@@ -2173,7 +2173,7 @@ medusaIntegrationTestRunner({
         await knexOf()('order').where({ id: sale.orderId }).update({ sales_channel_id: channel.id })
         const order = refund(sale)
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'not_till_order',
-          message: 'This order was taken on another sales channel, so this till cannot refund it.' } }])
+          message: "This order was taken on another sales channel, so the till can't refund it. Refund it in Medusa Admin." } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
@@ -2184,7 +2184,7 @@ medusaIntegrationTestRunner({
         await otherProvider(sale.orderId)
         const order = refund(sale)
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
-          message: "This sale was paid through pp_stripe_stripe, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.",
+          message: "This sale was paid through pp_stripe_stripe, which the till can't refund. Refund it in Medusa Admin.",
           data: { paymentProvider: 'pp_stripe_stripe' } } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
