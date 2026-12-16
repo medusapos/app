@@ -69,8 +69,8 @@ function takeFailure(path: string, paymentIntent: string | null): string | undef
   return state.failures.splice(index, 1)[0].code
 }
 
-function storeRefund(paymentIntentId: string, amount: number, options: { status?: string; created?: number } = {}) {
-  const refund = { id: nextId('re'), object: 'refund' as const, amount, currency: intent(paymentIntentId).currency,
+function storeRefund(paymentIntentId: string, amount: number, options: { status?: string; created?: number; currency?: string } = {}) {
+  const refund = { id: nextId('re'), object: 'refund' as const, amount, currency: options.currency ?? intent(paymentIntentId).currency,
     status: options.status ?? 'succeeded', payment_intent: paymentIntentId, created: options.created ?? Math.floor(Date.now() / 1000) }
   state.refunds.set(refund.id, refund)
   return copy(refund)
@@ -196,6 +196,12 @@ function readerFor(id: string) {
 }
 
 function rest(method: string, path: string, query: URLSearchParams, form: URLSearchParams): unknown {
+  const refundId = /^\/v1\/refunds\/([^/]+)$/.exec(path)?.[1]
+  if (method === 'GET' && refundId) {
+    const refund = state.refunds.get(decodeURIComponent(refundId))
+    if (!refund) throw new FakeStripeError('resource_missing', `No such refund: '${refundId}'`, 404)
+    return copy(refund)
+  }
   if (method === 'GET' && path === '/v1/refunds') {
     const paymentIntent = query.get('payment_intent')
     const since = query.get('created[gte]')

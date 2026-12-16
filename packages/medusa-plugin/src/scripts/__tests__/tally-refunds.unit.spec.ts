@@ -1,8 +1,10 @@
 import type { ExecArgs } from '@medusajs/framework/types'
 import { listParkedRefunds } from '../../workflows/tally-order-refund/admin'
+import { applyStripe } from '../../workflows/tally-order-refund/apply-stripe'
 import tallyRefunds, { parkedRefundLine } from '../tally-refunds'
 
 jest.mock('../../workflows/tally-order-refund/admin', () => ({ listParkedRefunds: jest.fn() }))
+jest.mock('../../workflows/tally-order-refund/apply-stripe', () => ({ applyStripe: jest.fn() }))
 
 describe('parkedRefundLine', () => {
   const row = { id: 'refund_1', command_id: 'cmd_1', order_id: 'order_1', display_id: 12, session_id: 'session_1',
@@ -45,7 +47,16 @@ it('lists the resolution and its time at the end of the mismatch line', async ()
   expect(info.mock.calls.at(-1)?.[0]).toMatch(/, at 2026-12-01, resolved refund_failed at 2026-12-02$/)
 })
 
-it('includes refund-failed in the usage error for a missing command id', async () => {
-  const args = { args: ['refund-failed'], container: { resolve: () => ({}) } } as unknown as ExecArgs
-  await expect(tallyRefunds(args)).rejects.toThrow('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId>; nothing written')
+it.each([[['refund-failed']], [['apply-stripe']], [['apply-stripe', '-flag']], [['apply-stripe', 're_1', 'extra']]])('prints usage for %j', async argv => {
+  const args = { args: argv, container: { resolve: () => ({}) } } as unknown as ExecArgs
+  await expect(tallyRefunds(args)).rejects.toThrow('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId> | apply-stripe <stripeRefundId>; nothing written')
+  expect(applyStripe).not.toHaveBeenCalled()
+})
+
+it('dispatches apply-stripe and logs the refund in major units', async () => {
+  const info = jest.fn(), args = { args: ['apply-stripe', 're_1'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(applyStripe).mockResolvedValueOnce({ orderId: 'order_1', paymentId: 'pay_1', refundId: 'ref_1', amountMinor: 600, currencyCode: 'eur' })
+  await tallyRefunds(args)
+  expect(applyStripe).toHaveBeenCalledWith(args.container, 're_1')
+  expect(info).toHaveBeenCalledWith('tally refund applied from Stripe: order order_1, Medusa refund ref_1, 6.00 eur, Stripe refund re_1')
 })

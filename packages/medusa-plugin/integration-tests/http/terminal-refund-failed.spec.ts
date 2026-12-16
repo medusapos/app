@@ -397,7 +397,8 @@ medusaIntegrationTestRunner({
       expect(await undo(failed)).toMatchObject({ refundId: failedId })
       await db()('refund').where({ id: successfulId }).update({ created_at: db().raw("(select created_at + interval '30 seconds' from refund where id = ?)", [failedId]) })
       const { created_at } = await db()('refund').where({ id: successfulId }).first('created_at')
-      await refused(sale, successful, `Medusa refunds ${successfulId} (${created_at.toISOString()}) cannot be told apart by this command: 1 live refunds of 400 within -60 s/+120 s share 0 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 2 failed or canceled of 400, 1 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
+      const failedRow = await db()('refund').where({ id: failedId }).first('created_at')
+      await refused(sale, successful, `Medusa refunds ${successfulId} (${created_at.toISOString()}) with already undone ${failedId} (${failedRow.created_at.toISOString()}) cannot be told apart by this command: 1 live refunds of 400 within -60 s/+120 s share 0 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 2 failed or canceled of 400, 1 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
     })
     it('R26 refuses all three refunds when their windows form a chain across two failures', async () => {
       const sale = await sell(3, 400, 1200), first = await issue(sale, 'succeeded', 1, 200), second = await issue(sale, 'failed', 1, 100), third = await issue(sale, 'failed')

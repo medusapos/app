@@ -82,7 +82,8 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const unused = failures.length - used.length
     if (cluster.length + used.length > failures.length) {
       const members = cluster.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
-      return refuse(`Medusa refunds ${members} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
+      const undone = used.length ? ` with already undone ${used.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')}` : ''
+      return refuse(`Medusa refunds ${members}${undone} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
     }
 
     const transactions = await trx('order_transaction').where({ order_id: orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at').forUpdate().select('id', 'amount')

@@ -1,0 +1,74 @@
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, trimZeros } from '@medusajs/framework/utils'
+import { stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
+import { stripeFor } from '../tally-order-create/terminal-legs'
+import { medusaSumMinor } from './price'
+
+export async function applyStripe(container: MedusaContainer, stripeRefundId: string, now = new Date()): Promise<{
+  orderId: string; paymentId: string; refundId: string; amountMinor: number; currencyCode: string
+}> {
+  const refuse = (message: string): never => { throw new Error(`${message}; nothing written`) }
+  const re = await Promise.resolve().then(() => stripeFor(container).retrieveRefund(stripeRefundId)).catch(() => null)
+  if (!re || re.id !== stripeRefundId || !Number.isSafeInteger(re.amount) || re.amount <= 0 || typeof re.currency !== 'string'
+    || typeof re.status !== 'string' || typeof re.payment_intent !== 'string') return refuse(`Stripe could not be read for refund ${stripeRefundId}`)
+  if (re.status === 'pending' || re.status === 'requires_action') return refuse(`Stripe refund ${re.id} is still ${re.status}; run tally-refunds apply-stripe ${re.id} again after it succeeds`)
+  if (re.status !== 'succeeded') return refuse(`Stripe refund ${re.id} is ${re.status}, not succeeded`)
+
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION), pi = re.payment_intent
+  const recorded = await knex('tally_terminal_payment as t').join('payment as p', 'p.payment_session_id', 't.payment_session_id')
+    .where({ 't.payment_intent_id': pi, 't.state': 'recorded' }).whereNotNull('t.order_id').whereNull('t.deleted_at').whereNull('p.deleted_at').first('t.order_id', 'p.id')
+  if (!recorded) return refuse(`PaymentIntent ${pi} is not a recorded till card payment`)
+  const { order_id: orderId, id: paymentId } = recorded, amountMinor = re.amount
+  return knex.transaction(async trx => {
+    const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
+    if (!lock.locked) return refuse(`Order ${orderId} is busy with another refund; try again`)
+    const payment = await trx('payment').where({ id: paymentId }).whereNull('deleted_at').forUpdate().first('currency_code', 'payment_collection_id')
+    if (!payment) return refuse(`PaymentIntent ${pi} is not a recorded till card payment`)
+    const currencyCode = payment.currency_code
+    if (re.currency.toLowerCase() !== currencyCode.toLowerCase()) return refuse(`Stripe refund ${re.id} is in ${re.currency}, payment ${paymentId} in ${currencyCode}`)
+    const refunds = trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at')
+    const prior = await refunds.clone().whereRaw("metadata->>'stripe_refund_id' = ?", [re.id]).first('id')
+    if (prior) return refuse(`Stripe refund ${re.id} is already applied as ${prior.id}`)
+    const stripe = await Promise.resolve().then(() => stripeRefundStatuses(stripeFor(container), pi)).catch(() => null)
+    if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
+    const decimals = currencyDecimals(currencyCode), amount = minorToMajor(amountMinor, decimals)
+    const medusa = medusaSumMinor(decimals, (await refunds.select('raw_amount')).map(row => row.raw_amount.value))
+    const captures = await trx('capture').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount')
+    const captured = medusaSumMinor(decimals, captures.map(row => row.raw_amount.value))
+    if (medusa + amountMinor > stripe.countedMinor || medusa + amountMinor > captured) {
+      return refuse(`Stripe refund ${re.id} of ${amountMinor} does not fit: Medusa refunded ${medusa}, Stripe counted ${stripe.countedMinor}, captured ${captured}`)
+    }
+    const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata')
+    const version = order.version
+    const summary = await trx('order_summary').where({ order_id: orderId, version }).whereNull('deleted_at').forUpdate().first('id', 'totals')
+    if (!summary) return refuse(`Order ${orderId} has no summary for version ${version}`)
+    const totals = summary.totals, pending = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
+    const credit = MathBN.lt(pending, 0) ? MathBN.max(0, MathBN.add(amount, pending)) : amount
+    if (MathBN.gt(credit, 0)) return refuse(`Order ${orderId} would get a credit line of ${trimZeros(new BigNumber(credit).raw.value)} from this refund; apply-stripe does not write credit lines yet`)
+
+    const refundId = generateEntityId(undefined, 'ref'), reason = `Stripe refund ${re.id} applied by tally-refunds`
+    await trx('refund').insert({ id: refundId, payment_id: paymentId, amount, raw_amount: { value: trimZeros(amount), precision: 20 },
+      note: reason, metadata: { stripe_refund_id: re.id, source: 'stripe_dashboard' }, created_by: null, refund_reason_id: null })
+    const collectionId = payment.payment_collection_id
+    const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
+      where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
+    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: sum.value, raw_refunded_amount: { value: sum.value, precision: 20 } })
+    await trx('order_transaction').insert({ id: generateEntityId(undefined, 'ordtrx'), order_id: orderId, version, amount: `-${amount}`,
+      raw_amount: { value: `-${trimZeros(amount)}`, precision: 20 }, currency_code: currencyCode, reference: 'refund', reference_id: refundId })
+    for (const key of ['refunded_total', 'transaction_total', 'pending_difference']) {
+      const op = key === 'transaction_total' ? MathBN.sub : MathBN.add
+      const total = new BigNumber(op(totals[`raw_${key}`]?.value ?? totals[key], amount))
+      totals[key] = total.toJSON()
+      totals[`raw_${key}`] = { ...total.raw, value: trimZeros(total.raw.value) }
+    }
+    await trx('order_summary').where({ id: summary.id }).update({ totals })
+    const at = now.toISOString(), metadata = order.metadata ?? {}
+    ;(metadata.tally_refund_baselines ??= []).push({ refundId, amountMinor, at, reason, stripeRefundId })
+    for (const note of metadata.tally_refund_mismatches ?? []) {
+      if (note.paymentId === paymentId && !('resolved' in note)) Object.assign(note, { resolved: 'apply_stripe', resolvedAt: at })
+    }
+    await trx('order').where({ id: orderId }).update({ metadata })
+    return { orderId, paymentId, refundId, amountMinor, currencyCode }
+  })
+}
