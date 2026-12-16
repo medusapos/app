@@ -124,6 +124,7 @@ export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_mino
 /** Medusa refunds the plugin records (rows with their refund, live baselines): one figure for the up-front refusal and the parks (#547). */
 export async function recordedRefundsMinor(db: Knex, order: Pick<RefundOrder, 'id' | 'decimals'>, paymentId: string): Promise<number> {
   const entries = db('tally_refund').crossJoin(db.raw('jsonb_array_elements(medusa_refunds) as entry')).where({ order_id: order.id }).whereRaw("entry->>'refundId' is not null")
+    .whereRaw("entry->>'failedAt' is null")
   const [{ sum }] = await entries.clone().whereRaw("entry->>'paymentId' = ?", [paymentId]).select(db.raw("sum((entry->>'totalMinor')::bigint) as sum"))
   const { metadata } = await db('order').where({ id: order.id }).first('metadata')
   const baselines = await db('refund').where({ payment_id: paymentId }).whereNull('deleted_at')

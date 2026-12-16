@@ -76,7 +76,8 @@ export function toClosureDetail(stored: StoredClosure & { corrections: StoredClo
       id: c.sequence, correctionId: c.correction_id, type: c.type, createdAt: new Date(c.created_at).toISOString(),
       actor: { id: c.actor_id, name: c.actor_name },
       approver: c.approver_id === null ? null : { id: c.approver_id, name: c.approver_name ?? c.approver_id },
-      reason: c.reason, figures: { counted: c.figures.counted, variance: c.figures.variance },
+      reason: c.reason, figures: { counted: c.figures.counted, variance: c.figures.variance,
+        ...Object.fromEntries(Object.entries(c.figures).filter(([key]) => ['expected_delta', 'sales_delta', 'refunds_delta', 'cash_delta'].includes(key))) },
     })),
     correctionsCount: stored.corrections.length,
   }

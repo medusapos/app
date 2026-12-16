@@ -1,8 +1,18 @@
-import { parseRecountBody, recountVariance, sameRecount } from '../closures/recount'
+import { parseRecountBody, recountVariance, sameRecount, toClosureDetail } from '../closures/recount'
 
 const TENDERS = ['cash', 'external']
 const PASSWORD = 'Pw-unit-SECRET'
 const valid = { correctionId: 'rc-1', counted: { cash: 1200, external: 500 }, reason: '  Found a note  ' }
+
+it('passes late_refund deltas through and keeps recount figures byte-identical', () => {
+  const deltas = { expected_delta: { external: 400 }, sales_delta: 0, refunds_delta: -400, cash_delta: 0 }
+  const recount = { counted: { cash: 10 }, variance: { cash: 2 } }
+  const stored = { corrections: [{ type: 'late_refund', figures: deltas }, { type: 'recount', figures: recount }]
+    .map(correction => ({ ...correction, created_at: '2026-12-01' })) }
+  const [late, original] = toClosureDetail(stored as unknown as Parameters<typeof toClosureDetail>[0]).corrections
+  expect(JSON.parse(JSON.stringify(late.figures))).toStrictEqual(deltas)
+  expect(JSON.stringify(original.figures)).toBe(JSON.stringify(recount))
+})
 
 describe('parseRecountBody', () => {
   it('accepts a valid body, trimming the reason, with or without an approval', () => {

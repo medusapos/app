@@ -36,3 +36,16 @@ it('omits the refund mismatches header when there are no mismatches', async () =
   await tallyRefunds(args)
   expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds']])
 })
+
+it('lists the resolution and its time at the end of the mismatch line', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [{ currency_code: 'eur', paymentId: 'pay_1',
+    stripeMinor: 0, medusaMinor: 400, at: '2026-12-01', resolved: 'refund_failed', resolvedAt: '2026-12-02' }] })
+  await tallyRefunds(args)
+  expect(info.mock.calls.at(-1)?.[0]).toMatch(/, at 2026-12-01, resolved refund_failed at 2026-12-02$/)
+})
+
+it('includes refund-failed in the usage error for a missing command id', async () => {
+  const args = { args: ['refund-failed'], container: { resolve: () => ({}) } } as unknown as ExecArgs
+  await expect(tallyRefunds(args)).rejects.toThrow('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId>; nothing written')
+})
