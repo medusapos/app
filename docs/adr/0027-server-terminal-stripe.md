@@ -280,7 +280,7 @@ order.create needs **no new version**:
 4. **The provider guard at `execute.ts:412`** (and its resume twin at `:496-500`) is lifted **only for payments owned by a `tally_terminal_payment` row**. Any other non-system provider is still refused as today. A web Stripe order on the till's channel stays under the 2026-12-07 AUDIT 19 rules; see Found.
 5. **`moneyUnconfirmedMessage` (`execute.ts:45`) assumes the money was handed back by hand.** For a card refund it says the refund was sent to the card.
    - Per memory note `execute-ts-never-reword`, the PR that touches `execute.ts` also rewords the `:190` "never under-counts" comment.
-6. **An asynchronous refund failure is not seen by Medusa.** Stripe may report `refund.failed` later (test card `4000000000005126`), and the till's figures would already count the refund. Risk R4.
+6. **An asynchronous refund failure is not seen by Medusa.** Stripe may fail it later (test card `4000000000005126`). A webhook endpoint on API 2024-04-10 hears a card refund's failure only as `charge.refund.updated` with `status: failed`; `refund.updated` / `refund.failed` cover charge-backed refunds only from API 2024-10-28.acacia, so the endpoint's API version decides which arrive, and the till's figures would already count the refund. Risk R4.
 7. `PLUGIN_CONTRACT` moves up once more. The app's `TERMINAL_PLUGIN_CONTRACT` equals this number.
 
 The rulings still hold:
@@ -439,7 +439,7 @@ Each amendment is a named test before its PR goes READY.
     - A lookup error answers 503, so Stripe retries. Only order.create and the sweepers authorize Terminal sessions, so the reverse side now ends in a paid order (test "S1: till PI webhook…").
 - **R2. The two-day authorization.** An order.create that sits offline for two days loses its hold. Capture then fails, and the order is recorded unpaid with `payment_capture_failed`. The till already shows this warning (#1741). The server-driven flow itself needs the network (Stripe: no offline payments).
 - **R3. `automaticPaymentMethods` on the registration** would break `card_present` PIs. The dedicated registration and the `store_configuration` check guard it. Stripe test mode, 10 Dec 2026: HTTP 400 with no `code`, message "You cannot enable `automatic_payment_methods` and specify `payment_method_types`."; the fake answers the same.
-- **R4. An asynchronous refund failure is invisible.** Medusa ignores `refund.failed`. Follow-up issue: the plugin subscribes to the provider's webhook event or polls the refund, and parks a `needs_admin` note.
+- **R4. An asynchronous refund failure is invisible.** Medusa maps none of `charge.refund.updated`, `refund.updated` or `refund.failed` (it maps only `payment_intent.*`); on API 2024-04-10 a card refund's failure arrives only as `charge.refund.updated` with `status: failed`. Follow-up #1108, ruled 2026-12-16: the plugin's sweep polls Stripe's refunds against Medusa's per till card payment, flags, notes and lists a mismatch, and changes no figure; card resume checks the same and parks when Stripe cannot be read.
 - **R5. A Stripe SDK version mismatch.** The provider pins `stripe ^15.5.0`, and `@medusajs/payment` brings `stripe@19`. The plugin takes no SDK: its `fetch` client pins the `Stripe-Version` header to `2024-04-10`, the API version of the provider's SDK (`stripe@15.12` `cjs/apiVersion.js:5`), so both send the same API version.
 - **R6. A contract race with other lanes.** The contract numbers are taken at merge time, and every bump also updates the sibling literal asserts.
 

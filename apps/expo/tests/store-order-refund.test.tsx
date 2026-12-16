@@ -454,7 +454,7 @@ describe('A same-channel web order refunds to its own payment (ae13, contract 20
 
   it.each([
     ['nothing_to_refund', "This order's payment has no captured money to refund."],
-    ['order_state', "This sale was paid through pp_stripe_stripe, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin."],
+    ['order_state', "This sale was paid through pp_stripe_stripe, which the till can't refund. Refund it in Medusa Admin."],
   ])("the store's refusal of a web refund shows as its sentence (%s)", async (code, message) => {
     send.mockImplementation(async (batch) => ({ kind: 'results', results: [{ id: batch[0].id, status: 'rejected', error: { code, message } }] }));
     await openStoreSheet(web);

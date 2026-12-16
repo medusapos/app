@@ -320,7 +320,7 @@ medusaIntegrationTestRunner({
       const sale = await sell()
       expect(await db()('tally_terminal_payment').where({ client_payment_id: sale.cardId }).delete()).toBe(1)
       expect(await result(refund(sale, 2, 800))).toMatchObject({ status: 'rejected', error: { code: 'order_state',
-        message: "This sale was paid through pp_stripe_terminal, not the till's manual payment, so the till cannot refund it. Refund it in Medusa Admin.", data: { paymentProvider: 'pp_stripe_terminal' } } })
+        message: "This sale was paid through pp_stripe_terminal, which the till can't refund. Refund it in Medusa Admin.", data: { paymentProvider: 'pp_stripe_terminal' } } })
       await nothingMoved(sale)
     })
     it('migration backfills one entry per recorded refund', async () => {
