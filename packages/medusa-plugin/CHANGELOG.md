@@ -7,6 +7,8 @@
 - Card refund checks against Stripe (#1108):
   - **Sweep.** Every 15 minutes the sweep compares Stripe's refunded total with Medusa's for each till card payment that had a refund in the last 30 days. When they differ, it flags the refunds and leaves a note; `tally-refunds list` shows them under "refund mismatches". It changes no session or closure figure. Payments are capped per sweep.
   - **Resuming a card refund.** It now reads Stripe first. If Stripe can't be read, or doesn't agree, the refund stays parked and pays nothing.
+  - **Undoing a failed card refund.** `tally-refunds refund-failed <commandId>` undoes a refund that failed at Stripe by removing the refund and its order transaction.
+    If the order has a live credit line or the command cannot find exactly one live transaction of the refund's amount, it writes nothing; the README's "Undoing a card refund that Stripe failed" names the manual correction (#1396).
   - **Migration.** `Migration20261216120000` adds the nullable `stripe_mismatch_at` column to `tally_refund`. Run `npx medusa db:migrate`.
   - **Stripe key.** The plugin now makes a new read-only Stripe call, `GET /v1/refunds`. A restricted Stripe key needs the Refunds read permission.
 

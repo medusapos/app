@@ -147,14 +147,12 @@ medusaIntegrationTestRunner({
       expect(await refunded(sale)).toBe(priorAmount - 4)
       expect(after.collection).toEqual({ ...before.collection, refunded_amount: expect.anything(), raw_refunded_amount: { value: '0', precision: 20 } })
       expect(Number(after.collection.refunded_amount)).toBe(0)
-      expect(after.transactions).toHaveLength(before.transactions.length + 1)
-      expect(after.transactions).toEqual(expect.arrayContaining(before.transactions))
-      const transaction = after.transactions.find(part => part.reference_id === entry.refundId && part.reference === 'tally_refund_failed')
-      const { version } = await db()('order').where({ id: sale.orderId }).first('version')
-      expect(transaction).toMatchObject({ id: expect.stringMatching(/^ordtrx_/), order_id: sale.orderId, version, currency_code: 'eur', raw_amount: { value: '4.00', precision: 20 } })
-      expect(Number(transaction.amount)).toBe(4)
+      const transaction = before.transactions.find(part => part.reference === 'refund' && part.reference_id === entry.refundId)
+      expect(transaction).toMatchObject({ deleted_at: null })
+      expect(after.transactions).toEqual(before.transactions.map(part => part === transaction ? { ...part, deleted_at: expect.any(Date) } : part))
+      expect(after.transactions).not.toContainEqual(expect.objectContaining({ reference: 'tally_refund_failed' }))
       const expected = { ...priorSummary }, currentSummary = await summary(sale)
-      for (const [key, delta] of Object.entries({ paid_total: 4, transaction_total: 4, pending_difference: -4 })) {
+      for (const [key, delta] of Object.entries({ refunded_total: -4, transaction_total: 4, pending_difference: -4 })) {
         expected[key] = Number(priorSummary[key]) + delta
         if (`raw_${key}` in expected) expected[`raw_${key}`] = { value: String(expected[key]), precision: 20 }
       }
@@ -170,6 +168,34 @@ medusaIntegrationTestRunner({
     it.each([['R1', 'failed'], ['R2', 'canceled']])('%s undoes a %s card refund without changing the filed figures', async (_, status) => {
       const { sale, id } = await flagged(status)
       await undone(sale, id, await close(sale))
+    })
+    it('L2/L3 preserves the undone line-refund figures when Medusa confirms a non-monetary order change', async () => {
+      const { sale, id } = await flagged(), orders = container.resolve(Modules.ORDER)
+      await close(sale)
+      await undo(id)
+      const figures = { paid_total: 12, refunded_total: 0, transaction_total: 12, pending_difference: -4, current_order_total: 8 }
+      expect(await summary(sale)).toMatchObject(figures)
+      const { version } = await orders.retrieveOrder(sale.orderId)
+      const change = await orders.createOrderChange({ order_id: sale.orderId, change_type: 'update_order' })
+      await orders.addOrderAction({ order_change_id: change.id, action: 'UPDATE_ORDER_PROPERTIES' })
+      await orders.confirmOrderChange(change.id)
+      expect((await orders.retrieveOrder(sale.orderId)).version).toBe(version + 1)
+      expect(await summary(sale)).toMatchObject(figures)
+    })
+    it.each([['L4', 'no live order transaction'], ['L5', '2 live order transactions']])('%s refuses a refund with %s', async (_, matches) => {
+      const { sale, id } = await flagged(), { refundId } = (await row(id)).medusa_refunds[0]
+      await close(sale)
+      const live = db()('order_transaction').where({ order_id: sale.orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at')
+      if (matches === 'no live order transaction') expect(await live.update({ deleted_at: db().fn.now() })).toBe(1)
+      else await db()('order_transaction').insert({ ...await live.first(), id: `ordtrx_${randomUUID()}` })
+      await refused(sale, id, `Refund ${refundId} has ${matches}; it needs a manual correction; see the operator docs; nothing written`)
+    })
+    it("L6 refuses when the refund's order transaction has another amount", async () => {
+      const { sale, id } = await flagged(), { refundId } = (await row(id)).medusa_refunds[0]
+      await close(sale)
+      const live = db()('order_transaction').where({ order_id: sale.orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at')
+      expect(await live.update({ amount: -3, raw_amount: { value: '-3', precision: 20 } })).toBe(1)
+      await refused(sale, id, /order transaction is .*, not -4; it needs a manual correction; see the operator docs; nothing written$/)
     })
     it.each([['R3', 'open'], ['R4', 'counting']])('%s refuses a session that is %s', async (_, status) => {
       const { sale, id } = await flagged()
@@ -274,7 +300,8 @@ medusaIntegrationTestRunner({
       expect(await refunded(twin.sale)).toBe(4)
       await payments.softDeleteRefunds([refundId])
       if (await refunded(twin.sale) !== 4) throw new Error('Medusa now recomputes refunded_amount on refund delete: remove the knex refunded_amount write in refund-failed.ts')
-      await container.resolve(Modules.ORDER).addOrderTransactions({ order_id: twin.sale.orderId, amount: 4, currency_code: 'eur', reference: 'tally_refund_failed', reference_id: refundId })
+      const transaction = await db()('order_transaction').where({ order_id: twin.sale.orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at').first('id')
+      await container.resolve(Modules.ORDER).softDeleteOrderTransactions([transaction.id])
       const [{ remaining }] = await db()('refund').whereIn('payment_id', twin.sale.ids).whereNull('deleted_at').select(db().raw('coalesce(sum(amount), 0) as remaining'))
       await payments.updatePaymentCollections(collectionId, { refunded_amount: Number(remaining) })
       await undo(first.id)
@@ -318,7 +345,7 @@ medusaIntegrationTestRunner({
       await sweep()
       await close(sale)
       expect(await db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at')).toHaveLength(1)
-      await refused(sale, id, /live credit line.*Medusa Admin.*; nothing written$/)
+      await refused(sale, id, /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/)
     })
     it('R20 rolls back when the current order version has no live summary', async () => {
       const { sale, id } = await flagged()
@@ -405,7 +432,7 @@ medusaIntegrationTestRunner({
       await close(sale)
       const creditLines = await db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at')
       expect(creditLines).toHaveLength(1)
-      await refused(sale, item.id, /live credit line.*Medusa Admin.*; nothing written$/)
+      await refused(sale, item.id, /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/)
       expect(await db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at')).toEqual(creditLines)
     })
   },
