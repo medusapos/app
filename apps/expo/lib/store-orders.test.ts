@@ -84,6 +84,15 @@ describe('storeOrderDetailFigures', () => {
     });
   });
 
+  it('marks the store tax label when the price includes tax', () => {
+    const order = storeOrder('order_4', {
+      pricesIncludeTax: true,
+      lines: [{ id: 'l1', name: 'Blue shirt', quantity: 1, subtotalMinor: 1000, subtotalTaxMinor: 200, totalMinor: 1000, taxMinor: 200 }],
+      taxLines: [{ label: 'VAT 20%', ratePpm: 200_000, amountMinor: 200 }], taxMinor: 200, totalMinor: 1200,
+    });
+    expect(storeOrderDetailFigures(order).taxLines).toEqual([{ label: 'incl. VAT 20%', amount: '€2.00' }]);
+  });
+
   it('shows one fees row for all receipt fees', () => {
     const order = storeOrder('order_3', {
       fees: [{ name: 'Handling', totalMinor: 150, taxMinor: 0 }, { name: 'Gift wrap', totalMinor: 75, taxMinor: 0 }],
