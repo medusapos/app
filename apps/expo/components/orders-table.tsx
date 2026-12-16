@@ -5,7 +5,7 @@ import {
   ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
-import { sortProducts, storeOrderLeft, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
+import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
 import { formatDayHeader } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
@@ -156,7 +156,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   };
   // TallyUI refuses Handled on a pending sale (the outbox's to settle) and keeps a sale whose store order was left whatever
   // the stamp, so neither gets the button.
-  const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && storeOrderLeft(order) === undefined;
+  // An admin reject cancels the store order (TallyUI#2447), so that sale gets Handled.
+  const handleable = (order: PosOrder) => !!onHandled && order.syncStatus !== 'pending' && (storeOrderLeft(order) === undefined || adminRejected(order));
   const syncNotices = (order: PosOrder, row: string, retryable: boolean) => {
     const state = reopens.get(order.id);
     const setState = (next: ReopenState) => setReopens((current) => new Map(current).set(order.id, next));

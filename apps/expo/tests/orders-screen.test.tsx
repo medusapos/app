@@ -679,6 +679,19 @@ describe('orders table (row 10.1)', () => {
       expect(screen.queryByTestId(handledId(left))).toBeNull();
     });
 
+    it('an admin-rejected sale with a store order gets Handled in Needs attention', async () => {
+      const sale = refusedSale({ error: { code: 'platform_error', message: 'Refused',
+        data: { platformCode: 'TALLY_ADMIN_REJECTED', orderId: 'order_01' } } });
+      const markAttentionHandled = withOrders(sale);
+      await mount();
+      const attention = within(screen.getByTestId('orders-attention'));
+      expect(attention.getByTestId(`orders-attention-row-${sale.id}`)).toBeTruthy();
+      expect(screen.queryByTestId(`order-left-on-store-${sale.id}`)).toBeNull();
+      const handled = attention.getByTestId(handledId(sale));
+      await act(async () => { fireEvent.click(handled); });
+      expect(markAttentionHandled).toHaveBeenCalledExactlyOnceWith(sale.id);
+    });
+
     it('a sale stamped for its commandId leaves Needs attention and stays in the orders table', async () => {
       const refused = refusedSale();
       withOrders(refused);
