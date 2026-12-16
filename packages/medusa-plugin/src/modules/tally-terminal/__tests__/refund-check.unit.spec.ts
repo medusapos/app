@@ -1,6 +1,10 @@
+import type { MedusaContainer } from '@medusajs/framework/types'
 import { fakeStripe, fakeStripeFetch } from '../../../../integration-tests/fake-stripe'
-import { compareRefunds, stripeRefundedMinor } from '../refund-check'
+import { stripeFor } from '../../../workflows/tally-order-create/terminal-legs'
+import { checkResumeRefunds, compareRefunds, stripeRefundedMinor } from '../refund-check'
 import { stripeTerminal, StripeTerminalError, StripeUnavailableError } from '../stripe-terminal'
+
+jest.mock('../../../workflows/tally-order-create/terminal-legs', () => ({ stripeFor: jest.fn() }))
 
 const stripe = stripeTerminal('sk_test_x')
 const paymentIntent = 'pi_till'
@@ -75,4 +79,38 @@ it('compares known minor-unit totals and never treats an unknown total as a mism
   expect(compareRefunds(500, 500)).toBe('match')
   expect(compareRefunds(501, 500)).toBe('stripe_more')
   expect(compareRefunds(499, 500)).toBe('stripe_less')
+})
+
+describe('checkResumeRefunds', () => {
+  const payment = { id: 'pay_card', terminalClientPaymentId: 'card', refundedMinor: 400 }
+  const query = { where: jest.fn().mockReturnThis(), whereNull: jest.fn().mockReturnThis(), first: jest.fn() }
+  const container = { resolve: () => () => query } as unknown as MedusaContainer
+  const unknown = new Error('Refund parked: Stripe could not be read for payment pay_card; it stays parked; nothing written')
+  beforeEach(() => {
+    jest.mocked(stripeFor).mockReset().mockReturnValue(stripe)
+    query.first.mockResolvedValue({ payment_intent_id: paymentIntent })
+  })
+
+  it('does not contact Stripe without pending card payments', async () => {
+    await expect(checkResumeRefunds(container, 'parked', [])).resolves.toBeUndefined()
+    expect(stripeFor).not.toHaveBeenCalled()
+  })
+
+  it.each(['network', 'terminal setup', 'missing intent'])('stays parked on unknown: %s', async cause => {
+    if (cause === 'missing intent') query.first.mockResolvedValueOnce(undefined)
+    if (cause === 'terminal setup') jest.mocked(stripeFor).mockImplementationOnce(() => { throw new Error('not set up') })
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'))
+    await expect(checkResumeRefunds(container, 'parked', [payment])).rejects.toThrow(unknown)
+  })
+
+  it.each([401, 399])('stays parked when Stripe shows %i and Medusa shows 400', async stripeMinor => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [refund(stripeMinor, 'succeeded')], has_more: false }))
+    await expect(checkResumeRefunds(container, 'parked', [payment])).rejects.toThrow(new Error(
+      `Refund parked: Stripe shows ${stripeMinor} refunded on payment pay_card, Medusa 400; check both in Medusa Admin and the Stripe dashboard; it stays parked; nothing written`))
+  })
+
+  it('allows resume when Stripe and Medusa agree', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [refund(400, 'succeeded')], has_more: false }))
+    await expect(checkResumeRefunds(container, 'parked', [payment])).resolves.toBeUndefined()
+  })
 })

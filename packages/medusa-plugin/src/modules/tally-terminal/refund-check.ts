@@ -1,3 +1,7 @@
+import type { MedusaContainer } from '@medusajs/framework/types'
+import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
+import { stripeFor } from '../../workflows/tally-order-create/terminal-legs'
+import type { RefundPayment } from '../../workflows/tally-order-refund/money-plan'
 import type { StripeTerminal } from './stripe-terminal'
 
 // Ruling (b): a pending refund counts as fine. Failed or canceled refunds moved no money.
@@ -22,4 +26,19 @@ export function compareRefunds(stripeMinor: number | null, medusaMinor: number):
   if (stripeMinor === null) return 'unknown'
   if (stripeMinor === medusaMinor) return 'match'
   return stripeMinor > medusaMinor ? 'stripe_more' : 'stripe_less'
+}
+
+export async function checkResumeRefunds(container: MedusaContainer, refundId: string,
+  payments: Pick<RefundPayment, 'id' | 'terminalClientPaymentId' | 'refundedMinor'>[]) {
+  for (const payment of payments) {
+    const terminal = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
+      .where({ client_payment_id: payment.terminalClientPaymentId }).whereNull('deleted_at').first('payment_intent_id')
+    let stripeMinor: number | null
+    try {
+      stripeMinor = terminal?.payment_intent_id ? await stripeRefundedMinor(stripeFor(container), terminal.payment_intent_id) : null
+    } catch { stripeMinor = null }
+    const comparison = compareRefunds(stripeMinor, payment.refundedMinor)
+    if (comparison === 'unknown') throw new Error(`Refund ${refundId}: Stripe could not be read for payment ${payment.id}; it stays parked; nothing written`)
+    if (comparison !== 'match') throw new Error(`Refund ${refundId}: Stripe shows ${stripeMinor} refunded on payment ${payment.id}, Medusa ${payment.refundedMinor}; check both in Medusa Admin and the Stripe dashboard; it stays parked; nothing written`)
+  }
 }
