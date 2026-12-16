@@ -194,7 +194,7 @@ medusaIntegrationTestRunner({
         throw new Error(`timed out waiting for failed Stripe refund; refunds seen: ${list || 'none'}`)
       })
       expect(failed).toMatchObject({ status: 'failed', failure_reason: 'expired_or_canceled_card', amount: 1000 })
-      // ADR 0027 R4 gap: Medusa maps no refund.updated / charge.refund.updated status failed; medusapos/app#1108 detects it.
+      // ADR 0027 R4 gap: Medusa maps no charge.refund.updated status failed; medusapos/app#1108 detects it.
       expect(await amounts(sold)).toEqual([[sold.cardPaymentId, 10]])
     })
 
