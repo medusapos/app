@@ -5,13 +5,16 @@ import { addE2E1, adminToken, appliedResponse, classic, downloadedPdf, inventory
 // New sale) and a ✕ at the pane's top right that starts the next sale.
 
 // The suite shares E2E-1 stock: read its level before each test sells, give it back after (also when the test fails).
+// A test skipped or failed before the read leaves nothing to give back.
 let token: string;
-let level: Awaited<ReturnType<typeof inventoryLevel>>;
+let level: Awaited<ReturnType<typeof inventoryLevel>> | undefined;
 test.beforeEach(async () => {
+  level = undefined;
   token = await adminToken();
   level = await inventoryLevel(token, 'E2E-1');
 });
 test.afterEach(async () => {
+  if (!level) return;
   await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
 });
 
