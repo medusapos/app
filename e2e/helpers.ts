@@ -53,13 +53,29 @@ export const test = base.extend<{ cspGate: void; freshScale: boolean }>({ cspGat
 // #667: a classic (15px) scrollbar, as on Windows and desktop Linux. Headless Chromium hides scrollbars and a launch option
 // cannot be set for one describe group, so `classic` tests take their context from a browser launched without
 // --hide-scrollbars. That draws classic scrollbars on Linux (CI); macOS overlays them unless its scroll bars are set to
-// always show, and there these tests fail on a classic bar of 0. The launch keeps the runner's own options (headless, so
+// always show, so the group skips on a measured width of 0 there (app#1219). The launch keeps the runner's own options (headless, so
 // --headed, and the traces dir); the runner traces every context made and saves the trace as the context closes, so the
 // context closes before its browser.
 export const classic = test.extend({
-  context: async ({ playwright, launchOptions, headless, baseURL, viewport, userAgent, deviceScaleFactor, storageState }, use) => {
+  context: async ({ playwright, launchOptions, headless, baseURL, viewport, userAgent, deviceScaleFactor, storageState }, use, testInfo) => {
     const browser = await playwright.chromium.launch({ ...launchOptions, headless, ignoreDefaultArgs: ['--hide-scrollbars'] });
     const context = await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor, storageState });
+    if (process.platform === 'darwin') {
+      const page = await context.newPage();
+      const classicBar = await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement('div'));
+        probe.style.cssText = 'width: 100px; height: 100px; overflow: scroll';
+        const width = probe.offsetWidth - probe.clientWidth;
+        probe.remove();
+        return width;
+      });
+      await page.close();
+      if (classicBar === 0) {
+        await context.close();
+        await browser.close();
+        return testInfo.skip(true, 'macOS overlays scrollbars here, so there is no classic bar to measure; Linux CI runs these tests');
+      }
+    }
     await use(context);
     await context.close();
     await browser.close();
