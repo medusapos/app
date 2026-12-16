@@ -230,6 +230,19 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await parkWithLeg(session.id, 700, 'EUR');
     await mount();
     await dismiss(await expectedCash('€107.00'));
+    const closure = await closeCounting('107.00');
+    expect(closure).toMatchObject({
+      expected: { cash: 10700 },
+      breakdowns: { other_currency_parked: [{ currency: 'USD', by_method: { cash: 500 } }] },
+    });
+  });
+
+  it('parked sales in both currencies add to expected cash without cached pricing', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await parkWithLeg(session.id, 500, 'USD');
+    await parkWithLeg(session.id, 700, 'EUR');
+    await mount();
+    await dismiss(await expectedCash('€112.00'));
   });
 
   it('L4: a parked sale\'s leg and another on the live cart count once each', async () => {
