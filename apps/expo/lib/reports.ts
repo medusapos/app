@@ -295,6 +295,7 @@ export const CSV_LABELS: Record<string, string> = {
   'register.counted': 'Counted',
   'register.variance': 'Variance',
   'reports.csv_status': 'Status',
+  'reports.csv_note': 'Note',
   'register.unknown_cashier': 'Cashier',
   'register.short': 'short',
   'register.over': 'over',
