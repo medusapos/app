@@ -9,6 +9,7 @@ import { displaySignallingContract, type DisplaySignallingHarness } from '@tally
 import type { SyncContext } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_DISPLAY_MODULE } from '../../src/modules/tally-display'
 import { DEFAULT_ICE_SERVERS, displayAdvertisement } from '../../src/modules/tally-display/ice-servers'
+import { Migration20261129090000 } from '../../src/modules/tally-display/migrations/Migration20261129090000'
 import type TallyDisplayModuleService from '../../src/modules/tally-display/service'
 import { DISPLAY_REFUSAL_SOURCES_MAX, RETIRED_TOKENS_MAX, sha256Hex, TOKEN_OVERLAP_MS } from '../../src/modules/tally-display/service'
 import tallyDisplayReset from '../../src/scripts/tally-display-reset'
@@ -538,6 +539,41 @@ medusaIntegrationTestRunner({
       expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
       await expect(s.readSnapshot(d, token)).rejects.toMatchObject({ code: 'token_refused' })
       expect((await s.list(ctx, device)).map(row => row.displayId)).toEqual([displayId])
+    })
+
+    it('H28: migrating backfills 30 days for a collected token but leaves an uncollected display without expiry', async () => {
+      const { s, ctx, d, device, displayId, token } = await pairedDisplay(await makeHarness())
+      const { code } = await s.mint(ctx, device)
+      const { claimSecret } = await s.claim(d, { code, displayName: 'Second counter' })
+      await s.confirm(ctx, device, (await s.pending(ctx, device))[0].claimId)
+
+      const migration = new Migration20261129090000(undefined as never, undefined as never)
+      const run = async (step: 'up' | 'down') => {
+        migration.reset()
+        await migration[step]()
+        for (const sql of migration.getQueries()) await knex().raw(sql as string)
+      }
+      try {
+        await run('down')
+        await run('up')
+        const { rows: [clock] } = await knex().raw("select now() + interval '30 days' as expected_expiry")
+        const paired = await knex()('tally_display').where({ id: displayId }).first()
+        expect(Math.abs(new Date(paired.token_expires_at).getTime() - new Date(clock.expected_expiry).getTime())).toBeLessThanOrEqual(60_000)
+        expect(paired).toMatchObject({ token_seen: true, prev_token_hash: null, prev_token_expires_at: null, prev_overlap_ends_at: null })
+        const uncollected = await knex()('tally_display').whereNot({ id: displayId }).first()
+        expect(uncollected.token_expires_at).toBeNull()
+        expect(await knex()('tally_display_retired_token').select('id')).toEqual([])
+
+        const snapshot = { total: 42 }
+        await s.postSnapshot(ctx, device, displayId, snapshot)
+        expect(await s.readSnapshot(d, token)).toEqual(snapshot)
+        expect((await s.list(ctx, device)).map(row => row.displayId)).toContain(displayId)
+        expect(await s.collect(d, claimSecret)).toMatchObject({ status: 'paired', displayId: uncollected.id, token: expect.stringMatching(/.+/) })
+        const collected = await knex()('tally_display').where({ id: uncollected.id }).first()
+        expect(collected.token_expires_at).not.toBeNull()
+      } finally {
+        if (!(await knex().schema.hasColumn('tally_display', 'token_expires_at'))) await run('up')
+      }
     })
   },
 })
