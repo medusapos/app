@@ -1,5 +1,5 @@
 // The plugin's narrow Stripe Terminal client (ADR 0027 section 1): the reader calls the payment provider interface has
-// no place for, plus a read-only PaymentIntent retrieve. It never creates, captures, cancels or refunds a PaymentIntent;
+// no place for, plus PaymentIntent retrieval and GET /v1/refunds. It never creates, captures, cancels or refunds a PaymentIntent;
 // that all goes through Medusa's payment module. `fetch` rather than the `stripe` SDK, whose hoisted copy differs
 // between stores (ADR 0027 R5).
 
@@ -35,6 +35,9 @@ export type StripeReader = { id: string; label?: string | null; location?: strin
 export type StripePaymentIntent = {
   id: string; status: string; amount: number; amount_capturable?: number; currency: string
   last_payment_error?: { code?: string | null; decline_code?: string | null; message?: string | null } | null
+}
+export type StripeRefund = {
+  id: string; amount: number; currency: string; status: string; payment_intent: string | null; created: number
 }
 
 /** The PaymentIntent id a reader action is processing, if any. */
@@ -89,6 +92,13 @@ export function stripeTerminal(apiKey: string) {
       call<StripeReader>('POST', `${reader(readerId)}/process_payment_intent`, { payment_intent: paymentIntentId }),
     cancelAction: (readerId: string) => call<StripeReader>('POST', `${reader(readerId)}/cancel_action`),
     retrievePaymentIntent: (id: string) => call<StripePaymentIntent>('GET', `/v1/payment_intents/${encodeURIComponent(id)}`),
+    listRefunds(filters: { payment_intent?: string; 'created[gte]'?: number; starting_after?: string } = {}) {
+      const params: Record<string, string> = { limit: '100' }
+      if (filters.payment_intent !== undefined) params.payment_intent = filters.payment_intent
+      if (filters['created[gte]'] !== undefined) params['created[gte]'] = String(filters['created[gte]'])
+      if (filters.starting_after !== undefined) params.starting_after = filters.starting_after
+      return call<{ data: StripeRefund[]; has_more: boolean }>('GET', '/v1/refunds', params)
+    },
     /** Stripe's test helper that taps a card on a simulated reader; refused outside test mode. */
     presentPaymentMethod(readerId: string, cardNumber: string) {
       if (!apiKey.startsWith('sk_test_') && !apiKey.startsWith('rk_test_')) {

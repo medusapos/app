@@ -1,0 +1,78 @@
+import { fakeStripe, fakeStripeFetch } from '../../../../integration-tests/fake-stripe'
+import { compareRefunds, stripeRefundedMinor } from '../refund-check'
+import { stripeTerminal, StripeTerminalError, StripeUnavailableError } from '../stripe-terminal'
+
+const stripe = stripeTerminal('sk_test_x')
+const paymentIntent = 'pi_till'
+const refund = (amount: number, status: string) => ({
+  id: `re_${status}`, amount, status, payment_intent: paymentIntent, currency: 'usd', created: 100,
+})
+
+afterEach(() => jest.restoreAllMocks())
+
+it('lists refunds with a pinned GET, supplying only the requested filters', async () => {
+  const page = { data: [refund(500, 'succeeded')], has_more: false }
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page))
+  expect(await stripe.listRefunds({ payment_intent: paymentIntent })).toEqual(page)
+  const [input, init] = fetch.mock.calls[0]
+  const url = new URL(String(input))
+  expect(url.origin + url.pathname).toBe('https://api.stripe.com/v1/refunds')
+  expect(Object.fromEntries(url.searchParams)).toEqual({ payment_intent: paymentIntent, limit: '100' })
+  expect(init?.method).toBe('GET')
+  expect(new Headers(init?.headers).get('Stripe-Version')).toBe('2024-04-10')
+
+  await stripe.listRefunds({ 'created[gte]': 123, starting_after: 're_cursor' })
+  expect(Object.fromEntries(new URL(String(fetch.mock.calls[1][0])).searchParams)).toEqual({
+    'created[gte]': '123', starting_after: 're_cursor', limit: '100',
+  })
+})
+
+it('totals succeeded, pending and requires_action refunds, but not failed or canceled ones', async () => {
+  const data = [refund(500, 'succeeded'), refund(200, 'pending'), refund(50, 'requires_action'),
+    refund(300, 'failed'), refund(100, 'canceled')]
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data, has_more: false }))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBe(750)
+  expect(new URL(String(fetch.mock.calls[0][0])).searchParams.get('payment_intent')).toBe(paymentIntent)
+})
+
+it('returns zero for a complete empty page', async () => {
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [], has_more: false }))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBe(0)
+})
+
+it('returns unknown on a network failure', async () => {
+  jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
+})
+
+it.each([500, 429, 400])('returns unknown on HTTP %i', async status => {
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ error: { code: 'stripe_error' } }, { status }))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
+})
+
+it('returns unknown rather than a partial total when there are more refunds', async () => {
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [refund(500, 'succeeded')], has_more: true }))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
+})
+
+it('returns unknown if even an uncounted refund belongs to another PaymentIntent', async () => {
+  const data = [refund(500, 'succeeded'), { ...refund(100, 'failed'), payment_intent: 'pi_other' }]
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data, has_more: false }))
+  expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
+})
+
+it('propagates the fake refund route’s injected Stripe and network failures through the client', async () => {
+  jest.spyOn(globalThis, 'fetch').mockImplementation(fakeStripeFetch)
+  fakeStripe.failNext('/v1/refunds', 'resource_missing')
+  await expect(stripe.listRefunds()).rejects.toBeInstanceOf(StripeTerminalError)
+  fakeStripe.failNext('/v1/refunds', 'network')
+  await expect(stripe.listRefunds()).rejects.toBeInstanceOf(StripeUnavailableError)
+})
+
+it('compares known minor-unit totals and never treats an unknown total as a mismatch', () => {
+  expect(compareRefunds(null, 0)).toBe('unknown')
+  expect(compareRefunds(null, 500)).toBe('unknown')
+  expect(compareRefunds(500, 500)).toBe('match')
+  expect(compareRefunds(501, 500)).toBe('stripe_more')
+  expect(compareRefunds(499, 500)).toBe('stripe_less')
+})
