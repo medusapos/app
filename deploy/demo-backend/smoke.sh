@@ -9,7 +9,7 @@ trap 'if (( $? != 0 )); then docker logs --tail 200 mpdemo-smoke-backend 2>&1 ||
 
 docker network create mpdemo-smoke
 docker run -d --name mpdemo-smoke-pg --network mpdemo-smoke \
-  -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=medusapos_demo postgres:16-alpine
+  -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=medusapos_demo mirror.gcr.io/library/postgres:16-alpine
 deadline=$((SECONDS + 60))
 until docker exec mpdemo-smoke-pg pg_isready -h 127.0.0.1 -U postgres -d medusapos_demo; do
   if (( SECONDS >= deadline )); then
