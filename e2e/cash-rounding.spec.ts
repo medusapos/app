@@ -61,7 +61,7 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     await addE2E1(page);
     await discount(page, 'order', 'Amount', '0.02');
     // TallyUI 5's cart foot has no Total row: Checkout names the exact total, read once the discount row shows.
-    await expect(page.getByTestId('order-discount-row-0')).toHaveText(/^Discount−€0\.02$/);
+    await expect(page.getByTestId('order-discount-row-0')).toHaveText(/^Order discount−€0\.02$/);
     await expect(page.getByTestId('cart-checkout')).toHaveText(/^Checkout €\d+\.\d{2}$/);
     const exact = minorOf(await page.getByTestId('cart-checkout').textContent());
     expect(exact % 5, `exact total ${exact} must not be a multiple of 5 minor units`).not.toBe(0);

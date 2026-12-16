@@ -60,11 +60,21 @@ describe('OrderDiscountRow', () => {
     expect(spy.mock.calls).toEqual([[sale.order.discounts[0].id], [sale.order.discounts[0].id]]);
   });
 
-  it('labels a fixed order discount "Discount"', () => {
+  it('labels a fixed order discount "Order discount"', () => {
     start({ chips: false });
     act(() => { sale.applyDiscount(null, { type: 'fixed', value: 50 }); });
-    expect(screen.getByTestId('order-discount-row-0').textContent).toBe(`Discount−${money(50)}`);
+    expect(screen.getByTestId('order-discount-row-0').textContent).toBe(`Order discount−${money(50)}`);
     expect(screen.getByTestId('order-discount-remove-0').getAttribute('aria-label')).toBe(`Remove discount ${money(50)}`);
+  });
+
+  it('distinguishes a fixed order discount from the line discount in the totals', () => {
+    start({ chips: false });
+    act(() => {
+      expect(sale.applyDiscount(sale.order.lineItems[0].id, { type: 'percentage', value: 10 })).toBeNull();
+      expect(sale.applyDiscount(null, { type: 'fixed', value: 50 })).toBeNull();
+    });
+    expect(screen.getByTestId('order-discount-row-0').textContent).toBe(`Order discount−${money(50)}`);
+    expect(within(screen.getByTestId('cart-footer')).getAllByText('Discount', { exact: true })).toHaveLength(1);
   });
 
   it('keeps two order discounts in Cart\'s Discount row so the visible totals add up', () => {

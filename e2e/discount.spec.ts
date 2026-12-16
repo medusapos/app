@@ -33,8 +33,8 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   await discount(page, 'line', 'Percent', '10');
   await expect(page.getByRole('button', { name: /^Remove discount 10% −\D*0\.40$/ })).toBeVisible();
   await discount(page, 'order', 'Amount', '0.50');
-  // v2's order discount is a "Discount −€0.50 ✕" row in the totals, not a chip under the lines (DEMO 05c).
-  await expect(page.getByTestId('order-discount-row-0')).toHaveText(/^Discount−\D*0\.50$/);
+  // v2's order discount is an "Order discount −€0.50 ✕" row in the totals, not a chip under the lines (DEMO 05c).
+  await expect(page.getByTestId('order-discount-row-0')).toHaveText(/^Order discount−\D*0\.50$/);
   // The totals are TallyUI's order.display (ADR-063): Subtotal − Discount + VAT = Total (4.00 − 0.40 − 0.50 + 0.78 = 3.88).
   // The line Total is 3.10 after its 0.40 discount and the full 0.50 order discount, since it is the only line.
   // With no cart-scroll testID (TallyUI #136), the line's own Remove button scopes to the cart's copy.
