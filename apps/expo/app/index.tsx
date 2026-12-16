@@ -841,7 +841,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Stopgap until TallyUI's Catalogue exposes a search focus: its testID wraps the search box's input.
   useShortcut('search.focus', pathname === '/' && sale.stage.kind === 'cart'
     ? () => document.querySelector<HTMLInputElement>('[data-testid="catalogue-search"] input')?.focus() : null);
-  useShortcut('sale.new', tillKeys && !sale.saving ? () => { setOrdersListOpen(false); switchTo(null); } : null);
+  useShortcut('sale.new', tillKeys && !sale.saving && !cartEmpty ? () => { setOrdersListOpen(false); switchTo(null); } : null);
   useShortcut('checkout.open', tillKeys && hasLines ? checkout.onCheckout : null);
   const ids = tillSales.map(({ id }) => id);
   const previous = stepSale(ids, sale.order.id, -1), next = stepSale(ids, sale.order.id, 1);

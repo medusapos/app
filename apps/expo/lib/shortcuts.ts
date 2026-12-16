@@ -9,8 +9,8 @@ export type ShortcutId = 'search.focus' | 'sale.new' | 'checkout.open' | 'cart.p
 
 export const SHORTCUTS: readonly { id: ShortcutId; label: string; code: string }[] = [
   { id: 'search.focus', label: 'Search products', code: 'KeyF' },
-  { id: 'sale.new', label: 'New sale', code: 'KeyN' },
   { id: 'checkout.open', label: 'Checkout', code: 'KeyP' },
+  { id: 'sale.new', label: 'New sale', code: 'KeyN' },
   { id: 'cart.previous', label: 'Previous sale', code: 'ArrowLeft' },
   { id: 'cart.next', label: 'Next sale', code: 'ArrowRight' },
   { id: 'discount.open', label: 'Add discount', code: 'KeyD' },

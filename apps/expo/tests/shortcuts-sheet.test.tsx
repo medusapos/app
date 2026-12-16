@@ -25,7 +25,7 @@ describe('ShortcutsSheet', () => {
     // The title and the help row.
     expect(screen.getAllByText('Keyboard shortcuts')).toHaveLength(2);
     const rows = Array.from(document.querySelectorAll('[data-testid^="shortcuts-row-"]')).map((row) => row.getAttribute('data-testid'));
-    expect(rows).toEqual(['shortcuts-row-search.focus', 'shortcuts-row-sale.new', 'shortcuts-row-checkout.open',
+    expect(rows).toEqual(['shortcuts-row-search.focus', 'shortcuts-row-checkout.open', 'shortcuts-row-sale.new',
       'shortcuts-row-cart.previous', 'shortcuts-row-cart.next', 'shortcuts-row-discount.open', 'shortcuts-row-sale.void',
       'shortcuts-row-orders.open', 'shortcuts-row-help.open', 'shortcuts-row-escape']);
     expect(screen.getByTestId('shortcuts-row-checkout.open').textContent).toMatch(/Checkout(Alt|⌥)P/);

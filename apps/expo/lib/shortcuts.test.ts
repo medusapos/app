@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); document.body.innerHTML = ''; vi.useRealTimers(); }
 
 describe('shortcutFor', () => {
   it('maps each chord to its id', () => {
-    expect(SHORTCUTS.map(({ code }) => press({ code, altKey: true }))).toEqual(['search.focus', 'sale.new', 'checkout.open',
+    expect(SHORTCUTS.map(({ code }) => press({ code, altKey: true }))).toEqual(['search.focus', 'checkout.open', 'sale.new',
       'cart.previous', 'cart.next', 'discount.open', 'sale.void', 'orders.open', 'help.open']);
   });
   it('maps Alt+ArrowLeft and Alt+ArrowRight outside a field to previous and next sale', () => {
