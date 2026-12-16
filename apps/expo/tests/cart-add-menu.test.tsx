@@ -345,7 +345,7 @@ it('the sheet opens on Amount: 5 with no switch press is a −€5.00 order disc
   expect(sheet.getByRole('button', { name: 'Percent' }).getAttribute('aria-selected')).not.toBe('true');
   fireEvent.change(sheet.getByLabelText('Discount value'), { target: { value: '5' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Add Discount' }));
-  expect(screen.getByTestId('order-discount-row-0').textContent).toBe('Discount−€5.00');
+  expect(screen.getByTestId('order-discount-row-0').textContent).toBe('Order discount−€5.00');
   expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €14.20');
 });
 it('keeps the sheet open with the refusal inline for an amount above the order, and Cancel applies nothing', async () => {
