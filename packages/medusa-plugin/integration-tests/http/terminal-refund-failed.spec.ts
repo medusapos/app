@@ -308,7 +308,7 @@ medusaIntegrationTestRunner({
         await refused(sale, commandId, `Medusa refunds ${target.id} (${target.created_at.toISOString()}), ${rival.id} (${rival.created_at.toISOString()}) cannot be told apart by this command: 2 live refunds of 400 within -60 s/+120 s share 1 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
       }
     })
-    it('R19 refuses the till refund when only an older dashboard refund failed', async () => {
+    it('R19 refuses the till refund when an older dashboard refund failed and left a credit line', async () => {
       const sale = await sell(3, 400, 1200), id = await issue(sale, 'succeeded'), { refundId } = (await row(id)).medusa_refunds[0]
       await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 4 } })
       const dashboard = await db()('refund').where({ payment_id: sale.card }).whereNot('id', refundId).first('id')
@@ -317,8 +317,8 @@ medusaIntegrationTestRunner({
       await ageRefund(dashboard.id, stripeRefund, 3600)
       await sweep()
       await close(sale)
-      const { created_at } = await db()('refund').where({ id: refundId }).first('created_at')
-      await refused(sale, id, `No failed refund of 400 within -60 s/+120 s of Medusa refund ${refundId} created ${created_at.toISOString()}; PaymentIntent ${paymentIntent}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
+      expect(await db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at')).toHaveLength(1)
+      await refused(sale, id, /live credit line.*Medusa Admin.*; nothing written$/)
     })
     it('R20 rolls back when the current order version has no live summary', async () => {
       const { sale, id } = await flagged()
@@ -391,6 +391,22 @@ medusaIntegrationTestRunner({
       for (const id of order === 'earlier' ? [first, second] : [second, first]) expect(await undo(id)).toMatchObject({ refundId: (await row(id)).medusa_refunds[0].refundId })
       for (const id of [first, second]) await refused(sale, id, /already undone at .*; nothing written$/)
       expect((await snapshot(sale)).corrections.map(correction => correction.sequence)).toEqual([1, 2])
+    })
+    it('R28 refuses an amount-only refund undo when the order has a live credit line', async () => {
+      const sale = await sell(3, 400, 1200), { orderId, sessionId, registerId } = sale
+      const item = command('order.refund', { clientRefundId: randomUUID(), orderId, sessionId, registerId, lines: [], shippingMinor: 0,
+        adjustmentMinor: 400, totalMinor: 400, destination: 'original_method', reason: 'Goodwill', createdAt: openedAt })
+      expect(await result(item)).toMatchObject({ status: 'applied' })
+      const paymentIntent = await intent(sale), refunds = fakeStripe.refunds().filter(entry => entry.payment_intent === paymentIntent)
+      expect(refunds[refunds.length - 1].status).toBe('succeeded')
+      fakeStripe.setRefundStatus(refunds[refunds.length - 1].id, 'failed')
+      await sweep()
+      expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
+      await close(sale)
+      const creditLines = await db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at')
+      expect(creditLines).toHaveLength(1)
+      await refused(sale, item.id, /live credit line.*Medusa Admin.*; nothing written$/)
+      expect(await db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at')).toEqual(creditLines)
     })
   },
 })

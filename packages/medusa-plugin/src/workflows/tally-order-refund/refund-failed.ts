@@ -31,6 +31,8 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     if (session?.status !== 'closed') return refuse(`Session ${row.session_id} is ${session?.status ?? 'missing'}`)
     const closure = await trx('tally_register_closure').where({ session_id: row.session_id }).whereNull('deleted_at').forUpdate().first('id')
     if (!closure) return refuse(`Session ${row.session_id} has no filed closure`)
+    const creditLine = await trx('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at').first('id')
+    if (creditLine) return refuse(`Order ${orderId} has a live credit line; undoing this refund here would leave its store credit behind; undo it in Medusa Admin`)
 
     const entries: MoneyEntry[] = row.medusa_refunds
     const active = entries.filter(entry => entry.refundId && !entry.failedAt)
