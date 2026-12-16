@@ -13,8 +13,12 @@ import {
   canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, receiptTaxLabel, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { customerInitials } from '../lib/guest-initials';
+import { registerCollections } from '../lib/order-store';
 import { ordersTableCells } from '../lib/orders-table';
+import { useOutboxOrders } from '../lib/outbox-context';
 import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailSent } from '../lib/receipt-email-queue';
+import { useRegisterList } from '../lib/register-context';
+import { saleRegisterName } from '../lib/sale-register-name';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -81,6 +85,19 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
 }) {
   const { session } = useSession();
   const [reprint, setReprint] = useState(initialView === 'receipt');
+  const orders = useOutboxOrders();
+  const sessions = orders ? registerCollections(orders).sessions : null;
+  const registers = useRegisterList();
+  const orderId = order?.id, sessionId = order?.sessionId;
+  const [resolved, setResolved] = useState<{ orderId: string; sessionId: string; name: string }>();
+  useEffect(() => {
+    if (!reprint || !orderId || !sessionId) return;
+    let active = true;
+    void saleRegisterName(sessionId, sessions, registers).then(name => {
+      if (active) setResolved(name ? { orderId, sessionId, name } : undefined);
+    });
+    return () => { active = false; };
+  }, [reprint, orderId, sessionId, sessions, registers]);
   const [tab, setTab] = useState<'view' | 'json'>('view');
   const [syncing, setSyncing] = useState(false);
   const [sent, setSent] = useState<{ saleId: string; email: string; at: number } | null>(null);
@@ -100,6 +117,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const refund = order && detailReceipt ? (detailReceipt.paidBack ? terminalRefundOwedMinor(order) : refundDueOf(order)) : 0;
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
+    registerName: resolved && resolved.orderId === order.id && resolved.sessionId === sessionId ? resolved.name : undefined,
     storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
     ...(order.cashierRef ? { cashier } : {}),
   }) : null;
