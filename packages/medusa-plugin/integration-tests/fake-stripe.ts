@@ -28,7 +28,7 @@ const state = {
   // Readers mid-authorization: cancel_action answers terminal_reader_busy.
   authorizing: new Set<string>(),
   idempotency: new Map<string, string>(),
-  failures: [] as Array<{ path: string; code: string }>,
+  failures: [] as Array<{ path: string; code: string; paymentIntent?: string }>,
   // Paths whose next request is applied and then answers with a network failure (the response is lost).
   lost: [] as string[],
   // The SDK's next captures fail: `network` before applying, `refused` after the PaymentIntent moved to `intentStatus`.
@@ -63,8 +63,8 @@ function intent(id: string): FakePaymentIntent {
   return found
 }
 
-function takeFailure(path: string): string | undefined {
-  const index = state.failures.findIndex(failure => path === failure.path || path.endsWith(failure.path))
+function takeFailure(path: string, paymentIntent: string | null): string | undefined {
+  const index = state.failures.findIndex(failure => path.endsWith(failure.path) && (!failure.paymentIntent || failure.paymentIntent === paymentIntent))
   if (index < 0) return undefined
   return state.failures.splice(index, 1)[0].code
 }
@@ -269,12 +269,12 @@ export async function fakeStripeFetch(input: string | URL | Request, init?: Requ
     held.reached()
     await held.released
   }
-  const failure = takeFailure(url.pathname)
+  const failure = takeFailure(url.pathname, url.searchParams.get('payment_intent'))
   if (failure === 'network') throw new TypeError('fetch failed')
   const lostIndex = state.lost.findIndex(lost => url.pathname.endsWith(lost))
   const lose = lostIndex >= 0 && state.lost.splice(lostIndex, 1).length > 0
   try {
-    if (failure) throw new FakeStripeError(failure, `Injected ${failure}`, failure === 'resource_missing' ? 404 : 400)
+    if (failure) throw new FakeStripeError(failure, `Injected ${failure}`, failure === 'server_error' ? 500 : failure === 'resource_missing' ? 404 : 400)
     const body = rest(method, url.pathname, url.searchParams, new URLSearchParams(typeof init?.body === 'string' ? init.body : ''))
     if (lose) throw new TypeError('fetch failed')
     return Response.json(body)
@@ -309,7 +309,7 @@ export const fakeStripe = {
   },
   present(readerId: string, cardNumber: string) { present(readerId, cardNumber) },
   /** The next request whose path ends with `path` fails with `code`; `network` makes the fetch reject. */
-  failNext(path: string, code: string) { state.failures.push({ path, code }) },
+  failNext(path: string, code: string, paymentIntent?: string) { state.failures.push({ path, code, paymentIntent }) },
   /** The next request whose path ends with `path` is applied (state and counters move), then the fetch rejects. */
   loseNextResponse(path: string) { state.lost.push(path) },
   failNextCapture(failure: CaptureFailure) { state.captureFailures.push(failure) },

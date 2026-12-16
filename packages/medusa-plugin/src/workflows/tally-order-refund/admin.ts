@@ -94,5 +94,7 @@ export async function listParkedRefunds(container: MedusaContainer) {
     m.entry->>'toSessionId' as to_session_id, m.entry->>'at' as at, r.status
     from "order" o cross join lateral jsonb_array_elements(coalesce(o.metadata->'tally_refund_moves', '[]'::jsonb)) as m(entry)
     left join tally_refund r on r.id = m.entry->>'refundId'`)
-  return { parked, moved }
+  const { rows } = await knex.raw(`select o.id as order_id, o.display_id, o.currency_code, m.entry
+    from "order" o cross join lateral jsonb_array_elements(coalesce(o.metadata->'tally_refund_mismatches', '[]'::jsonb)) as m(entry)`)
+  return { parked, moved, mismatches: rows.map(({ entry, ...order }) => ({ ...order, ...entry })) }
 }
