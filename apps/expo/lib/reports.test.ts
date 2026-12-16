@@ -513,7 +513,7 @@ describe('closureVarianceMinor', () => {
 describe('csv', () => {
   it('exportCsv with csvLabel gives WCPOS\'s English header', () => {
     expect(exportCsv([closure()], 2, csvLabel).split('\r\n')[0]).toBe(
-      '"Business day","Closure","Register","Store","Opened","Closed","Closer","Expected (cash)","Counted (cash)","Variance (cash)","Status"',
+      '"Business day","Closure","Register","Store","Opened","Closed","Closer","Expected (cash)","Counted (cash)","Variance (cash)","Status","Note"',
     );
   });
   it('csvLabel falls back to the key', () => {
