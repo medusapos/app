@@ -1,5 +1,5 @@
 export interface RefundPayment { id: string; providerId: string; amountMinor: number; capturedMinor: number; refundedMinor: number; terminalClientPaymentId?: string }
-export interface MoneyEntry { paymentId: string; totalMinor: number; startedAt: string | null; refundId: string | null }
+export interface MoneyEntry { paymentId: string; totalMinor: number; startedAt: string | null; refundId: string | null; failedAt?: string }
 type Share = Pick<MoneyEntry, 'paymentId' | 'totalMinor'>
 
 export function planMoney(input: { split: Share[]; payments: RefundPayment[]; terminalTenderIds: string[]; systemPaymentId: string | null; totalMinor: number }): MoneyEntry[] {
