@@ -48,7 +48,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const stripe = await Promise.resolve().then(() => stripeRefundStatuses(stripeFor(container), pi)).catch(() => null)
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
     const failedRefunds = stripe.failed.filter(refund => refund.amountMinor === amountMinor), failed = failedRefunds.length
-    const { rows: [history] } = await trx.raw(`select count(*) as undone from tally_refund cross join lateral jsonb_array_elements(medusa_refunds) as entry
+    const { rows: [history] } = await trx.raw(`select count(*) as undone, coalesce(array_agg(entry->>'refundId'), '{}') as refund_ids from tally_refund cross join lateral jsonb_array_elements(medusa_refunds) as entry
       where entry @> ?::jsonb and entry->>'failedAt' is not null`, [JSON.stringify({ paymentId, totalMinor: amountMinor })])
     const refunds = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('id', 'raw_amount', 'created_at').orderBy('created_at').orderBy('id')
     const decimals = currencyDecimals(payment.currency_code), medusa = medusaSumMinor(decimals, refunds.map(refund => refund.raw_amount.value))
@@ -65,9 +65,16 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     }
     const matches = failedRefunds.filter(refund => inWindow(refund.created, target.created_at))
     if (!matches.length) return refuse(`No failed refund of ${amountMinor} within -60 s/+120 s of Medusa refund ${refundId} created ${target.created_at.toISOString()}; ${figures}`)
-    const rival = refunds.find(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor
-      && matches.some(match => inWindow(match.created, refund.created_at)))
-    if (rival) return refuse(`Medusa refunds ${refundId} (${target.created_at.toISOString()}) and ${rival.id} (${rival.created_at.toISOString()}) cannot be told apart by this command: both lie within -60 s/+120 s of a failed Stripe refund of ${amountMinor}; ${figures}`)
+    const cluster = [target, ...refunds.filter(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor
+      && matches.some(match => inWindow(match.created, refund.created_at)))]
+    const failures = failedRefunds.filter(failure => cluster.some(refund => inWindow(failure.created, refund.created_at)))
+    const deleted = await trx('refund').where({ payment_id: paymentId }).whereIn('id', history.refund_ids).whereNotNull('deleted_at').select('created_at')
+    const used = deleted.filter(refund => failures.some(failure => inWindow(failure.created, refund.created_at)))
+    const unused = failures.length - used.length
+    if (cluster.length > unused) {
+      const members = cluster.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
+      return refuse(`Medusa refunds ${members} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
+    }
 
     if (!await trx('refund').where({ id: refundId, payment_id: paymentId }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() })) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
     const collectionId = payment.payment_collection_id

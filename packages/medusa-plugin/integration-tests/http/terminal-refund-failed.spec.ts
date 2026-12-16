@@ -305,7 +305,7 @@ medusaIntegrationTestRunner({
       await close(sale)
       const [earlier, later] = await db()('refund').whereIn('id', [firstId, secondId]).orderBy('created_at')
       for (const [commandId, target, rival] of [[first, earlier, later], [second, later, earlier]]) {
-        await refused(sale, commandId, `Medusa refunds ${target.id} (${target.created_at.toISOString()}) and ${rival.id} (${rival.created_at.toISOString()}) cannot be told apart by this command: both lie within -60 s/+120 s of a failed Stripe refund of 400; PaymentIntent ${await intent(sale)}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
+        await refused(sale, commandId, `Medusa refunds ${target.id} (${target.created_at.toISOString()}), ${rival.id} (${rival.created_at.toISOString()}) cannot be told apart by this command: 2 live refunds of 400 within -60 s/+120 s share 1 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
       }
     })
     it('R19 refuses the till refund when only an older dashboard refund failed', async () => {
@@ -326,6 +326,51 @@ medusaIntegrationTestRunner({
       const { version } = await db()('order').where({ id: sale.orderId }).first('version')
       await db()('order_summary').where({ order_id: sale.orderId, version }).whereNull('deleted_at').update({ deleted_at: db().fn.now() })
       await refused(sale, id, new RegExp(`Order ${sale.orderId} has no summary for version ${version}; nothing written$`))
+    })
+    it.each<[string, number, boolean]>([
+      ['R22a', -60, true], ['R22b', -61, false], ['R22c', 120, true], ['R22d', 121, false],
+    ])('%s checks a Stripe refund offset of %i seconds', async (_, offset, inside) => {
+      const { sale, id } = await flagged()
+      await close(sale)
+      const { refundId } = (await row(id)).medusa_refunds[0]
+      await db()('refund').where({ id: refundId }).update({ created_at: db().raw("date_trunc('second', created_at)") })
+      const { created_at } = await db()('refund').where({ id: refundId }).first('created_at')
+      const paymentIntent = await intent(sale), stripeRefund = fakeStripe.refunds().find(refund => refund.payment_intent === paymentIntent)!
+      fakeStripe.setRefundCreated(stripeRefund.id, created_at.getTime() / 1000 + offset)
+      if (inside) await expect(undo(id)).resolves.toMatchObject({ amountMinor: 400 })
+      else await refused(sale, id, /^No failed refund of 400 within -60 s\/\+120 s .*; nothing written$/)
+    })
+    it.each(['earlier', 'later'])('R23 undoes overlapping failures once each, %s first', async order => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed', 1, 30), second = await issue(sale, 'failed')
+      await sweep()
+      await close(sale)
+      for (const id of order === 'earlier' ? [first, second] : [second, first]) expect(await undo(id)).toMatchObject({ refundId: (await row(id)).medusa_refunds[0].refundId })
+      for (const id of [first, second]) await refused(sale, id, /already undone at .*; nothing written$/)
+      expect((await snapshot(sale)).corrections.map(correction => correction.sequence)).toEqual([1, 2])
+    })
+    it('R24 refuses every member when three live refunds share two failures', async () => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed', 1, 40), second = await issue(sale, 'failed', 1, 20), third = await issue(sale, 'succeeded')
+      await sweep()
+      await close(sale)
+      const refunds = await db()('refund').where({ payment_id: sale.card }).orderBy('created_at').orderBy('id')
+      for (const id of [first, second, third]) {
+        const { refundId } = (await row(id)).medusa_refunds[0]
+        const members = [refunds.find(refund => refund.id === refundId)!, ...refunds.filter(refund => refund.id !== refundId)]
+        const names = members.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
+        await refused(sale, id, `Medusa refunds ${names} cannot be told apart by this command: 3 live refunds of 400 within -60 s/+120 s share 2 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 2 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 1200; nothing written`)
+      }
+    })
+    it('R25 refuses a used failure even when an unused failure exists outside the window', async () => {
+      const sale = await sell(3, 400, 1200)
+      await issue(sale, 'failed', 1, 7200)
+      const successful = await issue(sale, 'succeeded', 1, 3600), failed = await issue(sale, 'failed')
+      await sweep()
+      await close(sale)
+      const failedId = (await row(failed)).medusa_refunds[0].refundId, successfulId = (await row(successful)).medusa_refunds[0].refundId
+      expect(await undo(failed)).toMatchObject({ refundId: failedId })
+      await db()('refund').where({ id: successfulId }).update({ created_at: db().raw("(select created_at + interval '30 seconds' from refund where id = ?)", [failedId]) })
+      const { created_at } = await db()('refund').where({ id: successfulId }).first('created_at')
+      await refused(sale, successful, `Medusa refunds ${successfulId} (${created_at.toISOString()}) cannot be told apart by this command: 1 live refunds of 400 within -60 s/+120 s share 0 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 2 failed or canceled of 400, 1 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
     })
   },
 })
