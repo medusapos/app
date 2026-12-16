@@ -1,5 +1,4 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
-import { fakeStripe, fakeStripeFetch } from '../../../../integration-tests/fake-stripe'
 import { stripeFor } from '../../../workflows/tally-order-create/terminal-legs'
 import { checkResumeRefunds, compareRefunds, stripeRefundedMinor } from '../refund-check'
 import { stripeTerminal, StripeTerminalError, StripeUnavailableError } from '../stripe-terminal'
@@ -83,11 +82,12 @@ it('returns unknown if even an uncounted refund belongs to another PaymentIntent
   expect(await stripeRefundedMinor(stripe, paymentIntent)).toBeNull()
 })
 
-it('propagates the fake refund route’s injected Stripe and network failures through the client', async () => {
-  jest.spyOn(globalThis, 'fetch').mockImplementation(fakeStripeFetch)
-  fakeStripe.failNext('/v1/refunds', 'resource_missing')
+it('distinguishes Stripe errors from network failures when listing refunds', async () => {
+  const error = { code: 'resource_missing', type: 'invalid_request_error', message: 'No such refund' }
+  jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ error }, { status: 404 }))
+    .mockRejectedValueOnce(new TypeError('fetch failed'))
   await expect(stripe.listRefunds()).rejects.toBeInstanceOf(StripeTerminalError)
-  fakeStripe.failNext('/v1/refunds', 'network')
   await expect(stripe.listRefunds()).rejects.toBeInstanceOf(StripeUnavailableError)
 })
 
