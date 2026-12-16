@@ -84,6 +84,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const attempt = paging.attempt;
   const [result, setResult] = useState<{ orders: StoreOrder[]; hasMore: boolean; total?: number; unreadable: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  // A refused list read stays distinct from a list failure until a later read succeeds.
+  const [refused, setRefused] = useState(false);
   const [failure, setFailure] = useState<StoreOrdersFailure | null>(null);
   const request = useRef(0);
   const unauthorized = useRef(onUnauthorized);
@@ -151,8 +153,11 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       if (current !== request.current) return;
       setResult((before) => page === 1 || !before
         ? { orders: answer.orders, hasMore: answer.hasMore, total: answer.total, unreadable: answer.unreadable ?? 0 }
-        : { orders: [...before.orders, ...answer.orders], hasMore: answer.hasMore, total: answer.total,
+        // A sale between offset reads can push a listed order onto the next page.
+        : { orders: [...before.orders, ...answer.orders.filter((order) => !before.orders.some((listed) => listed.id === order.id))],
+          hasMore: answer.hasMore, total: answer.total,
           unreadable: before.unreadable + (answer.unreadable ?? 0) });
+      setRefused(false);
       setFailure(null);
       setLoading(false);
       readBilling(answer.orders.map((order) => order.id));
@@ -160,6 +165,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       if (current !== request.current) return;
       setLoading(false);
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+        setRefused(true);
         unauthorized.current();
         return;
       }
@@ -172,6 +178,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const loadMore = useCallback(() => setPaging({ query, page: page + 1, attempt }), [query, page, attempt]);
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);
   return {
+    refused,
     orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore, total: result?.total,
     // v2's pending searching state is never shown for Load more.
     searching: loading && page === 1 && (result?.orders.length ?? 0) > 0,

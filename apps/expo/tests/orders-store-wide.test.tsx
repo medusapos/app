@@ -413,6 +413,19 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(screen.queryByTestId('orders-load-more')).toBeNull();
   });
 
+  it('Load more counts and shows an order only once when pages overlap', async () => {
+    const all = Array.from({ length: 41 }, (_, index) => storeOrder(41 - index, { placedAt: '2026-11-24T09:00:00.000Z' }));
+    listOrders.mockResolvedValueOnce(page(all.slice(0, 25), { hasMore: true, total: 41 }))
+      .mockResolvedValueOnce(page(all.slice(24), { total: 41 }));
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-load-more'));
+    await settle();
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 41 of 41');
+    const buttons = openButtons();
+    expect(buttons).toHaveLength(41);
+    expect(buttons.filter((label) => label === 'Open order #1017')).toHaveLength(1);
+  });
+
   it('a search is sent once the cashier stops typing, and a slow older answer never replaces a newer one', async () => {
     const answers: Record<string, (value: StoreOrderPage) => void> = {};
     listOrders.mockImplementation((_context, query: { search?: string }) => query.search
@@ -770,6 +783,8 @@ describe('Orders states', () => {
     expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTestId('orders-retry')).toBeNull();
+    expect(screen.queryByTestId('orders-empty')).toBeNull();
+    expect(screen.queryByText(ORDERS_EMPTY_TEXT)).toBeNull();
   });
 
   it('counts the orders the store could not read', async () => {

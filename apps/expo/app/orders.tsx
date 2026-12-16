@@ -199,7 +199,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         registers={store.registers} registerLabel={registerLabel}
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} days
-        emptyState={firstLoad || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
+        // A refused first read signs the till out; it doesn't mean there are no orders.
+        emptyState={firstLoad || (store.refused && !store.loaded) || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
