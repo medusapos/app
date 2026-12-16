@@ -1,6 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { stripeFor } from '../../../workflows/tally-order-create/terminal-legs'
-import { checkResumeRefunds, compareRefunds, stripeRefundedMinor } from '../refund-check'
+import { checkResumeRefunds, compareRefunds, stripeRefundedMinor, stripeRefundStatuses } from '../refund-check'
 import { stripeTerminal, StripeTerminalError, StripeUnavailableError } from '../stripe-terminal'
 
 jest.mock('../../../workflows/tally-order-create/terminal-legs', () => ({ stripeFor: jest.fn() }))
@@ -12,6 +12,26 @@ const refund = (amount: number, status: string) => ({
 })
 
 afterEach(() => jest.restoreAllMocks())
+
+describe('stripeRefundStatuses', () => {
+  it('separates counted money from each failed or canceled amount', async () => {
+    const data = [refund(20, 'succeeded'), refund(3, 'pending'), refund(2, 'requires_action'), refund(4, 'failed'), refund(4, 'canceled')]
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data, has_more: false }))
+    expect(await stripeRefundStatuses(stripe, paymentIntent)).toEqual({ countedMinor: 25, failed: [{ amountMinor: 4, created: 100 }, { amountMinor: 4, created: 100 }] })
+  })
+
+  it.each([
+    { data: [refund(-1, 'failed')], has_more: false }, { data: [refund(1, 'failed')], has_more: true },
+  ])('refuses a malformed or incomplete page: %j', async page => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(page))
+    expect(await stripeRefundStatuses(stripe, paymentIntent)).toBeNull()
+  })
+
+  it('returns null when the read throws', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    expect(await stripeRefundStatuses(stripe, paymentIntent)).toBeNull()
+  })
+})
 
 it('lists refunds with a pinned GET, supplying only the requested filters', async () => {
   const page = { data: [refund(500, 'succeeded')], has_more: false }

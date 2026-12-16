@@ -329,6 +329,7 @@ export const fakeStripe = {
   intents() { return [...state.intents.values()].map(copy) },
   addDashboardRefund: storeRefund,
   setRefundStatus(id: string, status: string) { state.refunds.get(id)!.status = status },
+  setRefundCreated(id: string, created: number) { state.refunds.get(id)!.created = created },
   refunds() { return [...state.refunds.values()].map(copy) },
   reader(id: string) { return copy(readerFor(id)) },
   get counters() { return { ...state.counters } },
