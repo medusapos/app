@@ -486,7 +486,7 @@ medusaIntegrationTestRunner({
     })
 
     it('H25: after overlap each token call with the still-unexpired superseded token drops the display', async () => {
-      for (const call of ['readSnapshot', 'displaySendSignal', 'displayReceiveSignals', 'renew'] as const) {
+      for (const call of ['readSnapshot', 'displaySendSignal', 'displayReceiveSignals', 'renew', 'readDisplayInfo'] as const) {
         const { s, ctx, d, device, displayId, token } = await pairedDisplay(await makeHarness())
         service().advanceClock(0)
         await s.renew!(d, token)
@@ -497,6 +497,7 @@ medusaIntegrationTestRunner({
           displaySendSignal: () => s.displaySendSignal(d, token, { type: 'ice', payload: 'test' }),
           displayReceiveSignals: () => s.displayReceiveSignals(d, token),
           renew: () => s.renew!(d, token),
+          readDisplayInfo: () => readDisplayInfo(d, token),
         }
         await expect(calls[call]()).rejects.toMatchObject({ code: 'token_refused' })
         expect(await s.list(ctx, device)).toEqual([])
