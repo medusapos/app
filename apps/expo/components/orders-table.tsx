@@ -58,7 +58,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   shipping?: ReadonlyMap<string, string | null>;
   registers?: ReadonlyMap<string, string | null>; registerLabel?: (id: string) => string;
   cashiers?: ReadonlyMap<string, string | null>;
-  paymentKinds?: ReadonlyMap<string, PaymentMethodKind | null>;
+  paymentKinds?: ReadonlyMap<string, readonly PaymentMethodKind[] | null>;
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
   onRetry?: (orderIds: string[]) => Promise<number>; stuck?: UseOrderOutboxResult['state']['stuck'];

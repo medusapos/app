@@ -14,15 +14,14 @@ export function formatOrderAddress(address: OrderAddress | null | undefined): st
 const livePayments = (order: unknown) => (order as { payment_collections?: { payments?: { canceled_at?: unknown }[] }[] } | null)
   ?.payment_collections?.flatMap(collection => collection?.payments ?? []).filter(payment => payment != null && payment.canceled_at == null);
 
-// Mirrors the plugin's live-payment check and tillKind in tally/v1/orders/list.ts.
-export function storeOrderTillKind(order: unknown): PaymentMethodKind | undefined {
+// Mirrors the live-payment check in tally/v1/orders/list.ts, but also names mixed kinds where the plugin names only a single kind.
+export function storeOrderTillKinds(order: unknown): readonly PaymentMethodKind[] | undefined {
   const row = order as { metadata?: { tally_payments?: unknown }; payment_collections?: { payments?: { canceled_at?: unknown }[] }[] } | null;
   const entries = row?.metadata?.tally_payments;
   if (!Array.isArray(entries) || !entries.length) return undefined;
   const live = livePayments(row);
-  const kinds = new Set(entries.map(payment => payment?.method as unknown));
-  const [kind] = kinds;
-  return live?.length === 1 && kinds.size === 1 && (kind === 'cash' || kind === 'external') ? kind : undefined;
+  const kinds = [...new Set(entries.map(payment => payment?.method as unknown))];
+  return live?.length === 1 && kinds.every((kind): kind is PaymentMethodKind => kind === 'cash' || kind === 'external') ? kinds : undefined;
 }
 
 export type StoreOrderTenderedChange = { tenderedMinor: number; changeMinor: number };
@@ -40,7 +39,7 @@ export function storeOrderTenderedChange(order: unknown): StoreOrderTenderedChan
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
 export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const billing = new Map<string, string | null>();
-  const kinds = new Map<string, PaymentMethodKind | null>();
+  const kinds = new Map<string, readonly PaymentMethodKind[] | null>();
   const notes = new Map<string, string | null>();
   const shipping = new Map<string, string | null>();
   const registers = new Map<string, string | null>();
@@ -64,8 +63,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_billing?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
-    const kind = storeOrderTillKind(order);
-    kinds.set(order.id, kind ?? null);
+    kinds.set(order.id, storeOrderTillKinds(order) ?? null);
     tendered.set(order.id, storeOrderTenderedChange(order));
     const note = order.metadata?.tally_note;
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);

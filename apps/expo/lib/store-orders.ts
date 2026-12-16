@@ -57,7 +57,7 @@ export function storeOrderDetailFigures(order: StoreOrder): {
 
 export type StoreOrdersFailure = 'network' | 'other';
 const NO_BILLING: ReadonlyMap<string, string | null> = new Map();
-const NO_KINDS: ReadonlyMap<string, PaymentMethodKind | null> = new Map();
+const NO_KINDS: ReadonlyMap<string, readonly PaymentMethodKind[] | null> = new Map();
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const NO_TENDERED: ReadonlyMap<string, StoreOrderTenderedChange | null> = new Map();
 

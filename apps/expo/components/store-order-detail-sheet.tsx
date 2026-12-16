@@ -25,7 +25,7 @@ import { SummaryPaymentRow } from './summary-payments';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, shipping, taxIds, note, cashier, tillKind, tendered, onReopen, refundOrder, refunds, refundStamps }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, shipping, taxIds, note, cashier, tillKinds, tendered, onReopen, refundOrder, refunds, refundStamps }: {
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   initialView?: 'detail' | 'receipt';
@@ -35,7 +35,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   /** The order's note, and its cashier as its table row names them ('—' when it has none). */
   note?: string; cashier?: string;
   /** The till's tender kind from the table's row read. */
-  tillKind?: PaymentMethodKind | null;
+  tillKinds?: readonly PaymentMethodKind[] | null;
   /** A till sale's one tender's tendered and change, from the same row read; drawn only under a single payment row. */
   tendered?: StoreOrderTenderedChange | null;
   onReopen?: (order: StoreOrder) => void;
@@ -57,7 +57,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const receipt = builtReceipt && order ? { ...builtReceipt, payments: builtReceipt.payments.map((payment, index) => {
     const source = order.payments[index];
     if (source.kind) return payment;
-    const label = storeOrderPaymentLabel(order, source, tillKind);
+    const label = storeOrderPaymentLabel(order, source, tillKinds);
     return label ? { ...payment, method: label, methodTitle: label } : payment;
   }) } : null;
   const roundingUnknown = session?.capabilities?.cashRounding === true && (!settings?.regions || settings.regions.some((region) => region.cashRoundingIncrement));
@@ -100,9 +100,9 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
           {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
             currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
-            payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKind),
+            payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),
               amountMinor: payment.amountMinor, status: 'captured' }} /> : <View key={payment.id ?? index} className="flex-row justify-between">
-            <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKind)}</Text>
+            <Text className="text-sm text-foreground">{storeOrderPaymentLabel(order, payment, tillKinds)}</Text>
             <Text className="text-sm text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
           {tendered && order.clientOrderId && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"

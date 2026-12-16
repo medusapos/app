@@ -40,11 +40,11 @@ export function storePaymentLabel(payment: Pick<StoreOrderPayment, 'method' | 't
 }
 
 // A till payment without a kind stays blank until the tender read answers, then uses the store label if no kind was found.
-export const storeOrderPaymentLabel = (order: StoreOrder, payment: StoreOrderPayment, tillKind?: PaymentMethodKind | null): string =>
-  order.clientOrderId && !payment.kind && tillKind !== null ? (tillKind ? paymentLabel(tillKind) : '') : storePaymentLabel(payment);
+export const storeOrderPaymentLabel = (order: StoreOrder, payment: StoreOrderPayment, tillKinds?: readonly PaymentMethodKind[] | null): string =>
+  order.clientOrderId && !payment.kind && tillKinds !== null ? (tillKinds?.map(paymentLabel).join(', ') ?? '') : storePaymentLabel(payment);
 
 // `cashierRef` is the store order's tally_cashier_ref from the row read: undefined (unanswered) and null show "—".
-export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethodKind | null, cashierRef?: string | null,
+export function storeOrderTableCells(order: StoreOrder, tillKinds?: readonly PaymentMethodKind[] | null, cashierRef?: string | null,
   cashierNames: Readonly<Record<string, string>> = {}): {
   status: OrderStatus; number: string; customer: string; date: string; cashier: string; payment: string; total: string;
 } {
@@ -54,7 +54,7 @@ export function storeOrderTableCells(order: StoreOrder, tillKind?: PaymentMethod
     customer: order.customer?.name || order.customer?.email || 'Guest',
     date: order.placedAt,
     cashier: cashierCell(cashierRef ?? '', cashierNames),
-    payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKind)))].join(', ') : '—',
+    payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKinds)))].join(', ') : '—',
     total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
   };
 }
