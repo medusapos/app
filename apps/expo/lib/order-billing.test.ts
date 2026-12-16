@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type SyncContext } from '@tallyui/core';
-import { formatOrderAddress, loadOrderRowDetails, storeOrderTenderedChange, storeOrderTillKind } from './order-billing';
+import { formatOrderAddress, loadOrderRowDetails, storeOrderTenderedChange, storeOrderTillKinds } from './order-billing';
 
 describe('formatOrderAddress', () => {
   it('joins street, city, state, postcode and the upper-case country, without name, company or phone', () => {
@@ -30,21 +30,24 @@ function contextWith(answer: Response | Error) {
 
 const liveCollection = { payments: [{ id: 'pay_1', canceled_at: null }] };
 
-describe('storeOrderTillKind', () => {
-  const kindFor = (entries?: unknown) => storeOrderTillKind({ metadata: { tally_payments: entries }, payment_collections: [liveCollection] });
+describe('storeOrderTillKinds', () => {
+  const kindsFor = (entries?: unknown) => storeOrderTillKinds({ metadata: { tally_payments: entries }, payment_collections: [liveCollection] });
   it('TK-1: returns the shared cash or external method for one live payment', () => {
-    expect(kindFor([{ method: 'cash' }, { method: 'cash' }])).toBe('cash');
-    expect(kindFor([{ method: 'external' }])).toBe('external');
+    expect(kindsFor([{ method: 'cash' }, { method: 'cash' }])).toEqual(['cash']);
+    expect(kindsFor([{ method: 'external' }])).toEqual(['external']);
   });
-  it('TK-2: rejects mixed, unknown, missing, empty and non-array tenders', () => {
-    for (const entries of [[{ method: 'cash' }, { method: 'external' }], [{ method: 'voucher' }], undefined, [], 'cash']) {
-      expect(kindFor(entries)).toBeUndefined();
+  it('TK-2: lists distinct known methods in first-seen order and rejects invalid tenders', () => {
+    expect(kindsFor([{ method: 'cash' }, { method: 'external' }])).toEqual(['cash', 'external']);
+    expect(kindsFor([{ method: 'cash' }, { method: 'cash' }, { method: 'external' }])).toEqual(['cash', 'external']);
+    expect(kindsFor([{ method: 'external' }, { method: 'cash' }])).toEqual(['external', 'cash']);
+    for (const entries of [[{ method: 'cash' }, { method: 'voucher' }], [{ method: 'voucher' }], undefined, [], 'cash']) {
+      expect(kindsFor(entries)).toBeUndefined();
     }
   });
   it('TK-3: counts live payments across collections and excludes canceled payments', () => {
     const metadata = { tally_payments: [{ method: 'cash' }] };
-    expect(storeOrderTillKind({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2' }] }] })).toBeUndefined();
-    expect(storeOrderTillKind({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2', canceled_at: '2026-11-24' }] }] })).toBe('cash');
+    expect(storeOrderTillKinds({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2' }] }] })).toBeUndefined();
+    expect(storeOrderTillKinds({ metadata, payment_collections: [liveCollection, { payments: [{ id: 'pay_2', canceled_at: '2026-11-24' }] }] })).toEqual(['cash']);
   });
 });
 
@@ -84,7 +87,7 @@ describe('loadOrderRowDetails', () => {
       + 'shipping_address.city,shipping_address.province,shipping_address.postal_code,shipping_address.country_code,metadata,payment_collections.payments.id,'
       + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
-    expect([...kinds]).toEqual([['order_1', 'cash'], ['order 2&x', null]]);
+    expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
   });
 
   it('maps each answered order to its formatted address, an order without one to null, and leaves out the rest', async () => {

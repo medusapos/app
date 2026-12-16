@@ -4,6 +4,7 @@ import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
 import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
+import { storeOrderTillKinds } from './order-billing';
 
 function sale(methods: ('cash' | 'external')[] = ['cash'], extra: Partial<PosOrder> = {}): PosOrder {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
@@ -139,28 +140,33 @@ describe('storeOrderTableCells', () => {
   const tillOrder = { ...webOrder, clientOrderId: 'local_1' };
 
   it('storeOrderPaymentLabel uses the row kind only for a till payment without its own kind', () => {
-    expect(storeOrderPaymentLabel(tillOrder, payment, 'cash')).toBe('Cash');
-    expect(storeOrderPaymentLabel(tillOrder, payment, 'external')).toBe('Card terminal');
+    expect(storeOrderPaymentLabel(tillOrder, payment, ['cash'])).toBe('Cash');
+    expect(storeOrderPaymentLabel(tillOrder, payment, ['external'])).toBe('Card terminal');
     expect(storeOrderPaymentLabel(tillOrder, payment, null)).toBe('Manual payment');
     expect(storeOrderPaymentLabel(tillOrder, payment, undefined)).toBe('');
-    expect(storeOrderPaymentLabel(webOrder, payment, 'cash')).toBe('Manual payment');
-    for (const tillKind of ['cash', 'external', null, undefined] as const) {
-      expect(storeOrderPaymentLabel(tillOrder, { ...payment, kind: 'cash' }, tillKind)).toBe('Cash');
+    expect(storeOrderPaymentLabel(webOrder, payment, ['cash'])).toBe('Manual payment');
+    for (const tillKinds of [['cash'], ['external'], null, undefined] as const) {
+      expect(storeOrderPaymentLabel(tillOrder, { ...payment, kind: 'cash' }, tillKinds)).toBe('Cash');
     }
   });
 
   it('SPL-6: uses the tender read for a till sale', () => {
-    expect(storeOrderTableCells(tillOrder, 'cash').payment).toBe('Cash');
-    expect(storeOrderTableCells(tillOrder, 'external').payment).toBe('Card terminal');
+    expect(storeOrderTableCells(tillOrder, ['cash']).payment).toBe('Cash');
+    expect(storeOrderTableCells(tillOrder, ['external']).payment).toBe('Card terminal');
+  });
+  it('names a split till payment by its tender kinds', () => {
+    const tillKinds = storeOrderTillKinds({ metadata: { tally_payments: [{ method: 'cash' }, { method: 'external' }] },
+      payment_collections: [{ payments: [payment] }] });
+    expect(storeOrderTableCells(tillOrder, tillKinds).payment).toBe('Cash, Card terminal');
   });
   it('SPL-7: leaves the payment blank while the till kind is unknown', () => {
     expect(storeOrderTableCells(tillOrder).payment).toBe('');
   });
   it('SPL-8: ignores a till kind for a web order', () => {
-    expect(storeOrderTableCells(webOrder, 'cash').payment).toBe('Manual payment');
+    expect(storeOrderTableCells(webOrder, ['cash']).payment).toBe('Manual payment');
   });
   it('SPL-9: keeps an existing payment kind ahead of the separately read kind', () => {
-    expect(storeOrderTableCells({ ...tillOrder, payments: [{ ...payment, kind: 'external' }] }, 'cash').payment).toBe('Card terminal');
+    expect(storeOrderTableCells({ ...tillOrder, payments: [{ ...payment, kind: 'external' }] }, ['cash']).payment).toBe('Card terminal');
   });
   it('SPL-10: uses the store payment label when the till read finds no kind', () => {
     expect(storeOrderTableCells(tillOrder, null).payment).toBe('Manual payment');
@@ -175,10 +181,10 @@ describe('storeOrderTableCells', () => {
 
   it('names a known cashier ref, shows an unknown ref as itself, and "—" for none or while unanswered', () => {
     const names = { 'ada@example.com': 'Ada Lovelace' };
-    expect(storeOrderTableCells(tillOrder, 'cash', 'ada@example.com', names).cashier).toBe('Ada Lovelace');
-    expect(storeOrderTableCells(tillOrder, 'cash', 'bob@example.com', names).cashier).toBe('bob@example.com');
-    expect(storeOrderTableCells(tillOrder, 'cash', null, names).cashier).toBe('—');
-    expect(storeOrderTableCells(tillOrder, 'cash', undefined, names).cashier).toBe('—');
+    expect(storeOrderTableCells(tillOrder, ['cash'], 'ada@example.com', names).cashier).toBe('Ada Lovelace');
+    expect(storeOrderTableCells(tillOrder, ['cash'], 'bob@example.com', names).cashier).toBe('bob@example.com');
+    expect(storeOrderTableCells(tillOrder, ['cash'], null, names).cashier).toBe('—');
+    expect(storeOrderTableCells(tillOrder, ['cash'], undefined, names).cashier).toBe('—');
   });
 });
 
