@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
+import { refundPaymentWorkflow } from '@medusajs/core-flows'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -80,12 +81,17 @@ medusaIntegrationTestRunner({
     }
     const intent = async (sale: Sale): Promise<string> => (await db()('tally_terminal_payment').where({ client_payment_id: sale.cardId }).first()).payment_intent_id
     const settled = () => new Date(Date.now() + 15 * 60_000)
-    async function issue(sale: Sale, status: string, quantity = 1) {
+    async function ageRefund(refundId: string, stripeRefund: { id: string; created: number }, seconds: number) {
+      await db()('refund').where({ id: refundId }).update({ created_at: db().raw("created_at - ? * interval '1 second'", [seconds]) })
+      fakeStripe.setRefundCreated(stripeRefund.id, stripeRefund.created - seconds)
+    }
+    async function issue(sale: Sale, status: string, quantity = 1, ageSeconds = 0) {
       const item = refund(sale, quantity, quantity * 400)
       expect(await result(item)).toMatchObject({ status: 'applied' })
       const paymentIntent = await intent(sale), refunds = fakeStripe.refunds().filter(entry => entry.payment_intent === paymentIntent)
       expect(refunds[refunds.length - 1].status).toBe('succeeded')
       fakeStripe.setRefundStatus(refunds[refunds.length - 1].id, status)
+      if (ageSeconds > 0) await ageRefund((await row(item.id)).medusa_refunds[0].refundId, refunds[refunds.length - 1], ageSeconds)
       return item.id
     }
     const sweep = () => require(`${built}/modules/tally-terminal/refund-reconcile`).reconcileTerminalRefunds(container, settled())
@@ -99,8 +105,8 @@ medusaIntegrationTestRunner({
         perpetualRefundsTotalMinor: 400, unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: [sale.orderId], movementIds: [] }))).toMatchObject({ status: 'applied' })
       return closureId
     }
-    async function flagged(status = 'failed') {
-      const sale = await sell(3, 400, 1200), id = await issue(sale, status)
+    async function flagged(status = 'failed', ageSeconds = 0) {
+      const sale = await sell(3, 400, 1200), id = await issue(sale, status, 1, ageSeconds)
       await sweep()
       expect((await row(id)).stripe_mismatch_at).not.toBeNull()
       return { sale, id }
@@ -182,16 +188,16 @@ medusaIntegrationTestRunner({
       fakeStripe.failNext('/v1/refunds', 'network', await intent(sale))
       await refused(sale, id, `Stripe could not be read for PaymentIntent ${await intent(sale)}; nothing written`)
     })
-    it('R7 consumes two failed refunds once each', async () => {
-      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed'), second = await issue(sale, 'failed')
+    it.each(['earlier', 'later'])('R7 consumes two failed refunds once each, %s first', async order => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed', 1, 3600), second = await issue(sale, 'failed')
       await sweep()
       await close(sale)
-      for (const id of [first, second]) expect(await undo(id)).toMatchObject({ refundId: (await row(id)).medusa_refunds[0].refundId })
+      for (const id of order === 'earlier' ? [first, second] : [second, first]) expect(await undo(id)).toMatchObject({ refundId: (await row(id)).medusa_refunds[0].refundId })
       expect((await snapshot(sale)).corrections.map(correction => correction.sequence)).toEqual([1, 2])
       for (const id of [first, second]) await refused(sale, id, /already undone at .*; nothing written$/)
     })
     it('R8 cannot spend one failed refund twice', async () => {
-      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed'), second = await issue(sale, 'succeeded')
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed', 1, 3600), second = await issue(sale, 'succeeded')
       await sweep()
       await close(sale)
       expect(await undo(first)).toMatchObject({ amountMinor: 400 })
@@ -248,7 +254,7 @@ medusaIntegrationTestRunner({
       await undone(sale, id, closureId)
     })
     it('R14 excludes the failed entry when applying a new till card refund', async () => {
-      const { sale, id } = await flagged()
+      const { sale, id } = await flagged('failed', 3600)
       await close(sale)
       await undo(id)
       const recorded = () => require(`${built}/workflows/tally-order-refund/execute`).recordedRefundsMinor(db(), { id: sale.orderId, decimals: 2 }, sale.card)
@@ -280,6 +286,46 @@ medusaIntegrationTestRunner({
       const { sale, id } = await flagged()
       await db()('tally_register_session').where({ id: sale.sessionId }).update({ status: 'superseded' })
       await refused(sale, id, /is superseded; nothing written$/)
+    })
+    it.each([['R17', 'failed', 'succeeded'], ['R21', 'succeeded', 'failed']])('%s refuses the successful refund first when the failure is outside its window', async (_, firstStatus, secondStatus) => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, firstStatus, 1, 3600), second = await issue(sale, secondStatus)
+      await sweep()
+      await close(sale)
+      const [successful, failed] = firstStatus === 'succeeded' ? [first, second] : [second, first]
+      const { refundId } = (await row(successful)).medusa_refunds[0]
+      const { created_at } = await db()('refund').where({ id: refundId }).first('created_at')
+      await refused(sale, successful, `No failed refund of 400 within -60 s/+120 s of Medusa refund ${refundId} created ${created_at.toISOString()}; PaymentIntent ${await intent(sale)}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
+      expect(await undo(failed)).toMatchObject({ refundId: (await row(failed)).medusa_refunds[0].refundId })
+    })
+    it('R18 refuses either refund when the failed Stripe refund is inside both windows', async () => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed'), second = await issue(sale, 'succeeded')
+      const firstId = (await row(first)).medusa_refunds[0].refundId, secondId = (await row(second)).medusa_refunds[0].refundId
+      await ageRefund(firstId, fakeStripe.refunds()[0], 30)
+      await sweep()
+      await close(sale)
+      const [earlier, later] = await db()('refund').whereIn('id', [firstId, secondId]).orderBy('created_at')
+      for (const [commandId, target, rival] of [[first, earlier, later], [second, later, earlier]]) {
+        await refused(sale, commandId, `Medusa refunds ${target.id} (${target.created_at.toISOString()}) and ${rival.id} (${rival.created_at.toISOString()}) cannot be told apart by this command: both lie within -60 s/+120 s of a failed Stripe refund of 400; PaymentIntent ${await intent(sale)}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
+      }
+    })
+    it('R19 refuses the till refund when only an older dashboard refund failed', async () => {
+      const sale = await sell(3, 400, 1200), id = await issue(sale, 'succeeded'), { refundId } = (await row(id)).medusa_refunds[0]
+      await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 4 } })
+      const dashboard = await db()('refund').where({ payment_id: sale.card }).whereNot('id', refundId).first('id')
+      const paymentIntent = await intent(sale), stripeRefund = fakeStripe.refunds().filter(refund => refund.payment_intent === paymentIntent).pop()!
+      fakeStripe.setRefundStatus(stripeRefund.id, 'failed')
+      await ageRefund(dashboard.id, stripeRefund, 3600)
+      await sweep()
+      await close(sale)
+      const { created_at } = await db()('refund').where({ id: refundId }).first('created_at')
+      await refused(sale, id, `No failed refund of 400 within -60 s/+120 s of Medusa refund ${refundId} created ${created_at.toISOString()}; PaymentIntent ${paymentIntent}: 1 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
+    })
+    it('R20 rolls back when the current order version has no live summary', async () => {
+      const { sale, id } = await flagged()
+      await close(sale)
+      const { version } = await db()('order').where({ id: sale.orderId }).first('version')
+      await db()('order_summary').where({ order_id: sale.orderId, version }).whereNull('deleted_at').update({ deleted_at: db().fn.now() })
+      await refused(sale, id, new RegExp(`Order ${sale.orderId} has no summary for version ${version}; nothing written$`))
     })
   },
 })

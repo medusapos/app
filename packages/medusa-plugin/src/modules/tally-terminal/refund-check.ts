@@ -12,16 +12,16 @@ async function readStatuses(stripe: Pick<StripeTerminal, 'listRefunds'>, payment
     const { data, has_more } = await stripe.listRefunds({ payment_intent: paymentIntentId })
     if (!Array.isArray(data) || has_more !== false) return null
     let total = 0
-    const failedMinor: number[] = []
+    const failed: { amountMinor: number; created: number }[] = []
     for (const refund of data) {
       if (refund === null || typeof refund !== 'object') return null
       if (!Number.isSafeInteger(refund.amount) || refund.amount < 0) return null
       if (typeof refund.status !== 'string' || !Number.isFinite(refund.created)) return null
       if (refund.payment_intent !== paymentIntentId || refund.created * 1000 > settledBeforeMs) return null
       if (REFUND_COUNTED_STATUSES.includes(refund.status)) total += refund.amount
-      if (refund.status === 'failed' || refund.status === 'canceled') failedMinor.push(refund.amount)
+      if (refund.status === 'failed' || refund.status === 'canceled') failed.push({ amountMinor: refund.amount, created: refund.created })
     }
-    return { countedMinor: total, failedMinor }
+    return { countedMinor: total, failed }
   } catch {
     return null
   }

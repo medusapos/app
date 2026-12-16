@@ -8,6 +8,10 @@ import type { MoneyEntry } from './money-plan'
 import { medusaSumMinor } from './price'
 import type { SplitEntry } from './split'
 
+// Medusa calls Stripe in the same request just after inserting the row; no retry or queue creates the refund later.
+// The 60 s before insertion allows for clock skew between the Medusa database and Stripe.
+const REFUND_BEFORE_MS = 60_000, REFUND_AFTER_MS = 120_000
+
 export async function refundFailed(container: MedusaContainer, commandId: string, now = new Date()): Promise<{
   orderId: string; refundId: string; paymentId: string; amountMinor: number; correctionId: string
 }> {
@@ -43,15 +47,27 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const pi = card.payment_intent_id
     const stripe = await Promise.resolve().then(() => stripeRefundStatuses(stripeFor(container), pi)).catch(() => null)
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
-    const failed = stripe.failedMinor.filter(amount => amount === amountMinor).length
+    const failedRefunds = stripe.failed.filter(refund => refund.amountMinor === amountMinor), failed = failedRefunds.length
     const { rows: [history] } = await trx.raw(`select count(*) as undone from tally_refund cross join lateral jsonb_array_elements(medusa_refunds) as entry
       where entry @> ?::jsonb and entry->>'failedAt' is not null`, [JSON.stringify({ paymentId, totalMinor: amountMinor })])
-    const refunds = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('id', 'raw_amount')
+    const refunds = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('id', 'raw_amount', 'created_at').orderBy('created_at').orderBy('id')
     const decimals = currencyDecimals(payment.currency_code), medusa = medusaSumMinor(decimals, refunds.map(refund => refund.raw_amount.value))
     const figures = `PaymentIntent ${pi}: ${failed} failed or canceled of ${amountMinor}, ${history.undone} already undone, Stripe counted ${stripe.countedMinor}, Medusa refunded ${medusa}`
     if (!failed) return refuse(`No failed refund of ${amountMinor}; ${figures}`)
     if (failed <= Number(history.undone)) return refuse(`No unused failed refund; ${figures}`)
     if (stripe.countedMinor > medusa - amountMinor) return refuse(`Stripe counted more than Medusa minus ${amountMinor}; ${figures}`)
+
+    const target = refunds.find(refund => refund.id === refundId)
+    if (!target) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
+    const inWindow = (created: number, createdAt: Date) => {
+      const delta = created * 1000 - createdAt.getTime()
+      return delta >= -REFUND_BEFORE_MS && delta <= REFUND_AFTER_MS
+    }
+    const matches = failedRefunds.filter(refund => inWindow(refund.created, target.created_at))
+    if (!matches.length) return refuse(`No failed refund of ${amountMinor} within -60 s/+120 s of Medusa refund ${refundId} created ${target.created_at.toISOString()}; ${figures}`)
+    const rival = refunds.find(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor
+      && matches.some(match => inWindow(match.created, refund.created_at)))
+    if (rival) return refuse(`Medusa refunds ${refundId} (${target.created_at.toISOString()}) and ${rival.id} (${rival.created_at.toISOString()}) cannot be told apart by this command: both lie within -60 s/+120 s of a failed Stripe refund of ${amountMinor}; ${figures}`)
 
     if (!await trx('refund').where({ id: refundId, payment_id: paymentId }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() })) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
     const collectionId = payment.payment_collection_id
@@ -63,6 +79,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     await trx('order_transaction').insert({ id: generateEntityId(undefined, 'ordtrx'), order_id: orderId, version, amount, raw_amount: { value: amount, precision: 20 },
       currency_code: payment.currency_code.toLowerCase(), reference: 'tally_refund_failed', reference_id: refundId })
     const summary = await trx('order_summary').where({ order_id: orderId, version }).whereNull('deleted_at').forUpdate().first('id', 'totals')
+    if (!summary) return refuse(`Order ${orderId} has no summary for version ${version}`)
     const totals = summary.totals
     for (const key of ['paid_total', 'transaction_total', 'pending_difference']) {
       const op = key === 'pending_difference' ? MathBN.sub : MathBN.add
