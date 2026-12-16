@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { DEFAULT_ICE_SERVERS } from '@tallyui/core';
 import { createMemoryDisplaySignalling } from '@tallyui/core/server';
 import { buildReceiptData, createOrderBuilder, createTillDevice, createTillDisplayService, createTillPairing } from '@tallyui/pos';
 import { Platform } from 'react-native';
@@ -198,4 +199,39 @@ it('DR-10: the snapshot shows the cart without a fallback notice', async () => {
   });
   expect(screen.getByText('Shirt')).toBeTruthy();
   expect(screen.queryByText(/snapshot|fallback/i)).toBeNull();
+});
+
+it('DR-11: a reloaded display reads the store advertisement with its saved token and uses its TURN servers', async () => {
+  const iceServers = [{ urls: 'turn:turn.shop.test:3478', username: 'u', credential: 'c' }];
+  memory = createMemoryDisplaySignalling({ advertisement: { iceServers, snapshot: true } });
+  for (const method of Object.keys(memory.signalling) as (keyof typeof memory.signalling)[]) vi.spyOn(memory.signalling, method);
+  (await pair()).unmount();
+  vi.mocked(memory.signalling.readAdvertisement!).mockClear();
+  const configs: RTCConfiguration[] = [];
+  class RecordingPeer {
+    constructor(config: RTCConfiguration) { configs.push(config); }
+    createDataChannel() { return { readyState: 'connecting', close() {} }; }
+    async createOffer() { return { type: 'offer', sdp: 'offer' }; }
+    async createAnswer() { return { type: 'answer', sdp: 'answer' }; }
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    async addIceCandidate() {}
+    close() {}
+  }
+  vi.stubGlobal('RTCPeerConnection', RecordingPeer);
+  const token = localStorage.getItem(tokenKey);
+  await act(async () => { render(<DisplayRoute />); });
+  expect(memory.signalling.readAdvertisement).toHaveBeenLastCalledWith({ baseUrl: shop }, token);
+
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  await service.refresh();
+  service.showCart(buildReceiptData(builder.getSnapshot(), { storeName: 'Main shop' }));
+  await act(async () => {
+    await Promise.all(vi.mocked(memory.signalling.sendSignal).mock.results.map(({ value }) => value));
+    await vi.advanceTimersByTimeAsync(4000);
+    await Promise.all(vi.mocked(memory.signalling.displayReceiveSignals).mock.results.map(({ value }) => value));
+  });
+  const recordedServers = configs.map((config) => config.iceServers);
+  expect(recordedServers).toContainEqual(iceServers);
+  expect(recordedServers).not.toContainEqual(DEFAULT_ICE_SERVERS);
 });
