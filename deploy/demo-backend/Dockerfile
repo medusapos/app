@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM mirror.gcr.io/library/node:22-bookworm-slim
 
 ENV MEDUSA_DISABLE_TELEMETRY=true TALLY_E2E_PLUGIN=1
 

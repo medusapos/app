@@ -57,9 +57,10 @@ jobs:
     runs-on: ubuntu-latest
     # #863: Playwright install steps are bounded: system deps get 3 x 5 min attempts, browsers get 3 x 10 min attempts.
     timeout-minutes: 45
+    # Images come from Google's Docker Hub mirror (mirror.gcr.io): anonymous Docker Hub pulls fail on runners (#1393).
     services:
       postgres:
-        image: postgres:17
+        image: mirror.gcr.io/library/postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -154,7 +155,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:17
+        image: mirror.gcr.io/library/postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -319,7 +320,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:17
+        image: mirror.gcr.io/library/postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
