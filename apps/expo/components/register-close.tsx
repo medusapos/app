@@ -8,6 +8,7 @@ import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, 
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { closureReportHtml, printHtml, PRINT_FAILED } from '../lib/closure-print';
 import { nativePrintHtml } from '../lib/native-print';
+import { paymentMethodLabel } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 
 type Register = ReturnType<typeof useRegisterSession>;
@@ -154,6 +155,7 @@ export function closureContext(currency: string, store: { name: string; address?
   return {
     currency, exponent: minorUnitDigits(currency), timezone: 'device', locale,
     store, printedAt: new Date().toISOString(), i18n: I18N,
+    tenderLabels: Object.fromEntries(TILL_PAYMENT_METHODS.map(({ id }) => [id, paymentMethodLabel(id)])),
     // The envelope's money is decimal text ('-5.00'); shown as the till shows every amount.
     formatMoney: (value) => {
       const negative = value.startsWith('-');
@@ -195,7 +197,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
   const context = closureContext(currency, store);
   const { closure: z, fiscal } = buildClosureDocument(closure, context);
   // The frozen payment_methods row for cash (its sales and refunds at close); absent when cash took nothing.
-  const cash = z.breakdowns.payment_methods.find((row) => row.name === 'cash') as
+  const cash = z.breakdowns.payment_methods.find((row) => row.method === 'cash') as
     { sales_display: string; refunds?: string; refunds_minor?: number } | undefined;
   const others = z.tenders.filter((tender) => tender.name !== 'cash');
   const owed = z.terminal_refunds_owed as { count: number; amount_display: string };

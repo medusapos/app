@@ -1,5 +1,5 @@
 import type { PaymentMethodDescriptor } from '@tallyui/core';
-import { createServerTerminalDriver, type PaymentDriver } from '@tallyui/pos';
+import { createServerTerminalDriver, PaymentStateUnknownError, type PaymentDriver } from '@tallyui/pos';
 import { describe, expect, it, vi } from 'vitest';
 import { storePaymentMethods } from './card-payments';
 import { createTerminalClient, fetchTerminalReaders } from './terminal-client';
@@ -41,7 +41,7 @@ async function connectedDriver(fetchImpl: typeof fetch): Promise<PaymentDriver> 
 }
 
 describe('createTerminalClient', () => {
-  it('a collect refused by auth or protocol (401/403/426) is a no-hold refusal; status and cancel still throw', async () => {
+  it('collect returns 401/403/426 as refusals the driver holds as unknown, not no-hold codes; status and cancel still throw', async () => {
     const ref = { clientPaymentId: 'c1', paymentIntentId: 'pi_1' };
     for (const status of [401, 403, 426]) {
       const client = createTerminalClient(session, fakeStore(() => new Response(null, { status })).fetchImpl);
@@ -115,10 +115,22 @@ describe("TU's server driver over the client", () => {
     expect(result).toMatchObject({ outcome: 'declined', failureReason: 'insufficient_funds', amountMinor: null });
   });
 
-  it('a reader_offline refusal declines with no status call', async () => {
-    const { calls, fetchImpl } = fakeStore(() => json({ ok: false, code: 'reader_offline', message: 'The reader is offline.' }));
+  it.each([401, 403, 426])('holds the leg as unknown when collect answers HTTP %i', async (status) => {
+    const { calls, fetchImpl } = fakeStore(() => new Response(null, { status }));
+    await expect((await connectedDriver(fetchImpl)).collect(leg)).rejects.toBeInstanceOf(PaymentStateUnknownError);
+    expect(calls.map((call) => call.path)).toEqual(['/tally/v1/terminal/collect']);
+  });
+
+  it('holds the leg as unknown after exhausting store_unavailable collect retries', async () => {
+    const { calls, fetchImpl } = fakeStore(() => json({ ok: false, code: 'store_unavailable', retryable: true }));
+    await expect((await connectedDriver(fetchImpl)).collect(leg)).rejects.toBeInstanceOf(PaymentStateUnknownError);
+    expect(calls.map((call) => call.path)).toEqual(Array(3).fill('/tally/v1/terminal/collect'));
+  });
+
+  it.each(['reader_offline', 'stripe_refused'])('a %s refusal declines with no status call', async (code) => {
+    const { calls, fetchImpl } = fakeStore(() => json({ ok: false, code }));
     const result = await (await connectedDriver(fetchImpl)).collect(leg);
-    expect(result).toMatchObject({ outcome: 'declined', failureReason: 'reader_offline', providerRefs: {} });
+    expect(result).toMatchObject({ outcome: 'declined', failureReason: code, providerRefs: {} });
     expect(calls.map((call) => call.path)).toEqual(['/tally/v1/terminal/collect']);
   });
 });

@@ -24,8 +24,8 @@ function headers(token: string, json: boolean): Record<string, string> {
 }
 
 /**
- * A collect refused by auth or protocol made no hold. For other non-2xx responses, network errors or malformed answers,
- * the client throws: TallyUI's server driver retries a throw and, past its retries, holds the leg as unknown.
+ * Collect returns HTTP 401/403/426 as refusals. They are not no-hold codes, so TallyUI's driver holds the leg as unknown.
+ * Other non-2xx responses, network errors and malformed answers throw; the driver holds the leg as unknown after its retries.
  */
 export function createTerminalClient(session: Pick<Session, 'baseUrl' | 'token'>,
   fetchImpl: typeof fetch = globalThis.fetch): ServerTerminalClient {
