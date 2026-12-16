@@ -65,13 +65,20 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     }
     const matches = failedRefunds.filter(refund => inWindow(refund.created, target.created_at))
     if (!matches.length) return refuse(`No failed refund of ${amountMinor} within -60 s/+120 s of Medusa refund ${refundId} created ${target.created_at.toISOString()}; ${figures}`)
-    const cluster = [target, ...refunds.filter(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor
-      && matches.some(match => inWindow(match.created, refund.created_at)))]
-    const failures = failedRefunds.filter(failure => cluster.some(refund => inWindow(failure.created, refund.created_at)))
-    const deleted = await trx('refund').where({ payment_id: paymentId }).whereIn('id', history.refund_ids).whereNotNull('deleted_at').select('created_at')
-    const used = deleted.filter(refund => failures.some(failure => inWindow(failure.created, refund.created_at)))
+    const live = [target, ...refunds.filter(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor)]
+    const deleted = await trx('refund').where({ payment_id: paymentId }).whereIn('id', history.refund_ids).whereNotNull('deleted_at').select('id', 'created_at')
+    let cluster = [target], used: typeof deleted = [], failures = matches
+    const limit = live.length + deleted.length + failedRefunds.length
+    for (let pass = 0; pass < limit; pass++) {
+      const size = cluster.length + used.length + failures.length
+      cluster = live.filter(refund => failures.some(failure => inWindow(failure.created, refund.created_at)))
+      used = deleted.filter(refund => failures.some(failure => inWindow(failure.created, refund.created_at)))
+      const members = [...cluster, ...used]
+      failures = failedRefunds.filter(failure => members.some(refund => inWindow(failure.created, refund.created_at)))
+      if (cluster.length + used.length + failures.length === size) break
+    }
     const unused = failures.length - used.length
-    if (cluster.length > unused) {
+    if (cluster.length + used.length > failures.length) {
       const members = cluster.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
       return refuse(`Medusa refunds ${members} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
     }

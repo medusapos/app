@@ -372,5 +372,25 @@ medusaIntegrationTestRunner({
       const { created_at } = await db()('refund').where({ id: successfulId }).first('created_at')
       await refused(sale, successful, `Medusa refunds ${successfulId} (${created_at.toISOString()}) cannot be told apart by this command: 1 live refunds of 400 within -60 s/+120 s share 0 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 2 failed or canceled of 400, 1 already undone, Stripe counted 400, Medusa refunded 800; nothing written`)
     })
+    it('R26 refuses all three refunds when their windows form a chain across two failures', async () => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'succeeded', 1, 200), second = await issue(sale, 'failed', 1, 100), third = await issue(sale, 'failed')
+      await sweep()
+      await close(sale)
+      const refunds = await db()('refund').where({ payment_id: sale.card }).orderBy('created_at').orderBy('id')
+      for (const id of [first, second, third]) {
+        const { refundId } = (await row(id)).medusa_refunds[0]
+        const members = [refunds.find(refund => refund.id === refundId)!, ...refunds.filter(refund => refund.id !== refundId)]
+        const names = members.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
+        await refused(sale, id, `Medusa refunds ${names} cannot be told apart by this command: 3 live refunds of 400 within -60 s/+120 s share 2 unused failed Stripe refunds; PaymentIntent ${await intent(sale)}: 2 failed or canceled of 400, 0 already undone, Stripe counted 400, Medusa refunded 1200; nothing written`)
+      }
+    })
+    it.each(['earlier', 'later'])('R27 undoes failures 100 seconds apart once each, %s first', async order => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'failed', 1, 100), second = await issue(sale, 'failed')
+      await sweep()
+      await close(sale)
+      for (const id of order === 'earlier' ? [first, second] : [second, first]) expect(await undo(id)).toMatchObject({ refundId: (await row(id)).medusa_refunds[0].refundId })
+      for (const id of [first, second]) await refused(sale, id, /already undone at .*; nothing written$/)
+      expect((await snapshot(sale)).corrections.map(correction => correction.sequence)).toEqual([1, 2])
+    })
   },
 })
