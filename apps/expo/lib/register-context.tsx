@@ -17,6 +17,7 @@ import { authHeaders } from './pos-connector';
 import { refusedRegisterUpdates, type RefusedRegisterRow } from './refused-register-updates';
 import { defaultStorage } from './session';
 import { useSession } from './session-context';
+import { loadCachedPricing } from './store-settings';
 import { orderStoreOpenFailed$ } from './storage-health';
 import { useTillName } from './till-name';
 
@@ -150,6 +151,8 @@ export function RegisterProvider({ orders, deviceId, demo = storeConfig.demo, ch
     return () => { if (liveSale.current === view) liveSale.current = null; };
   }, []);
   const register = useRegisterSession({
+    // At render, the till's cached pricing currency stands in for the session currency; without cached pricing, nothing is filtered.
+    currency: session?.baseUrl ? loadCachedPricing(defaultStorage(), session.baseUrl)?.currency : undefined,
     sessions: collections?.sessions ?? null, movements: collections?.movements ?? null, closures: collections?.closures ?? null,
     commands: collections?.commands ?? null, capabilities: session?.capabilities,
     deviceName: tillName ?? getDeviceName(),

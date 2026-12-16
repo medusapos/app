@@ -15,7 +15,7 @@ import { capabilities } from './pos-connector-mock';
 import { RegisterProvider, useRegister } from '../lib/register-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
-import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
+import { fetchStoreSettings, saveCachedPricing, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { openTestRegister } from './register-fixture';
 import { setWindowWidth } from './window-width';
@@ -164,9 +164,9 @@ async function cashLegOnCart(method: 'cash' | 'external' = 'cash') {
   expect(button('Edit quantity of Shirt')).toBeTruthy();
 }
 /** A parked sale in the app's own shape (TallyUI's writeOrderDraft over its drafts collection): Shirt, with a cash leg. */
-async function parkWithLeg(sessionId: string, amountMinor: number) {
-  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
-  builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+async function parkWithLeg(sessionId: string, amountMinor: number, currency = 'EUR') {
+  const builder = createOrderBuilder({ currency, taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
+  builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Shirt', unitPrice: { amount: 1200, currency } });
   builder.addPayment({ method: 'cash', amountMinor, status: 'captured', takenAt: new Date().toISOString(), sessionId });
   let id = '';
   await act(async () => { id = await writeOrderDraft(drafts(), builder.getSnapshot()); });
@@ -221,6 +221,20 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await parkWithLeg(session.id, 700);
     await dismiss(await expectedCash('€107.00'));
     expect(await closeCounting('107.00')).toMatchObject({ expected: { cash: 10700 } });
+  });
+
+  it('only a parked sale in the cached store currency adds to expected cash', async () => {
+    saveCachedPricing(localStorage, baseUrl, pricing);
+    const session = await openTestRegister(store.orders, baseUrl);
+    await parkWithLeg(session.id, 500, 'USD');
+    await parkWithLeg(session.id, 700, 'EUR');
+    await mount();
+    await dismiss(await expectedCash('€107.00'));
+    const closure = await closeCounting('107.00');
+    expect(closure).toMatchObject({
+      expected: { cash: 10700 },
+      breakdowns: { other_currency_parked: [{ currency: 'USD', by_method: { cash: 500 } }] },
+    });
   });
 
   it('L4: a parked sale\'s leg and another on the live cart count once each', async () => {
@@ -384,8 +398,8 @@ describe('the app\'s own guards', () => {
     await waitFor(() => expect(ctx.register.session?.id).toBe(session.id));
     const leg = (id: string, amountMinor: number): Payment => ({ id, method: 'cash', amountMinor, status: 'captured',
       takenAt: new Date().toISOString(), sessionId: session.id });
-    const clearFirst = ctx.setLiveSale(() => ({ takenLegs: [leg('first', 300)], saving: false, cashRoundings: [] }));
-    ctx.setLiveSale(() => ({ takenLegs: [leg('second', 900)], saving: false, cashRoundings: [] }));
+    const clearFirst = ctx.setLiveSale(() => ({ saleId: 'first', takenLegs: [leg('first', 300)], saving: false, cashRoundings: [] }));
+    ctx.setLiveSale(() => ({ saleId: 'second', takenLegs: [leg('second', 900)], saving: false, cashRoundings: [] }));
     clearFirst();
     await act(async () => { await ctx.register.actions.closeSession({ counted: { cash: 10900 } }); });
     expect(await onlyClosure()).toMatchObject({ expected: { cash: 10900 }, variance: { cash: 0 } });

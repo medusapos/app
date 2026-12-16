@@ -5,8 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
-  bindRegister, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
-  voidMovement, type LogEntry, type PosOrder,
+  bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
+  voidMovement, type Closure, type LogEntry, type PosOrder,
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
@@ -976,8 +976,13 @@ describe('closing the register', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Open register panel' }));
     const figures = within(await screen.findByTestId('last-closure'));
+    const context = closureContext('EUR', { name: 'Store' });
+    const report = buildClosureDocument((await closures())[0] as Closure, context);
+    expect(report.closure.breakdowns.payment_methods).toEqual(expect.arrayContaining([
+      expect.objectContaining({ method: 'cash', name: 'Cash' }), expect.objectContaining({ method: 'external', name: 'Card terminal' }),
+    ]));
     expect(figures.getByTestId('last-closure-cash-sales').textContent).toBe('€25.00');
-    expect(figures.getByTestId('last-closure-cash-refunds').textContent).toBe(closureContext('EUR', { name: 'Store' }).formatMoney('-6.00'));
+    expect(figures.getByTestId('last-closure-cash-refunds').textContent).toBe(context.formatMoney('-6.00'));
     const other = within(figures.getByTestId('last-closure-other-tenders'));
     expect(other.getByTestId('last-closure-other-external').textContent).toBe('€15.00');
     expect(other.getByTestId('last-closure-other-external').parentElement!.firstChild!.textContent).toBe('Card terminal');
