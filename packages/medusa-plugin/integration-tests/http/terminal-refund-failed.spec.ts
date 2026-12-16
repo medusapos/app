@@ -190,6 +190,13 @@ medusaIntegrationTestRunner({
       else await db()('order_transaction').insert({ ...await live.first(), id: `ordtrx_${randomUUID()}` })
       await refused(sale, id, `Refund ${refundId} has ${matches}; it needs a manual correction; see the operator docs; nothing written`)
     })
+    it("L6 refuses when the refund's order transaction has another amount", async () => {
+      const { sale, id } = await flagged(), { refundId } = (await row(id)).medusa_refunds[0]
+      await close(sale)
+      const live = db()('order_transaction').where({ order_id: sale.orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at')
+      expect(await live.update({ amount: -3, raw_amount: { value: '-3', precision: 20 } })).toBe(1)
+      await refused(sale, id, /order transaction is .*, not -4; it needs a manual correction; see the operator docs; nothing written$/)
+    })
     it.each([['R3', 'open'], ['R4', 'counting']])('%s refuses a session that is %s', async (_, status) => {
       const { sale, id } = await flagged()
       if (status === 'counting') expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status, at: openedAt }))).toMatchObject({ status: 'applied' })
