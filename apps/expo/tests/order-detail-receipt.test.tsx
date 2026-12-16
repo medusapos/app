@@ -8,11 +8,13 @@ import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { orderReference } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { formatMoney } from '@tallyui/core';
-import { addPrinterProfileCollection, createOrderBuilder, finalizeOrder, SYSTEM_PRINTER_ID, type PosOrder } from '@tallyui/pos';
+import { addPrinterProfileCollection, bindRegister, createOrderBuilder, finalizeOrder, openSession, SYSTEM_PRINTER_ID, type PosOrder } from '@tallyui/pos';
+import { openOrderStore, registerCollections } from '../lib/order-store';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { BUILT_IN_PRINTER } from '../lib/printers';
 import { enqueueReceiptEmail, receiptEmailQueueKey, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { RECEIPT_ZOOM_PRINT_RULES, setReceiptZoom } from '../lib/receipt-zoom';
+import { useRegisterList } from '../lib/register-context';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -21,6 +23,10 @@ import { loadReceiptPrinter, loadReceiptTemplate, printSalePage, saveReceiptPrin
 
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
+}));
+
+vi.mock('../lib/register-context', async (original) => ({
+  ...await original<typeof import('../lib/register-context')>(), useRegisterList: vi.fn(() => null),
 }));
 
 vi.mock('../lib/receipt-templates', async (original) => ({
@@ -330,6 +336,47 @@ describe('order detail Receipt (row 10.3)', () => {
     await screen.findByTestId('order-detail-receipt-view');
     expect(document.getElementById(PRINT_STYLE_ID)?.textContent).toContain('@media print');
     expect(document.getElementById(PRINT_STYLE_ID)?.textContent).toContain(RECEIPT_ZOOM_PRINT_RULES);
+  });
+
+  describe('the Orders reprint register line', () => {
+    const front = { id: 'register-1', name: 'Front till' }, back = { id: 'register-2', name: 'Back till' };
+    const opening = { expectedFloatMinor: null, countedFloatMinor: 0, openedBy: 'cashier', businessDay: { year: 2026, month: 12, day: 16 } };
+    let store: Awaited<ReturnType<typeof openOrderStore>>;
+    let baseUrl: string, sessionId: string;
+    beforeEach(async () => {
+      baseUrl = `https://receipt-register-${randomToken(8)}.test`;
+      store = await openOrderStore(baseUrl);
+      const { sessions } = registerCollections(store.orders);
+      await bindRegister(sessions, baseUrl, front);
+      sessionId = (await openSession(sessions, { ...opening, registerId: front.id, storeKey: baseUrl })).id;
+      vi.mocked(useOutboxOrders).mockReturnValue(store.orders);
+      vi.mocked(useRegisterList).mockReturnValue([back, front]);
+    });
+    afterEach(async () => {
+      vi.mocked(useOutboxOrders).mockReturnValue(null);
+      vi.mocked(useRegisterList).mockReturnValue(null);
+      await store.close();
+    });
+
+    it('shows the register for the sale session', async () => {
+      render(sheet({ ...sale(), sessionId }, undefined, undefined, 'receipt'));
+      expect((await screen.findByTestId('receipt-register')).textContent).toBe('Register: Front till');
+    });
+
+    it('omits the register when the session document is missing', async () => {
+      render(sheet({ ...sale(), sessionId: 'missing' }, undefined, undefined, 'receipt'));
+      await screen.findByTestId('receipt-order');
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+      expect(screen.queryByTestId('receipt-register')).toBeNull();
+    });
+
+    it('shows the sale register after the till is rebound', async () => {
+      const { sessions } = registerCollections(store.orders);
+      await bindRegister(sessions, baseUrl, back);
+      await openSession(sessions, { ...opening, registerId: back.id, storeKey: baseUrl });
+      render(sheet({ ...sale(), sessionId }, undefined, undefined, 'receipt'));
+      expect((await screen.findByTestId('receipt-register')).textContent).toBe('Register: Front till');
+    });
   });
 
   describe('the Orders reprint to a network printer', () => {

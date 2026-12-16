@@ -224,3 +224,7 @@ export function useRegister(): RegisterContextValue {
   if (!value) throw new Error('useRegister must be used inside RegisterProvider');
   return value;
 }
+
+export function useRegisterList(): readonly { id: string; name: string }[] | null {
+  return useContext(RegisterContext)?.registers ?? null;
+}
