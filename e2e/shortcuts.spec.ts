@@ -26,8 +26,9 @@ test.describe('at 1280 × 800', () => {
       'sale.void', 'orders.open', 'help.open', 'escape']) {
       await expect(page.getByTestId(`shortcuts-row-${id}`)).toBeVisible();
     }
-    // An empty cart cannot check out.
+    // Checkout and New sale are disabled on an empty cart.
     await expect(page.getByTestId('shortcuts-row-checkout.open')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('shortcuts-row-sale.new')).toHaveAttribute('aria-disabled', 'true');
     await page.keyboard.press('Escape');
     await expect(sheet(page)).toHaveCount(0);
     await page.keyboard.press('Alt+Slash');

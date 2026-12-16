@@ -4674,8 +4674,15 @@ describe('ProductsScreen keyboard shortcuts', () => {
     await mount();
     expect(runShortcut('checkout.open')).toBe(false);
     expect(screen.queryByRole('button', { name: 'Complete sale' })).toBeNull();
-    expect(offered('sale.new')).toBe(true);
+    // v2 greys New cart on an empty cart, reversing #610's live-on-empty choice (desk ruling Q4, 2026-12-16).
+    expect(offered('sale.new')).toBe(false);
     expect(offered('search.focus')).toBe(true);
+  });
+
+  it('sale.new is available with one line', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    expect(offered('sale.new')).toBe(true);
   });
 
   it('sale.void and discount.open are unavailable with an empty cart', async () => {
