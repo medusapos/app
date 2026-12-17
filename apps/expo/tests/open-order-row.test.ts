@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { openOrderAge, openOrderState } from '../lib/open-order-row';
+import { markUnfinished, openOrderAge, openOrderState } from '../lib/open-order-row';
+
+it('marks only matching unfinished drafts and preserves sale order', () => {
+  const sales = ['ordinary', 'restarted', 'other'].map(id => ({
+    id, itemCount: 1, totalMinor: 1000, paidMinor: 0, balanceDueMinor: 1000, current: false,
+  }));
+  const marked = markUnfinished(sales, [
+    { id: 'restarted', unfinished: { sessionId: 'previous', at: '2026-01-01T10:00:00Z' } }, { id: 'ordinary' },
+  ]);
+  expect(marked).toStrictEqual([sales[0], { ...sales[1], unfinished: true }, sales[2]]);
+  for (const index of [0, 2]) {
+    expect(marked[index]).toBe(sales[index]);
+    expect(marked[index]).not.toHaveProperty('unfinished');
+  }
+});
 
 describe('openOrderAge', () => {
   const parkedAt = '2026-01-01T00:00:00Z';
@@ -19,6 +33,13 @@ describe('openOrderAge', () => {
 });
 
 describe('openOrderState', () => {
+  it.each([
+    [false, false, 500, 'Unfinished'], [false, false, 0, 'Unfinished'],
+    [false, true, 500, 'On the till'], [true, false, 500, 'Paid · awaiting store'],
+  ] as const)('unfinished with awaitingStore=%s, current=%s and paid=%i shows %s', (awaitingStore, current, paidMinor, expected) => {
+    expect(openOrderState({ unfinished: true, awaitingStore, current, paidMinor, balanceDueMinor: 1000 })).toBe(expected);
+  });
+
   it.each([
     [true, true, 1000, 0, 'Paid · awaiting store'],
     [true, false, 500, 1000, 'Paid · awaiting store'],

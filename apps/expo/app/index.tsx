@@ -79,6 +79,7 @@ import { clampNote } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
 import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
+import { markUnfinished } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
 import { receiptTaxLabel } from '../lib/order-detail';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -824,7 +825,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's "Awaiting store" headline while the paid sale's outbox entry is unsent (offline, or a send failed).
   const awaiting = useAwaitingStore(paidLive, online, outboxState);
   // The till's open sales: the strip's tabs, and the count's "carts still open" line (row 09e.2).
-  const tillSales = openSales(sale.order, cashierParked);
+  const tillSales = markUnfinished(openSales(sale.order, cashierParked), cashierParked);
   // v2 cart/tabs.tsx uses useAwaitsStore to mark the current paid tab.
   const stripSales = sale.stage.kind === 'receipt' && awaiting ? tillSales.map(tab => tab.current ? { ...tab, awaitingStore: true } : tab) : tillSales;
   const openOrdersRow = <OpenOrdersStrip sales={stripSales} currency={pricing.currency} listOpen={ordersListOpen}

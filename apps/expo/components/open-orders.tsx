@@ -5,7 +5,7 @@ import { Avatar, createSvgIcon, IconButton, ListRow, OpenSaleTabs, XIcon } from 
 import { formatMoney } from '@tallyui/core';
 import type { OpenSale } from '@tallyui/pos';
 import { customerInitials } from '../lib/guest-initials';
-import { openOrderAge, openOrderState } from '../lib/open-order-row';
+import { openOrderAge, openOrderState, type TillOpenSale } from '../lib/open-order-row';
 import { AppText as Text } from './app-text';
 
 /** The open-sale strip: v2's count of open orders at its start, only while the tabs overflow, then the tabs. */
@@ -35,7 +35,7 @@ const ClockIcon = createSvgIcon('ClockIcon', () => <>
 
 /** v2's Open orders list: one row per open sale, oldest first, the one on screen highlighted; a tap switches to it. */
 export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
-  sales: OpenSale[]; currency: string; onSelect: (id: string) => void; onClose: () => void;
+  sales: TillOpenSale[]; currency: string; onSelect: (id: string) => void; onClose: () => void;
 }) {
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
