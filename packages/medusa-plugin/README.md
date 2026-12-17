@@ -353,6 +353,10 @@ Register sessions and closures don't change: the money left through Stripe, not 
 - the Stripe refund may be one the till or Medusa already recorded: it was made within −60 s/+120 s of a Medusa refund of the same amount, or Stripe shows no more refunds of that amount than Medusa records;
 - another refund holds the order.
 
+**A failed till refund comes first.** Suppose a till refund failed at Stripe and hasn't been undone yet.
+Medusa still records it, so a Dashboard refund of the same amount is refused as one Medusa may already hold.
+Undo the failed one first with `refund-failed` ([Undoing a card refund that Stripe failed](#undoing-a-card-refund-that-stripe-failed)), then run `apply-stripe` again.
+
 **Owed amounts only, for now.** It records a refund only when the order already owes the customer at least its amount, for example after a return received without a refund.
 Otherwise Medusa would add a credit line for the difference, and the command refuses with the amount it would be.
 That case isn't covered yet; leave such a refund flagged.
