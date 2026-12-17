@@ -83,6 +83,10 @@ it('names each refusal and uses a generic sentence for unknown reasons', () => {
   expect(tillReopenText({ reason: 'not_ready' })).toBe('The till is still loading its catalogue. Try again in a moment.');
 });
 
+it('explains why a discarded draft cannot be reopened', () => {
+  expect(tillReopenText({ reason: 'discarded_draft' })).toBe('This sale was parked and then discarded with a manager approval. It stays on the register report; start a new sale instead.');
+});
+
 it('offers explicit coupon dropping for coupon_invalid and only coupon-bearing unknown_variant sales', () => {
   const coupons = [{ code: 'ten', couponId: '1', discountMinor: 10, discountTaxMinor: 0 }];
   expect(reopensWithoutCoupons(order)).toBe(false);
