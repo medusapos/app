@@ -473,13 +473,19 @@ it('a refused reopen on a phone opens the cart to show why', async () => {
   expect(screen.getByTestId('open-sale-refusal').textContent).toBe('Can\'t reopen: "Old scarf" is no longer for sale.');
 });
 
-it('a reopen on a phone opens the cart when the sale changes while being parked', async () => {
+it('a reopen on a phone opens the cart; an add during the park is refused and the park goes through (TallyUI#2509)', async () => {
   setWindowWidth(390);
   await mount(); add();
   drafts().preInsert(() => { add(); }, false);
   expect(screen.queryByTestId('cart-header')).toBeNull();
   await act(async () => { reopen(storeOrder([['Shirt', 'blue', 1]])); });
-  expect((await screen.findByTestId('open-sale-refusal')).textContent).toBe('The sale changed while it was being parked; park it again');
+  expect(await screen.findByTestId('cart-header')).toBeTruthy();
+  await waitFor(() => expect(saleTabs().getAllByRole('tab')).toHaveLength(2));
+  expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
+  expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00']);
+  const rows = await drafts().find().exec();
+  expect(rows).toHaveLength(1);
+  for (const row of rows) expect(JSON.parse(row.data).lineItems).toMatchObject([{ variantId: 'blue', quantity: 1 }]);
 });
 
 it('a reopen waits for the catalogue pull before taking the request', async () => {
