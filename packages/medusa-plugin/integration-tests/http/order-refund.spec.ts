@@ -2562,6 +2562,13 @@ medusaIntegrationTestRunner({
         expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
       })
 
+      it('RF5: refuses a web Stripe undo whose refund moved till tender', async () => {
+        const { sale, knex, undo, id } = await flaggedWebRefund()
+        expect(await knex('tally_refund').where({ command_id: id }).update({ by_method: { card: 1190 } })).toBe(1)
+        await expect(undo()).rejects.toThrow(new Error(`Refund command ${id} moved till tender (card) but its payment has no till card record; it needs a manual correction; nothing written`))
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+      })
+
       it('OC1: an item refund of another channel\'s fulfilled web order adds no credit line and restocks at the till\'s location', async () => {
         const { sale, unit, stock } = await fulfilledOrder(1, 1), knex = knexOf()
         const link = await knex('order_fulfillment').where({ order_id: sale.orderId }).whereNull('deleted_at').first('fulfillment_id')

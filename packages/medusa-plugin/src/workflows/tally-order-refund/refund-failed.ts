@@ -41,6 +41,8 @@ export async function refundFailed(container: MedusaContainer, commandId: string
 
     if (!candidates.length && prior) return refuse(`Refund command ${commandId} already undone at ${prior.failedAt}`)
     if (candidates.length !== 1) return refuse(`Refund command ${commandId} has ${candidates.length} recorded till card entries; expected one`)
+    const tenderKeys = web ? Object.keys(row.by_method) : []
+    if (tenderKeys.length) return refuse(`Refund command ${commandId} moved till tender (${tenderKeys.join(', ')}) but its payment has no till card record; it needs a manual correction`)
     const [{ entry, card }] = candidates, { paymentId, totalMinor: amountMinor } = entry, refundId = entry.refundId!
     const methods = new Set(web ? [] : (row.refunds as SplitEntry[]).filter(part => part.paymentId === card.client_payment_id).map(part => part.method))
     if (!web && methods.size !== 1) return refuse(`Cannot identify one tender method for card ${card.client_payment_id}`)
