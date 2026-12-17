@@ -341,11 +341,13 @@ It never calls Stripe to refund. Don't refund or edit the same order in Medusa A
 - adds the order transaction and summary change Medusa's own refund would add;
 - records the refund as a baseline, so the sweep counts it, and marks the mismatch note resolved.
 
+It doesn't emit Medusa's `payment.refunded` event, so a subscriber that sends refund notifications won't fire for it.
+
 Register sessions and closures don't change: the money left through Stripe, not the till.
 
 **When it refuses.** It refuses and writes nothing when:
 - Stripe can't be read, or the refund is still pending, failed or canceled;
-- the refund isn't on a recorded till card payment, or its currency differs from the payment's;
+- the refund isn't on exactly one recorded till card payment of the order, or its currency differs from the payment's;
 - the Stripe refund is already recorded;
 - Medusa's refunds plus this one would exceed what Stripe counts as refunded (succeeded, pending or awaiting action) or the captured amount;
 - another refund holds the order.

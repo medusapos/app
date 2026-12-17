@@ -97,7 +97,8 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const collectionId = payment.payment_collection_id
     const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
       where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
-    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: sum.value, raw_refunded_amount: { value: sum.value, precision: 20 } })
+    const refundedAmount = trimZeros(sum.value)
+    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: refundedAmount, raw_refunded_amount: { value: refundedAmount, precision: 20 } })
     const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata')
     const version = order.version
     await trx('order_transaction').where({ id: transactions[0].id }).update({ deleted_at: trx.fn.now() })

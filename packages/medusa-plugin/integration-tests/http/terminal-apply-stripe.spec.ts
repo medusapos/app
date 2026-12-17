@@ -152,15 +152,15 @@ medusaIntegrationTestRunner({
       expect(after.refunds).toHaveLength(1)
       expect(after.refunds[0]).toMatchObject({ id: refundId, payment_id: sale.card, raw_amount: { value: '4', precision: 20 }, note: reason,
         created_by: null, refund_reason_id: null, deleted_at: null, metadata: { stripe_refund_id: id, source: 'stripe_dashboard' } })
-      expect(Number(after.refunds[0].amount)).toBe(4)
+      expect(after.refunds[0].amount).toBe('4')
       expect(await refunded(sale)).toBe(amount + 4)
-      expect(Number(after.collection.raw_refunded_amount.value)).toBe(amount + 4)
+      expect(after.collection.raw_refunded_amount.value).toBe(String(amount + 4))
       expect(after.collection.raw_refunded_amount.precision).toBe(20)
       const added = after.transactions.filter(part => !before.transactions.some(previous => previous.id === part.id))
       expect(added).toHaveLength(1)
       expect(added[0]).toMatchObject({ id: expect.stringMatching(/^ordtrx_/), order_id: sale.orderId, version, currency_code: 'eur',
         reference: 'refund', reference_id: refundId, deleted_at: null, raw_amount: { value: '-4', precision: 20 } })
-      expect(Number(added[0].amount)).toBe(-4)
+      expect(added[0].amount).toBe('-4')
       const expected = { ...prior }
       for (const [key, delta] of Object.entries({ refunded_total: 4, transaction_total: -4, pending_difference: 4 })) {
         expected[key] = Number(prior[key]) + delta
@@ -245,11 +245,26 @@ medusaIntegrationTestRunner({
       const dashboardSale = await sell(), workflowSale = await sell()
       await owe(dashboardSale, 1)
       await owe(workflowSale, 1)
+      const twins = [dashboardSale, workflowSale], before = await Promise.all(twins.map(snapshot))
       await refundPaymentWorkflow(container).run({ input: { payment_id: workflowSale.card, amount: 4 } })
       await apply(await dashboard(dashboardSale))
       expect(await refunded(dashboardSale)).toBe(await refunded(workflowSale))
       expect(await summary(dashboardSale)).toEqual(await summary(workflowSale))
-      for (const sale of [dashboardSale, workflowSale]) expect((await snapshot(sale)).credits).toEqual([])
+      const after = await Promise.all(twins.map(snapshot))
+      expect(after[0].collection.completed_at).toEqual(before[0].collection.completed_at)
+      const rows = after.map((state, index) => {
+        expect(state.credits).toEqual([])
+        const refunds = state.refunds.filter(row => !before[index].refunds.some(previous => previous.id === row.id))
+        const transactions = state.transactions.filter(row => !before[index].transactions.some(previous => previous.id === row.id))
+        expect(refunds).toHaveLength(1)
+        expect(transactions).toHaveLength(1)
+        const { amount, raw_amount } = refunds[0]
+        const { id, order_id, reference_id, created_at, updated_at, ...transaction } = transactions[0]
+        const { id: collectionId, created_at: createdAt, updated_at: updatedAt, completed_at, ...collectionRow } = state.collection
+        expect(completed_at).not.toBeNull()
+        return { refund: { amount, raw_amount }, transaction, collection: collectionRow }
+      })
+      expect(rows[0]).toEqual(rows[1])
     })
     it('S13 counts the new baseline and leaves the sweep note unchanged', async () => {
       const { sale, id } = await flagged()
@@ -277,6 +292,37 @@ medusaIntegrationTestRunner({
       await orders.confirmOrderChange(change.id)
       expect((await orders.retrieveOrder(sale.orderId)).version).toBe(version + 1)
       expect(await summary(sale)).toMatchObject(figures)
+    })
+    it("S16 leaves the cash collection's refund alone on a card-plus-cash sale", async () => {
+      const sale = await sell(3, 400, 800)
+      await owe(sale, 1)
+      await refundPaymentWorkflow(container).run({ input: { payment_id: sale.system, amount: 4 } })
+      await owe(sale, 1)
+      const id = await dashboard(sale, 400)
+      const cardId = await collection(sale)
+      const { payment_collection_id: cashId } = await db()('payment').where({ id: sale.system }).first('payment_collection_id')
+      expect(cardId).not.toBe(cashId)
+      const before = await db()('payment_collection').where({ id: cashId }).first('raw_refunded_amount', 'refunded_amount')
+      await apply(id)
+      const card = await db()('payment_collection').where({ id: cardId }).first()
+      expect(card.raw_refunded_amount).toEqual({ value: '4', precision: 20 })
+      expect(Number(card.refunded_amount)).toBe(4)
+      const after = await db()('payment_collection').where({ id: cashId }).first('raw_refunded_amount', 'refunded_amount')
+      expect(after.raw_refunded_amount.value).toBe(before.raw_refunded_amount.value)
+      expect(after.refunded_amount).toBe(before.refunded_amount)
+      expect(Number(after.raw_refunded_amount.value)).toBe(4)
+      expect(Number(after.refunded_amount)).toBe(4)
+    })
+    it('S17 refuses a terminal payment pointing to another order', async () => {
+      const sale = await sell(), other = await sell(), id = await dashboard(sale)
+      await db()('tally_terminal_payment').where({ client_payment_id: sale.cardId }).update({ order_id: other.orderId })
+      await refused(sale, id, `Payment ${sale.card} is not on order ${other.orderId}`)
+    })
+    it('S18 refuses an intent recorded against two orders', async () => {
+      const sale = await sell(), other = await sell(), id = await dashboard(sale), pi = await intent(sale)
+      const terminal = await db()('tally_terminal_payment').where({ client_payment_id: sale.cardId }).first()
+      await db()('tally_terminal_payment').insert({ ...terminal, id: randomUUID(), client_payment_id: randomUUID(), order_id: other.orderId })
+      await refused(sale, id, `PaymentIntent ${pi} has more than one recorded till payment`)
     })
   },
 })

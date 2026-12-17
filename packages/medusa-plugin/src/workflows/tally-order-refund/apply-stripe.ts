@@ -17,14 +17,17 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
 
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION), pi = re.payment_intent
   const recorded = await knex('tally_terminal_payment as t').join('payment as p', 'p.payment_session_id', 't.payment_session_id')
-    .where({ 't.payment_intent_id': pi, 't.state': 'recorded' }).whereNotNull('t.order_id').whereNull('t.deleted_at').whereNull('p.deleted_at').first('t.order_id', 'p.id')
-  if (!recorded) return refuse(`PaymentIntent ${pi} is not a recorded till card payment`)
-  const { order_id: orderId, id: paymentId } = recorded, amountMinor = re.amount
+    .where({ 't.payment_intent_id': pi, 't.state': 'recorded' }).whereNotNull('t.order_id').whereNull('t.deleted_at').whereNull('p.deleted_at').distinct('t.order_id', 'p.id')
+  if (!recorded.length) return refuse(`PaymentIntent ${pi} is not a recorded till card payment`)
+  if (recorded.length > 1) return refuse(`PaymentIntent ${pi} has more than one recorded till payment`)
+  const { order_id: orderId, id: paymentId } = recorded[0], amountMinor = re.amount
   return knex.transaction(async trx => {
     const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
     if (!lock.locked) return refuse(`Order ${orderId} is busy with another refund; try again`)
     const payment = await trx('payment').where({ id: paymentId }).whereNull('deleted_at').forUpdate().first('currency_code', 'payment_collection_id')
     if (!payment) return refuse(`PaymentIntent ${pi} is not a recorded till card payment`)
+    const link = await trx('order_payment_collection').where({ order_id: orderId, payment_collection_id: payment.payment_collection_id }).whereNull('deleted_at').first('order_id')
+    if (!link) return refuse(`Payment ${paymentId} is not on order ${orderId}`)
     const currencyCode = payment.currency_code
     if (re.currency.toLowerCase() !== currencyCode.toLowerCase()) return refuse(`Stripe refund ${re.id} is in ${re.currency}, payment ${paymentId} in ${currencyCode}`)
     const refunds = trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at')
@@ -48,14 +51,16 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     if (MathBN.gt(credit, 0)) return refuse(`Order ${orderId} would get a credit line of ${trimZeros(new BigNumber(credit).raw.value)} from this refund; apply-stripe does not write credit lines yet`)
 
     const refundId = generateEntityId(undefined, 'ref'), reason = `Stripe refund ${re.id} applied by tally-refunds`
-    await trx('refund').insert({ id: refundId, payment_id: paymentId, amount, raw_amount: { value: trimZeros(amount), precision: 20 },
+    const storedAmount = trimZeros(amount)
+    await trx('refund').insert({ id: refundId, payment_id: paymentId, amount: storedAmount, raw_amount: { value: storedAmount, precision: 20 },
       note: reason, metadata: { stripe_refund_id: re.id, source: 'stripe_dashboard' }, created_by: null, refund_reason_id: null })
     const collectionId = payment.payment_collection_id
     const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
       where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
-    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: sum.value, raw_refunded_amount: { value: sum.value, precision: 20 } })
-    await trx('order_transaction').insert({ id: generateEntityId(undefined, 'ordtrx'), order_id: orderId, version, amount: `-${amount}`,
-      raw_amount: { value: `-${trimZeros(amount)}`, precision: 20 }, currency_code: currencyCode, reference: 'refund', reference_id: refundId })
+    const refundedAmount = trimZeros(sum.value)
+    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: refundedAmount, raw_refunded_amount: { value: refundedAmount, precision: 20 } })
+    await trx('order_transaction').insert({ id: generateEntityId(undefined, 'ordtrx'), order_id: orderId, version, amount: `-${storedAmount}`,
+      raw_amount: { value: `-${storedAmount}`, precision: 20 }, currency_code: currencyCode, reference: 'refund', reference_id: refundId })
     for (const key of ['refunded_total', 'transaction_total', 'pending_difference']) {
       const op = key === 'transaction_total' ? MathBN.sub : MathBN.add
       const total = new BigNumber(op(totals[`raw_${key}`]?.value ?? totals[key], amount))
