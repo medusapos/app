@@ -330,7 +330,50 @@ medusaIntegrationTestRunner({
         amount_minor: 1234, currency_code: 'eur', reader_id: 'tmr_A', state: 'pending', capture_state: 'none' })
       const before = fakeStripe.counters
       expect(await find(clientPaymentId)).toEqual({ ok: false, code: 'unknown_payment' })
+      expect(await row(clientPaymentId)).toMatchObject({ state: 'cancelled', closed_at: expect.any(Date) })
       expect(fakeStripe.counters).toEqual(before)
+    })
+
+    it('find closes an unseen leg before collect can call Stripe', async () => {
+      const id = randomUUID()
+      expect(await find(id)).toEqual({ ok: false, code: 'unknown_payment' })
+      const closed = await row(id)
+      expect(closed).toMatchObject({ state: 'cancelled', closed_at: expect.any(Date) })
+      const before = fakeStripe.counters
+      expect(await collect(leg({ clientPaymentId: id }))).toEqual({ ok: false, code: 'payment_cancelled', message: expect.any(String) })
+      expect(fakeStripe.counters).toEqual(before)
+      expect(await find(id)).toEqual({ ok: false, code: 'unknown_payment' })
+      expect(await row(id)).toEqual(closed)
+    })
+
+    it('find cancels an unlinked session before closing the leg to a collect retry', async () => {
+      const { body, pi } = await started()
+      const { payment_session_id } = await row(body.clientPaymentId)
+      await pg()('tally_terminal_payment').where({ client_payment_id: body.clientPaymentId }).update({
+        payment_intent_id: null, payment_session_id: null,
+      })
+      expect(await find(body.clientPaymentId)).toEqual({ ok: false, code: 'unknown_payment' })
+      expect(fakeStripe.intent(pi).status).toBe('canceled')
+      expect(await container.resolve(Modules.PAYMENT).listPaymentSessions({ id: payment_session_id })).toHaveLength(0)
+      expect(await row(body.clientPaymentId)).toMatchObject({ state: 'cancelled', closed_at: expect.any(Date) })
+      const before = fakeStripe.counters
+      expect(await collect(body)).toEqual({ ok: false, code: 'payment_cancelled', message: expect.any(String) })
+      expect(fakeStripe.counters).toEqual(before)
+    })
+
+    it('collect cancels a PaymentIntent created past the lock without reaching the reader', async () => {
+      const body = leg()
+      let pi!: string
+      fakeStripe.onNextIntentCreate(async createdId => {
+        pi = createdId
+        await pg()('tally_terminal_payment').where({ client_payment_id: body.clientPaymentId }).update({ state: 'cancelled', closed_at: new Date() })
+      })
+      const result = await collect(body)
+      expect(result).toEqual({ ok: false, code: 'payment_cancelled', paymentIntentId: pi, message: expect.any(String) })
+      expect(fakeStripe.intent(pi).status).toBe('canceled')
+      expect(fakeStripe.counters.processCalls).toBe(0)
+      expect(fakeStripe.reader(body.readerId).action).toBeNull()
+      expect(await row(body.clientPaymentId)).toMatchObject({ state: 'cancelled', closed_at: expect.any(Date) })
     })
 
     it('find: a recorded leg is payment_recorded', async () => {

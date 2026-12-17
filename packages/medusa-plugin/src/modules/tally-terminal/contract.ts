@@ -2,6 +2,7 @@ import type {
   ServerTerminalCollectRequest, ServerTerminalRef, ServerTerminalRefusalCode, ServerTerminalState,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import type { TerminalOptions } from './config'
+import type { TallyTerminalPaymentRecord } from './service'
 import {
   actionIntentId, StripeTerminalError, StripeUnavailableError, type ReaderAction, type StripePaymentIntent,
 } from './stripe-terminal'
@@ -11,6 +12,12 @@ import {
 export type TerminalRowState = 'pending' | 'authorized' | 'declined' | 'cancelled' | 'recorded'
 export type TerminalRowView = {
   amount_minor: number | string; currency_code: string; reader_id: string; payment_intent_id: string | null; state: TerminalRowState
+}
+
+export function findClosure(row: Pick<TallyTerminalPaymentRecord, 'payment_intent_id' | 'closed_at'> | undefined): 'create' | 'close' | 'closed' | 'settle' {
+  if (!row) return 'create'
+  if (row.payment_intent_id) return 'settle'
+  return row.closed_at ? 'closed' : 'close'
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

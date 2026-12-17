@@ -1,4 +1,4 @@
-import type { IPaymentModuleService, MedusaContainer } from '@medusajs/framework/types'
+import type { IPaymentModuleService, MedusaContainer, PaymentSessionDTO } from '@medusajs/framework/types'
 import { Modules } from '@medusajs/framework/utils'
 import type {
   ServerTerminalAnswer, ServerTerminalState,
@@ -8,7 +8,7 @@ import type TallyLedgerModuleService from '../../../../modules/tally-ledger/serv
 import { TALLY_TERMINAL_MODULE } from '../../../../modules/tally-terminal'
 import { terminalConfig, type TerminalOptions } from '../../../../modules/tally-terminal/config'
 import {
-  answerForIntent, collectDecision, configFailureAnswer, heldAmountMinor, isClientPaymentId, parseCollectRequest, parseRef,
+  answerForIntent, collectDecision, configFailureAnswer, findClosure, heldAmountMinor, isClientPaymentId, parseCollectRequest, parseRef,
   readerAllowed, readerListFailure, refusalForReaderError, type IntentDecision, type TerminalRowState,
 } from '../../../../modules/tally-terminal/contract'
 import { TerminalLegBusyError, withTerminalLegLocks } from '../../../../modules/tally-terminal/leg-lock'
@@ -54,6 +54,7 @@ const isAnswer = (value: Context | Answer): value is Answer => 'ok' in value
 
 // Stripe's own error messages can carry a masked key suffix, so no answer passes one on (review F6).
 const STRIPE_SILENT = 'Stripe did not answer; try again.'
+const LEG_CLOSED = 'This card payment was closed; start a new one.'
 
 /**
  * A broken setup answers `store_configuration`, a no-hold code, only for a leg with no live PaymentIntent (review F5).
@@ -105,7 +106,10 @@ async function orUnavailable(paymentIntentId: () => string | null | undefined, f
 async function cancelThroughModule(ctx: Context, row: Row): Promise<void> {
   if (!row.payment_session_id) return
   const [session] = await ctx.payment.listPaymentSessions({ id: row.payment_session_id }, { relations: ['payment'] })
-  if (!session) return
+  if (session) await cancelSession(ctx, session)
+}
+
+async function cancelSession(ctx: Context, session: PaymentSessionDTO): Promise<void> {
   if (session.payment) {
     if (!session.payment.canceled_at) await ctx.payment.cancelPayment(session.payment.id)
     return
@@ -179,7 +183,12 @@ async function resume(ctx: Context, start: Row, retry: boolean): Promise<Answer>
       if ('ok' in opened) return opened
       row = opened
     }
+    row = await ctx.records.retrieveTallyTerminalPayment(row.id)
     const piId = row.payment_intent_id!
+    if (row.closed_at) {
+      await cancelThroughModule(ctx, row)
+      return refuse('payment_cancelled', { paymentIntentId: piId, message: LEG_CLOSED })
+    }
     if (row.state !== 'pending' || row.processed_at) return settle(ctx, row)
     if (retry) {
       // An earlier attempt may have reached Stripe without hearing back: never send the PaymentIntent twice.
@@ -226,6 +235,7 @@ export async function collectLeg(container: MedusaContainer, body: unknown): Pro
   if (!isClientPaymentId(clientPaymentId)) return refuse('invalid_payload', { message: 'clientPaymentId must be a UUID.' })
   return underLegLock(container, clientPaymentId, async () => {
     const row = await findRow(ctx, clientPaymentId)
+    if (row?.closed_at) return refuse('payment_cancelled', { paymentIntentId: row.payment_intent_id, message: LEG_CLOSED })
     const request = parseCollectRequest(body)
     if (row) {
       // A malformed body for a known leg is not a no-hold refusal: the leg may hold money.
@@ -289,9 +299,21 @@ export async function legFind(container: MedusaContainer, query: unknown): Promi
   if (!isClientPaymentId(clientPaymentId)) return refuse('invalid_payload', { message: 'clientPaymentId must be a UUID.' })
   return underLegLock(container, clientPaymentId, async () => {
     const row = await findRow(ctx, clientPaymentId)
-    // openIntent records the id before processPaymentIntent, so a row without an intent never reached a reader or charged a card.
-    if (!row?.payment_intent_id) return refuse('unknown_payment')
-    return orUnavailable(() => row.payment_intent_id, () => settle(ctx, row))
+    const closure = findClosure(row)
+    if (closure === 'create') {
+      // Collect refuses closed rows before collectDecision; order.create rejects the reference before reading the placeholders.
+      await ctx.records.createTallyTerminalPayments({ client_payment_id: clientPaymentId, amount_minor: 0,
+        currency_code: '', reader_id: '', state: 'cancelled', closed_at: new Date() })
+    } else if (row && closure === 'close') {
+      if (row.payment_collection_id) {
+        const sessions = await ctx.payment.listPaymentSessions({ payment_collection_id: row.payment_collection_id }, { relations: ['payment'], take: null })
+        for (const session of sessions) await cancelSession(ctx, session)
+      }
+      await update(ctx, row.id, { state: 'cancelled', closed_at: new Date() })
+    } else if (row && closure === 'settle') {
+      return orUnavailable(() => row.payment_intent_id, () => settle(ctx, row))
+    }
+    return refuse('unknown_payment')
   })
 }
 
