@@ -1,7 +1,19 @@
-import { expect } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, captureCommands, cartLineQuantity, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, test } from './helpers';
+import { expect, type Page } from '@playwright/test';
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, cartLineQuantity, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, test } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number; payments: { method: string; amountMinor: number }[] };
+
+async function hasStoredPartialPayment(page: Page): Promise<boolean> {
+  return page.evaluate(async (base) => {
+    const { docs } = await (window as unknown as {
+      __medusaposDumpAppStore: (url: string) => Promise<{ docs: { drafts: { data: string }[] } }>;
+    }).__medusaposDumpAppStore(base);
+    return docs.drafts.some(({ data }) => {
+      const { live, payments } = JSON.parse(data) as { live?: object; payments: { amountMinor: number }[] };
+      return !!live && payments.some(leg => leg.amountMinor === 200);
+    });
+  }, backend);
+}
 
 test('a partly paid cash sale comes back after a reload with "Sale brought back", and completes once at the till\'s total', async ({ page }, testInfo) => {
   const token = await adminToken();
@@ -29,6 +41,7 @@ test('a partly paid cash sale comes back after a reload with "Sale brought back"
       await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.00');
     };
     await expectRemaining();
+    await expect.poll(() => hasStoredPartialPayment(page), { timeout: 10_000 }).toBe(true);
     await page.reload();
 
     const restored = page.getByTestId('cart-restored');
