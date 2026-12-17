@@ -360,7 +360,9 @@ Undo the failed one first with `refund-failed` ([Undoing a card refund that Stri
 **Credit lines.** When the refund is more than the order owes the customer, Medusa's own refund would add a credit line for the difference. The command does the same:
 - It adds the credit line through Medusa's own credit-line workflow, after the transaction above commits. The line carries reference `refund` and the Medusa refund's id.
 - It adds one only to a fully paid order that isn't canceled. Otherwise it refuses and writes nothing: such an order needs a manual correction (see "Gaps that need a manual correction" under [Undoing a card refund that Stripe failed](#undoing-a-card-refund-that-stripe-failed)).
-- If adding the credit line fails, the refund stays recorded and the command exits with an error starting `applied; credit line pending, run again`. Run the same `apply-stripe <stripeRefundId>` again: it adds the missing line, or finds the one already added, and never adds a second.
+- It also refuses, writing nothing, while the order has an order change in progress (an unconfirmed order edit, or a return requested but not yet received), because Medusa adds no credit line then. Finish or cancel that change and run the command again.
+- If adding the credit line fails, the refund stays recorded and the command exits with an error starting `applied; credit line pending, run again`. Run the same `apply-stripe <stripeRefundId>` again: it adds the missing line, or finds the one already added, and never adds a second. The rerun reads neither Stripe nor the till payment, so it finishes the line even if Stripe now shows that refund as failed.
+- It checks the line in the currency's minor units, because Medusa stores a credit line's amount at about 15 significant digits.
 - While a credit line is pending, `apply-stripe` for another Stripe refund on that order and `refund-failed` on that order refuse and write nothing.
 
 A credit line the command added is still a live credit line, so `refund-failed` refuses on that order afterwards, as for any credit line.
