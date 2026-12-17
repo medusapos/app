@@ -9,6 +9,7 @@ import { TALLY_TERMINAL_MODULE } from '../../../../modules/tally-terminal'
 import { terminalConfig, type TerminalOptions } from '../../../../modules/tally-terminal/config'
 import {
   answerForIntent, collectDecision, configFailureAnswer, isClientPaymentId, parseCollectRequest, parseRef,
+  heldAmountMinor,
   readerAllowed, readerListFailure, refusalForReaderError, type IntentDecision, type TerminalRowState,
 } from '../../../../modules/tally-terminal/contract'
 import { TerminalLegBusyError, withTerminalLegLocks } from '../../../../modules/tally-terminal/leg-lock'
@@ -36,8 +37,8 @@ const refuse = (code: string, extra: { message?: string; retryable?: boolean; pa
   const { paymentIntentId, ...rest } = extra
   return { ok: false, code, ...rest, ...(paymentIntentId ? { paymentIntentId } : {}) }
 }
-const answer = (paymentIntentId: string, state: ServerTerminalState, failureReason?: string | null): Answer =>
-  ({ ok: true, paymentIntentId, state, ...(failureReason !== undefined ? { failureReason } : {}) })
+const answer = (paymentIntentId: string, state: ServerTerminalState, failureReason?: string | null, amountMinor?: number): Answer =>
+  ({ ok: true, paymentIntentId, state, ...(failureReason !== undefined ? { failureReason } : {}), ...(amountMinor !== undefined ? { amountMinor } : {}) })
 
 /** The store's terminal setup, or the `store_configuration` refusal when it has none or a broken one. */
 function context(container: MedusaContainer): Context | Answer {
@@ -124,13 +125,14 @@ async function decide(ctx: Context, row: Row, pi: StripePaymentIntent): Promise<
 async function settle(ctx: Context, row: Row, known?: StripePaymentIntent): Promise<Answer> {
   const piId = row.payment_intent_id!
   if (row.state === 'recorded') return refuse('payment_recorded', { paymentIntentId: piId })
-  let decision = await decide(ctx, row, known ?? await ctx.stripe.retrievePaymentIntent(piId))
-  if (decision.kind === 'reread') decision = await decide(ctx, row, await ctx.stripe.retrievePaymentIntent(piId))
+  let pi = known ?? await ctx.stripe.retrievePaymentIntent(piId)
+  let decision = await decide(ctx, row, pi)
+  if (decision.kind === 'reread') decision = await decide(ctx, row, pi = await ctx.stripe.retrievePaymentIntent(piId))
   if (decision.kind === 'reread') decision = { kind: 'state', state: 'pending' }
   if (decision.kind === 'refusal') return refuse(decision.code, { paymentIntentId: piId })
   if (decision.cancel) await cancelThroughModule(ctx, row)
   if (decision.state !== row.state) await update(ctx, row.id, { state: decision.state })
-  return answer(piId, decision.state, decision.failureReason)
+  return answer(piId, decision.state, decision.failureReason, decision.state === 'authorized' ? heldAmountMinor(pi) : undefined)
 }
 
 /**
@@ -276,6 +278,20 @@ export async function legStatus(container: MedusaContainer, query: unknown): Pro
   return underLegLock(container, ref.clientPaymentId, async () => {
     const row = await findRow(ctx, ref.clientPaymentId)
     if (!row || row.payment_intent_id !== ref.paymentIntentId) return refuse('unknown_payment')
+    return orUnavailable(() => row.payment_intent_id, () => settle(ctx, row))
+  })
+}
+
+/** `GET /tally/v1/terminal/find`: look up a card leg by clientPaymentId alone. */
+export async function legFind(container: MedusaContainer, query: unknown): Promise<Answer> {
+  const ctx = context(container)
+  const clientPaymentId = (query as { clientPaymentId?: unknown } | null | undefined)?.clientPaymentId
+  if (isAnswer(ctx)) return brokenSetup(container, ctx, clientPaymentId)
+  if (!isClientPaymentId(clientPaymentId)) return refuse('invalid_payload', { message: 'clientPaymentId must be a UUID.' })
+  return underLegLock(container, clientPaymentId, async () => {
+    const row = await findRow(ctx, clientPaymentId)
+    // openIntent records the id before processPaymentIntent, so a row without an intent never reached a reader or charged a card.
+    if (!row?.payment_intent_id) return refuse('unknown_payment')
     return orUnavailable(() => row.payment_intent_id, () => settle(ctx, row))
   })
 }

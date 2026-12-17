@@ -72,7 +72,7 @@ export default defineMiddlewares({
     { matcher: '/tally/v1/payment-providers', methods: ['GET'], middlewares: [authenticate('user', ['bearer', 'session'])] },
     { matcher: '/tally/v1/payment-providers', methods: ['GET'], policies: [TALLY_POS_USE] },
     // The till's Stripe smart reader (ADR 0027).
-    ...([['collect', 'POST'], ['status', 'GET'], ['cancel', 'POST'], ['readers', 'GET']] as const).flatMap(([path, method]) => [
+    ...([['collect', 'POST'], ['status', 'GET'], ['find', 'GET'], ['cancel', 'POST'], ['readers', 'GET']] as const).flatMap(([path, method]) => [
       { matcher: `/tally/v1/terminal/${path}`, middlewares: [tallyCors(method)] },
       { matcher: `/tally/v1/terminal/${path}`, methods: [method], middlewares: [authenticate('user', ['bearer', 'session'])] },
       { matcher: `/tally/v1/terminal/${path}`, methods: [method], policies: [TALLY_POS_USE] },

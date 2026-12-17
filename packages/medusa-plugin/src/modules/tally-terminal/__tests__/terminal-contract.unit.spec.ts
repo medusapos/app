@@ -1,5 +1,5 @@
 import {
-  answerForIntent, collectDecision, configFailureAnswer, parseCollectRequest, parseRef, readerAllowed, readerListFailure,
+  answerForIntent, collectDecision, configFailureAnswer, heldAmountMinor, parseCollectRequest, parseRef, readerAllowed, readerListFailure,
   refusalForReaderError, type TerminalRowView,
 } from '../contract'
 import {
@@ -52,6 +52,17 @@ describe('refusalForReaderError', () => {
   ])('%s is the no-hold refusal %s', (code, refusal) => expect(refusalForReaderError(code)).toBe(refusal))
   it('terminal_reader_timeout answers pending, not a refusal', () => expect(refusalForReaderError('terminal_reader_timeout')).toBeNull())
   it('an unmapped code has no answer', () => expect(refusalForReaderError('intent_invalid_state')).toBeUndefined())
+})
+
+describe('heldAmountMinor', () => {
+  it.each([
+    [{ amount: 1234, amount_capturable: 1234 }, 1234],
+    [{ amount: 1234, amount_capturable: 1000 }, 1000],
+    [{ amount: 1234 }, 1234],
+    [{ amount: 1234, amount_capturable: 0 }, 1234],
+  ])('reports the held amount for %j', (intent, expected) => {
+    expect(heldAmountMinor(intent)).toBe(expected)
+  })
 })
 
 describe('answerForIntent', () => {

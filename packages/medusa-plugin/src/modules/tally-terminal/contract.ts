@@ -17,6 +17,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isClientPaymentId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 255
 
+/** The amount Stripe can capture, smaller than `amount` after a partial authorization. */
+export function heldAmountMinor(pi: { amount: number; amount_capturable?: number }): number {
+  const capturable = pi.amount_capturable ?? 0
+  return Number.isSafeInteger(capturable) && capturable > 0 ? capturable : pi.amount
+}
+
 /** A well-formed collect body, currency lower-cased, or null (`invalid_payload`). */
 export function parseCollectRequest(body: unknown): ServerTerminalCollectRequest | null {
   if (!body || typeof body !== 'object') return null
