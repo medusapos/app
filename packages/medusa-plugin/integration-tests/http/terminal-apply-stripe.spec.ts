@@ -544,5 +544,47 @@ medusaIntegrationTestRunner({
       await apply(id)
       expect(await listed()).toEqual([])
     })
+    it('S37 cancels this refund’s half-made credit-line change and settles once', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      const { id: refundId } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
+      const orders = container.resolve(Modules.ORDER)
+      const change = await orders.createOrderChange({ order_id: sale.orderId, change_type: 'credit_line' })
+      await orders.addOrderAction({ order_change_id: change.id, order_id: sale.orderId, version: change.version,
+        action: 'CREDIT_LINE_ADD', reference: 'refund', reference_id: refundId, amount: 6 })
+      await apply(id)
+      expect((await credits(sale)).map(line => Number(line.amount))).toEqual([6])
+      expect((await marker(refundId)).status).toBe('done')
+      expect(await db()('order_change').where({ id: change.id }).first('status')).toEqual({ status: 'canceled' })
+      expect(await db()('order_change').where({ order_id: sale.orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested'])).toEqual([])
+    })
+    it.each([{ referenceId: 'refund_other', amount: 6 }, { referenceId: null, amount: 5 }])('S38 refuses a credit-line action with mismatched id or amount (%j)', async ({ referenceId, amount }) => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      const { id: refundId } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
+      const orders = container.resolve(Modules.ORDER)
+      const change = await orders.createOrderChange({ order_id: sale.orderId, change_type: 'credit_line' })
+      await orders.addOrderAction({ order_change_id: change.id, order_id: sale.orderId, version: change.version,
+        action: 'CREDIT_LINE_ADD', reference: 'refund', reference_id: referenceId ?? refundId, amount })
+      try {
+        await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Order ${sale.orderId} has an order change in progress; finish or cancel it`))
+        expect(await credits(sale)).toEqual([])
+        expect(await db()('order_change').where({ id: change.id }).first('status')).toEqual({ status: 'pending' })
+        expect((await marker(refundId)).status).toBe('pending')
+      } finally { await orders.cancelOrderChange(change.id) }
+    })
+    it('S39 refuses a credit-line change with no actions', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      const { id: refundId } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
+      const orders = container.resolve(Modules.ORDER)
+      const change = await orders.createOrderChange({ order_id: sale.orderId, change_type: 'credit_line' })
+      try {
+        await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Order ${sale.orderId} has an order change in progress; finish or cancel it`))
+        expect(await credits(sale)).toEqual([])
+        expect(await db()('order_change').where({ id: change.id }).first('status')).toEqual({ status: 'pending' })
+        expect((await marker(refundId)).status).toBe('pending')
+      } finally { await orders.cancelOrderChange(change.id) }
+    })
   },
 })

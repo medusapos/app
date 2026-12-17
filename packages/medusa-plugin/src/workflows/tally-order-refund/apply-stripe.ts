@@ -26,6 +26,17 @@ export async function settleCreditLine(container: MedusaContainer, orderId: stri
     if (!found.length) {
       const order = await trx('order').where({ id: orderId }).first('status')
       if (order?.status === 'canceled') throw new Error(`Order ${orderId} is canceled; Medusa adds no credit line to a canceled order. It needs a manual correction; see the operator docs`)
+      // A killed run leaves Medusa's change pending; only a change carrying this refund's id is ours to cancel.
+      const changes = await trx('order_change').where({ order_id: orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested']).select('id', 'change_type')
+      if (changes.length === 1 && changes[0].change_type === 'credit_line') {
+        const actions = await trx('order_change_action').where({ order_change_id: changes[0].id }).whereNull('deleted_at').select('action', 'reference', 'reference_id', 'amount')
+        const [action] = actions
+        if (actions.length === 1 && action.action === 'CREDIT_LINE_ADD' && action.reference === 'refund' && action.reference_id === refundId) {
+          let actionMinor: number | undefined
+          try { actionMinor = majorToMinor(action.amount, currencyDecimals(currencyCode)) } catch (error) { if (!(error instanceof RangeError)) throw error }
+          if (actionMinor === amountMinor) await container.resolve(Modules.ORDER).cancelOrderChange(changes[0].id)
+        }
+      }
       if (await trx('order_change').where({ order_id: orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested']).first('id'))
         throw new Error(`Order ${orderId} has an order change in progress; finish or cancel it`)
       await container.resolve(Modules.WORKFLOW_ENGINE).run(CREDIT_LINE_WORKFLOW_ID, { input: { order_id: orderId, amount: marker.amount, reference: 'refund', referenceId: refundId }, throwOnError: true })
