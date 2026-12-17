@@ -17,7 +17,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isClientPaymentId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 255
 
-/** The amount Stripe can capture, smaller than `amount` after a partial authorization. */
+/** The amount Stripe can capture, smaller than `amount` after a partial authorization.
+ * The plugin never requests partial authorization, so this equals the leg amount. Before enabling it, change order.create
+ * (`terminal-legs.ts`): it refuses a leg whose amount differs from the row's `amount_minor` or from `amount_capturable`. */
 export function heldAmountMinor(pi: { amount: number; amount_capturable?: number }): number {
   const capturable = pi.amount_capturable ?? 0
   return Number.isSafeInteger(capturable) && capturable > 0 ? capturable : pi.amount

@@ -195,6 +195,10 @@ Every terminal route takes a Postgres advisory lock on `client_payment_id`, the 
 - Anything else → `pending`.
 - No row → `unknown_payment`.
 
+**`GET /tally/v1/terminal/find?clientPaymentId` (contract 25).** A till that restarts with a card leg but no PaymentIntent id uses this route (TallyUI#2466).
+Under the leg's lock, it answers `unknown_payment` if there is no row or the row has no PaymentIntent: `collect` stores the PaymentIntent id before it asks the reader, so the leg never reached a reader.
+Otherwise it answers exactly as `status` does. An `authorized` answer from `collect`, `status` or `find` carries `amountMinor`.
+
 **`POST /tally/v1/terminal/cancel`**, body `{clientPaymentId, paymentIntentId}`:
 1. Call `cancel_action` on the reader if its action is this PI. A `terminal_reader_busy` (mid-authorization) answers `ok pending`, so the driver reads status and tries again.
 2. Then cancel the PI through the module: `cancelPayment` if the session already has a Payment (a webhook authorized it), else `deletePaymentSession`. This applies whether the PI is `requires_payment_method` or `requires_capture`.

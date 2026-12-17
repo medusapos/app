@@ -8,8 +8,7 @@ import type TallyLedgerModuleService from '../../../../modules/tally-ledger/serv
 import { TALLY_TERMINAL_MODULE } from '../../../../modules/tally-terminal'
 import { terminalConfig, type TerminalOptions } from '../../../../modules/tally-terminal/config'
 import {
-  answerForIntent, collectDecision, configFailureAnswer, isClientPaymentId, parseCollectRequest, parseRef,
-  heldAmountMinor,
+  answerForIntent, collectDecision, configFailureAnswer, heldAmountMinor, isClientPaymentId, parseCollectRequest, parseRef,
   readerAllowed, readerListFailure, refusalForReaderError, type IntentDecision, type TerminalRowState,
 } from '../../../../modules/tally-terminal/contract'
 import { TerminalLegBusyError, withTerminalLegLocks } from '../../../../modules/tally-terminal/leg-lock'
