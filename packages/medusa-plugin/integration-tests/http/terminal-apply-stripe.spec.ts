@@ -269,12 +269,14 @@ medusaIntegrationTestRunner({
     it('S15 preserves summary figures across Medusa order recalculation', async () => {
       const { sale, id } = await flagged(), orders = container.resolve(Modules.ORDER)
       await applied(sale, id)
-      const figures = await summary(sale), { version } = await orders.retrieveOrder(sale.orderId)
+      const figures = { paid_total: 12, refunded_total: 4, transaction_total: 8, pending_difference: 0, current_order_total: 8, credit_line_total: 0 }
+      expect(await summary(sale)).toMatchObject(figures)
+      const { version } = await orders.retrieveOrder(sale.orderId)
       const change = await orders.createOrderChange({ order_id: sale.orderId, change_type: 'update_order' })
       await orders.addOrderAction({ order_change_id: change.id, action: 'UPDATE_ORDER_PROPERTIES' })
       await orders.confirmOrderChange(change.id)
       expect((await orders.retrieveOrder(sale.orderId)).version).toBe(version + 1)
-      expect(await summary(sale)).toEqual(figures)
+      expect(await summary(sale)).toMatchObject(figures)
     })
   },
 })

@@ -9,8 +9,9 @@
   - **Resuming a card refund.** It now reads Stripe first. If Stripe can't be read, or doesn't agree, the refund stays parked and pays nothing.
   - **Undoing a failed card refund.** `tally-refunds refund-failed <commandId>` undoes a refund that failed at Stripe by removing the refund and its order transaction.
     If the order has a live credit line or the command cannot find exactly one live transaction of the refund's amount, it writes nothing; the README's "Undoing a card refund that Stripe failed" names the manual correction (#1396).
+  - **Recording a Stripe Dashboard refund.** `tally-refunds apply-stripe <stripeRefundId>` records a succeeded refund made only in the Stripe Dashboard as a Medusa refund, when the order already owes the customer that amount. It refuses one that would make Medusa add a credit line, and writes nothing to Stripe.
   - **Migration.** `Migration20261216120000` adds the nullable `stripe_mismatch_at` column to `tally_refund`. Run `npx medusa db:migrate`.
-  - **Stripe key.** The plugin now makes a new read-only Stripe call, `GET /v1/refunds`. A restricted Stripe key needs the Refunds read permission.
+  - **Stripe key.** The plugin now makes new read-only Stripe calls, `GET /v1/refunds` and `GET /v1/refunds/<id>`. A restricted Stripe key needs the Refunds read permission.
 
 ## 0.3.0 — 2026-12-09
 
