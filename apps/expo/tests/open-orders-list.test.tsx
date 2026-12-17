@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { OpenSale } from '@tallyui/pos';
 import { OpenOrdersList } from '../components/open-orders';
+import { markUnfinished } from '../lib/open-order-row';
 
 const sales: OpenSale[] = [
   { id: 'guest', itemCount: 1, totalMinor: 1000, paidMinor: 0, balanceDueMinor: 1000, current: false,
@@ -58,4 +59,13 @@ it('clears the minute interval when the list unmounts', () => {
   const { unmount } = mount();
   unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('an unfinished sale reads Unfinished', () => {
+  const marked = markUnfinished([...sales, { ...sales[1], id: 'restarted' }], [
+    { id: 'restarted', unfinished: { sessionId: 'previous', at: '2026-01-01T10:00:00Z' } },
+  ]);
+  render(<OpenOrdersList sales={marked} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByTestId('open-orders-row-restarted-state').textContent).toBe('Unfinished');
+  expect(screen.getByTestId('open-orders-row-ada-state').textContent).toBe('Partly paid');
 });

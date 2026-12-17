@@ -1,4 +1,11 @@
-import { isPartlyPaid, type OpenSale } from '@tallyui/pos';
+import { isPartlyPaid, type OpenSale, type ParkedOrderSummary } from '@tallyui/pos';
+
+export type TillOpenSale = OpenSale & { unfinished?: boolean };
+
+export function markUnfinished(sales: OpenSale[], parked: ReadonlyArray<Pick<ParkedOrderSummary, 'id' | 'unfinished'>>): TillOpenSale[] {
+  const unfinishedIds = new Set(parked.filter(draft => draft.unfinished !== undefined).map(draft => draft.id));
+  return sales.map(sale => unfinishedIds.has(sale.id) ? { ...sale, unfinished: true } : sale);
+}
 
 /** Show time since parking in whole units; the sale on the till has no park time. */
 export function openOrderAge(parkedAt: string | undefined, nowMs: number): string | undefined {
@@ -12,8 +19,9 @@ export function openOrderAge(parkedAt: string | undefined, nowMs: number): strin
 }
 
 /** An open sale is a till-local draft, not a Medusa order, so its state is the till's own. */
-export function openOrderState(sale: Pick<OpenSale, 'current' | 'paidMinor' | 'balanceDueMinor' | 'awaitingStore'>): 'Paid · awaiting store' | 'On the till' | 'Partly paid' | 'Parked' {
+export function openOrderState(sale: Pick<TillOpenSale, 'current' | 'paidMinor' | 'balanceDueMinor' | 'awaitingStore' | 'unfinished'>): 'Paid · awaiting store' | 'On the till' | 'Unfinished' | 'Partly paid' | 'Parked' {
   if (sale.awaitingStore === true) return 'Paid · awaiting store';
   if (sale.current) return 'On the till';
+  if (sale.unfinished === true) return 'Unfinished';
   return isPartlyPaid(sale) ? 'Partly paid' : 'Parked';
 }
