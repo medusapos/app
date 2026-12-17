@@ -1,9 +1,10 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals } from '../../workflows/tally-order-create/money'
-import { stripeFor } from '../../workflows/tally-order-create/terminal-legs'
+import { stripeFor, stripeForProvider } from '../../workflows/tally-order-create/terminal-legs'
 import { medusaSumMinor } from '../../workflows/tally-order-refund/price'
 import { compareRefunds, stripeRefundedMinor } from './refund-check'
+import { isStripeFamilyProvider } from './webhook-guard'
 
 const MAX_REFUND_PAGES = 5 // Bound recent-refund discovery calls per sweep.
 const MAX_PAYMENTS_PER_SWEEP = 50 // Bound individual payment comparisons.
@@ -19,7 +20,6 @@ export async function reconcileTerminalRefunds(container: MedusaContainer, now =
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ids = new Set<string>()
-  const settledBefore = now.getTime() - SETTLE_MS
   let stripe: ReturnType<typeof stripeFor>, starting_after: string | undefined
   try {
     stripe = stripeFor(container)
@@ -33,11 +33,21 @@ export async function reconcileTerminalRefunds(container: MedusaContainer, now =
   } catch { logger.warn('tally refund sweep: recent refunds unavailable'); return }
   const rows = await knex('tally_terminal_payment').distinctOn('payment_intent_id').select('payment_intent_id', 'order_id', 'payment_session_id')
     .whereIn('payment_intent_id', [...ids]).where({ state: 'recorded' }).whereNotNull('order_id').whereNull('deleted_at').orderBy('payment_intent_id')
-  for (const { payment_intent_id: paymentIntentId, order_id: orderId, payment_session_id } of rotateRefundCandidates(rows, now)) {
+  await reconcileCandidates(container, rows, now, () => stripe)
+}
+
+type Candidate = { order_id: string; payment_intent_id: string | null; payment_session_id?: string; payment_id?: string }
+async function reconcileCandidates<T extends Candidate>(container: MedusaContainer, rows: T[], now: Date, client: (row: T) => ReturnType<typeof stripeFor>) {
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION), logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const settledBefore = now.getTime() - SETTLE_MS
+  for (const row of rotateRefundCandidates(rows, now)) {
+    const { payment_intent_id: paymentIntentId, order_id: orderId, payment_session_id, payment_id } = row
     try {
-      const stripeMinor = await stripeRefundedMinor(stripe, paymentIntentId, settledBefore)
+      if (!paymentIntentId) throw new Error('Missing PaymentIntent')
+      const stripeMinor = await stripeRefundedMinor(client(row), paymentIntentId, settledBefore)
+      const filters = payment_id ? { id: payment_id, canceled_at: null } : { payment_session_id, canceled_at: null }
       const { data: [payment] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'payment',
-        fields: ['id', 'currency_code', 'refunds.raw_amount', 'refunds.created_at'], filters: { payment_session_id, canceled_at: null } })
+        fields: ['id', 'currency_code', 'refunds.raw_amount', 'refunds.created_at'], filters })
       if (!payment) continue
       const refunds = payment.refunds ?? []
       if (refunds.some(refund => new Date(refund!.created_at).getTime() > settledBefore)) continue
@@ -58,6 +68,20 @@ export async function reconcileTerminalRefunds(container: MedusaContainer, now =
         return count
       })
       if (noted) logger.warn(`tally refund sweep: ${orderId} payment ${paymentId} PaymentIntent ${paymentIntentId}: ${kind}, Stripe ${stripeMinor}, Medusa ${medusaMinor}`)
-    } catch (error) { logger.warn(`tally refund sweep: ${paymentIntentId} skipped: ${(error as { code?: string })?.code ?? 'read_or_write_failed'}`) }
+    } catch (error) { logger.warn(`tally refund sweep: ${paymentIntentId ?? payment_id} skipped: ${(error as { code?: string })?.code ?? 'read_or_write_failed'}`) }
   }
+}
+
+export async function reconcileWebStripeRefunds(container: MedusaContainer, now = new Date()): Promise<void> {
+  try {
+    const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    const { rows } = await knex.raw<{ rows: (Candidate & { provider_id: string })[] }>(`
+      select distinct on (p.id) r.order_id, p.id as payment_id, p.provider_id, p.data->>'id' as payment_intent_id
+      from tally_refund r cross join lateral jsonb_array_elements(r.medusa_refunds) part
+      join payment p on p.id = part->>'paymentId'
+      where r.deleted_at is null and r.created_at between ? and ? and p.canceled_at is null
+        and not exists (select 1 from tally_terminal_payment t where t.payment_session_id = p.payment_session_id and t.deleted_at is null)
+      order by p.id`, [new Date(now.getTime() - 30 * 86400_000), now])
+    await reconcileCandidates(container, rows.filter(row => isStripeFamilyProvider(row.provider_id)), now, row => stripeForProvider(container, row.provider_id))
+  } catch { container.resolve(ContainerRegistrationKeys.LOGGER).warn('tally refund sweep: web refunds unavailable') }
 }
