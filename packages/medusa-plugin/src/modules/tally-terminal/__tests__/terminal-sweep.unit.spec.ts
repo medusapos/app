@@ -1,7 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
-import tallyTerminalSweep, { config } from '../../../jobs/tally-terminal-sweep'
+import { config } from '../../../jobs/tally-terminal-sweep'
 import { TALLY_LEDGER_MODULE } from '../../tally-ledger'
-import { AUTHORIZED_WINDOW_MS, PENDING_WINDOW_MS, sweepAction } from '../sweep'
+import { AUTHORIZED_WINDOW_MS, PENDING_WINDOW_MS, sweepAction, sweepTerminalLegs } from '../sweep'
 
 const now = new Date('2026-12-10T12:00:00.000Z')
 const ago = (ms: number) => new Date(now.getTime() - ms)
@@ -44,13 +44,13 @@ describe('the capture-sweeper selection', () => {
   })
 })
 
-it('sweep is a no-op without a terminal option', async () => {
+it('terminal leg sweep is a no-op without a terminal option', async () => {
   const fetch = jest.spyOn(globalThis, 'fetch')
   const resolve = jest.fn((key: string) => {
     if (key === TALLY_LEDGER_MODULE) return { getPluginOptions: () => ({ experimentalSync: true }) }
     throw new Error(`resolved ${key}`)
   })
-  await tallyTerminalSweep({ resolve } as unknown as MedusaContainer)
+  await sweepTerminalLegs({ resolve } as unknown as MedusaContainer)
   expect(resolve.mock.calls).toEqual([[TALLY_LEDGER_MODULE]])
   expect(fetch).not.toHaveBeenCalled()
   fetch.mockRestore()

@@ -2503,7 +2503,7 @@ medusaIntegrationTestRunner({
         restoreFetch = undefined
       })
 
-      async function flaggedWebRefund(failed = true) {
+      async function flaggedWebRefund(failed = true, flagged = true) {
         restoreFetch = installFakeStripeFetch()
         fakeStripe.reset()
         const { sale, unit } = await fulfilledOrder(1, 1), knex = knexOf()
@@ -2512,10 +2512,60 @@ medusaIntegrationTestRunner({
         await applied([order])
         expect(fakeStripe.refunds()).toEqual([expect.objectContaining({ payment_intent: pi, amount: 1190 })])
         if (failed) fakeStripe.setRefundStatus(fakeStripe.refunds()[0].id, 'failed')
-        expect(await knex('tally_refund').where({ command_id: order.id }).update({ stripe_mismatch_at: knex.fn.now() })).toBe(1)
+        if (flagged) expect(await knex('tally_refund').where({ command_id: order.id }).update({ stripe_mismatch_at: knex.fn.now() })).toBe(1)
         const undo = () => require(`${built}/workflows/tally-order-refund/refund-failed`).refundFailed(container, order.id)
-        return { sale, knex, pi, undo, id: order.id }
+        const marker = async () => (await knex('tally_refund').where({ command_id: order.id }).first('stripe_mismatch_at')).stripe_mismatch_at
+        const metadata = async () => (await knex('order').where({ id: sale.orderId }).first('metadata')).metadata
+        return { sale, knex, pi, undo, marker, metadata, id: order.id }
       }
+
+      const later = () => new Date(Date.now() + 11 * 60_000)
+      async function webSweep(now: Date) {
+        const warn = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'warn')
+        try {
+          await require(`${built}/modules/tally-terminal/refund-reconcile`).reconcileWebStripeRefunds(container, now)
+          return warn.mock.calls.map(([text]) => text).filter(text => text.startsWith('tally refund sweep:'))
+        } finally { warn.mockRestore() }
+      }
+
+      it('WS1: flags a failed web Stripe till refund, which refund-failed then undoes', async () => {
+        await storeOrder(1)
+        const { sale: { orderId, paymentId }, pi, marker, metadata, undo } = await flaggedWebRefund(true, false), now = later()
+        expect(await webSweep(now)).toEqual([`tally refund sweep: ${orderId} payment ${paymentId} PaymentIntent ${pi}: stripe_less, Stripe 0, Medusa 1190`])
+        expect(await marker()).not.toBeNull()
+        expect((await metadata()).tally_refund_mismatches).toEqual([{ paymentId, stripeMinor: 0, medusaMinor: 1190, paymentIntentId: pi, kind: 'stripe_less', at: expect.any(String) }])
+        await undo()
+        expect(await medusaRefunds(orderId)).toEqual([])
+        const resolved = await metadata()
+        expect(await webSweep(now)).toEqual([])
+        expect(await metadata()).toEqual(resolved)
+      })
+
+      it('WS2: leaves a succeeded web Stripe till refund unflagged', async () => {
+        const { marker, metadata } = await flaggedWebRefund(false, false)
+        expect(await webSweep(later())).toEqual([])
+        expect(await marker()).toBeNull()
+        expect((await metadata())?.tally_refund_mismatches).toBeUndefined()
+      })
+
+      it('WS3: flags nothing when the payment\'s Stripe registration cannot be read', async () => {
+        const { sale, pi, marker, metadata } = await flaggedWebRefund(true, false)
+        await otherProvider(sale.orderId, 'pp_stripe_nosuch')
+        expect(await webSweep(later())).toEqual([`tally refund sweep: ${pi} skipped: read_or_write_failed`])
+        expect(await marker()).toBeNull()
+        expect((await metadata())?.tally_refund_mismatches).toBeUndefined()
+      })
+
+      it('WS4: skips a refund inside the settle window and one older than 30 days', async () => {
+        const { knex, id, marker, metadata } = await flaggedWebRefund(true, false)
+        await webSweep(new Date())
+        expect(await marker()).toBeNull()
+        expect((await metadata())?.tally_refund_mismatches).toBeUndefined()
+        expect(await knex('tally_refund').where({ command_id: id }).update({ created_at: new Date(Date.now() - 31 * 86400_000) })).toBe(1)
+        await webSweep(later())
+        expect(await marker()).toBeNull()
+        expect((await metadata())?.tally_refund_mismatches).toBeUndefined()
+      })
 
       it('RF1: undoes a failed web Stripe item refund while the session is open, exactly once', async () => {
         const { sale, knex, undo, id } = await flaggedWebRefund(), order = { order_id: sale.orderId }

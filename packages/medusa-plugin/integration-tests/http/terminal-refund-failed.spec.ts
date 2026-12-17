@@ -95,6 +95,12 @@ medusaIntegrationTestRunner({
       return item.id
     }
     const sweep = () => require(`${built}/modules/tally-terminal/refund-reconcile`).reconcileTerminalRefunds(container, settled())
+    it('WT1: the web pass leaves till card refunds to the till card pass', async () => {
+      const sale = await sell(3, 400, 1200), id = await issue(sale, 'failed')
+      await require(`${built}/modules/tally-terminal/refund-reconcile`).reconcileWebStripeRefunds(container, settled())
+      expect((await row(id)).stripe_mismatch_at).toBeNull()
+      expect((await db()('order').where({ id: sale.orderId }).first('metadata')).metadata?.tally_refund_mismatches).toBeUndefined()
+    })
     const undo = (id: string, now?: Date) => require(`${built}/workflows/tally-order-refund/refund-failed`).refundFailed(container, id, now)
     async function close(sale: Sale) {
       const closureId = randomUUID(), { sessionId, registerId } = sale, counted = { cash: 100, external: 0 }
