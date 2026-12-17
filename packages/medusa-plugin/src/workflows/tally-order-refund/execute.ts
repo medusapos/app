@@ -50,7 +50,7 @@ const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be 
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
 const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin or use money-not-sent; leave the refund parked and see medusapos/app#1109. Do this before the register session closes."
-const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's card through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a card payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1109."
+const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1109."
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
@@ -272,6 +272,15 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       if (!current.tillId && price.lines.some(unfulfilled)) {
         return { outcome: rejected(id, 'order_state', NOT_FULFILLED_MESSAGE, { reason: 'not_fulfilled' }), keepClaim: false }
       }
+      const extraMinor = price.totalMinor - price.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
+      if (extraMinor > 0 && !current.tillId && (current.otherChannel || isStripeFamilyProvider(current.payment!.providerId))) {
+        const { totals } = await trx('order_summary').where({ order_id: current.id }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+        const pendingDifference = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
+        const heldMinor = pending.reduce((sum, entry) => sum + (entry.paymentId === current.payment!.id ? entry.totalMinor : 0), 0)
+        const owed = MathBN.max(0, MathBN.sub(MathBN.sub(0, pendingDifference), minorToMajor(heldMinor, current.decimals)))
+        const credit = MathBN.sub(minorToMajor(extraMinor, current.decimals), owed)
+        if (MathBN.gt(credit, 0)) return { outcome: rejected(id, 'order_state', "This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.", { reason: 'credit_line' }), keepClaim: false }
+      }
       let refunds: SplitEntry[], byMethod: Record<string, number>, medusa_refunds: MoneyEntry[]
       if (current.tillId) {
         const system = current.payment
@@ -468,12 +477,6 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
       'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', { reason: 'own_payment_only' })
     if (order.otherChannel) {
       if (payload.lines.length && !order.locationId) return rejected(id, 'order_state', "This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back. Refund it in Medusa Admin.", { reason: 'no_stock_location' })
-      if (!payload.lines.length && payload.totalMinor > 0) {
-        const { totals } = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('order_summary').where({ order_id: order.id }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
-        const pending = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0, amount = minorToMajor(payload.totalMinor, order.decimals)
-        const credit = MathBN.lt(pending, 0) ? MathBN.max(0, MathBN.add(amount, pending)) : amount
-        if (MathBN.gt(credit, 0)) return rejected(id, 'order_state', "This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.", { reason: 'credit_line' })
-      }
     }
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
     const fingerprint = commandFingerprint(command)

@@ -20,7 +20,8 @@ export function isStripeFamily(provider: unknown): boolean {
   return typeof provider === 'string' && /^stripe(-[a-z0-9]+)?(?:_[\s\S]+)?$/.test(provider)
 }
 
-export const isStripeFamilyProvider = (providerId: string): boolean => /^pp_stripe(?:-[a-z0-9]+)?_[\s\S]+$/.test(providerId)
+// OXXO refunds are left to Medusa Admin.
+export const isStripeFamilyProvider = (providerId: string): boolean => /^pp_stripe(?!-oxxo_)(?:-[a-z0-9]+)?_[\s\S]+$/.test(providerId)
 
 export async function isTillWebhook(container: MedusaContainer, body: unknown): Promise<boolean> {
   const { intentId, sessionId } = tillWebhookTarget(body)
