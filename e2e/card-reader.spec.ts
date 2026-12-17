@@ -1,5 +1,6 @@
 import { expect, type Page, type Request } from '@playwright/test';
-import { addE2E1, appliedResponse, backend, captureCommands, openArea, signIn, startTender, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, inventoryLevel, openArea,
+  setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
 
 // ADR 0027 PR 4: on plugin contract 22 with `terminal` on /info for the till's currency, the card method collects on the
 // store's Stripe reader through /tally/v1/terminal/{collect,status,cancel,readers}. The e2e dev store has no terminal
@@ -11,6 +12,16 @@ type Sale = { clientOrderId: string; totalMinor: number; payments: Leg[] };
 type Collect = { clientPaymentId: string; amountMinor: number; currency: string; readerId: string };
 type Mock = { collects: Collect[]; statuses: URLSearchParams[]; cancels: { clientPaymentId: string; paymentIntentId: string }[]; requests: string[];
   undo: () => Promise<void> };
+
+let token: string;
+let level: Awaited<ReturnType<typeof inventoryLevel>>;
+test.beforeEach(async () => {
+  token = await adminToken();
+  level = await inventoryLevel(token, 'E2E-1');
+});
+test.afterEach(async () => {
+  await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+});
 
 const readers = {
   readers: [
@@ -185,6 +196,7 @@ test('after a reload a captured card payment is checked and included once in the
   await expect(complete).toBeEnabled();
   await waitForLiveCardDraft(page, 'captured');
   await page.reload();
+  const before = mock.statuses.length;
 
   const restored = page.getByTestId('cart-restored');
   const restartLegs = page.getByTestId('cart-restart-legs');
@@ -194,10 +206,14 @@ test('after a reload a captured card payment is checked and included once in the
   await expect(restartLegs).toContainText('Card payment to check');
   await expect(page.getByTestId(/^cart-restart-recheck-/)).toHaveCount(1);
   await page.getByTestId('cart-checkout').click();
+  await complete.click();
+  await expect(page.getByRole('alert')).toContainText("hasn't been checked with the store yet");
+  expect(commands).toHaveLength(0);
   const { clientPaymentId } = mock.collects[0];
   await page.getByTestId(`tender-leg-${clientPaymentId}-restart-check`).click();
-  await expect.poll(() => mock.statuses.length).toBe(2);
-  expect(mock.statuses[1].get('paymentIntentId')).toBe('pi_e2e_1');
+  await expect.poll(() => mock.statuses.length).toBe(before + 1);
+  expect(mock.statuses.at(-1)?.get('paymentIntentId')).toBe('pi_e2e_1');
+  expect(mock.statuses.at(-1)?.get('clientPaymentId')).toBe(clientPaymentId);
   await expect(page.getByTestId(`tender-leg-${clientPaymentId}-restart-recheck`)).toHaveCount(0);
   await expect(complete).toBeEnabled();
   await Promise.all([appliedResponse(page), complete.click()]);
@@ -236,6 +252,8 @@ test('after a reload an unanswered card payment needs confirmation to release be
   await expect(page.getByTestId('restart-release-dialog')).toHaveCount(0);
   await expect(release).toHaveCount(0);
   expect(mock.cancels).toEqual([]);
+  expect(mock.collects).toEqual([]);
+  expect(mock.statuses).toEqual([]);
 
   await page.getByTestId('tender-method-cash').click();
   await tenderCash(page, 'exact');
@@ -246,4 +264,39 @@ test('after a reload an unanswered card payment needs confirmation to release be
   expect(payments).toEqual([expect.objectContaining({ method: 'cash' })]);
   expect(totalMinor).toBe(500);
   await mock.undo();
+});
+
+test('after a reload a captured card payment the store reports declined is voided and the sale is paid in cash', async ({ page }) => {
+  const mock = await storeTerminal(page);
+  const commands = captureCommands<Sale>(page);
+  await signIn(page);
+  await addE2E1(page);
+  await addE2E1(page);
+  await sendCard(page);
+  await expect.poll(() => mock.statuses.length).toBeGreaterThan(0);
+  const complete = page.getByTestId('tender-complete');
+  await expect(complete).toBeEnabled();
+  await waitForLiveCardDraft(page, 'captured');
+  await page.reload();
+
+  await expect(page.getByTestId('cart-restored')).toBeVisible();
+  await page.route(url => url.pathname.endsWith('/tally/v1/terminal/status'), route =>
+    route.fulfill({ json: { ok: true, paymentIntentId: 'pi_e2e_1', state: 'declined' } }));
+  await page.getByTestId('cart-checkout').click();
+  const { clientPaymentId } = mock.collects[0];
+  const check = page.getByTestId(`tender-leg-${clientPaymentId}-restart-check`);
+  await check.click();
+  await expect(check).toHaveCount(0);
+  await expect(page.getByTestId(`tender-leg-${clientPaymentId}-status`)).toHaveText('Cancelled');
+  await expect(page.getByTestId('tender-headline')).toHaveText(/^to pay/i);
+  expect(mock.cancels).toEqual([]);
+
+  await page.getByTestId('tender-method-cash').click();
+  await tenderCash(page, 'exact');
+  await Promise.all([appliedResponse(page), complete.click()]);
+  expect(commands).toHaveLength(1);
+  const { payments, totalMinor } = commands[0].payload;
+  expect(payments.filter(leg => leg.method === 'external')).toEqual([]);
+  expect(payments).toEqual([expect.objectContaining({ method: 'cash' })]);
+  expect(totalMinor).toBe(500);
 });
