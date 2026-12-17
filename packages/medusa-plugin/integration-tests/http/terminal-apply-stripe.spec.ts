@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { beginOrderEditOrderWorkflow, confirmOrderEditRequestWorkflow, orderEditAddNewItemWorkflow, refundPaymentWorkflow } from '@medusajs/core-flows'
+import { beginOrderEditOrderWorkflow, confirmOrderEditRequestWorkflow, orderEditAddNewItemWorkflow, refundPaymentWorkflow, requestOrderEditRequestWorkflow } from '@medusajs/core-flows'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -461,6 +461,7 @@ medusaIntegrationTestRunner({
       const outcome = await apply(await dashboard(sale, 1000)), lines = await credits(sale)
       expect(lines).toHaveLength(1)
       expect(await marker(outcome.refundId)).toEqual({ status: 'done', amount: '1.596638655462184874', creditLineId: lines[0].id })
+      expect(String(lines[0].amount)).not.toBe('1.596638655462184874')
       expect(outcome.creditLine).toEqual({ id: lines[0].id, amountMinor: 160 })
     })
     it('S29 confirms the current version of a pending credit after an order edit', async () => {
@@ -476,11 +477,23 @@ medusaIntegrationTestRunner({
       expect(lines).toMatchObject([{ id: outcome.creditLine.id }])
       expect(await marker(outcome.refundId)).toEqual({ status: 'done', amount: '6', creditLineId: lines[0].id })
     })
-    it('S30 refuses credit while an order edit is in progress', async () => {
-      const sale = await sell()
-      await beginOrderEditOrderWorkflow(container).run({ input: { order_id: sale.orderId } })
+    it.each(['pending', 'requested'])('S30 refuses credit while an order edit is in progress (%s)', async status => {
+      const sale = await sell(), input = { order_id: sale.orderId }
+      const { result: change } = await beginOrderEditOrderWorkflow(container).run({ input })
+      if (status === 'requested') {
+        await orderEditAddNewItemWorkflow(container).run({ input: { ...input, items: [{ variant_id: data.variantA, quantity: 1 }] } })
+        await requestOrderEditRequestWorkflow(container).run({ input })
+        expect(await db()('order_change').where({ ...input, id: change.id }).whereNull('deleted_at').first('status')).toEqual({ status: 'requested' })
+      }
       const id = await dashboard(sale, 600)
       await refused(sale, id, `Order ${sale.orderId} has an order change in progress; finish or cancel it, then run tally-refunds apply-stripe ${id} again`)
+    })
+    it('S31 refuses a missing refund row without adding a credit line', async () => {
+      const sale = await sell()
+      const { settleCreditLine } = require(`${built}/workflows/tally-order-refund/apply-stripe`)
+      const { currency_code } = await db()('order').where({ id: sale.orderId }).first('currency_code')
+      await expect(settleCreditLine(container, sale.orderId, 'refund_missing', currency_code)).rejects.toThrow(new Error('Refund refund_missing has no tally_credit_line marker'))
+      expect(await credits(sale)).toEqual([])
     })
   },
 })
