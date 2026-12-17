@@ -6,6 +6,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
 import { loadSessionFigures } from '../../src/workflows/tally-register-command/figures'
 import { Migration20261124120000 } from '../../src/modules/tally-register/migrations/Migration20261124120000'
+import Stripe, { fakeStripe } from '../fake-stripe'
 import { seed } from './seed'
 
 jest.setTimeout(240000)
@@ -1441,11 +1442,11 @@ medusaIntegrationTestRunner({
     })
 
     // #576: the sale's payment moved to a provider that would send money; the guard stops before anything is written.
-    async function otherProvider(orderId: string) {
+    async function otherProvider(orderId: string, providerId = 'pp_stripe_stripe') {
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
         fields: ['payment_collections.payments.id'], filters: { id: orderId } }) as unknown as Rows
       const ids = (order.payment_collections as Row[]).flatMap(collection => (collection.payments as Row[]).map(payment => payment.id))
-      expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: 'pp_stripe_stripe' })).toBe(ids.length)
+      expect(await knexOf()('payment').whereIn('id', ids).update({ provider_id: providerId })).toBe(ids.length)
     }
     const providerMessage = "This sale's payment uses provider pp_stripe_stripe, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576."
 
@@ -2167,13 +2168,14 @@ medusaIntegrationTestRunner({
         expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount)).toEqual([1, 1])
       })
 
-      it('SC5: a web order on another sales channel is not_till_order', async () => {
+      it('SC5: a web order on another sales channel with an unsupported provider is refused', async () => {
         const sale = await webSale()
-        const channel = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels({ name: 'Another sales channel' })
-        await knexOf()('order').where({ id: sale.orderId }).update({ sales_channel_id: channel.id })
+        await otherChannel(sale.orderId)
+        await otherProvider(sale.orderId, 'pp_paypal_paypal')
         const order = refund(sale)
-        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'not_till_order',
-          message: "This order was taken on another sales channel, so the till can't refund it. Refund it in Medusa Admin." } }])
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
+          message: "This sale was paid through pp_paypal_paypal, which the till can't refund. Refund it in Medusa Admin.",
+          data: { paymentProvider: 'pp_paypal_paypal' } } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
@@ -2181,11 +2183,11 @@ medusaIntegrationTestRunner({
 
       it('SC6: a web order with another payment provider is refused without offering another tender', async () => {
         const sale = await webSale()
-        await otherProvider(sale.orderId)
+        await otherProvider(sale.orderId, 'pp_paypal_paypal')
         const order = refund(sale)
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
-          message: "This sale was paid through pp_stripe_stripe, which the till can't refund. Refund it in Medusa Admin.",
-          data: { paymentProvider: 'pp_stripe_stripe' } } }])
+          message: "This sale was paid through pp_paypal_paypal, which the till can't refund. Refund it in Medusa Admin.",
+          data: { paymentProvider: 'pp_paypal_paypal' } } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
@@ -2481,6 +2483,135 @@ medusaIntegrationTestRunner({
         await knex('order_item').where({ item_id: order.sale.lineId })
           .update({ return_requested_quantity: 0, raw_return_requested_quantity: { value: '0', precision: 20 } })
         await refused(order, a)
+      })
+
+      async function otherChannel(orderId: string) {
+        const channel = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels({ name: 'Another sales channel' })
+        expect(await knexOf()('order').where({ id: orderId }).update({ sales_channel_id: channel.id })).toBe(1)
+      }
+
+      async function stripeWebPayment(paymentId: string) {
+        const { id } = await new Stripe('sk_test_fake').paymentIntents.create({ amount: 1190, currency: 'eur' })
+        fakeStripe.setIntentStatus(id, 'succeeded')
+        expect(await knexOf()('payment').where({ id: paymentId }).update({ provider_id: 'pp_stripe_terminal', data: { id, currency: 'eur' } })).toBe(1)
+        return id
+      }
+
+      it('OC1: an item refund of another channel\'s fulfilled web order adds no credit line and restocks at the till\'s location', async () => {
+        const { sale, unit, stock } = await fulfilledOrder(1, 1), knex = knexOf()
+        const link = await knex('order_fulfillment').where({ order_id: sale.orderId }).whereNull('deleted_at').first('fulfillment_id')
+        expect(await knex('fulfillment').where({ id: link.fulfillment_id }).update({ location_id: data.spareId })).toBe(1)
+        await otherChannel(sale.orderId)
+        const [result] = await applied([unit({ totalMinor: 1190 })])
+        expect(result.refund.totalMinor).toBe(1190)
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received', location_id: data.berlinId })])
+        expect(await stockA()).toBe(stock + 1)
+        expect(await knex('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
+        const { totals } = await knex('order_summary').where({ order_id: sale.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+        expect(totals).toMatchObject({ refunded_total: 11.9, credit_line_total: 0, current_order_total: 0, pending_difference: 0 })
+      })
+
+      it('OC2: a Stripe web payment on another channel is refunded once through Stripe for the exact amount', async () => {
+        fakeStripe.reset()
+        const { sale, unit, stock } = await fulfilledOrder(1, 1), knex = knexOf()
+        await otherChannel(sale.orderId)
+        const intent = await stripeWebPayment(sale.paymentId)
+        const [result] = await applied([unit({ totalMinor: 1190 })])
+        expect(result.refund.totalMinor).toBe(1190)
+        expect(fakeStripe.refunds()).toEqual([expect.objectContaining({ payment_intent: intent, amount: 1190 })])
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ status: 'received', location_id: data.berlinId })])
+        expect(await stockA()).toBe(stock + 1)
+        expect(await knex('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
+        const { totals } = await knex('order_summary').where({ order_id: sale.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+        expect(totals).toMatchObject({ refunded_total: 11.9, credit_line_total: 0, current_order_total: 0, pending_difference: 0 })
+      })
+
+      it('OC3: an amount-only refund of another channel\'s fully paid order is refused as a credit line', async () => {
+        const { sale, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        const order = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+      })
+
+      it('OC4: a parked Stripe web refund names Stripe and refuses money-not-sent', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const parked = await commandRow(order.id)
+        expect(parked.needs_admin_reason.message.endsWith("This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1109.")).toBe(true)
+        await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow('is a Stripe payment the till did not take')
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin' })
+        expect(fakeStripe.refunds()).toEqual([])
+      })
+
+      it('OC5: an adjustment on top of a returned unit is refused as a credit line', async () => {
+        const { sale, unit } = await fulfilledOrder(2, 2)
+        await otherChannel(sale.orderId)
+        const order = unit({ adjustmentMinor: 100, totalMinor: 1290 })
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+      })
+
+      it('OC6: an amount-only refund cannot use money owed for a parked item refund', async () => {
+        const { sale, workflow, unit } = await fulfilledOrder(2, 2)
+        await otherChannel(sale.orderId)
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const first = unit({ totalMinor: 1190 })
+        expect((await post([first])).data).toEqual(parkedRefund(first.id, 'money_unconfirmed'))
+        const second = unit({ lines: [], adjustmentMinor: 1190, totalMinor: 1190 })
+        expect((await post([second])).data.results).toEqual([{ id: second.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        expect(await knexOf()('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
+      })
+
+      it('OC7: an amount-only Stripe web refund on the same channel is refused as a credit line', async () => {
+        fakeStripe.reset()
+        const { sale, unit } = await fulfilledOrder(1, 1)
+        await stripeWebPayment(sale.paymentId)
+        const order = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        expect(fakeStripe.refunds()).toEqual([])
+      })
+
+      it('OC8: an Admin refund on a Stripe web payment can be baselined', async () => {
+        fakeStripe.reset()
+        const { sale } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
+        await refundPaymentWorkflow(container).run({ input: { payment_id: sale.paymentId, amount: 1, note: 'goodwill in Admin' } })
+        const hand = await knexOf()('refund').where({ payment_id: sale.paymentId }).whereNull('deleted_at').first('id')
+        await refundsScript('baseline', sale.orderId, hand.id, 'test', 'reason')
+        expect((await container.resolve(Modules.ORDER).retrieveOrder(sale.orderId)).metadata?.tally_refund_baselines).toEqual([
+          { refundId: hand.id, amountMinor: 100, at: expect.any(String), reason: 'test reason' }])
+      })
+
+      it('OC9: an OXXO item refund is left to Medusa Admin without writing a refund or return', async () => {
+        const { sale, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        await otherProvider(sale.orderId, 'pp_stripe-oxxo_stripe')
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state',
+          message: "This sale was paid through pp_stripe-oxxo_stripe, which the till can't refund. Refund it in Medusa Admin.",
+          data: { paymentProvider: 'pp_stripe-oxxo_stripe' } } }])
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
       })
     })
 

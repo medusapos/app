@@ -1,6 +1,7 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { sessionTakesMoney } from '../../modules/tally-register/session-open'
+import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { SYSTEM_PROVIDER_ID } from '../tally-order-create/resume'
 import { loadRefundOrder, resolveOrderRefund } from './execute'
 import { medusaSumMinor } from './price'
@@ -58,7 +59,7 @@ export async function baselineOrderRefund(container: MedusaContainer, orderId: s
     if (!locked) throw new Error(`A refund of order ${orderId} is in progress; try again`)
     const order = await loadRefundOrder(container, orderId)
     if (!order?.payments.length) throw new Error(`Order ${orderId} is missing or has no payment; nothing written`)
-    const ids = order.payments.filter(part => (part.providerId === SYSTEM_PROVIDER_ID && part.id === order.payment?.id) || part.terminalClientPaymentId).map(part => part.id)
+    const ids = order.payments.filter(part => (part.id === order.payment?.id && (part.providerId === SYSTEM_PROVIDER_ID || (!order.tillId && isStripeFamilyProvider(part.providerId)))) || part.terminalClientPaymentId).map(part => part.id)
     const refund = await trx('refund').where({ id: medusaRefundId }).whereIn('payment_id', ids).whereNull('deleted_at').first('payment_id', 'raw_amount')
     if (!refund) throw new Error(`Refund ${medusaRefundId} is not a non-deleted refund of order ${orderId}'s payment; nothing written`)
     const recorded = await trx('tally_refund').whereRaw('medusa_refund_id = ? or medusa_refunds @> ?::jsonb', [medusaRefundId, JSON.stringify([{ refundId: medusaRefundId }])]).first('id')

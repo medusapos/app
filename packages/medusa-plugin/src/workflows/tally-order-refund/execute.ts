@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from '@medusajs/framework/mikro-orm/knex'
 import type { MedusaContainer } from '@medusajs/framework/types'
-import { ContainerRegistrationKeys, MedusaError, generateEntityId } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, MathBN, MedusaError, generateEntityId } from '@medusajs/framework/utils'
 import type { CommandEnvelope, CommandResult } from '@tallyui/core' with { 'resolution-mode': 'import' }
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
 import type TallyLedgerModuleService from '../../modules/tally-ledger/service'
@@ -25,6 +25,7 @@ import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findO
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
 import { checkResumeRefunds } from '../../modules/tally-terminal/refund-check'
+import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 
 type Raw = { value: string }
@@ -49,6 +50,7 @@ const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be 
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
 const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin or use money-not-sent; leave the refund parked and see medusapos/app#1109. Do this before the register session closes."
+const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1109."
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
@@ -57,6 +59,7 @@ const sessionClosedMessage = (id: string) =>
 
 /** What a refund needs of a Medusa order, in minor units. */
 export interface RefundOrder {
+  otherChannel: boolean
   salesChannelId?: string
   cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
@@ -81,6 +84,17 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
   const metadata = (order.metadata ?? {}) as Record<string, unknown>
   const fulfillment = (order.fulfillments ?? []).find(candidate => candidate && candidate.canceled_at == null)
   const tillId = typeof metadata.tally_client_id === 'string' && metadata.tally_client_id.length ? metadata.tally_client_id : undefined
+  let locationId = fulfillment?.location_id ?? undefined, otherChannel = false
+  if (!tillId) {
+    const options = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions(), query = container.resolve(ContainerRegistrationKeys.QUERY)
+    const channelId = await saleChannelId(query, options)
+    otherChannel = !order.sales_channel_id || order.sales_channel_id !== channelId
+    if (otherChannel) {
+      const { data: [channel] } = await query.graph({ entity: 'sales_channels', fields: ['stock_locations.id'], filters: { id: channelId ?? [] } })
+      const locations = channel?.stock_locations ?? []
+      locationId = options.locationId == null ? locations[0]?.id : locations.find(location => location?.id === options.locationId)?.id
+    }
+  }
   const tenders = tillId && Array.isArray(metadata.tally_payments) ? metadata.tally_payments as Record<string, unknown>[] : []
   const rows = tillId && container.hasRegistration(TALLY_TERMINAL_MODULE) ? await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_terminal_payment')
     .where({ order_id: orderId, state: 'recorded' }).whereNull('deleted_at').select('client_payment_id', 'payment_session_id') : []
@@ -96,7 +110,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
     id: order.id, decimals, tillId, salesChannelId: order.sales_channel_id ?? undefined,
     cashRoundings: tillId ? storedCashRoundings(metadata) : [],
     state: order.is_draft_order ? 'draft' : order.status === 'draft' || order.status === 'canceled' ? order.status : undefined,
-    locationId: fulfillment?.location_id ?? undefined,
+    locationId, otherChannel,
     // The till's own payment id is clientPaymentId (order.create's payload).
     tenders: tenders.map(tender => {
       const id = tender.clientPaymentId ?? tender.id, card = payments.find(candidate => candidate.terminalClientPaymentId && candidate.terminalClientPaymentId === id)
@@ -258,6 +272,15 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       if (!current.tillId && price.lines.some(unfulfilled)) {
         return { outcome: rejected(id, 'order_state', NOT_FULFILLED_MESSAGE, { reason: 'not_fulfilled' }), keepClaim: false }
       }
+      const extraMinor = price.totalMinor - price.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
+      if (extraMinor > 0 && !current.tillId && (current.otherChannel || isStripeFamilyProvider(current.payment!.providerId))) {
+        const { totals } = await trx('order_summary').where({ order_id: current.id }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+        const pendingDifference = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
+        const heldMinor = pending.reduce((sum, entry) => sum + (entry.paymentId === current.payment!.id ? entry.totalMinor : 0), 0)
+        const owed = MathBN.max(0, MathBN.sub(MathBN.sub(0, pendingDifference), minorToMajor(heldMinor, current.decimals)))
+        const credit = MathBN.sub(minorToMajor(extraMinor, current.decimals), owed)
+        if (MathBN.gt(credit, 0)) return { outcome: rejected(id, 'order_state', "This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.", { reason: 'credit_line' }), keepClaim: false }
+      }
       let refunds: SplitEntry[], byMethod: Record<string, number>, medusa_refunds: MoneyEntry[]
       if (current.tillId) {
         const system = current.payment
@@ -313,14 +336,17 @@ async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: st
 
 const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row.medusa_refunds.length || !Number(row.total_minor) ? row.medusa_refunds :
   [{ paymentId: order.payment!.id, totalMinor: Number(row.total_minor), startedAt: row.money_started_at?.toISOString() ?? null, refundId: row.medusa_refund_id }]
-const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId)
+const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId &&
+  (order.tillId || !isStripeFamilyProvider(part.providerId)))
 
 async function runSteps(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string; order: RefundOrder
   row: RefundRow; trx: Knex.Transaction }): Promise<Run> {
   const { id, claimToken, actorId, order, row } = ctx
   const plan = rowPlan(row, order)
-  const unconfirmed = (entry: MoneyEntry) => order.payments.some(part => part.id === entry.paymentId && part.terminalClientPaymentId)
-    ? cardMoneyUnconfirmedMessage : moneyUnconfirmedMessage
+  const unconfirmed = (entry: MoneyEntry) => order.payments.some(part => part.id === entry.paymentId &&
+    part.terminalClientPaymentId) ? cardMoneyUnconfirmedMessage
+    : !order.tillId && order.payments.some(part => part.id === entry.paymentId && isStripeFamilyProvider(part.providerId))
+      ? webCardMoneyUnconfirmedMessage : moneyUnconfirmedMessage
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const write = (fields: Record<string, unknown>) => knex('tally_refund').where({ id: row.id }).update({ ...fields, updated_at: knex.fn.now() })
@@ -444,17 +470,14 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
     if (!await mayApproveVariance(container, actorId)) return rejected(id, 'forbidden', 'Only a manager may refund a sale.')
     const order = await loadRefundOrder(container, payload.orderId)
     if (!order) return rejected(id, 'not_till_order', 'This order was not taken at a till.')
-    if (!order.tillId) {
-      const options = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions()
-      if (!order.salesChannelId || order.salesChannelId !== await saleChannelId(container.resolve(ContainerRegistrationKeys.QUERY), options)) {
-        return rejected(id, 'not_till_order', "This order was taken on another sales channel, so the till can't refund it. Refund it in Medusa Admin.")
-      }
-    }
     if (order.state) return rejected(id, 'order_state', `This order is ${order.state}.`, { state: order.state })
     const refused = refusedPayment(order)
     if (refused) return rejected(id, 'order_state', `This sale was paid through ${refused.providerId}, which the till can't refund. Refund it in Medusa Admin.`, { paymentProvider: refused.providerId })
     if (!order.tillId && payload.destination !== 'original_method') return rejected(id, 'order_state',
       'This order was not paid at a till, so its refund goes back to its own payment, not to cash.', { reason: 'own_payment_only' })
+    if (order.otherChannel) {
+      if (payload.lines.length && !order.locationId) return rejected(id, 'order_state', "This order was taken on another sales channel and the till's channel has no stock location, so the till can't take its items back. Refund it in Medusa Admin.", { reason: 'no_stock_location' })
+    }
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
     const fingerprint = commandFingerprint(command)
     let claim: Awaited<ReturnType<TallyLedgerModuleService['claim']>>
@@ -550,6 +573,10 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
     await knex('tally_command').where({ id: commandId, status: 'needs_admin' }).update({ needs_admin_reason: JSON.stringify({ orderId: row.order_id,
       clientRefundId: row.client_refund_id, refundId: row.id, step: 'payment', reason: 'payment_provider', message }), updated_at: knex.fn.now() })
     throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
+  }
+  if (moneyNotSent && !order.tillId) {
+    const unsent = rowPlan(row, order).find(entry => !entry.refundId && order.payments.some(part => part.id === entry.paymentId && isStripeFamilyProvider(part.providerId)))
+    if (unsent) throw new Error(`Refund ${row.id}: payment ${unsent.paymentId} is a Stripe payment the till did not take, so the plugin cannot read its Stripe refunds. Check the PaymentIntent in the Stripe Dashboard and the order's refunds in Medusa: if Medusa shows the refund, use tally-ledger-resolve apply <medusaRefundId>; if neither shows it, refund it in Medusa Admin, then apply that refund. Moved no money; it stays parked (money_unconfirmed)`)
   }
   await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
     rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
