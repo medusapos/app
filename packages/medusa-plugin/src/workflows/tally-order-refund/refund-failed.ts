@@ -82,7 +82,8 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const unused = failures.length - used.length
     if (cluster.length + used.length > failures.length) {
       const members = cluster.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')
-      return refuse(`Medusa refunds ${members} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
+      const undone = used.length ? ` with already undone ${used.map(refund => `${refund.id} (${refund.created_at.toISOString()})`).join(', ')}` : ''
+      return refuse(`Medusa refunds ${members}${undone} cannot be told apart by this command: ${cluster.length} live refunds of ${amountMinor} within -60 s/+120 s share ${unused} unused failed Stripe refunds; ${figures}`)
     }
 
     const transactions = await trx('order_transaction').where({ order_id: orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at').forUpdate().select('id', 'amount')
@@ -96,7 +97,8 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const collectionId = payment.payment_collection_id
     const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
       where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
-    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: sum.value, raw_refunded_amount: { value: sum.value, precision: 20 } })
+    const refundedAmount = trimZeros(sum.value)
+    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: refundedAmount, raw_refunded_amount: { value: refundedAmount, precision: 20 } })
     const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata')
     const version = order.version
     await trx('order_transaction').where({ id: transactions[0].id }).update({ deleted_at: trx.fn.now() })

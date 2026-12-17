@@ -2,6 +2,7 @@ import type { ExecArgs } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals, minorToMajor } from '../workflows/tally-order-create/money'
 import { baselineOrderRefund, listParkedRefunds } from '../workflows/tally-order-refund/admin'
+import { applyStripe } from '../workflows/tally-order-refund/apply-stripe'
 import { refundFailed } from '../workflows/tally-order-refund/refund-failed'
 
 type ParkedRefundRow = Awaited<ReturnType<typeof listParkedRefunds>>['parked'][number]
@@ -39,10 +40,15 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
     logger.info(`tally refund failed: order ${undone.orderId}, Medusa refund ${undone.refundId} undone, ${minorToMajor(undone.amountMinor, currencyDecimals(currency_code))} ${currency_code}, correction ${undone.correctionId}`)
     return
   }
+  if (action === 'apply-stripe' && args.length === 2 && orderId && !orderId.startsWith('-')) {
+    const applied = await applyStripe(container, orderId)
+    logger.info(`tally refund applied from Stripe: order ${applied.orderId}, Medusa refund ${applied.refundId}, ${minorToMajor(applied.amountMinor, currencyDecimals(applied.currencyCode))} ${applied.currencyCode}, Stripe refund ${orderId}`)
+    return
+  }
   const handMade = flag === 'hand-made'
   const reason = args.slice(handMade ? 4 : 3).join(' ').trim()
   if (action !== 'baseline' || !orderId || !medusaRefundId || !reason || args.slice(1).some(arg => String(arg).startsWith('-'))) {
-    throw new Error('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId>; nothing written')
+    throw new Error('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId> | apply-stripe <stripeRefundId>; nothing written')
   }
   await baselineOrderRefund(container, orderId, medusaRefundId, handMade, reason)
   logger.info(`tally refund baseline: order ${orderId}, Medusa refund ${medusaRefundId}`)

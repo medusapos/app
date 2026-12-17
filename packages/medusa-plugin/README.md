@@ -329,6 +329,33 @@ Until the plugin covers these cases (#1396), they need a hand-written `medusa ex
 - **Clock skew.** If the database clock is more than 60 s fast or 120 s slow against Stripe, a genuine failure falls outside that window and the command refuses. Fix the clock and run it again.
 - **Stripe-only refunds.** A refund made only in the Stripe dashboard, or a provider timeout that left a Stripe refund with no Medusa row, can make the command pair the wrong refund. That needs all of these within about two minutes: such a refund, a failure, and a second refund of the same amount on the same payment. Check the order's refunds in the Stripe Dashboard before running the command on a payment with several refunds of the same amount.
 
+### Recording a refund made in the Stripe Dashboard
+
+`npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js apply-stripe <stripeRefundId>`
+records in Medusa a refund that was made only in the Stripe Dashboard, on a till card payment (the sweep lists it under "refund mismatches").
+It never calls Stripe to refund. Don't refund or edit the same order in Medusa Admin while it runs: Medusa doesn't see the plugin's order lock.
+
+**What it does.** In one transaction it:
+- adds a Medusa refund for the Stripe refund's amount, tagged with the Stripe refund id;
+- recomputes the payment's refunded amount;
+- adds the order transaction and summary change Medusa's own refund would add;
+- records the refund as a baseline, so the sweep counts it, and marks the mismatch note resolved.
+
+It doesn't emit Medusa's `payment.refunded` event, so a subscriber that sends refund notifications won't fire for it.
+
+Register sessions and closures don't change: the money left through Stripe, not the till.
+
+**When it refuses.** It refuses and writes nothing when:
+- Stripe can't be read, or the refund is still pending, failed or canceled;
+- the refund isn't on exactly one recorded till card payment of the order, or its currency differs from the payment's;
+- the Stripe refund is already recorded;
+- Medusa's refunds plus this one would exceed what Stripe counts as refunded (succeeded, pending or awaiting action) or the captured amount;
+- another refund holds the order.
+
+**Owed amounts only, for now.** It records a refund only when the order already owes the customer at least its amount, for example after a return received without a refund.
+Otherwise Medusa would add a credit line for the difference, and the command refuses with the amount it would be.
+That case isn't covered yet; leave such a refund flagged.
+
 ## Registers
 
 TallyUI registers c2 syncs a till's drawer to the store: sessions, cash movements and closures (the Z). The contract is TallyUI ADR-068, and the plugin's design is [ADR 0019](../../docs/adr/0019-registers-on-the-server.md).

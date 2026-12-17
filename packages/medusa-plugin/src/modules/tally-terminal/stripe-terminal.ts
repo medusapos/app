@@ -92,6 +92,7 @@ export function stripeTerminal(apiKey: string) {
       call<StripeReader>('POST', `${reader(readerId)}/process_payment_intent`, { payment_intent: paymentIntentId }),
     cancelAction: (readerId: string) => call<StripeReader>('POST', `${reader(readerId)}/cancel_action`),
     retrievePaymentIntent: (id: string) => call<StripePaymentIntent>('GET', `/v1/payment_intents/${encodeURIComponent(id)}`),
+    retrieveRefund: (id: string) => call<StripeRefund>('GET', '/v1/refunds/' + encodeURIComponent(id)),
     listRefunds(filters: { payment_intent?: string; 'created[gte]'?: number; starting_after?: string } = {}) {
       const params: Record<string, string> = { limit: '100' }
       if (filters.payment_intent !== undefined) params.payment_intent = filters.payment_intent
