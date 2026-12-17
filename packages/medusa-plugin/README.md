@@ -357,9 +357,13 @@ Register sessions and closures don't change: the money left through Stripe, not 
 Medusa still records it, so a Dashboard refund of the same amount is refused as one Medusa may already hold.
 Undo the failed one first with `refund-failed` ([Undoing a card refund that Stripe failed](#undoing-a-card-refund-that-stripe-failed)), then run `apply-stripe` again.
 
-**Owed amounts only, for now.** It records a refund only when the order already owes the customer at least its amount, for example after a return received without a refund.
-Otherwise Medusa would add a credit line for the difference, and the command refuses with the amount it would be.
-That case isn't covered yet; leave such a refund flagged.
+**Credit lines.** When the refund is more than the order owes the customer, Medusa's own refund would add a credit line for the difference. The command does the same:
+- It adds the credit line through Medusa's own credit-line workflow, after the transaction above commits. The line carries reference `refund` and the Medusa refund's id.
+- It adds one only to a fully paid order that isn't canceled. Otherwise it refuses and writes nothing: such an order needs a manual correction (see "Gaps that need a manual correction" under [Undoing a card refund that Stripe failed](#undoing-a-card-refund-that-stripe-failed)).
+- If adding the credit line fails, the refund stays recorded and the command exits with an error starting `applied; credit line pending, run again`. Run the same `apply-stripe <stripeRefundId>` again: it adds the missing line, or finds the one already added, and never adds a second.
+- While a credit line is pending, `apply-stripe` for another Stripe refund on that order and `refund-failed` on that order refuse and write nothing.
+
+A credit line the command added is still a live credit line, so `refund-failed` refuses on that order afterwards, as for any credit line.
 
 ## Registers
 

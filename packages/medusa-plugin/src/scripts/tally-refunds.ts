@@ -42,7 +42,8 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
   }
   if (action === 'apply-stripe' && args.length === 2 && orderId && !orderId.startsWith('-')) {
     const applied = await applyStripe(container, orderId)
-    logger.info(`tally refund applied from Stripe: order ${applied.orderId}, Medusa refund ${applied.refundId}, ${minorToMajor(applied.amountMinor, currencyDecimals(applied.currencyCode))} ${applied.currencyCode}, Stripe refund ${orderId}`)
+    const credit = applied.creditLine ? `, credit line ${applied.creditLine.id} ${minorToMajor(applied.creditLine.amountMinor, currencyDecimals(applied.currencyCode))} ${applied.currencyCode}` : ''
+    logger.info(`tally refund applied from Stripe: order ${applied.orderId}, Medusa refund ${applied.refundId}, ${minorToMajor(applied.amountMinor, currencyDecimals(applied.currencyCode))} ${applied.currencyCode}, Stripe refund ${orderId}${credit}`)
     return
   }
   const handMade = flag === 'hand-made'

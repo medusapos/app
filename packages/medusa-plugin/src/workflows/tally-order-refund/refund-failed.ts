@@ -85,6 +85,9 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     if (!MathBN.eq(transactions[0].amount, `-${amount}`)) {
       return refuse(`Refund ${refundId}'s order transaction is ${transactions[0].amount}, not -${trimZeros(amount)}; it needs a manual correction; see the operator docs`)
     }
+    const blocked = await trx('refund as r').join('payment as p', 'p.id', 'r.payment_id').join('order_payment_collection as link', 'link.payment_collection_id', 'p.payment_collection_id')
+      .where('link.order_id', orderId).whereNull('link.deleted_at').whereNull('p.deleted_at').whereNull('r.deleted_at').whereRaw("r.metadata->'tally_credit_line'->>'status' = 'pending'").first('r.metadata')
+    if (blocked) return refuse(`Order ${orderId} has a credit line pending from Stripe refund ${blocked.metadata.stripe_refund_id}; run tally-refunds apply-stripe ${blocked.metadata.stripe_refund_id} again first`)
     if (!await trx('refund').where({ id: refundId, payment_id: paymentId }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() })) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
     const collectionId = payment.payment_collection_id
     const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
