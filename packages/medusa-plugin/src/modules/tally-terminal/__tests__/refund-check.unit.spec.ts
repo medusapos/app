@@ -17,7 +17,8 @@ describe('stripeRefundStatuses', () => {
   it('separates counted money from each failed or canceled amount', async () => {
     const data = [refund(20, 'succeeded'), refund(3, 'pending'), refund(2, 'requires_action'), refund(4, 'failed'), refund(4, 'canceled')]
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data, has_more: false }))
-    expect(await stripeRefundStatuses(stripe, paymentIntent)).toEqual({ countedMinor: 25, failed: [{ amountMinor: 4, created: 100 }, { amountMinor: 4, created: 100 }] })
+    expect(await stripeRefundStatuses(stripe, paymentIntent)).toEqual({ countedMinor: 25, failed: [{ amountMinor: 4, created: 100 }, { amountMinor: 4, created: 100 }],
+      refunds: data.map(({ id, amount, created, status }) => ({ id, amountMinor: amount, created, status })) })
   })
 
   it.each([

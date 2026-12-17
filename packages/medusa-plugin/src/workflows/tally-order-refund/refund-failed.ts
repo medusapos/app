@@ -1,16 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, trimZeros } from '@medusajs/framework/utils'
-import { stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
 import type { MoneyEntry } from './money-plan'
 import { medusaSumMinor } from './price'
 import type { SplitEntry } from './split'
-
-// Medusa calls Stripe in the same request just after inserting the row; no retry or queue creates the refund later.
-// The 60 s before insertion allows for clock skew between the Medusa database and Stripe.
-const REFUND_BEFORE_MS = 60_000, REFUND_AFTER_MS = 120_000
 
 export async function refundFailed(container: MedusaContainer, commandId: string, now = new Date()): Promise<{
   orderId: string; refundId: string; paymentId: string; amountMinor: number; correctionId: string
@@ -61,11 +57,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
 
     const target = refunds.find(refund => refund.id === refundId)
     if (!target) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
-    const inWindow = (created: number, createdAt: Date) => {
-      const delta = created * 1000 - createdAt.getTime()
-      return delta >= -REFUND_BEFORE_MS && delta <= REFUND_AFTER_MS
-    }
-    const matches = failedRefunds.filter(refund => inWindow(refund.created, target.created_at))
+    const matches = failedRefunds.filter(refund => refundWithinWindowOfRow(refund.created, target.created_at))
     if (!matches.length) return refuse(`No failed refund of ${amountMinor} within -60 s/+120 s of Medusa refund ${refundId} created ${target.created_at.toISOString()}; ${figures}`)
     const live = [target, ...refunds.filter(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor)]
     const deleted = await trx('refund').where({ payment_id: paymentId }).whereIn('id', history.refund_ids).whereNotNull('deleted_at').select('id', 'created_at')
@@ -73,10 +65,10 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const limit = live.length + deleted.length + failedRefunds.length
     for (let pass = 0; pass < limit; pass++) {
       const size = cluster.length + used.length + failures.length
-      cluster = live.filter(refund => failures.some(failure => inWindow(failure.created, refund.created_at)))
-      used = deleted.filter(refund => failures.some(failure => inWindow(failure.created, refund.created_at)))
+      cluster = live.filter(refund => failures.some(failure => refundWithinWindowOfRow(failure.created, refund.created_at)))
+      used = deleted.filter(refund => failures.some(failure => refundWithinWindowOfRow(failure.created, refund.created_at)))
       const members = [...cluster, ...used]
-      failures = failedRefunds.filter(failure => members.some(refund => inWindow(failure.created, refund.created_at)))
+      failures = failedRefunds.filter(failure => members.some(refund => refundWithinWindowOfRow(failure.created, refund.created_at)))
       if (cluster.length + used.length + failures.length === size) break
     }
     const unused = failures.length - used.length

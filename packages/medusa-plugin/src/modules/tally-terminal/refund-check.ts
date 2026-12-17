@@ -7,6 +7,14 @@ import type { StripeTerminal } from './stripe-terminal'
 // Ruling (b): a pending refund counts as fine. Failed or canceled refunds moved no money.
 export const REFUND_COUNTED_STATUSES = ['succeeded', 'pending', 'requires_action']
 
+// Medusa calls Stripe in the same request just after inserting the row; no retry or queue creates the refund later.
+// The 60 s before insertion allows for clock skew between the Medusa database and Stripe.
+const REFUND_BEFORE_MS = 60_000, REFUND_AFTER_MS = 120_000
+export function refundWithinWindowOfRow(createdSec: number, createdAt: Date): boolean {
+  const delta = createdSec * 1000 - createdAt.getTime()
+  return delta >= -REFUND_BEFORE_MS && delta <= REFUND_AFTER_MS
+}
+
 async function readStatuses(stripe: Pick<StripeTerminal, 'listRefunds'>, paymentIntentId: string, settledBeforeMs: number) {
   try {
     const { data, has_more } = await stripe.listRefunds({ payment_intent: paymentIntentId })
@@ -21,7 +29,7 @@ async function readStatuses(stripe: Pick<StripeTerminal, 'listRefunds'>, payment
       if (REFUND_COUNTED_STATUSES.includes(refund.status)) total += refund.amount
       if (refund.status === 'failed' || refund.status === 'canceled') failed.push({ amountMinor: refund.amount, created: refund.created })
     }
-    return { countedMinor: total, failed }
+    return { countedMinor: total, failed, refunds: data.map(({ id, amount, created, status }) => ({ id, amountMinor: amount, created, status })) }
   } catch {
     return null
   }

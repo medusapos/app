@@ -1,6 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, trimZeros } from '@medusajs/framework/utils'
-import { stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
 import { medusaSumMinor } from './price'
@@ -42,6 +42,14 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     if (medusa + amountMinor > stripe.countedMinor || medusa + amountMinor > captured) {
       return refuse(`Stripe refund ${re.id} of ${amountMinor} does not fit: Medusa refunded ${medusa}, Stripe counted ${stripe.countedMinor}, captured ${captured}`)
     }
+    const rows = await trx('refund').where({ payment_id: paymentId }).select('id', 'raw_amount', 'created_at', trx.raw("metadata->>'stripe_refund_id' as stripe_id"))
+    const untagged = rows.filter(row => row.stripe_id === null && medusaSumMinor(decimals, [row.raw_amount.value]) === amountMinor)
+    const listed = stripe.refunds.filter(refund => refund.amountMinor === amountMinor)
+    if (listed.some(refund => typeof refund.id !== 'string')) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
+    const nearby = untagged.filter(row => refundWithinWindowOfRow(re.created, row.created_at)).map(row => row.id).sort()
+    if (nearby.length) return refuse(`Stripe refund ${re.id} of ${amountMinor} is within -60 s/+120 s of Medusa refund ${nearby.join(', ')} of the same amount and may be its own Stripe refund; this command cannot tell them apart. It needs a manual correction; see the operator docs`)
+    const unapplied = listed.filter(refund => !rows.some(row => row.stripe_id === refund.id))
+    if (unapplied.length <= untagged.length) return refuse(`Stripe shows ${unapplied.length} refunds of ${amountMinor} on PaymentIntent ${pi} not applied by this command, Medusa records ${untagged.length}; Stripe refund ${re.id} may be one Medusa already recorded. It needs a manual correction; see the operator docs`)
     const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata')
     const version = order.version
     const summary = await trx('order_summary').where({ order_id: orderId, version }).whereNull('deleted_at').forUpdate().first('id', 'totals')
