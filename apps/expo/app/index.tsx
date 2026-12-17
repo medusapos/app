@@ -66,7 +66,7 @@ import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/ti
 import { UserSheet } from '../components/user-sheet';
 import { DEFAULT_CATALOGUE_SORT, loadCatalogueView, saveCatalogueView, withCatalogueSort } from '../lib/catalogue-view';
 import { settlesLater, storePaymentMethods } from '../lib/card-payments';
-import { connectReader, resolveReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
+import { connectReader, resolveReader, restartLookupFor, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from '../lib/card-reader';
 import { tillCashRounding } from '../lib/cash-rounding';
 import { sortCartOrder, useCartSettings } from '../lib/cart-settings';
 import { catalogueStatus, overlaidCatalogue, publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
@@ -170,6 +170,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tokenRef = useRef(session.token);
   tokenRef.current = session.token;
   const { drivers, driver: terminalDriver } = terminalDriversFor(session.baseUrl, () => tokenRef.current);
+  const restartLookup = useMemo(() => restartLookupFor(storeTerminal, drivers, methods), [storeTerminal, drivers, methods]);
   const terminalFlag = storeTerminal?.on ?? false;
   useEffect(() => { if (terminalFlag && !drivers.has(terminalDriver.provider)) drivers.register(terminalDriver); }, [drivers, terminalDriver, terminalFlag]);
   const tillReader = storeTerminal?.readers ? resolveReader(storeTerminal.readers, readerChoice) : null;
@@ -300,6 +301,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const variantGone = useMemo(() => saleVariantGone({ loaded: catalogueLoaded,
     sells: (id) => entries.some(({ variant }) => variant.id === id) }), [entries, catalogueLoaded]);
   const sale = useSale(pricing, { defaultCustomer: saleDefaultCustomer, registerId, cashierRef: session.email, capabilities: session.capabilities, onSaleCompleted: isDemoAccount(session.email) ? withDemoSaleEvent(record) : record,
+    restartLookup,
     paymentMethods: methods, discountCodes, isStored: drawerIsStored, session: register.saleSession, drafts, orders: orders ?? undefined, variantGone, currentPrice: (variantId) => {
       const entry = entriesRef.current.find(({ variant }) => variant.id === variantId);
       return entry ? resolvePrice(entry.variant.prices, pricing.currency)?.current.amount : undefined;

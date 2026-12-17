@@ -25,7 +25,7 @@ function headers(token: string, json: boolean): Record<string, string> {
 
 /**
  * Collect returns HTTP 401/403/426 as refusals. They are not no-hold codes, so TallyUI's driver holds the leg as unknown.
- * Other non-2xx responses, network errors and malformed answers throw; the driver holds the leg as unknown after its retries.
+ * Status, find and cancel throw on all HTTP errors, as does collect on other non-2xx responses. Network errors and malformed answers also throw.
  */
 export function createTerminalClient(session: Pick<Session, 'baseUrl' | 'token'>,
   fetchImpl: typeof fetch = globalThis.fetch): ServerTerminalClient {
@@ -45,6 +45,10 @@ export function createTerminalClient(session: Pick<Session, 'baseUrl' | 'token'>
     collect: (request) => post('collect', request),
     status: ({ clientPaymentId, paymentIntentId }) => call(
       `status?${new URLSearchParams({ clientPaymentId, paymentIntentId }).toString()}`,
+      { method: 'GET', headers: headers(session.token, false) },
+    ),
+    find: (clientPaymentId) => call(
+      `find?${new URLSearchParams({ clientPaymentId }).toString()}`,
       { method: 'GET', headers: headers(session.token, false) },
     ),
     cancel: ({ clientPaymentId, paymentIntentId }) => post('cancel', { clientPaymentId, paymentIntentId }),

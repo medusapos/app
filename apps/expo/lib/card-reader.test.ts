@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { createServerTerminalDriver } from '@tallyui/pos';
+import { createPaymentDriverRegistry, createServerTerminalDriver } from '@tallyui/pos';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectReader, loadCardReader, resetCardReaderStoreForTests, resolveReader, saveCardReader, terminalDriversFor, useStoreTerminal } from './card-reader';
+import { connectReader, loadCardReader, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useStoreTerminal } from './card-reader';
 import { createTerminalClient, type TerminalReaders } from './terminal-client';
 
 vi.mock('./pos-connector', () => ({ authHeaders: (token: string) => ({ authorization: `Bearer ${token}` }) }));
@@ -14,6 +14,18 @@ const back: Reader = { id: 'tmr_back', label: 'Back office', status: 'online', d
 const offline = (reader: Reader): Reader => ({ ...reader, status: 'offline' });
 const hardware = (readers: Reader[], defaultReader: string | null = null, lockToDefault = false): TerminalReaders =>
   ({ readers, defaultReader, lockToDefault });
+
+describe('restartLookupFor', () => {
+  it.each([
+    [{ contract: 25, on: true }, true], [{ contract: 26, on: true }, true],
+    [{ contract: 24, on: true }, false], [{ contract: 22, on: true }, false],
+    [{ contract: null, on: true }, false], [{ contract: 25, on: false }, false], [null, false],
+  ] as const)('read %j enables lookup: %s', (read, enabled) => {
+    const drivers = createPaymentDriverRegistry();
+    const methods = [] as const;
+    expect(restartLookupFor(read, drivers, methods)).toEqual(enabled ? { drivers, methods } : undefined);
+  });
+});
 
 describe('resolveReader (ADR 0027 §3)', () => {
   it("takes the till's saved choice while it is online", () => {

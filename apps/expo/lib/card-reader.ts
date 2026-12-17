@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { PaymentMethodDescriptor } from '@tallyui/core';
 import { createPaymentDriverRegistry, createServerTerminalDriver, type PaymentDriver, type PaymentDriverRegistry } from '@tallyui/pos';
-import { readPluginTerminal, terminalOn, type PluginTerminal } from './plugin-contract';
+import { FIND_PLUGIN_CONTRACT, readPluginTerminal, terminalOn, type PluginTerminal } from './plugin-contract';
 import type { Session, SessionStorage } from './session';
 import { createTerminalClient, fetchTerminalReaders, type TerminalReaders } from './terminal-client';
 
@@ -61,6 +62,12 @@ export async function connectReader(driver: Pick<PaymentDriver, 'connect' | 'dis
 
 /** One read of the store's terminal: the flag's inputs, whether the flag is on, and the readers (null when not read or failed). */
 export type StoreTerminalRead = { contract: number | null; terminal: PluginTerminal | null; on: boolean; readers: TerminalReaders | null };
+
+/** An older store's 404 is never “not found”, so enabling lookup there would keep Release from opening. */
+export function restartLookupFor(read: Pick<StoreTerminalRead, 'contract' | 'on'> | null, drivers: PaymentDriverRegistry,
+  methods: readonly PaymentMethodDescriptor[]) {
+  return read?.on && typeof read.contract === 'number' && read.contract >= FIND_PLUGIN_CONTRACT ? { drivers, methods } : undefined;
+}
 
 const reads = new Map<string, StoreTerminalRead>();
 const activeReads = new Map<string, { token: string; currency: string; choice: string | null; users: number }>();
