@@ -495,5 +495,54 @@ medusaIntegrationTestRunner({
       await expect(settleCreditLine(container, sale.orderId, 'refund_missing', currency_code)).rejects.toThrow(new Error('Refund refund_missing has no tally_credit_line marker'))
       expect(await credits(sale)).toEqual([])
     })
+    it('S32 finds a pending credit after its payment collection link is soft-deleted', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      const { pendingCreditLineOn } = require(`${built}/workflows/tally-order-refund/credit-line-pending`)
+      const link = db()('order_payment_collection').where({ order_id: sale.orderId, payment_collection_id: await collection(sale) })
+      expect(await link.clone().whereNull('deleted_at').update({ deleted_at: db().fn.now() })).toBe(1)
+      try {
+        expect(await pendingCreditLineOn(db(), sale.orderId)).toMatchObject({ stripe_refund_id: id, tally_credit_line: { status: 'pending' } })
+      } finally {
+        await link.update({ deleted_at: null })
+      }
+    })
+    it('S33 refuses to resume a refund with two live order transactions', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      const { id: refundId } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
+      const transaction = await db()('order_transaction').where({ reference: 'refund', reference_id: refundId }).whereNull('deleted_at').first()
+      await db()('order_transaction').insert({ ...transaction, id: `ordtrx_${randomUUID()}` })
+      await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Refund ${refundId} has 2 live order transactions; it needs a manual correction; see the operator docs`))
+      expect(await credits(sale)).toEqual([])
+    })
+    it('S34 refuses to resume during an order edit and leaves the marker pending', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      await beginOrderEditOrderWorkflow(container).run({ input: { order_id: sale.orderId } })
+      await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Order ${sale.orderId} has an order change in progress; finish or cancel it`))
+      expect(await credits(sale)).toEqual([])
+      const { id: refundId } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
+      expect((await marker(refundId)).status).toBe('pending')
+    })
+    it('S35 refuses to resume on a canceled order', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      await db()('order').where({ id: sale.orderId }).update({ status: 'canceled' })
+      await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Order ${sale.orderId} is canceled; Medusa adds no credit line to a canceled order. It needs a manual correction; see the operator docs`))
+      expect(await credits(sale)).toEqual([])
+    })
+    it('S36 lists a pending credit until it settles', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      const { listParkedRefunds } = require(`${built}/workflows/tally-order-refund/admin`)
+      const listed = async () => (await listParkedRefunds(container)).pendingCredits.filter(row => row.order_id === sale.orderId)
+      await withPending(sale, id, false, async () => {
+        const { display_id, currency_code } = await db()('order').where({ id: sale.orderId }).first('display_id', 'currency_code')
+        const { id: refund_id } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
+        expect(await listed()).toEqual([{ order_id: sale.orderId, display_id, refund_id, stripe_refund_id: id, amount: '6', currency_code }])
+      })
+      await apply(id)
+      expect(await listed()).toEqual([])
+    })
   },
 })

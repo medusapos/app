@@ -3,6 +3,7 @@ import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, Modules
 import { REFUND_COUNTED_STATUSES, refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
 import { currencyDecimals, majorToMinor, minorToMajor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
+import { pendingCreditLineOn } from './credit-line-pending'
 import { medusaSumMinor } from './price'
 
 // @medusajs/core-flows registers this workflow but does not export it, so we run it by id.
@@ -23,6 +24,10 @@ export async function settleCreditLine(container: MedusaContainer, orderId: stri
       .where('version', trx('order').where({ id: orderId }).select('version')).select('id', 'amount')
     let found = await lines.clone()
     if (!found.length) {
+      const order = await trx('order').where({ id: orderId }).first('status')
+      if (order?.status === 'canceled') throw new Error(`Order ${orderId} is canceled; Medusa adds no credit line to a canceled order. It needs a manual correction; see the operator docs`)
+      if (await trx('order_change').where({ order_id: orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested']).first('id'))
+        throw new Error(`Order ${orderId} has an order change in progress; finish or cancel it`)
       await container.resolve(Modules.WORKFLOW_ENGINE).run(CREDIT_LINE_WORKFLOW_ID, { input: { order_id: orderId, amount: marker.amount, reference: 'refund', referenceId: refundId }, throwOnError: true })
       found = await lines
     }
@@ -39,15 +44,18 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
 }> {
   const refuse = (message: string): never => { throw new Error(`${message}; nothing written`) }
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const pending = await knex('refund as r').join('payment as p', 'p.id', 'r.payment_id').join('order_payment_collection as link', 'link.payment_collection_id', 'p.payment_collection_id')
+  const pending = await knex('refund as r')
     .whereNull('r.deleted_at').whereRaw("r.metadata->>'stripe_refund_id' = ? and r.metadata->'tally_credit_line'->>'status' = 'pending'", [stripeRefundId])
-    .first('link.order_id', 'r.payment_id', 'r.id', 'r.amount', 'p.currency_code')
+    .first('r.payment_id', 'r.id', 'r.amount')
   const pendingError = (error: unknown): never => {
     const cause = typeof (error as Error)?.message === 'string' ? (error as Error).message : JSON.stringify(error)
     throw new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${stripeRefundId}: ${cause}`)
   }
   if (pending) {
-    const { order_id: orderId, payment_id: paymentId, id: refundId, currency_code: currencyCode, amount } = pending
+    const { payment_id: paymentId, id: refundId, amount } = pending
+    const transactions = await knex('order_transaction').where({ reference: 'refund', reference_id: refundId }).whereNull('deleted_at').select('order_id', 'currency_code')
+    if (transactions.length !== 1) pendingError(new Error(`Refund ${refundId} has ${transactions.length} live order transactions; it needs a manual correction; see the operator docs`))
+    const { order_id: orderId, currency_code: currencyCode } = transactions[0]
     const creditLine = await settleCreditLine(container, orderId, refundId, currencyCode).catch(pendingError)
     return { orderId, paymentId, refundId, currencyCode, amountMinor: majorToMinor(amount, currencyDecimals(currencyCode)), creditLine }
   }
@@ -100,9 +108,8 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     if (!summary) return refuse(`Order ${orderId} has no summary for version ${version}`)
     const totals = summary.totals, pending = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
     const credit = MathBN.lt(pending, 0) ? MathBN.max(0, MathBN.add(amount, pending)) : amount
-    const blocked = await trx('refund as r').join('payment as p', 'p.id', 'r.payment_id').join('order_payment_collection as link', 'link.payment_collection_id', 'p.payment_collection_id')
-      .where('link.order_id', orderId).whereNull('link.deleted_at').whereNull('p.deleted_at').whereNull('r.deleted_at').whereRaw("r.metadata->'tally_credit_line'->>'status' = 'pending'").first('r.metadata')
-    if (blocked) return refuse(`Order ${orderId} has a credit line pending from Stripe refund ${blocked.metadata.stripe_refund_id}; run tally-refunds apply-stripe ${blocked.metadata.stripe_refund_id} again first`)
+    const blocked = await pendingCreditLineOn(trx, orderId)
+    if (blocked) return refuse(`Order ${orderId} has a credit line pending from Stripe refund ${blocked.stripe_refund_id}; run tally-refunds apply-stripe ${blocked.stripe_refund_id} again first`)
     const needsCredit = MathBN.gt(credit, 0)
     if (needsCredit && MathBN.gt(pending, 0)) return refuse(`Order ${orderId} is not fully paid (pending difference ${trimZeros(new BigNumber(pending).raw.value)}); apply-stripe adds a credit line only on a fully paid order. It needs a manual correction; see the operator docs`)
     if (needsCredit && order.status === 'canceled') return refuse(`Order ${orderId} is canceled; apply-stripe cannot add a credit line to it. It needs a manual correction; see the operator docs`)
