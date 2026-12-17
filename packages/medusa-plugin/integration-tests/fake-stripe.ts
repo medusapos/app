@@ -314,6 +314,9 @@ export const fakeStripe = {
     else state.authorizing.delete(id)
   },
   present(readerId: string, cardNumber: string) { present(readerId, cardNumber) },
+  partialAuthorize(paymentIntentId: string, amountCapturable: number) {
+    intent(paymentIntentId).amount_capturable = amountCapturable
+  },
   /** The next request whose path ends with `path` fails with `code`; `network` makes the fetch reject. */
   failNext(path: string, code: string, paymentIntent?: string) { state.failures.push({ path, code, paymentIntent }) },
   /** The next request whose path ends with `path` is applied (state and counters move), then the fetch rejects. */

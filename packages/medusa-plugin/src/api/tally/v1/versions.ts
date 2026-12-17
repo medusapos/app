@@ -48,8 +48,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 22 adds order.refund to a terminal card leg's own Stripe payment, card first; cash refunds capped at the cash part (ADR 0027 PR 3)
 // Contract 23 adds modifiedAfter on GET /tally/v1/orders: an order is returned when anything this endpoint's response carries about its money changed at or after the instant (#1283)
 // Contract 24 adds countNote on each GET /tally/v1/registers/{id}/closures row and on GET /tally/v1/closures/{id} (register 5, TallyUI #1218)
+// Contract 25 adds GET /tally/v1/terminal/find (a card leg's payment by clientPaymentId alone) and amountMinor, the capturable amount, on authorized terminal answers (TallyUI#2466)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 24
+export const PLUGIN_CONTRACT = 25
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

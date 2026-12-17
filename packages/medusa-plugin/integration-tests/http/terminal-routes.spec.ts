@@ -59,6 +59,11 @@ medusaIntegrationTestRunner({
       expect(response.status).toBe(200)
       return response.data
     }
+    const find = async (clientPaymentId?: string) => {
+      const response = await api.get('/tally/v1/terminal/find', { headers, params: { clientPaymentId } })
+      expect(response.status).toBe(200)
+      return response.data
+    }
     const cancel = async (clientPaymentId: string, paymentIntentId: string) => {
       const response = await api.post('/tally/v1/terminal/cancel', { clientPaymentId, paymentIntentId }, { headers })
       expect(response.status).toBe(200)
@@ -162,7 +167,7 @@ medusaIntegrationTestRunner({
     it('cancel authorized hold', async () => {
       const { body, pi } = await started()
       fakeStripe.present('tmr_A', '4242424242424242')
-      expect(await status(body.clientPaymentId, pi)).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized' })
+      expect(await status(body.clientPaymentId, pi)).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized', amountMinor: 1234 })
       expect(await cancel(body.clientPaymentId, pi)).toEqual({ ok: true, paymentIntentId: pi, state: 'cancelled' })
       expect(fakeStripe.intent(pi)).toMatchObject({ status: 'canceled', amount_capturable: 0 })
       expect(fakeStripe.counters.cancelActionCalls).toBe(0)
@@ -197,7 +202,7 @@ medusaIntegrationTestRunner({
       expect(await collect(body)).toEqual({ ok: true, paymentIntentId: pi, state: 'pending' })
       expect(await collect({ ...body, paymentIntentId: pi })).toEqual({ ok: true, paymentIntentId: pi, state: 'pending' })
       fakeStripe.present('tmr_A', '4242424242424242')
-      expect(await collect({ ...body, paymentIntentId: pi })).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized' })
+      expect(await collect({ ...body, paymentIntentId: pi })).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized', amountMinor: 1234 })
       expect(fakeStripe.counters).toMatchObject({ paymentIntentsCreated: 1, processCalls: 1 })
       expect(await pg()('tally_terminal_payment').where({ client_payment_id: body.clientPaymentId })).toHaveLength(1)
     })
@@ -269,7 +274,7 @@ medusaIntegrationTestRunner({
     it('status never authorizes the session', async () => {
       const { body, pi } = await started()
       fakeStripe.present('tmr_A', '4242424242424242')
-      expect(await status(body.clientPaymentId, pi)).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized' })
+      expect(await status(body.clientPaymentId, pi)).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized', amountMinor: 1234 })
       const record = await row(body.clientPaymentId)
       expect(record.state).toBe('authorized')
       const [session] = await container.resolve(Modules.PAYMENT)
@@ -293,6 +298,67 @@ medusaIntegrationTestRunner({
       expect(await collect({ ...body, paymentIntentId: answer.paymentIntentId }))
         .toEqual({ ok: true, paymentIntentId: answer.paymentIntentId, state: 'pending' })
       expect(fakeStripe.counters).toMatchObject({ paymentIntentsCreated: 1, processCalls: 1 })
+    })
+
+    it('find answers like status', async () => {
+      const { body, pi } = await started()
+      const pending = await find(body.clientPaymentId)
+      expect(pending).toEqual({ ok: true, paymentIntentId: pi, state: 'pending' })
+      expect(await status(body.clientPaymentId, pi)).toEqual(pending)
+      fakeStripe.present('tmr_A', '4242424242424242')
+      const authorized = await find(body.clientPaymentId)
+      expect(authorized).toEqual({ ok: true, paymentIntentId: pi, state: 'authorized', amountMinor: 1234 })
+      expect(await status(body.clientPaymentId, pi)).toEqual(authorized)
+    })
+
+    it('authorized answers carry the capturable amount', async () => {
+      const { body, pi } = await started()
+      fakeStripe.present('tmr_A', '4242424242424242')
+      fakeStripe.partialAuthorize(pi, 1000)
+      const expected = { ok: true, paymentIntentId: pi, state: 'authorized', amountMinor: 1000 }
+      expect(await status(body.clientPaymentId, pi)).toEqual(expected)
+      expect(await find(body.clientPaymentId)).toEqual(expected)
+    })
+
+    it('find: a leg the store never saw is unknown_payment', async () => {
+      expect(await find(randomUUID())).toEqual({ ok: false, code: 'unknown_payment' })
+    })
+
+    it('find: a leg with no PaymentIntent is unknown_payment', async () => {
+      const clientPaymentId = randomUUID()
+      await pg()('tally_terminal_payment').insert({ id: `tterm_${randomUUID()}`, client_payment_id: clientPaymentId,
+        amount_minor: 1234, currency_code: 'eur', reader_id: 'tmr_A', state: 'pending', capture_state: 'none' })
+      const before = fakeStripe.counters
+      expect(await find(clientPaymentId)).toEqual({ ok: false, code: 'unknown_payment' })
+      expect(fakeStripe.counters).toEqual(before)
+    })
+
+    it('find: a recorded leg is payment_recorded', async () => {
+      const { body, pi } = await started()
+      fakeStripe.present('tmr_A', '4242424242424242')
+      await pg()('tally_terminal_payment').where({ client_payment_id: body.clientPaymentId }).update({ state: 'recorded' })
+      expect(await find(body.clientPaymentId)).toEqual({ ok: false, code: 'payment_recorded', paymentIntentId: pi })
+    })
+
+    it('find: invalid id is invalid_payload', async () => {
+      const expected = { ok: false, code: 'invalid_payload', message: 'clientPaymentId must be a UUID.' }
+      expect(await find('not-a-uuid')).toEqual(expected)
+      expect(await find()).toEqual(expected)
+    })
+
+    it('find under a busy leg lock answers store_unavailable', async () => {
+      const { body } = await started()
+      const knex = pg()
+      const holder = await knex.client.acquireConnection()
+      const key = "hashtext('tally_terminal'), hashtext($1)"
+      try {
+        await holder.query(`select pg_advisory_lock(${key})`, [body.clientPaymentId])
+        expect(await find(body.clientPaymentId))
+          .toEqual({ ok: false, code: 'store_unavailable', retryable: true, message: expect.any(String) })
+      } finally {
+        await holder.query(`select pg_advisory_unlock(${key})`, [body.clientPaymentId])
+        await knex.client.releaseConnection(holder)
+      }
     })
 
     it('a leg the store never saw is unknown_payment', async () => {
