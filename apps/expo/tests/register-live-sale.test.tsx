@@ -150,6 +150,11 @@ async function onlyClosure() {
 }
 const drafts = () => draftsCollection(store.orders)!;
 const draftCount = async () => (await drafts().find().exec()).length;
+// TallyUI 6.43.0 (U3 (b)) keeps the live sale in the same collection, stamped `live`.
+const parkedCount = async () => (await drafts().find().exec()).filter((doc) => {
+  const parsed = JSON.parse(doc.toJSON().data);
+  return !('live' in parsed);
+}).length;
 const checkout = async () => { await act(async () => { fireEvent.click(await screen.findByTestId('cart-checkout')); }); };
 const escape = async () => { await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); }); };
 /** L1's state: Shirt (15.00) on the cart, 5.00 cash taken, the tender cancelled with the leg kept (index.tsx's Escape). */
@@ -216,7 +221,7 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await cashLegOnCart();
     await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
     expect(await screen.findByTestId('open-sale-refusal')).toBeTruthy();
-    expect(await draftCount()).toBe(0);
+    expect(await parkedCount()).toBe(0);
     await escapeCart();
     await parkWithLeg(session.id, 700);
     await dismiss(await expectedCash('€107.00'));
@@ -251,7 +256,7 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await mount();
     const id = await parkWithLeg(session.id, 700);
     await act(async () => { fireEvent.click(await screen.findByTestId(`open-sale-tab-${id}`)); });
-    await waitFor(async () => expect(await draftCount()).toBe(0));
+    await waitFor(async () => expect(await parkedCount()).toBe(0));
     expect(button('Edit quantity of Shirt')).toBeTruthy();
     await dismiss(await expectedCash('€107.00'));
     expect(await closeCounting('107.00')).toMatchObject({ expected: { cash: 10700 } });
@@ -382,14 +387,15 @@ describe('the app\'s own guards', () => {
     expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
   });
 
-  it('L12: with the sale screen unmounted, a close does not throw and its live legs read as none', async () => {
+  it('L12: with the sale screen unmounted, a close does not throw and the autosaved live sale\'s cash counts once', async () => {
     await openTestRegister(store.orders, baseUrl);
     await mount();
     await cashLegOnCart();
     await act(async () => { showScreen(false); });
     expect(screen.queryByTestId('cart-checkout')).toBeNull();
-    await act(async () => { await ctx.register.actions.closeSession({ counted: { cash: 10000 } }); });
-    expect(await onlyClosure()).toMatchObject({ expected: { cash: 10000 } });
+    // Since TallyUI 6.43.0 (U3 (b)), a `live` draft keeps the sale's 5.00 cash leg, so it counts once even with the sale screen unmounted.
+    await act(async () => { await ctx.register.actions.closeSession({ counted: { cash: 10500 } }); });
+    expect(await onlyClosure()).toMatchObject({ expected: { cash: 10500 } });
   });
 
   it('L13: a second registration replaces the first, and the first\'s clean-up leaves the second counting', async () => {

@@ -240,6 +240,26 @@ describe('ClearLocalDataRow', () => {
     await lockedUntilClear();
   });
 
+  it('a live sale with a payment taken is an unfinished sale, not a parked one', async () => {
+    await draftsCollection(store!.orders)!.insert({ id: 'sale-1', data: JSON.stringify({ live: { sessionId: 's1', at } }),
+      itemCount: 1, total: 100, parkedAt: at });
+    await section();
+    expect(warning()).toBe('1 unfinished sale on this device has never reached your server and will be permanently lost.');
+    expect(line(1)).toBe('Unfinished sales are sales in progress, with a payment taken, kept only on this device.');
+    await lockedUntilClear();
+  });
+
+  it('a live sale already stored is not counted again', async () => {
+    await draftsCollection(store!.orders)!.insert({ id: 'sale-1', data: JSON.stringify({ live: { sessionId: 's1', at } }),
+      itemCount: 1, total: 100, parkedAt: at });
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+    builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 100, currency: 'EUR' } });
+    builder.addPayment({ method: 'cash', amountMinor: 100 });
+    await store!.orders.insert({ ...finalizeOrder(builder.getSnapshot()), id: 'order-0', saleId: 'sale-1', createdAt: at, syncStatus: 'applied' });
+    await section();
+    expect(warning()).toBe('Nothing is waiting to be sent, so your server already has your sales.');
+  });
+
   it('an order store still opening is treated as lost', async () => {
     setOutbox(0, 0, 0, null);
     await section(false);

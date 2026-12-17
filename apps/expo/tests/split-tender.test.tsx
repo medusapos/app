@@ -437,6 +437,8 @@ it('a template chosen on the paid screen is saved, and the next app load opens o
   await paidCash();
   await chooseTemplate('thermal-80mm');
   expect(loadReceiptTemplate(localStorage, useSession().session!.baseUrl)).toBe('thermal-80mm');
+  // The record mock writes no pos_orders row, so without New sale TallyUI 6.43.0 would restore the completed sale; the app finds the order and removes the draft.
+  await act(async () => { fireEvent.click(screen.getByTestId('paid-new-sale')); });
   cleanup();
   record.mockClear();
   await paidCash();
