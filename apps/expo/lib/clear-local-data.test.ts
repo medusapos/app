@@ -162,7 +162,7 @@ describe('clearAllLocalData', () => {
     const tillNote = 'Till entries are till opens, pay ins and outs, and closures, including any your server refused.';
     const lost = 'never reached your server and will be permanently lost.';
     const risk = (sales: number, tillEntries: number, tillOpen: boolean, registerContract: number) =>
-      clearWarnings({ sales, parked: 0, tillEntries, localClosures: 0, tillOpen, registerContract });
+      clearWarnings({ sales, parked: 0, unfinished: 0, tillEntries, localClosures: 0, tillOpen, registerContract });
     expect(risk(0, 0, false, 3)).toEqual({ lines: [nothing], atRisk: false });
     expect(risk(1, 0, false, 3)).toEqual({ lines: [`1 sale on this device has ${lost}`, salesNote], atRisk: true });
     expect(risk(2, 3, false, 3)).toEqual({ lines: [`2 sales and 3 till entries on this device have ${lost}`, salesNote, tillNote], atRisk: true });
@@ -179,7 +179,7 @@ describe('clearAllLocalData', () => {
     expect(risk(0, 0, false, 0)).toEqual({ lines: [nothing], atRisk: false });
   });
 
-  const base = { sales: 0, parked: 0, tillEntries: 0, localClosures: 0, tillOpen: false, registerContract: 3 };
+  const base = { sales: 0, parked: 0, unfinished: 0, tillEntries: 0, localClosures: 0, tillOpen: false, registerContract: 3 };
   it('counts parked sales', () => {
     expect(clearWarnings({ ...base, parked: 1 })).toEqual({ lines: [
       '1 parked sale on this device has never reached your server and will be permanently lost.',
@@ -188,8 +188,15 @@ describe('clearAllLocalData', () => {
       .toBe('2 sales, 1 parked sale and 3 till entries on this device have never reached your server and will be permanently lost.');
   });
 
+  it('counts unfinished sales apart from parked ones', () => {
+    expect(clearWarnings({ ...base, parked: 1, unfinished: 2 })).toEqual({ lines: [
+      '1 parked sale and 2 unfinished sales on this device have never reached your server and will be permanently lost.',
+      'Parked sales are kept only on this device.',
+      'Unfinished sales are sales in progress, with a payment taken, kept only on this device.'], atRisk: true });
+  });
+
   it('treats a count not read yet as lost', () => {
-    for (const key of ['sales', 'parked', 'tillEntries', 'localClosures'] as const) {
+    for (const key of ['sales', 'parked', 'unfinished', 'tillEntries', 'localClosures'] as const) {
       const { lines, atRisk } = clearWarnings({ ...base, [key]: null });
       expect(lines).toEqual(["Can't tell yet what is unsent on this device, so treat it as lost."]);
       expect(atRisk).toBe(true);
@@ -208,9 +215,9 @@ describe('clearAllLocalData', () => {
 });
 
 describe('clearGate', () => {
-  const none = { sales: 0, parked: 0, tillEntries: 0, localClosures: 0, tillOpen: false, registerContract: 3 };
+  const none = { sales: 0, parked: 0, unfinished: 0, tillEntries: 0, localClosures: 0, tillOpen: false, registerContract: 3 };
   const current = { online: true, pluginContract: 2, routeMissing: false };
-  const keys = ['sales', 'parked', 'tillEntries', 'localClosures'] as const;
+  const keys = ['sales', 'parked', 'unfinished', 'tillEntries', 'localClosures'] as const;
 
   it('nothing unsynced keeps the typed word alone, online or offline, till open or not', () => {
     for (const online of [true, false]) for (const tillOpen of [true, false]) {

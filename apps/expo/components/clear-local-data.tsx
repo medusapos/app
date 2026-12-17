@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import type { MangoQuerySelector, RxCollection } from 'rxdb';
+import { map, of, startWith, switchMap } from 'rxjs';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, requestDeviceClearApproval } from '../lib/approval';
 import {
@@ -87,6 +88,25 @@ function useLiveCount(collection: RxCollection | undefined, selector: MangoQuery
   return collection && count?.of === collection ? count.n : null;
 }
 
+const unreadDrafts = { parked: null, unfinished: null };
+function useDraftRisk(drafts: RxCollection | undefined, orders: RxCollection | null | undefined) {
+  const [result, setResult] = useState<{ drafts: RxCollection; orders: typeof orders; counts: Pick<ClearRisk, 'parked' | 'unfinished'> }>();
+  useEffect(() => {
+    if (!drafts) return;
+    const subscription = drafts.find().$.pipe(switchMap((docs) => {
+      const ids = docs.filter((doc) => {
+        try { return Object.hasOwn(JSON.parse(doc.data), 'live'); } catch { return false; }
+      }).map((doc) => doc.id);
+      const parked = docs.length - ids.length;
+      if (!ids.length || !orders) return of(ids.length ? unreadDrafts : { parked, unfinished: 0 });
+      return orders.find({ selector: { saleId: { $in: ids } } }).$.pipe(
+        map((rows) => ({ parked, unfinished: ids.length - new Set(rows.map((row) => row.saleId)).size })), startWith(unreadDrafts));
+    })).subscribe((counts) => setResult({ drafts, orders, counts }));
+    return () => subscription.unsubscribe();
+  }, [drafts, orders]);
+  return result && result.drafts === drafts && result.orders === orders ? result.counts : unreadDrafts;
+}
+
 function ClearLocalDataDialog({ onClose }: { onClose: () => void }) {
   // Read live: a sale or till entry queued while the dialog is open updates the lines and the gate.
   const { savesInFlight, orders } = useOutboxContext();
@@ -101,14 +121,15 @@ function ClearLocalDataDialog({ onClose }: { onClose: () => void }) {
   const status = register.session?.status;
   const registerContract = session?.capabilities?.register ?? 0;
   const collections = orders?.database.collections as Record<string, RxCollection> | undefined;
-  // Every drafts document is a parked sale (useParkedSales); the sale on screen is never kept there.
-  const parked = useLiveCount(collections?.drafts, EVERY);
+  // Count parked drafts and autosaved live sales not yet stored as orders.
+  const { parked, unfinished } = useDraftRisk(collections?.drafts, orders);
   // Pending and refused: the register outbox (TallyUI 3.8.0) counts only pending.
   const tillEntries = useLiveCount(collections?.register_commands, NOT_APPLIED);
   const closures = useLiveCount(registerContract === 0 ? collections?.closures : undefined, EVERY);
   const pending = useLiveCount(orders ?? undefined, PENDING);
   const rejected = useLiveCount(orders ?? undefined, REJECTED);
   const risk: ClearRisk = {
+    unfinished,
     sales: pending === null || rejected === null ? null : pending + rejected + savesInFlight,
     parked, tillEntries, localClosures: registerContract === 0 ? closures : 0,
     tillOpen: status === 'open' || status === 'counting',

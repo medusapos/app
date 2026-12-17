@@ -70,8 +70,10 @@ export function defaultClearDeps(): ClearDeps {
 export type ClearRisk = {
   /** Sales not on the server: order outbox pending + rejected + saves in flight. */
   sales: number | null;
-  /** Parked sales: every `drafts` document, as TallyUI's useParkedSales lists them. */
+  /** Parked sales: drafts without `live`. */
   parked: number | null;
+  /** Autosaved live sales (TallyUI 6.43.0, U3 (b)) whose sale is not in pos_orders. */
+  unfinished: number | null;
   /** register_commands not applied: pending, or refused by the server. */
   tillEntries: number | null;
   /** The local `closures` documents; 0 unless registerContract is 0. */
@@ -89,18 +91,21 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 // supersedes the old session, recording superseded_by_device. Contract 1 has no take-over, so the dialog says close first.
 export function clearWarnings(risk: ClearRisk): { lines: string[]; atRisk: boolean } {
   const { tillOpen, registerContract } = risk;
-  const unknown = [risk.sales, risk.parked, risk.tillEntries, risk.localClosures].some((n) => n === null);
+  const unknown = [risk.sales, risk.parked, risk.unfinished, risk.tillEntries, risk.localClosures].some((n) => n === null);
+  const unfinished = risk.unfinished ?? 0;
   const [sales, parked, tillEntries, closures] = [risk.sales ?? 0, risk.parked ?? 0, risk.tillEntries ?? 0, risk.localClosures ?? 0];
   const parts = [sales ? counted(sales, 'sale', 'sales') : '', parked ? counted(parked, 'parked sale', 'parked sales') : '',
+    unfinished ? counted(unfinished, 'unfinished sale', 'unfinished sales') : '',
     tillEntries ? counted(tillEntries, 'till entry', 'till entries') : ''].filter(Boolean);
   const listed = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
   const lines = [unknown
     ? "Can't tell yet what is unsent on this device, so treat it as lost."
     : !listed
       ? 'Nothing is waiting to be sent, so your server already has your sales.'
-      : `${listed} on this device ${sales + parked + tillEntries === 1 ? 'has' : 'have'} never reached your server and will be permanently lost.`];
+      : `${listed} on this device ${sales + parked + unfinished + tillEntries === 1 ? 'has' : 'have'} never reached your server and will be permanently lost.`];
   if (sales > 0) lines.push('Unsent sales may be completed sales that exist only on this device.');
   if (parked > 0) lines.push('Parked sales are kept only on this device.');
+  if (unfinished > 0) lines.push('Unfinished sales are sales in progress, with a payment taken, kept only on this device.');
   if (tillEntries > 0) lines.push('Till entries are till opens, pay ins and outs, and closures, including any your server refused.');
   if (tillOpen) {
     lines.push(registerContract >= 2
@@ -114,7 +119,7 @@ export function clearWarnings(risk: ClearRisk): { lines: string[]; atRisk: boole
   } else if (registerContract === 0 && closures > 0) {
     lines.push(`This store doesn't keep till records, so this device's till history (${counted(closures, 'till closure', 'till closures')}) will be lost.`);
   }
-  return { lines, atRisk: unknown || sales + parked + tillEntries + closures > 0 || tillOpen };
+  return { lines, atRisk: unknown || sales + parked + unfinished + tillEntries + closures > 0 || tillOpen };
 }
 
 export const CLEAR_OFFLINE = "This device is offline and has data your server doesn't have yet. Reconnect so it can be sent, then try again.";
@@ -125,9 +130,9 @@ export const CLEAR_APPROVE_OFFLINE = 'Connect to approve clearing this device.';
 /** What the dialog asks for: the typed word alone, a manager's approval too, or a refusal (offline, or a plugin to update). */
 export type ClearGate = 'confirm' | 'approve' | 'offline' | 'update';
 
-/** Any sale, parked sale, till entry or local closure not on the server, or a count not read yet (unknown is at risk). */
-export function hasUnsynced(risk: Pick<ClearRisk, 'sales' | 'parked' | 'tillEntries' | 'localClosures'>): boolean {
-  return [risk.sales, risk.parked, risk.tillEntries, risk.localClosures].some((n) => n === null || n > 0);
+/** Any sale, parked sale, unfinished sale, till entry or local closure not on the server, or a count not read yet (unknown is at risk). */
+export function hasUnsynced(risk: Pick<ClearRisk, 'sales' | 'parked' | 'unfinished' | 'tillEntries' | 'localClosures'>): boolean {
+  return [risk.sales, risk.parked, risk.unfinished, risk.tillEntries, risk.localClosures].some((n) => n === null || n > 0);
 }
 
 // The front desk's ruling (#280, 2026-11-19): unsynced data needs a manager's approval online and is refused offline;
