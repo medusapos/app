@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Behaviour change** (since 0.3.0): a till refund of a web order on the till's own sales channel, paid by Medusa's manual payment, is now refused `order_state` `credit_line` when its amount beyond its items (shipping, an adjustment, or no items at all) is more than the order owes. Plugin 0.3.0 let it through, and Medusa recorded the excess as store credit. A refund up to what the order owes still goes through. Refund any excess in Medusa Admin.
 - Configure allowed card readers, the default reader and the checkout lock on the Medusa Admin Store settings page.
 - Register version 5 (plugin contract 24): a closure can carry the cashier's count note, stored in the new nullable `count_note` column on `tally_register_closure` (migration `Migration20261214120000`) and returned as `countNote` on closure reads.
 - Card refund checks against Stripe (#1108):

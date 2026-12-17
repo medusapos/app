@@ -273,10 +273,10 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
         return { outcome: rejected(id, 'order_state', NOT_FULFILLED_MESSAGE, { reason: 'not_fulfilled' }), keepClaim: false }
       }
       const extraMinor = price.totalMinor - price.lines.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
-      if (extraMinor > 0 && !current.tillId && (current.otherChannel || isStripeFamilyProvider(current.payment!.providerId))) {
+      if (extraMinor > 0 && !current.tillId) {
         const { totals } = await trx('order_summary').where({ order_id: current.id }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
         const pendingDifference = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
-        const heldMinor = pending.reduce((sum, entry) => sum + (entry.paymentId === current.payment!.id ? entry.totalMinor : 0), 0)
+        const heldMinor = pending.reduce((sum, entry) => sum + (entry.paymentId === current.payment?.id ? entry.totalMinor : 0), 0)
         const owed = MathBN.max(0, MathBN.sub(MathBN.sub(0, pendingDifference), minorToMajor(heldMinor, current.decimals)))
         const credit = MathBN.sub(minorToMajor(extraMinor, current.decimals), owed)
         if (MathBN.gt(credit, 0)) return { outcome: rejected(id, 'order_state', "This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.", { reason: 'credit_line' }), keepClaim: false }
