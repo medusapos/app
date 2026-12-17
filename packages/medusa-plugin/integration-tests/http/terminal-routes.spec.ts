@@ -361,6 +361,18 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.counters).toEqual(before)
     })
 
+    it('find does not close a leg whose PaymentIntent a collect wrote meanwhile', async () => {
+      const { body, pi } = await started()
+      await pg()('tally_terminal_payment').where({ client_payment_id: body.clientPaymentId }).update({
+        payment_intent_id: null, payment_session_id: null,
+      })
+      fakeStripe.onNextIntentCancel(async () => {
+        await pg()('tally_terminal_payment').where({ client_payment_id: body.clientPaymentId }).update({ payment_intent_id: pi })
+      })
+      expect(await find(body.clientPaymentId)).toEqual({ ok: true, paymentIntentId: pi, state: 'cancelled' })
+      expect((await row(body.clientPaymentId)).closed_at).toBeNull()
+    })
+
     it('collect cancels a PaymentIntent created past the lock without reaching the reader', async () => {
       const body = leg()
       let pi!: string

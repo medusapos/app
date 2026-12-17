@@ -1,5 +1,5 @@
 import type { IPaymentModuleService, MedusaContainer, PaymentSessionDTO } from '@medusajs/framework/types'
-import { Modules } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import type {
   ServerTerminalAnswer, ServerTerminalState,
 } from '@tallyui/core' with { 'resolution-mode': 'import' }
@@ -309,7 +309,15 @@ export async function legFind(container: MedusaContainer, query: unknown): Promi
         const sessions = await ctx.payment.listPaymentSessions({ payment_collection_id: row.payment_collection_id }, { relations: ['payment'], take: null })
         for (const session of sessions) await cancelSession(ctx, session)
       }
-      await update(ctx, row.id, { state: 'cancelled', closed_at: new Date() })
+      const knex = ctx.container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+      // One UPDATE re-checks payment_intent_id under Postgres's row lock so the close and collect's PaymentIntent write cannot both win (#1423).
+      const updated = await knex('tally_terminal_payment')
+        .where({ id: row.id }).whereNull('payment_intent_id').whereNull('deleted_at')
+        .update({ state: 'cancelled', closed_at: knex.fn.now(), updated_at: knex.fn.now() })
+      if (updated === 0) {
+        const fresh = await findRow(ctx, clientPaymentId)
+        if (fresh?.payment_intent_id) return orUnavailable(() => fresh.payment_intent_id, () => settle(ctx, fresh))
+      }
     } else if (row && closure === 'settle') {
       return orUnavailable(() => row.payment_intent_id, () => settle(ctx, row))
     }
