@@ -5,11 +5,16 @@ import { currencyDecimals, majorToMinor, minorToMajor } from '../tally-order-cre
 import { stripeFor } from '../tally-order-create/terminal-legs'
 import { medusaSumMinor } from './price'
 
+// @medusajs/core-flows registers this workflow but does not export it, so we run it by id.
+// Registration depends on importing core-flows (via terminal-legs); credit-line-workflow.unit.spec.ts
+// fails if a Medusa upgrade renames or drops it.
+export const CREDIT_LINE_WORKFLOW_ID = 'create-order-refund-credit-lines'
+
 export async function settleCreditLine(container: MedusaContainer, orderId: string, refundId: string, currencyCode: string): Promise<{ id: string; amountMinor: number }> {
   return container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction(async trx => {
     const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
     if (!lock.locked) throw new Error(`Order ${orderId} is busy with another refund`)
-    const refund = trx('refund').where({ id: refundId }).whereNull('deleted_at'), { metadata } = await refund.clone().first('metadata')
+    const refund = trx('refund').where({ id: refundId }).whereNull('deleted_at'), metadata = (await refund.clone().first('metadata'))?.metadata
     const marker = metadata?.tally_credit_line
     if (!marker) throw new Error(`Refund ${refundId} has no tally_credit_line marker`)
     const amountMinor = majorToMinor(marker.amount, currencyDecimals(currencyCode))
@@ -18,9 +23,7 @@ export async function settleCreditLine(container: MedusaContainer, orderId: stri
       .where('version', trx('order').where({ id: orderId }).select('version')).select('id', 'amount')
     let found = await lines.clone()
     if (!found.length) {
-      // Run by ID because core-flows registers this workflow but does not export it.
-      const workflowId = 'create-order-refund-credit-lines'
-      await container.resolve(Modules.WORKFLOW_ENGINE).run(workflowId, { input: { order_id: orderId, amount: marker.amount, reference: 'refund', referenceId: refundId }, throwOnError: true })
+      await container.resolve(Modules.WORKFLOW_ENGINE).run(CREDIT_LINE_WORKFLOW_ID, { input: { order_id: orderId, amount: marker.amount, reference: 'refund', referenceId: refundId }, throwOnError: true })
       found = await lines
     }
     if (found.length !== 1 || majorToMinor(found[0].amount, currencyDecimals(currencyCode)) !== amountMinor) throw new Error(`Expected one credit line of ${marker.amount} for refund ${refundId}, found ${found.length}`)
