@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { refundPaymentWorkflow } from '@medusajs/core-flows'
+import { beginOrderEditOrderWorkflow, confirmOrderEditRequestWorkflow, orderEditAddNewItemWorkflow, refundPaymentWorkflow } from '@medusajs/core-flows'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -275,11 +275,21 @@ medusaIntegrationTestRunner({
       await sweep()
       expect((await snapshot(sale)).metadata).toEqual(before.metadata)
     })
-    it.each([[0, 6], [1, 2]])('S14 refuses the credit line after returning %i units', async (units, credit) => {
-      const sale = await sell()
-      if (units) await owe(sale, units)
-      const id = await dashboard(sale, 600)
-      await refused(sale, id, `Order ${sale.orderId} would get a credit line of ${credit} from this refund; apply-stripe does not write credit lines yet`)
+    const credits = (sale: Sale) => db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at')
+      .where('version', db()('order').where({ id: sale.orderId }).select('version'))
+    const marker = async (refundId: string) => (await db()('refund').where({ id: refundId }).whereNull('deleted_at').first('metadata')).metadata.tally_credit_line
+    it.each([[0, 6], [1, 2]])('S14 matches Medusa credit after returning %i units', async (units, credit) => {
+      const sale = await sell(), twin = await sell()
+      if (units) { await owe(sale, units); await owe(twin, units) }
+      await refundPaymentWorkflow(container).run({ input: { payment_id: twin.card, amount: 6 } })
+      const outcome = await apply(await dashboard(sale, 600)), ours = await credits(sale), theirs = await credits(twin)
+      expect(theirs).toHaveLength(1)
+      expect(ours).toMatchObject([{ reference: 'refund', reference_id: outcome.refundId, amount: theirs[0].amount }])
+      expect(Number(ours[0].amount)).toBe(credit)
+      expect(outcome.creditLine).toEqual({ id: ours[0].id, amountMinor: credit * 100 })
+      expect(await marker(outcome.refundId)).toEqual({ status: 'done', amount: String(credit), creditLineId: ours[0].id })
+      expect(await summary(sale)).toEqual(await summary(twin))
+      expect(await refunded(sale)).toBe(await refunded(twin))
     })
     it('S15 preserves summary figures across Medusa order recalculation', async () => {
       const { sale, id } = await flagged(), orders = container.resolve(Modules.ORDER)
@@ -378,6 +388,99 @@ medusaIntegrationTestRunner({
       const live = await db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at').select('metadata')
       expect(live.map(row => row.metadata?.stripe_refund_id).sort()).toEqual([first, second].sort())
       expect(await refunded(sale)).toBe(8)
+    })
+    const blocked = (sale: Sale, id: string) => `Order ${sale.orderId} has a credit line pending from Stripe refund ${id}; run tally-refunds apply-stripe ${id} again first`
+    async function withPending(sale: Sale, id: string, afterLine: boolean, check: () => Promise<void>) {
+      // Fail at the first write to order_change; raising during confirmation hangs the workflow.
+      const table = afterLine ? 'refund' : 'order_change', event = afterLine ? 'update' : 'insert'
+      const when = afterLine ? "when (new.metadata->'tally_credit_line'->>'status' = 'done')" : ''
+      try {
+        await db().raw(`create function reject_settle() returns trigger language plpgsql as $$ begin raise exception 'test settle rejected'; end; $$`)
+        await db().raw(`create trigger reject_settle before ${event} on ${table} for each row ${when} execute function reject_settle()`)
+        await expect(apply(id)).rejects.toThrow(new RegExp(`^applied; credit line pending, run again: tally-refunds apply-stripe ${id}`))
+        const rows = await db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at').whereRaw("metadata->>'stripe_refund_id' = ?", [id])
+        expect(rows).toMatchObject([{ metadata: { tally_credit_line: { status: 'pending', amount: '6' } } }])
+        expect(await credits(sale)).toHaveLength(afterLine ? 1 : 0)
+        await check()
+      } finally {
+        await db().raw(`drop trigger if exists reject_settle on ${table}`)
+        await db().raw('drop function if exists reject_settle()')
+      }
+    }
+    it('S23 resumes a failed credit workflow and refuses another refund while pending', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {
+        await expect(apply(id)).rejects.toThrow('test settle rejected')
+        await refused(sale, await dashboard(sale, 200), blocked(sale, id))
+      })
+      const outcome = await apply(id)
+      expect(outcome.creditLine.amountMinor).toBe(600)
+      expect(await credits(sale)).toMatchObject([{ id: outcome.creditLine.id }])
+      await refused(sale, id, `Stripe refund ${id} is already applied as ${outcome.refundId}`)
+    })
+    it('S24 confirms the existing line after the done update fails', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600)
+      let creditLineId: string
+      await withPending(sale, id, true, async () => { creditLineId = (await credits(sale))[0].id })
+      fakeStripe.setRefundStatus(id, 'failed')
+      const outcome = await apply(id)
+      expect(outcome.creditLine).toEqual({ id: creditLineId!, amountMinor: 600 })
+      expect(await credits(sale)).toMatchObject([{ id: creditLineId! }])
+      expect(await marker(outcome.refundId)).toEqual({ status: 'done', amount: '6', creditLineId: creditLineId! })
+    })
+    it('S25 refuses credit on a not fully paid order', async () => {
+      const sale = await sell(), input = { order_id: sale.orderId }
+      await beginOrderEditOrderWorkflow(container).run({ input })
+      await orderEditAddNewItemWorkflow(container).run({ input: { ...input, items: [{ variant_id: data.variantA, quantity: 1 }] } })
+      await confirmOrderEditRequestWorkflow(container).run({ input })
+      const pending = Number((await summary(sale)).pending_difference)
+      expect(pending).toBeGreaterThan(0)
+      await refused(sale, await dashboard(sale, 600), `Order ${sale.orderId} is not fully paid (pending difference ${pending}); apply-stripe adds a credit line only on a fully paid order. It needs a manual correction; see the operator docs`)
+    })
+    it('S26 refuses credit on a canceled order', async () => {
+      const sale = await sell()
+      await db()('order').where({ id: sale.orderId }).update({ status: 'canceled' })
+      await refused(sale, await dashboard(sale, 600), `Order ${sale.orderId} is canceled; apply-stripe cannot add a credit line to it. It needs a manual correction; see the operator docs`)
+    })
+    it('S27 blocks refund-failed while a Dashboard credit is pending', async () => {
+      const sale = await sell(), commandId = await issue(sale, 'succeeded'), till = fakeStripe.refunds()[0], id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {
+        fakeStripe.setRefundStatus(till.id, 'failed')
+        await sweep(); await close(sale)
+        const before = await snapshot(sale), { refundFailed } = require(`${built}/workflows/tally-order-refund/refund-failed`)
+        await expect(refundFailed(container, commandId)).rejects.toThrow(`${blocked(sale, id)}; nothing written`)
+        expect(await snapshot(sale)).toEqual(before)
+      })
+    })
+    it('S28 confirms a long-decimal credit line in minor units', async () => {
+      const sale = await sell(), pending = '-8.40336134453781512605'
+      const { version } = await db()('order').where({ id: sale.orderId }).first('version')
+      const current = db()('order_summary').where({ order_id: sale.orderId, version }).whereNull('deleted_at')
+      const { totals } = await current.clone().first('totals')
+      await current.update({ totals: { ...totals, pending_difference: Number(pending), raw_pending_difference: { value: pending, precision: 20 } } })
+      const outcome = await apply(await dashboard(sale, 1000)), lines = await credits(sale)
+      expect(lines).toHaveLength(1)
+      expect(await marker(outcome.refundId)).toEqual({ status: 'done', amount: '1.596638655462184874', creditLineId: lines[0].id })
+      expect(outcome.creditLine).toEqual({ id: lines[0].id, amountMinor: 160 })
+    })
+    it('S29 confirms the current version of a pending credit after an order edit', async () => {
+      const sale = await sell(), id = await dashboard(sale, 600), input = { order_id: sale.orderId }
+      await withPending(sale, id, true, async () => {
+        const [before] = await credits(sale)
+        await beginOrderEditOrderWorkflow(container).run({ input })
+        await orderEditAddNewItemWorkflow(container).run({ input: { ...input, items: [{ variant_id: data.variantA, quantity: 1 }] } })
+        await confirmOrderEditRequestWorkflow(container).run({ input })
+        expect((await credits(sale))[0].version).toBeGreaterThan(before.version)
+      })
+      const outcome = await apply(id), lines = await credits(sale)
+      expect(lines).toMatchObject([{ id: outcome.creditLine.id }])
+      expect(await marker(outcome.refundId)).toEqual({ status: 'done', amount: '6', creditLineId: lines[0].id })
+    })
+    it('S30 refuses credit while an order edit is in progress', async () => {
+      const sale = await sell()
+      await beginOrderEditOrderWorkflow(container).run({ input: { order_id: sale.orderId } })
+      const id = await dashboard(sale, 600)
+      await refused(sale, id, `Order ${sale.orderId} has an order change in progress; finish or cancel it, then run tally-refunds apply-stripe ${id} again`)
     })
   },
 })

@@ -1,27 +1,66 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
-import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, trimZeros } from '@medusajs/framework/utils'
+import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, Modules, trimZeros } from '@medusajs/framework/utils'
 import { REFUND_COUNTED_STATUSES, refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
-import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
+import { currencyDecimals, majorToMinor, minorToMajor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
 import { medusaSumMinor } from './price'
 
+export async function settleCreditLine(container: MedusaContainer, orderId: string, refundId: string, currencyCode: string): Promise<{ id: string; amountMinor: number }> {
+  return container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction(async trx => {
+    const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
+    if (!lock.locked) throw new Error(`Order ${orderId} is busy with another refund`)
+    const refund = trx('refund').where({ id: refundId }).whereNull('deleted_at'), { metadata } = await refund.clone().first('metadata')
+    const marker = metadata?.tally_credit_line
+    if (!marker) throw new Error(`Refund ${refundId} has no tally_credit_line marker`)
+    const amountMinor = majorToMinor(marker.amount, currencyDecimals(currencyCode))
+    if (marker.status === 'done') return { id: marker.creditLineId as string, amountMinor }
+    const lines = trx('order_credit_line').where({ order_id: orderId, reference: 'refund', reference_id: refundId }).whereNull('deleted_at')
+      .where('version', trx('order').where({ id: orderId }).select('version')).select('id', 'amount')
+    let found = await lines.clone()
+    if (!found.length) {
+      // Run by ID because core-flows registers this workflow but does not export it.
+      const workflowId = 'create-order-refund-credit-lines'
+      await container.resolve(Modules.WORKFLOW_ENGINE).run(workflowId, { input: { order_id: orderId, amount: marker.amount, reference: 'refund', referenceId: refundId }, throwOnError: true })
+      found = await lines
+    }
+    if (found.length !== 1 || majorToMinor(found[0].amount, currencyDecimals(currencyCode)) !== amountMinor) throw new Error(`Expected one credit line of ${marker.amount} for refund ${refundId}, found ${found.length}`)
+    const id = found[0].id
+    await refund.update({ metadata: { ...metadata, tally_credit_line: { status: 'done', amount: marker.amount, creditLineId: id } } })
+    return { id, amountMinor }
+  })
+}
+
 export async function applyStripe(container: MedusaContainer, stripeRefundId: string, now = new Date()): Promise<{
   orderId: string; paymentId: string; refundId: string; amountMinor: number; currencyCode: string
+  creditLine?: { id: string; amountMinor: number }
 }> {
   const refuse = (message: string): never => { throw new Error(`${message}; nothing written`) }
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const pending = await knex('refund as r').join('payment as p', 'p.id', 'r.payment_id').join('order_payment_collection as link', 'link.payment_collection_id', 'p.payment_collection_id')
+    .whereNull('r.deleted_at').whereRaw("r.metadata->>'stripe_refund_id' = ? and r.metadata->'tally_credit_line'->>'status' = 'pending'", [stripeRefundId])
+    .first('link.order_id', 'r.payment_id', 'r.id', 'r.amount', 'p.currency_code')
+  const pendingError = (error: unknown): never => {
+    const cause = typeof (error as Error)?.message === 'string' ? (error as Error).message : JSON.stringify(error)
+    throw new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${stripeRefundId}: ${cause}`)
+  }
+  if (pending) {
+    const { order_id: orderId, payment_id: paymentId, id: refundId, currency_code: currencyCode, amount } = pending
+    const creditLine = await settleCreditLine(container, orderId, refundId, currencyCode).catch(pendingError)
+    return { orderId, paymentId, refundId, currencyCode, amountMinor: majorToMinor(amount, currencyDecimals(currencyCode)), creditLine }
+  }
   const re = await Promise.resolve().then(() => stripeFor(container).retrieveRefund(stripeRefundId)).catch(() => null)
   if (!re || re.id !== stripeRefundId || !Number.isSafeInteger(re.amount) || re.amount <= 0 || typeof re.currency !== 'string'
     || typeof re.status !== 'string' || typeof re.payment_intent !== 'string') return refuse(`Stripe could not be read for refund ${stripeRefundId}`)
   if (re.status === 'pending' || re.status === 'requires_action') return refuse(`Stripe refund ${re.id} is still ${re.status}; run tally-refunds apply-stripe ${re.id} again after it succeeds`)
   if (re.status !== 'succeeded') return refuse(`Stripe refund ${re.id} is ${re.status}, not succeeded`)
 
-  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION), pi = re.payment_intent
+  const pi = re.payment_intent
   const recorded = await knex('tally_terminal_payment as t').join('payment as p', 'p.payment_session_id', 't.payment_session_id')
     .where({ 't.payment_intent_id': pi, 't.state': 'recorded' }).whereNotNull('t.order_id').whereNull('t.deleted_at').whereNull('p.deleted_at').distinct('t.order_id', 'p.id')
   if (!recorded.length) return refuse(`PaymentIntent ${pi} is not a recorded till card payment`)
   if (recorded.length > 1) return refuse(`PaymentIntent ${pi} has more than one recorded till payment`)
   const { order_id: orderId, id: paymentId } = recorded[0], amountMinor = re.amount
-  return knex.transaction(async trx => {
+  const { needsCredit, ...outcome } = await knex.transaction(async trx => {
     const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
     if (!lock.locked) return refuse(`Order ${orderId} is busy with another refund; try again`)
     const payment = await trx('payment').where({ id: paymentId }).whereNull('deleted_at').forUpdate().first('currency_code', 'payment_collection_id')
@@ -52,18 +91,25 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     const liveUntagged = untagged.filter(row => row.deleted_at === null)
     if (unapplied.length <= liveUntagged.length) return refuse(`Stripe shows ${unapplied.length} refunds of ${amountMinor} on PaymentIntent ${pi} not applied by this command, Medusa records ${liveUntagged.length}; Stripe refund ${re.id} may be one Medusa already recorded. It needs a manual correction; see the operator docs`)
     if (!unapplied.some(refund => refund.id === re.id)) return refuse(`Stripe refund ${re.id} is not among the Stripe refunds of ${amountMinor} on PaymentIntent ${pi} that Medusa has not recorded. It needs a manual correction; see the operator docs`)
-    const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata')
+    const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata', 'status')
     const version = order.version
     const summary = await trx('order_summary').where({ order_id: orderId, version }).whereNull('deleted_at').forUpdate().first('id', 'totals')
     if (!summary) return refuse(`Order ${orderId} has no summary for version ${version}`)
     const totals = summary.totals, pending = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
     const credit = MathBN.lt(pending, 0) ? MathBN.max(0, MathBN.add(amount, pending)) : amount
-    if (MathBN.gt(credit, 0)) return refuse(`Order ${orderId} would get a credit line of ${trimZeros(new BigNumber(credit).raw.value)} from this refund; apply-stripe does not write credit lines yet`)
+    const blocked = await trx('refund as r').join('payment as p', 'p.id', 'r.payment_id').join('order_payment_collection as link', 'link.payment_collection_id', 'p.payment_collection_id')
+      .where('link.order_id', orderId).whereNull('link.deleted_at').whereNull('p.deleted_at').whereNull('r.deleted_at').whereRaw("r.metadata->'tally_credit_line'->>'status' = 'pending'").first('r.metadata')
+    if (blocked) return refuse(`Order ${orderId} has a credit line pending from Stripe refund ${blocked.metadata.stripe_refund_id}; run tally-refunds apply-stripe ${blocked.metadata.stripe_refund_id} again first`)
+    const needsCredit = MathBN.gt(credit, 0)
+    if (needsCredit && MathBN.gt(pending, 0)) return refuse(`Order ${orderId} is not fully paid (pending difference ${trimZeros(new BigNumber(pending).raw.value)}); apply-stripe adds a credit line only on a fully paid order. It needs a manual correction; see the operator docs`)
+    if (needsCredit && order.status === 'canceled') return refuse(`Order ${orderId} is canceled; apply-stripe cannot add a credit line to it. It needs a manual correction; see the operator docs`)
+    if (needsCredit && await trx('order_change').where({ order_id: orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested']).first('id'))
+      return refuse(`Order ${orderId} has an order change in progress; finish or cancel it, then run tally-refunds apply-stripe ${stripeRefundId} again`)
 
     const refundId = generateEntityId(undefined, 'ref'), reason = `Stripe refund ${re.id} applied by tally-refunds`
     const storedAmount = trimZeros(amount)
     await trx('refund').insert({ id: refundId, payment_id: paymentId, amount: storedAmount, raw_amount: { value: storedAmount, precision: 20 },
-      note: reason, metadata: { stripe_refund_id: re.id, source: 'stripe_dashboard' }, created_by: null, refund_reason_id: null })
+      note: reason, metadata: { stripe_refund_id: re.id, source: 'stripe_dashboard', ...(needsCredit && { tally_credit_line: { status: 'pending', amount: trimZeros(new BigNumber(credit).raw.value) } }) }, created_by: null, refund_reason_id: null })
     const collectionId = payment.payment_collection_id
     const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
       where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
@@ -84,6 +130,9 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
       if (note.paymentId === paymentId && !('resolved' in note)) Object.assign(note, { resolved: 'apply_stripe', resolvedAt: at })
     }
     await trx('order').where({ id: orderId }).update({ metadata })
-    return { orderId, paymentId, refundId, amountMinor, currencyCode }
+    return { orderId, paymentId, refundId, amountMinor, currencyCode, needsCredit }
   })
+  if (!needsCredit) return outcome
+  const creditLine = await settleCreditLine(container, orderId, outcome.refundId, outcome.currencyCode).catch(pendingError)
+  return { ...outcome, creditLine }
 }
