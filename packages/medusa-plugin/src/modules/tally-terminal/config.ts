@@ -23,6 +23,12 @@ function registration(providerId: string, config: PaymentModuleConfig): Provider
     && STRIPE_PROVIDER_PACKAGES.includes(provider.resolve) && `pp_stripe_${provider.id}` === providerId)
 }
 
+export function stripeRegistration(providerId: string, config: PaymentModuleConfig): ProviderEntry | undefined {
+  const id = /^pp_stripe(?:-[a-z0-9]+)?_([\s\S]+)$/.exec(providerId)?.[1]
+  return config?.options?.providers?.find(provider => id !== undefined && provider?.id === id
+    && typeof provider.resolve === 'string' && STRIPE_PROVIDER_PACKAGES.includes(provider.resolve))
+}
+
 /** Why the store cannot run a till card reader, or null when it can. Never includes the API key. */
 export function terminalConfigProblem(pluginOptions: TallyPluginOptions, config: PaymentModuleConfig): string | null {
   const terminal = pluginOptions.terminal

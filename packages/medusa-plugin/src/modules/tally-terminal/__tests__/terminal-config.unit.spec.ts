@@ -1,10 +1,22 @@
 import { Modules } from '@medusajs/framework/utils'
 import { paymentModuleConfig, terminalConfigProblem, type PaymentModuleConfig } from '../config'
+import { stripeRegistration } from '../config'
 
 const terminal = { providerId: 'pp_stripe_terminal', locationId: 'tml_test' }
 const stripe = (options: Record<string, unknown> = {}, id = 'terminal', resolve = '@medusajs/medusa/payment-stripe') =>
   ({ resolve, id, options: { apiKey: 'sk_test_x', capture: false, ...options } })
 const config = (...providers: unknown[]): PaymentModuleConfig => ({ options: { providers } } as PaymentModuleConfig)
+
+describe('stripeRegistration', () => {
+  it('matches the base and method variants to their own Stripe registration', () => {
+    const entry = stripe(), providers = config(stripe({}, 'other', '@acme/pay'), entry)
+    expect(stripeRegistration('pp_stripe_terminal', providers)).toBe(entry)
+    expect(stripeRegistration('pp_stripe-ideal_terminal', providers)).toBe(entry)
+    expect(stripeRegistration('pp_stripe_other', config(entry))).toBeUndefined()
+    expect(stripeRegistration('pp_system_default', providers)).toBeUndefined()
+    expect(stripeRegistration('pp_stripe_other', providers)).toBeUndefined()
+  })
+})
 
 describe('terminal config check', () => {
   it('a complete setup has no problem', () => {
