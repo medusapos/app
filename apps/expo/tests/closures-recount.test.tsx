@@ -24,7 +24,7 @@ vi.mock('../components/register-close', async () => ({
 
 afterEach(async () => { cleanup(); await closeOrderStores(); vi.unstubAllGlobals(); });
 
-async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true, ownsEarlier = false) {
+async function mount(pluginContract: number, online = true, syncStatus?: 'applied' | 'pending', historyDelayMs = 0, alreadyCorrected = true, ownsEarlier = false, storeTill?: Record<string, number>) {
   const session = { baseUrl: 'https://recount.test', email: 'admin@store.test', token: 'token', capabilities: { pluginContract, orderCreate: 1 } };
   const store = await openOrderStore(session.baseUrl);
   vi.mocked(useOutboxContext).mockReturnValue({ orders: store.orders } as ReturnType<typeof useOutboxContext>);
@@ -46,7 +46,7 @@ async function mount(pluginContract: number, online = true, syncStatus?: 'applie
       createdAt: timestamp, updatedAt: timestamp, syncStatus }]);
   }
   const earlier = { closureId: 'earlier', sessionId: 'session', registerId: 'reg', number: 1, openedAt: timestamp, closedAt: timestamp,
-    businessDay, periodSalesTotalMinor: 0, tillExpected: { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
+    businessDay, periodSalesTotalMinor: 0, tillExpected: storeTill ?? { cash: 1000 }, counted: { cash: 1000 }, unsyncedCount: 0 };
   const yesterday = dayBefore(today);
   const held = { ...earlier, closureId: 'past-store', businessDay: yesterday, openedAt: `${yesterday}T09:00:00Z`, closedAt: `${yesterday}T18:00:00Z` };
   await registerCollections(store.orders).closures.bulkUpsert([{ ...local, id: 'past-local', server_closure_id: held.closureId,
@@ -132,6 +132,17 @@ it('opens an earlier row by its store id and offers Print only for a locally hel
   await screen.findByTestId('closure-panel-figures');
   fireEvent.click(screen.getByTestId('closure-panel-print'));
   expect(printClosure).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'past-local' }), 'EUR', { name: 'Shop', address: undefined });
+});
+
+it('an uncounted card tender in a store closure reads Not counted, with no shortfall', async () => {
+  await mount(16, true, undefined, 0, false, false, { cash: 1000, external: 531 });
+  fireEvent.click(screen.getByTestId('earlier-closure-earlier-open'));
+  await screen.findByTestId('closure-panel');
+  await screen.findByTestId('closure-panel-figures');
+  expect(screen.getByTestId('closure-panel-counted-external').textContent).toBe('Not counted');
+  expect(screen.getByTestId('closure-panel-expected-external').textContent).toContain('€5.31');
+  expect(screen.queryByTestId('closure-panel-variance-external')).toBeNull();
+  expect(screen.getByTestId('closure-panel-counted-cash').textContent).toContain('€10.00');
 });
 
 it('offline, pressing the locally held earlier row opens the frozen sheet instead', async () => {
