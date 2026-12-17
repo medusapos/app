@@ -2123,21 +2123,18 @@ medusaIntegrationTestRunner({
         expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
       })
 
-      it('SC2: a web adjustment leaves only the remaining money for the line, then nothing more', async () => {
+      it('SC2: a web adjustment the order does not owe is refused as a credit line; the line still refunds, then nothing more', async () => {
         const sale = await webSale()
-        const adjustment = (await applied([refund(sale, { lines: [], adjustmentMinor: 400, totalMinor: 400 })]))[0].refund
-        expect(adjustment).toMatchObject({ totalMinor: 400, ownPaymentMinor: 400 })
-        expect(adjustment.byMethod).toEqual({})
-        const full = refund(sale)
-        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
-          message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 600 } } }])
-        const remaining = (await applied([refund(sale, { totalMinor: 600 })]))[0].refund
-        expect(remaining).toMatchObject({ totalMinor: 600, ownPaymentMinor: 600 })
-        expect(remaining.byMethod).toEqual({})
+        const adjustment = refund(sale, { lines: [], adjustmentMinor: 400, totalMinor: 400 })
+        expect((await post([adjustment])).data.results).toEqual([{ id: adjustment.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        const full = (await applied([refund(sale)]))[0].refund
+        expect(full).toMatchObject({ totalMinor: 1000, ownPaymentMinor: 1000 })
+        expect(full.byMethod).toEqual({})
         const excess = refund(sale, { lines: [], adjustmentMinor: 1, totalMinor: 1 })
         expect((await post([excess])).data.results).toEqual([{ id: excess.id, status: 'rejected', error: { code: 'amount_mismatch',
           message: expect.any(String), data: { expectedMinor: 1, serverMinor: 0 } } }])
-        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([4, 6])
+        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount)).toEqual([10])
       })
 
       it('SC3: a prior Admin refund is baselined once and reduces the refundable line to 700', async () => {
@@ -2157,14 +2154,15 @@ medusaIntegrationTestRunner({
 
       it('SC4: an Admin refund after a till adjustment still refuses refunded_outside_till', async () => {
         const sale = await webSale()
+        const returnId = await adminReturn(sale.orderId, sale.lineId, 1)
         const adjustment = refund(sale, { lines: [], adjustmentMinor: 100, totalMinor: 100 })
         expect((await applied([adjustment]))[0].refund.totalMinor).toBe(100)
         expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 1 }, { headers })).status).toBe(200)
-        const line = refund(sale, { totalMinor: 800 })
-        expect((await post([line])).data.results).toEqual([{ id: line.id, status: 'rejected', error: { code: 'order_state',
+        const last = refund(sale, { lines: [], adjustmentMinor: 800, totalMinor: 800 })
+        expect((await post([last])).data.results).toEqual([{ id: last.id, status: 'rejected', error: { code: 'order_state',
           message: outsideMessage, data: { reason: 'refunded_outside_till', outsideMinor: 100 } } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId }).select('command_id')).toEqual([{ command_id: adjustment.id }])
-        expect(await returns(sale.orderId)).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ id: returnId, status: 'received' })])
         expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount)).toEqual([1, 1])
       })
 
@@ -2341,6 +2339,49 @@ medusaIntegrationTestRunner({
         const unit = (payload: Record<string, unknown> = {}) => refund(sale as never, { totalMinor: sale.unitMinor, ...payload })
         return { sale, workflow, unit, stock: await stockA() }
       }
+      async function adminReturn(orderId: string, lineId: string, quantity: number) {
+        const created = await api.post('/admin/returns', { order_id: orderId, location_id: data.berlinId }, { headers })
+        expect(created.status).toBe(200)
+        const returnId = created.data.return.id, route = `/admin/returns/${returnId}`
+        const items = [{ id: lineId, quantity }]
+        expect((await api.post(`${route}/request-items`, { items }, { headers })).status).toBe(200)
+        expect((await api.post(`${route}/request`, {}, { headers })).status).toBe(200)
+        expect((await api.post(`${route}/receive`, {}, { headers })).status).toBe(200)
+        expect((await api.post(`${route}/receive-items`, { items }, { headers })).status).toBe(200)
+        expect((await api.post(`${route}/receive/confirm`, {}, { headers })).status).toBe(200)
+        return returnId
+      }
+
+      it('Q1a: a fully paid same-channel manual-payment order refuses an amount-only refund as a credit line', async () => {
+        const { sale, unit } = await fulfilledOrder(2, 2), knex = knexOf()
+        expect(await knex('payment').where({ id: sale.paymentId }).first('provider_id')).toEqual({ provider_id: 'pp_system_default' })
+        const order = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([])
+        expect(await knex('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
+      })
+
+      it('Q1b: after an Admin return the till refunds exactly what the web order owes, but not one minor unit more', async () => {
+        const { sale, unit } = await fulfilledOrder(2, 2), knex = knexOf(), order = { order_id: sale.orderId }
+        const returnId = await adminReturn(sale.orderId, sale.lineId, 1)
+        const summary = knex('order_summary').where(order).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+        expect((await summary.clone()).totals.pending_difference).toBe(-11.9)
+        const excess = unit({ lines: [], adjustmentMinor: 1191, totalMinor: 1191 })
+        expect((await post([excess])).data.results).toEqual([{ id: excess.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
+          message: 'This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.' } }])
+        expect(await knex('tally_refund').where(order)).toEqual([])
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+        expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ id: returnId, status: 'received' })])
+        expect(await knex('order_credit_line').where(order)).toEqual([])
+        const [result] = await applied([unit({ lines: [], adjustmentMinor: 1190, totalMinor: 1190 })])
+        expect(result.refund).toMatchObject({ totalMinor: 1190, ownPaymentMinor: 1190 })
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+        expect(await knex('order_credit_line').where(order)).toEqual([])
+        expect((await summary).totals).toMatchObject({ refunded_total: 11.9, credit_line_total: 0, pending_difference: 0 })
+      })
       // B, a second unit, is refused before anything is written.
       async function refused(order: Awaited<ReturnType<typeof fulfilledOrder>>, a: { id: string }) {
         const { sale, unit, stock } = order
@@ -2427,7 +2468,9 @@ medusaIntegrationTestRunner({
       })
 
       it('N1e: an earlier refund with no lines, parked or in progress, holds no units: later unit refunds apply', async () => {
-        const { sale, workflow, unit, stock } = await fulfilledOrder(3, 3)
+        const { sale, workflow, unit } = await fulfilledOrder(3, 3)
+        await adminReturn(sale.orderId, sale.lineId, 1)
+        const stock = await stockA()
         jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
         const a = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
         expect((await post([a])).data).toEqual(parkedRefund(a.id, 'money_unconfirmed'))
