@@ -124,7 +124,7 @@ medusaIntegrationTestRunner({
       await receiveStep(container, { returnId, lines })
       expect(Number((await summary(sale)).pending_difference)).toBe(-4 * units)
     }
-    async function dashboard(sale: Sale, amount = 400, options: { status?: string; currency?: string } = {}) {
+    async function dashboard(sale: Sale, amount = 400, options: { status?: string; currency?: string; created?: number } = {}) {
       return fakeStripe.addDashboardRefund(await intent(sale), amount, options).id
     }
     async function flagged() {
@@ -323,6 +323,61 @@ medusaIntegrationTestRunner({
       const terminal = await db()('tally_terminal_payment').where({ client_payment_id: sale.cardId }).first()
       await db()('tally_terminal_payment').insert({ ...terminal, id: randomUUID(), client_payment_id: randomUUID(), order_id: other.orderId })
       await refused(sale, id, `PaymentIntent ${pi} has more than one recorded till payment`)
+    })
+    it('S19 refuses the till refund\'s own Stripe id and applies the Dashboard one once', async () => {
+      const sale = await sell()
+      expect(await result(refund(sale, 1, 400))).toMatchObject({ status: 'applied' })
+      const dashboardId = await dashboard(sale, 400, { created: Math.floor(Date.now() / 1000) + 600 })
+      const pi = await intent(sale), other = fakeStripe.refunds().filter(entry => entry.payment_intent === pi && entry.id !== dashboardId)
+      expect(other).toHaveLength(1)
+      const tillId = other[0].id
+      await owe(sale, 1)
+      const live = db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at')
+      const before = await live.clone().select('id')
+      expect(before).toHaveLength(1)
+      await refused(sale, tillId, `Stripe refund ${tillId} of 400 is within -60 s/+120 s of Medusa refund ${before[0].id} of the same amount and may be its own Stripe refund; this command cannot tell them apart. It needs a manual correction; see the operator docs`)
+      const outcome = await apply(dashboardId)
+      expect(outcome).toEqual({ orderId: sale.orderId, paymentId: sale.card, amountMinor: 400, currencyCode: 'eur', refundId: expect.stringMatching(/^ref_/) })
+      const after = await live.select('id', 'metadata')
+      expect(after).toHaveLength(2)
+      expect(after.filter(row => row.metadata?.stripe_refund_id === dashboardId).map(row => row.id)).toEqual([outcome.refundId])
+      expect(await refunded(sale)).toBe(8)
+      await refused(sale, dashboardId, `Stripe refund ${dashboardId} is already applied as ${outcome.refundId}`)
+    })
+    it('S20 refuses when every Stripe refund of the amount is already accounted for', async () => {
+      const sale = await sell()
+      expect(await result(refund(sale, 1, 400))).toMatchObject({ status: 'applied' })
+      const pi = await intent(sale), till = fakeStripe.refunds().filter(entry => entry.payment_intent === pi)
+      expect(till).toHaveLength(1)
+      const tillId = till[0].id, now = Math.floor(Date.now() / 1000)
+      fakeStripe.setRefundCreated(tillId, now + 600)
+      await dashboard(sale, 200, { created: now + 1200 })
+      await dashboard(sale, 200, { created: now + 1800 })
+      await owe(sale, 1)
+      await refused(sale, tillId, `Stripe shows 1 refunds of 400 on PaymentIntent ${pi} not applied by this command, Medusa records 1; Stripe refund ${tillId} may be one Medusa already recorded. It needs a manual correction; see the operator docs`)
+    })
+    it('S21 does not count a failed Dashboard attempt as an unrecorded refund', async () => {
+      const sale = await sell()
+      expect(await result(refund(sale, 1, 400))).toMatchObject({ status: 'applied' })
+      const pi = await intent(sale), till = fakeStripe.refunds().filter(entry => entry.payment_intent === pi)
+      expect(till).toHaveLength(1)
+      const tillId = till[0].id, now = Math.floor(Date.now() / 1000)
+      fakeStripe.setRefundCreated(tillId, now + 600)
+      await dashboard(sale, 500, { created: now + 1200 })
+      await dashboard(sale, 400, { status: 'failed', created: now + 1800 })
+      await owe(sale, 1)
+      await refused(sale, tillId, `Stripe shows 1 refunds of 400 on PaymentIntent ${pi} not applied by this command, Medusa records 1; Stripe refund ${tillId} may be one Medusa already recorded. It needs a manual correction; see the operator docs`)
+    })
+    it('S22 applies a second Dashboard refund of the same amount after the first', async () => {
+      const sale = await sell()
+      await owe(sale, 2)
+      const now = Math.floor(Date.now() / 1000)
+      const first = await dashboard(sale, 400, { created: now + 600 }), second = await dashboard(sale, 400, { created: now + 1200 })
+      await expect(apply(first)).resolves.toMatchObject({ amountMinor: 400 })
+      await expect(apply(second)).resolves.toMatchObject({ amountMinor: 400 })
+      const live = await db()('refund').where({ payment_id: sale.card }).whereNull('deleted_at').select('metadata')
+      expect(live.map(row => row.metadata?.stripe_refund_id).sort()).toEqual([first, second].sort())
+      expect(await refunded(sale)).toBe(8)
     })
   },
 })

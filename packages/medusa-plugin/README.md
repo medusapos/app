@@ -350,6 +350,7 @@ Register sessions and closures don't change: the money left through Stripe, not 
 - the refund isn't on exactly one recorded till card payment of the order, or its currency differs from the payment's;
 - the Stripe refund is already recorded;
 - Medusa's refunds plus this one would exceed what Stripe counts as refunded (succeeded, pending or awaiting action) or the captured amount;
+- the Stripe refund may be one the till or Medusa already recorded: it was made within −60 s/+120 s of a Medusa refund of the same amount, or Stripe shows no more refunds of that amount than Medusa records;
 - another refund holds the order.
 
 **Owed amounts only, for now.** It records a refund only when the order already owes the customer at least its amount, for example after a return received without a refund.
