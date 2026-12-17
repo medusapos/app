@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.mocked(useReplicatedProducts).mockReturnValue({ products: [], state: 'synced', error: null, lastSyncedAt: null,
     stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(), unlisted: undefined, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() });
   vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
-  vi.mocked(useParkedSales).mockReturnValue({ parked: [], discard: vi.fn() });
+  vi.mocked(useParkedSales).mockReturnValue({ parked: [], discard: vi.fn(), discardWithApproval: vi.fn() });
   vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [],
     savesInFlight: 0, stuckCommandIds: [], record: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn() });
 });
@@ -457,7 +457,7 @@ it.each([0, 1])('signs out without a session with %i parked sales', async (count
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, session: null } });
   if (count) vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { id: 'parked-1', itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local' },
-  ], discard: vi.fn() });
+  ], discard: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-sign-out'));
   if (count) {
@@ -541,7 +541,7 @@ it('shows only the carts parked by each hand-to cashier', async () => {
   vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { ...draft, id: 'ben-1', parkedBy: 'ben@store.test' }, { ...draft, id: 'ben-2', parkedBy: 'ben@store.test' },
     { ...draft, id: 'admin-1', parkedBy: 'admin@store.test' }, { ...draft, id: 'unstamped' },
-  ], discard: vi.fn() });
+  ], discard: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   const ben = screen.getByTestId('cashier-sheet-hand-to-ben@store.test');
   const ana = screen.getByTestId('cashier-sheet-hand-to-ana@store.test');
@@ -553,7 +553,7 @@ it('shows the singular label for a cashier with one open cart', async () => {
   seedHandToCashiers();
   vi.mocked(useParkedSales).mockReturnValue({ parked: [
     { id: 'ana-1', itemCount: 1, totalMinor: 100, parkedAt: '2026-09-28T08:00:00.000Z', source: 'local', parkedBy: 'ana@store.test' },
-  ], discard: vi.fn() });
+  ], discard: vi.fn(), discardWithApproval: vi.fn() });
   await mount(); open();
   const ana = screen.getByTestId('cashier-sheet-hand-to-ana@store.test');
   expect(within(ana).getByTestId('cashier-sheet-open-carts-ana@store.test').textContent).toBe('1 open cart');
