@@ -54,7 +54,7 @@ function proofContainer(row: unknown, refunded: string | null, recorded: number,
   })
   knex.raw = (sql: string) => ({ raw: sql })
   const services = {
-    [TALLY_LEDGER_MODULE]: { listTallyCommands: () => [command] },
+    [TALLY_LEDGER_MODULE]: { listTallyCommands: () => [command], getPluginOptions: () => ({}) },
     [ContainerRegistrationKeys.LOGGER]: { warn: jest.fn() },
     [ContainerRegistrationKeys.PG_CONNECTION]: knex,
     [ContainerRegistrationKeys.QUERY]: { graph: () => ({ data: [{ id: 'sale', currency_code: 'eur',

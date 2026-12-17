@@ -137,11 +137,11 @@ medusaIntegrationTestRunner({
       expect(await amounts(sale)).toEqual([[sale.system, 4]])
       expect(fakeStripe.counters.refunds).toBe(0)
     })
-    it('non-terminal Stripe payment still refused', async () => {
+    it('non-till payment outside the allow-list is still refused', async () => {
       const sale = await sell(1, 1000, 0)
       await db()('order').where({ id: sale.orderId }).update({ metadata: '{}' })
-      await db()('payment').where({ id: sale.system }).update({ provider_id: 'pp_stripe_terminal' })
-      expect(await result(refund(sale, 1, 1000))).toMatchObject({ status: 'rejected', error: { code: 'order_state', data: { paymentProvider: 'pp_stripe_terminal' } } })
+      await db()('payment').where({ id: sale.system }).update({ provider_id: 'pp_paypal_paypal' })
+      expect(await result(refund(sale, 1, 1000))).toMatchObject({ status: 'rejected', error: { code: 'order_state', data: { paymentProvider: 'pp_paypal_paypal' } } })
       await nothingMoved(sale)
     })
     it('uncaptured card leg is never refunded to the card', async () => {
