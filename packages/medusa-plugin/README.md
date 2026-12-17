@@ -301,6 +301,7 @@ a live order answers 503 and logs an error; an order without a ledger row resume
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js refund-failed <commandId>`
 undoes a till card refund that Medusa recorded but Stripe later marked failed or canceled (the sweep lists it under "refund mismatches").
 Run it after the refund's register session has closed. Don't refund or edit the same order in Medusa Admin while it runs: Medusa doesn't see the plugin's order lock.
+It also undoes a till refund that went back to a web order's Stripe payment, once that refund is flagged as a mismatch. The sweep does not flag these refunds yet, so for now the command refuses them as not flagged. For such a refund there is no session to wait for and no closure correction, because the till handed nothing back.
 
 **What it does.** In one transaction it:
 - removes the Medusa refund and the order transaction Medusa wrote for it;

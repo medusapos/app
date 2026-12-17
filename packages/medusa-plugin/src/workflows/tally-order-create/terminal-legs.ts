@@ -5,7 +5,7 @@ import type { CommandResult, OrderCreatePayload } from '@tallyui/core' with { 'r
 import { TALLY_LEDGER_MODULE } from '../../modules/tally-ledger'
 import type TallyLedgerModuleService from '../../modules/tally-ledger/service'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
-import { terminalConfig } from '../../modules/tally-terminal/config'
+import { paymentModuleConfig, stripeRegistration, terminalConfig } from '../../modules/tally-terminal/config'
 import type TallyTerminalModuleService from '../../modules/tally-terminal/service'
 import type { TallyTerminalPaymentRecord } from '../../modules/tally-terminal/service'
 import { stripeTerminal, type StripePaymentIntent, type StripeTerminal } from '../../modules/tally-terminal/stripe-terminal'
@@ -94,6 +94,13 @@ export function stripeFor(container: MedusaContainer): StripeTerminal {
   // A broken setup with a live hold is transient: the hold is kept until the store fixes it.
   if (!config.ok) throw new Error(`terminal setup: ${config.problem}`)
   return stripeTerminal(config.apiKey)
+}
+
+export function stripeForProvider(container: MedusaContainer, providerId: string): StripeTerminal {
+  const config = paymentModuleConfig(container.resolve(ContainerRegistrationKeys.CONFIG_MODULE).modules)
+  const apiKey = stripeRegistration(providerId, config)?.options?.apiKey
+  if (typeof apiKey !== 'string' || !apiKey) throw new Error(`No Stripe API key for ${providerId}`)
+  return stripeTerminal(apiKey)
 }
 
 /**

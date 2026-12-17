@@ -6,7 +6,7 @@ import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
 import { loadSessionFigures } from '../../src/workflows/tally-register-command/figures'
 import { Migration20261124120000 } from '../../src/modules/tally-register/migrations/Migration20261124120000'
-import Stripe, { fakeStripe } from '../fake-stripe'
+import Stripe, { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
 jest.setTimeout(240000)
@@ -2496,6 +2496,78 @@ medusaIntegrationTestRunner({
         expect(await knexOf()('payment').where({ id: paymentId }).update({ provider_id: 'pp_stripe_terminal', data: { id, currency: 'eur' } })).toBe(1)
         return id
       }
+
+      let restoreFetch: (() => void) | undefined
+      afterEach(() => {
+        restoreFetch?.()
+        restoreFetch = undefined
+      })
+
+      async function flaggedWebRefund(failed = true) {
+        restoreFetch = installFakeStripeFetch()
+        fakeStripe.reset()
+        const { sale, unit } = await fulfilledOrder(1, 1), knex = knexOf()
+        await otherChannel(sale.orderId)
+        const pi = await stripeWebPayment(sale.paymentId), order = unit({ totalMinor: 1190 })
+        await applied([order])
+        expect(fakeStripe.refunds()).toEqual([expect.objectContaining({ payment_intent: pi, amount: 1190 })])
+        if (failed) fakeStripe.setRefundStatus(fakeStripe.refunds()[0].id, 'failed')
+        expect(await knex('tally_refund').where({ command_id: order.id }).update({ stripe_mismatch_at: knex.fn.now() })).toBe(1)
+        const undo = () => require(`${built}/workflows/tally-order-refund/refund-failed`).refundFailed(container, order.id)
+        return { sale, knex, pi, undo, id: order.id }
+      }
+
+      it('RF1: undoes a failed web Stripe item refund while the session is open, exactly once', async () => {
+        const { sale, knex, undo, id } = await flaggedWebRefund(), order = { order_id: sale.orderId }
+        expect(await knex('tally_register_session').where({ id: sale.sessionId }).first('status')).toEqual({ status: 'open' })
+        const { payment_collection_id } = await knex('payment').where({ id: sale.paymentId }).first('payment_collection_id')
+        const state = async () => ({
+          refunds: await knex('refund').where({ payment_id: sale.paymentId }), live: await medusaRefunds(sale.orderId),
+          collection: await knex('payment_collection').where({ id: payment_collection_id }).first(),
+          summary: await knex('order_summary').where(order).whereNull('deleted_at').orderBy('version', 'desc').first(),
+          transactions: await knex('order_transaction').where(order).orderBy('id'), credit: await knex('order_credit_line').where(order),
+          corrections: await knex('tally_register_closure_correction'), row: await knex('tally_refund').where({ command_id: id }).first(),
+          metadata: await knex('order').where({ id: sale.orderId }).first('metadata'),
+        })
+        const result = await undo(), after = await state()
+        expect(result.correctionId).toBeNull()
+        expect(after.refunds).toEqual([expect.objectContaining({ id: result.refundId, deleted_at: expect.any(Date) })])
+        expect(after.live).toEqual([])
+        expect(Number(after.collection.refunded_amount)).toBe(0)
+        expect(after.summary.totals).toMatchObject({ refunded_total: 0, pending_difference: -11.9, transaction_total: 11.9 })
+        expect(after.credit).toEqual([])
+        expect(after.corrections).toEqual([])
+        expect(after.row.medusa_refunds).toEqual([expect.objectContaining({ refundId: result.refundId, failedAt: expect.any(String) })])
+        await expect(undo()).rejects.toThrow('already undone')
+        expect(await state()).toEqual(after)
+      })
+
+      it('RF2: refuses an unreadable Stripe registration without removing the refund', async () => {
+        const { sale, pi, undo } = await flaggedWebRefund()
+        await otherProvider(sale.orderId, 'pp_stripe_nosuch')
+        await expect(undo()).rejects.toThrow(new Error(`Stripe could not be read for PaymentIntent ${pi}; nothing written`))
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+      })
+
+      it('RF3: reads the parent Stripe registration for a method variant', async () => {
+        const { sale, undo } = await flaggedWebRefund()
+        await otherProvider(sale.orderId, 'pp_stripe-ideal_terminal')
+        await undo()
+        expect(await medusaRefunds(sale.orderId)).toEqual([])
+      })
+
+      it('RF4: refuses a web Stripe refund that still shows succeeded', async () => {
+        const { sale, undo } = await flaggedWebRefund(false)
+        await expect(undo()).rejects.toThrow('No failed refund of 1190')
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+      })
+
+      it('RF5: refuses a web Stripe undo whose refund moved till tender', async () => {
+        const { sale, knex, undo, id } = await flaggedWebRefund()
+        expect(await knex('tally_refund').where({ command_id: id }).update({ by_method: { card: 1190 } })).toBe(1)
+        await expect(undo()).rejects.toThrow(new Error(`Refund command ${id} moved till tender (card) but its payment has no till card record; it needs a manual correction; nothing written`))
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+      })
 
       it('OC1: an item refund of another channel\'s fulfilled web order adds no credit line and restocks at the till\'s location', async () => {
         const { sale, unit, stock } = await fulfilledOrder(1, 1), knex = knexOf()
