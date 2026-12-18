@@ -59,7 +59,7 @@ describe('orderDetailFigures', () => {
     expect(figures.taxLines.map((line) => line.label)).toEqual(['VAT 19%', 'VAT 7%']);
     expect(figures.taxLines.map((line) => line.amount)).toEqual(receipt.totals.taxLines.map((line) => money(line.amountMinor)));
     expect(receipt.totals.discountMinor).toBeGreaterThan(0);
-    expect(figures.discount).toBe(`-${money(receipt.totals.discountMinor)}`);
+    expect(figures.discount).toBe(`−${money(receipt.totals.discountMinor)}`);
     expect(figures.shipping).toBe(money(receipt.shipping[0].amountMinor));
     expect(figures.total).toBe(money(order.totalMinor));
   });
@@ -109,7 +109,7 @@ describe('orderDetailFigures', () => {
     const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
     const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });
     expect(receipt.totals.discountMinor).toBeGreaterThan(0);
-    expect(orderDetailFigures(order).discount).toBe(`-${formatMoney({ amount: receipt.totals.discountMinor, currency: receipt.currency })}`);
+    expect(orderDetailFigures(order).discount).toBe(`−${formatMoney({ amount: receipt.totals.discountMinor, currency: receipt.currency })}`);
   });
 });
 
