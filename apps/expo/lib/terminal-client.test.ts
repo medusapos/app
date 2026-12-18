@@ -41,26 +41,29 @@ async function connectedDriver(fetchImpl: typeof fetch): Promise<PaymentDriver> 
 }
 
 describe('createTerminalClient', () => {
-  it('collect returns 401/403/426 as refusals the driver holds as unknown, not no-hold codes; status and cancel still throw', async () => {
+  it('collect returns 401/403/426 as refusals the driver holds as unknown, not no-hold codes; status, find and cancel still throw', async () => {
     const ref = { clientPaymentId: 'c1', paymentIntentId: 'pi_1' };
     for (const status of [401, 403, 426]) {
       const client = createTerminalClient(session, fakeStore(() => new Response(null, { status })).fetchImpl);
       await expect(client.collect({ clientPaymentId: 'c1', amountMinor: 500, currency: 'eur', readerId: 'tmr_1' }))
         .resolves.toEqual({ ok: false, code: `http_${status}`, retryable: false });
       await expect(client.status(ref)).rejects.toThrow(`HTTP ${status}`);
+      await expect(client.find!(ref.clientPaymentId)).rejects.toThrow(`HTTP ${status}`);
       await expect(client.cancel(ref)).rejects.toThrow(`HTTP ${status}`);
     }
   });
 
-  it('sends collect and cancel as JSON posts and status as a query, with the session token and the protocol header', async () => {
+  it('sends collect and cancel as JSON posts and status and find as queries, with the session token and the protocol header', async () => {
     const { calls, fetchImpl } = fakeStore(() => json({ ok: true, paymentIntentId: 'pi_1', state: 'pending' }));
     const client = createTerminalClient(session, fetchImpl);
     await client.collect({ clientPaymentId: 'c1', amountMinor: 500, currency: 'eur', readerId: 'tmr_1' });
     await client.status({ clientPaymentId: 'c1', paymentIntentId: 'pi_1' });
+    await client.find!('c1');
     await client.cancel({ clientPaymentId: 'c1', paymentIntentId: 'pi_1' });
     expect(calls.map(({ method, path, query, body }) => ({ method, path, query, body }))).toEqual([
       { method: 'POST', path: '/tally/v1/terminal/collect', query: {}, body: { clientPaymentId: 'c1', amountMinor: 500, currency: 'eur', readerId: 'tmr_1' } },
       { method: 'GET', path: '/tally/v1/terminal/status', query: { clientPaymentId: 'c1', paymentIntentId: 'pi_1' }, body: undefined },
+      { method: 'GET', path: '/tally/v1/terminal/find', query: { clientPaymentId: 'c1' }, body: undefined },
       { method: 'POST', path: '/tally/v1/terminal/cancel', query: {}, body: { clientPaymentId: 'c1', paymentIntentId: 'pi_1' } },
     ]);
     for (const call of calls) expect(call.headers).toMatchObject({ authorization: 'Bearer tok', 'X-Tally-Protocol': '1' });
@@ -78,9 +81,41 @@ describe('createTerminalClient', () => {
     const offline = createTerminalClient(session, (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch);
     await expect(offline.status({ clientPaymentId: 'c1', paymentIntentId: 'pi_1' })).rejects.toThrow('Failed to fetch');
   });
+
+  it('find throws when an old store has no route', async () => {
+    const client = createTerminalClient(session, fakeStore(() => json({ code: 'not_found' }, 404)).fetchImpl);
+    await expect(client.find!(leg.legId)).rejects.toThrow('HTTP 404');
+  });
 });
 
 describe("TU's server driver over the client", () => {
+  const restoredLeg = { ...leg, providerRefs: {} };
+
+  it('declares lookup capability', async () => {
+    const driver = await connectedDriver(fakeStore(() => json({})).fetchImpl);
+    expect(driver.capabilities.lookup).toBe(true);
+  });
+
+  it.each([
+    ['missing route', 404, { code: 'not_found' }, false],
+    ['unknown_payment for an old leg', 200, { ok: false, code: 'unknown_payment' }, true],
+  ] as const)('settle without an intent: %s', async (_label, status, body, notFound) => {
+    const { calls, fetchImpl } = fakeStore(() => json(body, status));
+    const driver = await connectedDriver(fetchImpl);
+    const result = driver.settle!(restoredLeg);
+    await expect(result).rejects.toBeInstanceOf(PaymentStateUnknownError);
+    await expect(result).rejects.toMatchObject({ notFound });
+    expect(calls[0]).toMatchObject({ path: '/tally/v1/terminal/find', query: { clientPaymentId: leg.legId } });
+  });
+
+  it('settles an authorized leg without an intent using only the find answer', async () => {
+    const { calls, fetchImpl } = fakeStore(() => json({ ok: true, paymentIntentId: 'pi_7', state: 'authorized', amountMinor: 450 }));
+    const driver = await connectedDriver(fetchImpl);
+    await expect(driver.settle!(restoredLeg)).resolves.toMatchObject({ providerRefs: { paymentIntentId: 'pi_7' }, amountMinor: 450 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ path: '/tally/v1/terminal/find', query: { clientPaymentId: leg.legId } });
+  });
+
   it('a card sale collects on the connected reader and captures on authorized', async () => {
     const states = ['pending', 'pending', 'authorized'];
     const { calls, fetchImpl } = fakeStore(() => json({ ok: true, paymentIntentId: 'pi_1', state: states.shift() }));
