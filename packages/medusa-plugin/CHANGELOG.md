@@ -1,8 +1,48 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-18
 
-- **Behaviour change** (since 0.3.0): a till refund of a web order on the till's own sales channel, paid by Medusa's manual payment, is now refused `order_state` `credit_line` when its amount beyond its items (shipping, an adjustment, or no items at all) is more than the order owes. Plugin 0.3.0 let it through, and Medusa recorded the excess as store credit. A refund up to what the order owes still goes through. Refund any excess in Medusa Admin.
+### Upgrading from 0.3.0
+
+**Back up the store's Postgres database before you upgrade.** Take a full `pg_dump`. This upgrade can only be undone by restoring that backup.
+
+The upgrade adds six migrations. Run them with `npx medusa db:migrate` after `npm install @medusapos/medusa-plugin@0.4.0`, then restart the backend.
+
+They create and change only the plugin's own `tally_*` tables. Medusa's own tables are untouched; one migration reads Medusa's `refund` table to fill a new column.
+
+- **Card payments on a Stripe reader**
+  - `Migration20261210090000` creates `tally_terminal_payment`, one row per card leg a till sends to a reader.
+  - `Migration20261210120000` indexes it by PaymentIntent.
+  - `Migration20261217090000` adds the nullable `closed_at` column: set when `terminal/find` saw no PaymentIntent for a leg, which closes that leg for good (#1423). Its `down` drops the column.
+- **Refunds**
+  - `Migration20261210140000` adds `medusa_refunds` to `tally_refund` (the Medusa refunds behind each till refund) and fills it for existing till refunds from Medusa's `refund` table.
+  - `Migration20261216120000` adds the nullable `stripe_mismatch_at` column to `tally_refund`.
+- **Registers**
+  - `Migration20261214120000` adds the nullable `count_note` column to `tally_register_closure`.
+
+Each migration has a `down`. Rolling back `Migration20261210090000` drops `tally_terminal_payment` with its rows, and with them the plugin's record of every card hold a till started. Once tills have taken card payments on 0.4.0, go back to 0.3.0 only by restoring the backup, and only after every card hold has been captured or cancelled in Stripe.
+
+No peer dependency changed (Medusa 2.21.0). No option is required. New, optional:
+
+- **Card readers (Stripe Terminal).** Register Medusa's Stripe provider a second time for the till: `{ resolve: '@medusajs/medusa/payment-stripe', id: 'terminal', options: { apiKey, capture: false } }` in the payment module's providers. Then add the plugin option `terminal: { providerId: 'pp_stripe_terminal', locationId: 'tml_…' }` with optional `readerIds`, `defaultReaderId` and `lockToDefault`; the Medusa Admin Store settings page can override the reader choices. Without the option, the till offers its external "Card terminal" tender as before, and the terminal routes answer `store_configuration`.
+- **Stripe key.** A restricted key needs Terminal, PaymentIntents and Refunds set to Write. The refund checks also read `GET /v1/refunds`.
+
+The MedusaPOS app still works with 0.3.0: each feature below turns on only when `/info` reports the contract it needs. Card payments on a reader need contract 21. The till's lookup of a card leg after a restart needs contract 25.
+
+### What's in it
+
+- **Plugin contract 25** (`/info` `pluginContract`; each step is listed in `src/api/tally/v1/versions.ts`):
+  - 21: card legs paid on a Stripe reader on `order.create`, and `terminal` on `/info` (ADR 0027).
+  - 22: `order.refund` to a card leg's own Stripe payment, card first; cash refunds capped at the cash part.
+  - 23: `modifiedAfter` on `GET /tally/v1/orders`.
+  - 24: `countNote` on closure reads (register version 5).
+  - 25: `GET /tally/v1/terminal/find` and `amountMinor` on authorized terminal answers.
+- **Card payments on a Stripe reader (ADR 0027).**
+  - The till sends a leg to the reader through `terminal/collect`, follows it with `terminal/status`, and can stop it with `terminal/cancel`; `terminal/readers` lists the readers it may use.
+  - `order.create` captures the card legs of the sale it records.
+  - A webhook guard keeps Medusa's Stripe webhook from acting on the till's PaymentIntents.
+  - Every 15 minutes a sweep finishes a capture that `order.create` left open, releases a leg still pending after 15 minutes (a till that died or gave up), and cancels a hold whose order has not arrived after 36 hours, 12 hours before Stripe's own authorization expiry.
+: a till refund of a web order on the till's own sales channel, paid by Medusa's manual payment, is now refused `order_state` `credit_line` when its amount beyond its items (shipping, an adjustment, or no items at all) is more than the order owes. Plugin 0.3.0 let it through, and Medusa recorded the excess as store credit. A refund up to what the order owes still goes through. Refund any excess in Medusa Admin.
 - Configure allowed card readers, the default reader and the checkout lock on the Medusa Admin Store settings page.
 - Register version 5 (plugin contract 24): a closure can carry the cashier's count note, stored in the new nullable `count_note` column on `tally_register_closure` (migration `Migration20261214120000`) and returned as `countNote` on closure reads.
 - Plugin contract 25 adds `GET /tally/v1/terminal/find?clientPaymentId`: for a card leg the till knows only by its client payment id, it answers like `terminal/status`, or `unknown_payment` if the store never started a PaymentIntent for that leg. Authorized terminal answers now carry `amountMinor`, the amount Stripe can capture.
@@ -17,6 +57,21 @@
   - **Stripe key.** The plugin now makes new read-only Stripe calls, `GET /v1/refunds` and `GET /v1/refunds/<id>`. A restricted Stripe key needs the Refunds read permission.
   - **Medusa upgrades.** `apply-stripe` runs Medusa's credit-line workflow by its id, `create-order-refund-credit-lines`, which `@medusajs/core-flows` registers but does not export. A unit test fails if a Medusa upgrade renames or drops it; check it before moving the plugin past Medusa 2.21.
 - Till refunds of orders the till did not create (#1108 1C): the till now refunds a web order paid by Medusa's manual payment or by Stripe, including an order from another sales channel, restocking at the till's stock location. A refund that would leave the order owing store credit is refused. A Stripe refund of such an order that cannot be confirmed stays parked and cannot use `resume money-not-sent`. `refund-failed` undoes such a refund that Stripe failed. The refund sweep also checks these Stripe refunds.
+- **Coupons.**
+  - Order-level coupons and Buy X Get Y coupons now work at the till.
+  - Buy X Get Y follows Medusa: the dearest eligible unit after the "buy" units is the free one, and refunds are as sold (`docs/release-checklist.md`, "Known behaviour").
+  - A campaign budget is checked against the sum of the sale's coupon actions.
+  - A second code for a coupon already on the sale is refused.
+  - A coupon's line amounts add up to its rounded total (#1282, #1286, #1292).
+- **Known limits, tracked:**
+  - A card refund that fails at Stripe, or that Stripe shows but Medusa does not, has no till surface yet; resolve it with the `tally-refunds` commands (#1387, #1109). **Must be done before the first real merchant install (#1387).**
+  - `refund-failed` cannot undo a failed amount-only card refund on a fully paid order (#1396).
+  - Item refunds that round up can leave a sub-cent credit line on the Medusa order (#1407).
+  - After a cold start, the till offers a manual card take while offline with card readers on (#1144).
+  - The plugin option `locationId` can make the till's stock location differ from the sale's (#1345).
+  - Coupon edge cases: a per-customer budget is summed at write but checked per code (#1305), and a zero-rounded coupon can drift one minor unit (#1307).
+  - Buy X Get Y coupons are not yet listed in the till's picker or Coupons table (#1294).
+  - Still open from 0.3.0: #762, #810, #697, #256, #1087, #1088.
 
 ## 0.3.0 — 2026-12-09
 
