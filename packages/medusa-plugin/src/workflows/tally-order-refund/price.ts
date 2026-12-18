@@ -35,11 +35,23 @@ export function connectorSplit(gross: string | number, tax: string | number, dec
  * too: one rounding over their raw sum would refuse a correct refund. Line money is null when the order has no payment.
  */
 export function refundMoneyMinor(decimals: number, paymentRaw: string | number | null, shippingRaws: (string | number)[],
-  feeRaws: (string | number)[]): { linesMoneyMinor: number | null; shippingMinor: number } {
+  feeRaws: (string | number)[]): { linesMoneyMinor: number | null; shippingMinor: number; linesMoneyExactMajor: string | null } {
   const perItem = (raws: (string | number)[]) => raws.reduce<number>((sum, raw) => sum + medusaSumMinor(decimals, [raw]), 0)
   const shippingMinor = perItem(shippingRaws)
   const linesMoneyMinor = paymentRaw === null ? null : medusaSumMinor(decimals, [paymentRaw]) - shippingMinor - perItem(feeRaws)
-  return { linesMoneyMinor, shippingMinor }
+  let linesMoneyExactMajor: string | null = null
+  if (paymentRaw !== null) {
+    const [payment, ...charges] = [paymentRaw, ...shippingRaws, ...feeRaws].map(decimal)
+    const scale = Math.max(payment.scale, ...charges.map(charge => charge.scale))
+    let total = payment.digits * 10n ** BigInt(scale - payment.scale)
+    for (const charge of charges) total -= charge.digits * 10n ** BigInt(scale - charge.scale)
+    if (total >= 0n) {
+      const unit = 10n ** BigInt(scale)
+      const fraction = (total % unit).toString().padStart(scale, '0').replace(/0+$/, '')
+      linesMoneyExactMajor = (total / unit).toString() + (fraction ? '.' + fraction : '')
+    }
+  }
+  return { linesMoneyMinor, shippingMinor, linesMoneyExactMajor }
 }
 
 /** @tallyui/pos 4.1.0 roundRatio(n, d, 'half_up') (dist/index.js:319). */
@@ -64,6 +76,7 @@ export interface PriceRefundInput {
   /** Currency digits for scaling each line's unrounded whole-quantity grossMajor. */
   decimals?: number
   linesMoneyMinor: number | null
+  linesMoneyExactMajor?: string | null
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
@@ -133,7 +146,10 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
   const capped = priced.length > 0 && decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
     && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))
   const weights = new Map<string, bigint>()
-  let denominator = 1n
+  const paidRaw = input.linesMoneyExactMajor
+  const paidExact = capped && paidRaw && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(paidRaw) ? decimal(paidRaw) : null
+  const paidDivisor = 10n ** BigInt(paidExact?.scale ?? 0)
+  let denominator = paidDivisor
   let exactGross = 0n
   let before = 0n
   let last = true
@@ -172,7 +188,8 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
   if (capped && !takesAll) {
     const paid = BigInt(input.linesMoneyMinor)
-    const drift = exactGross - paid * denominator
+    const scaledPaid = paidExact ? paidExact.digits * 10n ** BigInt(decimals) * (denominator / paidDivisor) : paid * denominator
+    const drift = exactGross - scaledPaid
     if ((drift < 0n ? -drift : drift) > BigInt(input.lines.length + 1) * denominator) return driftRefusal
     const selected = [...weights.values()].reduce((sum, weight) => sum + weight, 0n)
     const already = input.earlier.reduce((sum, row) =>

@@ -64,6 +64,7 @@ export interface RefundOrder {
   cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
   lines: (RefundableLine & { fulfilledQuantity: number })[]; linesMoneyMinor: number | null; shippingMinor: number; payment: RefundPayment | null
+  linesMoneyExactMajor: string | null
   payments: RefundPayment[]; terminalTenderIds: string[]
 }
 
@@ -252,6 +253,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       let outsideRefundsMinor = 0
       for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id))
       const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
+        linesMoneyExactMajor: current.linesMoneyExactMajor,
         decimals: current.decimals,
         earlier: earlier.map(entry => ({ lines: entry.lines, shippingMinor: Number(entry.shipping_minor), medusaRefundId: entry.medusa_refund_id,
           totalMinor: Number(entry.total_minor) })),

@@ -151,7 +151,7 @@ describe('the last units take the remainder', () => {
   it('A-fee: the three product lines take 353 of the 472 payment, excluding the gross 119 fee', () => {
     // The line money comes from the order's raw figures, so a fee left in it (472 against 354) would be money drift.
     const money = refundMoneyMinor(2, '4.72', [], ['1.19'])
-    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0 })
+    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0, linesMoneyExactMajor: '3.53' })
     expect(priceRefund({ ...order, ...money, refundableMoneyMinor: 472,
       request: request({ lines: take('ordli_a', 'ordli_b', 'ordli_c'), totalMinor: 353 }) }))
       .toEqual({ ok: true, totalMinor: 353, lines: [
@@ -249,7 +249,7 @@ describe('the last units take the remainder', () => {
     const tiny = ['ordli_a', 'ordli_b', 'ordli_c', 'ordli_d'].map(id => ({ id, quantity: 1, returnedQuantity: 0, ...connectorSplit('0.006', '0.00096', 2) }))
     expect(tiny[0]).toMatchObject({ netMinor: 1, taxMinor: 0 })
     const money = refundMoneyMinor(2, '0.024', [], [])
-    expect(money).toEqual({ linesMoneyMinor: 2, shippingMinor: 0 })
+    expect(money).toEqual({ linesMoneyMinor: 2, shippingMinor: 0, linesMoneyExactMajor: '0.024' })
     const price = (totalMinor: number) => priceRefund({ ...order, lines: tiny, ...money, paidMinor: 2, refundableMoneyMinor: 2,
       request: request({ lines: take('ordli_a', 'ordli_b', 'ordli_c', 'ordli_d'), totalMinor }) })
     // The dropped difference prices the lines at 4; the cap refuses 4, and the cap's 2 is not the price (#547).
@@ -275,18 +275,18 @@ describe('refundMoneyMinor rounds shipping and fees per item', () => {
   const fullRefund = (money: { linesMoneyMinor: number | null; shippingMinor: number }, paymentMinor: number, totalMinor: number) =>
     priceRefund({ lines, ...money, earlier: [], paidMinor: paymentMinor, outsideRefundsMinor: 0, unrecorded: [], refundableMoneyMinor: paymentMinor,
       request: request({ lines: [{ orderLineId: 'ordli_1', quantity: 1, restock: true }], shippingMinor: money.shippingMinor, totalMinor }) })
-  // [name, payment, shipping raws, fee raws, linesMoney, shipping, the till's full-refund total (payment less fees)]
-  const cases: [string, string, string[], string[], number, number, number][] = [
-    ['one 4.50 ex 19% shipping (5.355), paid 17.26: lines 1726 − 536', '17.26', ['5.355'], [], 1190, 536, 1726],
-    ['two 1.02 ex 19% shippings (1.2138 each), paid 14.33: lines 1433 − 121 − 121', '14.33', ['1.2138', '1.2138'], [], 1191, 242, 1433],
-    ['a 1.02 ex 19% shipping and a 1.02 ex 19% fee, paid 14.33: lines 1433 − 121 − 121', '14.33', ['1.2138'], ['1.2138'], 1191, 121, 1312],
-    ['a 4.50 ex 19% fee (5.355), paid 17.26: lines 1726 − 536', '17.26', [], ['5.355'], 1190, 0, 1190],
-    ['whole-cent raws are unchanged: two 2.50 shippings and a 1.19 fee, paid 18.09', '18.09', ['2.5', '2.5'], ['1.19'], 1190, 500, 1690],
+  // [name, payment, shipping raws, fee raws, linesMoney, shipping, the till's full-refund total (payment less fees), exact line money]
+  const cases: [string, string, string[], string[], number, number, number, string][] = [
+    ['one 4.50 ex 19% shipping (5.355), paid 17.26: lines 1726 − 536', '17.26', ['5.355'], [], 1190, 536, 1726, '11.905'],
+    ['two 1.02 ex 19% shippings (1.2138 each), paid 14.33: lines 1433 − 121 − 121', '14.33', ['1.2138', '1.2138'], [], 1191, 242, 1433, '11.9024'],
+    ['a 1.02 ex 19% shipping and a 1.02 ex 19% fee, paid 14.33: lines 1433 − 121 − 121', '14.33', ['1.2138'], ['1.2138'], 1191, 121, 1312, '11.9024'],
+    ['a 4.50 ex 19% fee (5.355), paid 17.26: lines 1726 − 536', '17.26', [], ['5.355'], 1190, 0, 1190, '11.905'],
+    ['whole-cent raws are unchanged: two 2.50 shippings and a 1.19 fee, paid 18.09', '18.09', ['2.5', '2.5'], ['1.19'], 1190, 500, 1690, '11.9'],
   ]
 
-  it.each(cases)('%s', (_name, payment, shipping, fees, linesMoneyMinor, shippingMinor, totalMinor) => {
+  it.each(cases)('%s', (_name, payment, shipping, fees, linesMoneyMinor, shippingMinor, totalMinor, linesMoneyExactMajor) => {
     const money = refundMoneyMinor(2, payment, shipping, fees)
-    expect(money).toEqual({ linesMoneyMinor, shippingMinor })
+    expect(money).toEqual({ linesMoneyMinor, shippingMinor, linesMoneyExactMajor })
     // The till's full refund: every line at full quantity, all the shipping, adjustment 0; fees stay with the store.
     expect(totalMinor).toBe(medusaSumMinor(2, [payment]) - fees.reduce((sum, fee) => sum + medusaSumMinor(2, [fee]), 0))
     expect(fullRefund(money, medusaSumMinor(2, [payment]), totalMinor)).toMatchObject({ ok: true, totalMinor })
@@ -299,7 +299,16 @@ describe('refundMoneyMinor rounds shipping and fees per item', () => {
   })
 
   it('an order with no payment has no line money', () => {
-    expect(refundMoneyMinor(2, null, ['5.355'], ['1.19'])).toEqual({ linesMoneyMinor: null, shippingMinor: 536 })
+    expect(refundMoneyMinor(2, null, ['5.355'], ['1.19'])).toEqual({ linesMoneyMinor: null, shippingMinor: 536, linesMoneyExactMajor: null })
+  })
+
+  it('subtracts exact shipping and fees for the cap while retaining the rounded till amounts', () => {
+    expect(refundMoneyMinor(2, '15.74', ['3.9627'], [])).toEqual({ linesMoneyMinor: 1178, shippingMinor: 396, linesMoneyExactMajor: '11.7773' })
+    expect(refundMoneyMinor(2, '20', ['1.005'], ['0.333']).linesMoneyExactMajor).toBe('18.662')
+  })
+
+  it('returns null for negative exact line money', () => {
+    expect(refundMoneyMinor(2, '1', ['1.001'], []).linesMoneyExactMajor).toBeNull()
   })
 })
 
@@ -431,7 +440,7 @@ describe('the goodwill clamp (#547)', () => {
     // Paid 4.72 = lines 3.53 + a 1.19 fee the store keeps; 0.01 goodwill refunded at a till (a row), or in Medusa Admin (no
     // row, not baselined), which is refused up front.
     const money = refundMoneyMinor(2, '4.72', [], ['1.19'])
-    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0 })
+    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0, linesMoneyExactMajor: '3.53' })
     const order = { lines, ...money, paidMinor: 472, earlier: [goodwillRow()], outsideRefundsMinor: 0, unrecorded: [], refundableMoneyMinor: 471 }
     expect(priceRefund({ ...order, request: request({ lines: all, totalMinor: 353 }) })).toEqual({ ok: true, totalMinor: 353, lines: priced([99, 99, 98]) })
     expect(priceRefund({ ...order, request: request({ lines: all, totalMinor: 352 }) })).toEqual(refused(differs, 352, 353))
@@ -819,5 +828,24 @@ describe('#1407 cumulative floor cap', () => {
       .toMatchObject({ ok: true, totalMinor: 0, lines: [{ netMinor: 0, taxMinor: 0 }] })
     expect(priceRefund({ ...last, request: request({ lines: remaining, totalMinor: -9 }) }))
       .toMatchObject({ ok: false, error: { code: 'amount_mismatch', data: { serverMinor: 0 } } })
+  })
+
+  it.each([
+    { id: 'C28', money: { linesMoneyExactMajor: '11.7773' }, totals: [117, 118, 118, 117, 118, 118, 118, 118, 117, 119] },
+    { id: 'C28b', money: {}, totals: [117, 118, 118, 118] },
+  ])('$id prices one unit at a time with exact shipping when available', ({ money, totals }) => {
+    const lines = [{ ...a, quantity: 10, netMinor: 990, taxMinor: 188, grossMajor: '11.781' }]
+    const earlier: PriceRefundInput['earlier'] = []
+    const order = { ...sale, lines, earlier, paidMinor: 1574, shippingMinor: 396, linesMoneyMinor: 1178, ...money }
+    let refundableMoneyMinor = order.paidMinor
+    for (const totalMinor of totals) {
+      const quote = priceRefund({ ...order, refundableMoneyMinor, request: request({ lines: [one], totalMinor: -1 }) })
+      expect(quote).toMatchObject({ ok: false, error: { code: 'amount_mismatch', data: { serverMinor: totalMinor } } })
+      const result = priceRefund({ ...order, refundableMoneyMinor, request: request({ lines: [one], totalMinor }) })
+      expect(result).toMatchObject({ ok: true, totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refundableMoneyMinor -= result.totalMinor
+    }
   })
 })
