@@ -53,10 +53,14 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${row(z.refund_tax_unassigned.name, z.refund_tax_unassigned.amount_display)}` : ''}
     ${row('Opening float', z.breakdowns.opening_float.counted_display)}
   </tbody></table>
-  ${z.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
+  ${z.tenders.map((tender) => {
+    const method = z.breakdowns.payment_methods.find((entry) => entry.method === tender.name);
+    return `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
+    ${method ? row('Sales', method.sales_display) + row('Refunds', method.refunds_display) : ''}
     ${row('Expected', tender.expected_display)}${row('Counted', tender.counted_display)}
     ${row('Variance', tender.has_variance ? `${tender.variance_label} ${tender.variance_absolute_display}` : tender.variance_label)}
-  </tbody></table></section>`).join('')}
+  </tbody></table></section>`;
+  }).join('')}
   ${z.breakdowns.movements.length ? `<section class="movements"><h3>Paid in / out</h3><table class="rows"><tbody>
     ${z.breakdowns.movements.map((movement) => row(movement.type_label,
       `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
