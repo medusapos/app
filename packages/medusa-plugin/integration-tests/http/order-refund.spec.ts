@@ -5,6 +5,9 @@ import { ContainerRegistrationKeys, FeatureFlag, MedusaError, Modules } from '@m
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import tallyPosRoles from '../../src/scripts/tally-pos-roles'
 import { loadSessionFigures } from '../../src/workflows/tally-register-command/figures'
+import { sessionTakesMoney } from '../../src/modules/tally-register/session-open'
+import type { RefundPayloadWithRounding } from '../../src/workflows/tally-order-refund/cash-rounding'
+import { loadRefundOrder, refundEligibilityAndPrice } from '../../src/workflows/tally-order-refund/execute'
 import { Migration20261124120000 } from '../../src/modules/tally-register/migrations/Migration20261124120000'
 import Stripe, { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
@@ -2218,6 +2221,45 @@ medusaIntegrationTestRunner({
         expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount).sort()).toEqual([3, 7])
         const { metadata } = await knexOf()('order').where({ id: sale.orderId }).first('metadata')
         expect(metadata.tally_refund_baselines).toEqual([{ refundId: admin.id, amountMinor: 300, at: expect.any(String), reason: expect.any(String) }])
+      })
+
+      it('SC3-quote: without the baseline write, the pricing counts a prior Admin refund in memory and writes nothing', async () => {
+        const sale = await webSale(), knex = knexOf()
+        expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 3 }, { headers })).status).toBe(200)
+        const admin = await knex('refund').where({ payment_id: sale.paymentId }).first()
+        expect(admin.raw_amount).toEqual({ value: '3', precision: 20 })
+        const full = refund(sale), payload = full.payload as RefundPayloadWithRounding
+        const order = await loadRefundOrder(container, sale.orderId)
+        await knex.transaction(async trx => {
+          const session = await trx('tally_register_session').where({ id: payload.sessionId }).first('id', 'register_id', 'status')
+          const takesMoney = await sessionTakesMoney(session, async (sql, params) => (await trx.raw(sql, params)).rows)
+          expect(await refundEligibilityAndPrice(container, trx, order!, payload, session, takesMoney, { writeBaselines: false }))
+            .toMatchObject({ ok: false, code: 'amount_mismatch', data: { expectedMinor: 1000, serverMinor: 700 } })
+          expect(await refundEligibilityAndPrice(container, trx, order!, { ...payload, totalMinor: 700 }, session, takesMoney,
+            { writeBaselines: false })).toMatchObject({ ok: true, totalMinor: 700 })
+        })
+        const before = await knex('order').where({ id: sale.orderId }).first('metadata')
+        expect(before.metadata.tally_refund_baselines).toBeUndefined()
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        expect((await medusaRefunds(sale.orderId)).map(entry => entry.amount)).toEqual([3])
+
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'amount_mismatch',
+          message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 700 } } }])
+        const { metadata } = await knex('order').where({ id: sale.orderId }).first('metadata')
+        expect(metadata.tally_refund_baselines).toEqual([{ refundId: admin.id, amountMinor: 300, at: expect.any(String), reason: expect.any(String) }])
+      })
+
+      it('SC10-baseline: an uncaptured payment is refused nothing_to_refund before any baseline is written', async () => {
+        const sale = await webSale(), knex = knexOf()
+        await knex('capture').where({ payment_id: sale.paymentId }).delete()
+        await knex('payment').where({ id: sale.paymentId }).update({ captured_at: null })
+        const full = refund(sale)
+        await knex('refund').insert({ id: `ref_${randomUUID()}`, payment_id: sale.paymentId, amount: 1,
+          raw_amount: { value: '1', precision: 20 }, created_at: knex.fn.now(), updated_at: knex.fn.now() })
+        expect((await post([full])).data.results).toEqual([{ id: full.id, status: 'rejected', error: { code: 'nothing_to_refund',
+          message: expect.any(String) } }])
+        const { metadata } = await knex('order').where({ id: sale.orderId }).first('metadata')
+        expect(metadata.tally_refund_baselines).toBeUndefined()
       })
 
       it('SC4: an Admin refund after a till adjustment still refuses refunded_outside_till', async () => {
