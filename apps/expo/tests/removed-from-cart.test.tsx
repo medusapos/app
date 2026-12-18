@@ -90,13 +90,14 @@ it('puts the removed Shirt back on Undo', async () => {
 });
 
 it.each([
-  ['Add Fee', 'Gift wrap', 'cart-fee-0'], ['Add Shipping', 'Postage', 'cart-shipping-0'],
-])('restores a charge from %s', async (menuItem, name, row) => {
+  ['Add Fee', 'Fee Name', 'Gift wrap', 'cart-fee-0'],
+  ['Add Shipping', 'Shipping Method Title', 'Postage', 'cart-shipping-0'],
+])('restores a charge from %s', async (menuItem, nameLabel, name, row) => {
   await start();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   openMenu(menuItem);
   const form = within(screen.getByTestId('charge-form'));
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: name } });
+  fireEvent.change(form.getByLabelText(nameLabel), { target: { value: name } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   click(`Edit total of ${name}`);

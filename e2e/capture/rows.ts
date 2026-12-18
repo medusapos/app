@@ -541,6 +541,22 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-add-menu').click();
     await expect(page.getByRole('menuitem', { name: 'Add Fee', exact: true })).toBeVisible();
   } },
+  { id: '05a.1', title: 'Add Fee sheet', state: 'Add Fee sheet open from the cart "+" menu', reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await expect(page.getByRole('menuitem', { name: 'Add Fee', exact: true })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Add Fee', exact: true }).click();
+    await expect(page.getByTestId('cart-add-dialog').getByRole('heading', { name: 'Add Fee', exact: true })).toBeVisible();
+  } },
+  { id: '05a.2', title: 'Add Shipping sheet', state: 'Add Shipping sheet open from the cart "+" menu', reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await expect(page.getByRole('menuitem', { name: 'Add Shipping', exact: true })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Add Shipping', exact: true }).click();
+    await expect(page.getByTestId('cart-add-dialog').getByRole('heading', { name: 'Add Shipping', exact: true })).toBeVisible();
+  } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -548,7 +564,8 @@ export const rows: CaptureRow[] = [
       await page.getByTestId('cart-add-menu').click();
       await page.getByRole('menuitem', { name: kind, exact: true }).click();
       const form = page.getByTestId('charge-form');
-      await form.getByLabel('Name', { exact: true }).fill(name);
+      const nameLabels: Record<string, string> = { 'Add Fee': 'Fee Name', 'Add Shipping': 'Shipping Method Title' };
+      await form.getByLabel(nameLabels[kind], { exact: true }).fill(name);
       await form.getByLabel('Amount', { exact: true }).fill(amount);
       await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
       await expect(form).toHaveCount(0);

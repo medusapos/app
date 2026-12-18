@@ -24,7 +24,7 @@ test("a 10% fee reaches Medusa once, as its amount, at the till's total", async 
   await page.getByRole('menuitem', { name: 'Add Fee', exact: true }).click();
   const form = page.getByTestId('charge-form');
   await form.getByTestId('charge-form-unit-percent').click();
-  await form.getByLabel('Name', { exact: true }).fill('Service');
+  await form.getByLabel('Fee Name', { exact: true }).fill('Service');
   await form.getByLabel('Amount', { exact: true }).fill('10');
   await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
   const checkout = page.getByTestId('cart-checkout');
