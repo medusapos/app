@@ -3,7 +3,7 @@ import { formatMoney } from '@tallyui/core';
 import type { RefundCheck } from '../lib/refund-checks';
 
 export const REFUND_CHECKS_TITLE = 'Card refunds to check';
-export const REFUND_CHECK_MANAGER_TEXT = 'A manager must settle this in Medusa Admin';
+export const REFUND_CHECK_MANAGER_TEXT = "A manager must settle this with the store's refund tools";
 export const REFUND_CHECK_KIND_TEXT = { stripe_more: 'Stripe refunded more than Medusa recorded', stripe_less: 'Stripe refunded less than Medusa recorded' };
 
 export function RefundChecksBlock({ checks, onOpen, formatDate }: {
