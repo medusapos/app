@@ -1,8 +1,9 @@
 import type { JSX } from 'react';
 import { View } from 'react-native';
-import { CartColumnHeads, CartLine, CheckoutTitle, OrderSummaryLine, Text } from '@tallyui/components';
+import { CartColumnHeads, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
-import { buildReceiptData, capturedMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
+import { buildReceiptData, capturedMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
+import { orderDiscountInRowMinor, orderDiscountLabel } from './order-discount-row';
 import { SummaryPayments } from './summary-payments';
 import { legChangeShownMinor } from '../lib/change-due';
 
@@ -18,6 +19,8 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
 }): JSX.Element {
   const receipt = buildReceiptData(order, { storeName, paymentMethods: methods }, posOrder);
   const { totals } = receipt;
+  const lineOrder = { ...order, customer: null };
+  const discountMinor = totals.discountMinor - orderDiscountInRowMinor(order);
   const paidMinor = capturedMinor(posOrder.payments);
   // TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero.
   const payments = posOrder.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0));
@@ -27,16 +30,20 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
         createdAt: posOrder.createdAt, customer: order.customer ? { name: order.customer.name } : null }} />
     </View>
     <CartColumnHeads />
-    {order.lineItems.map((line, index) => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
+    {order.lineItems.map(line => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
       <CartLine name={line.name} attributes={line.attributes} quantity={line.quantity}
         unitPrice={{ amount: line.unitPriceMinor, currency: order.currency }}
         regularUnitPrice={line.regularUnitPriceMinor === undefined ? undefined : { amount: line.regularUnitPriceMinor, currency: order.currency }}
-        lineTotal={{ amount: receipt.lineItems[index].displayAmountMinor, currency: order.currency }}
+        // TallyUI 6.45.1 reads only lineItems, taxRounding and pricesIncludeTax, so lineOrder can omit the customer.
+        lineTotal={{ amount: displayLineTotalMinor(lineOrder, line.id), currency: order.currency }}
         sku={line.sku} imageUrl={line.imageUrl} />
     </View>)}
     <OrderSummaryLine label="Subtotal" amount={formatMoney({ amount: totals.subtotalMinor, currency: order.currency })!} />
-    {totals.discountMinor > 0 && <OrderSummaryLine label="Discount"
-      amount={`−${formatMoney({ amount: totals.discountMinor, currency: order.currency })}`} />}
+    {order.discounts.map(discount => <OrderSummaryLine key={discount.id}
+      label={orderDiscountLabel(discount, order.discounts.length, discountLabel(discount, order.currency, formatMoney))}
+      amount={order.discounts.length === 1 ? `−${formatMoney({ amount: order.display.orderDiscountMinor, currency: order.currency })}` : ''} />)}
+    {discountMinor > 0 && <OrderSummaryLine label="Discount"
+      amount={`−${formatMoney({ amount: discountMinor, currency: order.currency })}`} />}
     {receipt.fees.map((fee, index) => <OrderSummaryLine key={index} label={fee.name}
       amount={formatMoney({ amount: fee.amountMinor, currency: order.currency })!} />)}
     {receipt.shipping.map((shipping, index) => <OrderSummaryLine key={index} label={shipping.name}

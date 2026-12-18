@@ -8,8 +8,12 @@ import { DiscountChip } from './discount-chip';
 type Sale = ReturnType<typeof useSale>;
 
 /** The amount the row shows, so Cart's Discount row leaves it out. */
-export function orderDiscountInRowMinor(order: Sale['order']): number {
+export function orderDiscountInRowMinor(order: Pick<Sale['order'], 'discounts' | 'display'>): number {
   return order.discounts.length === 1 ? order.display.orderDiscountMinor : 0;
+}
+
+export function orderDiscountLabel(discount: Sale['order']['discounts'][number], count: number, own: string): string {
+  return discount.type === 'percentage' || count > 1 ? `Discount (${own})` : 'Order discount';
 }
 
 /** v2's "Discount (10%) ✕" row in the totals, one per order discount, in place of Cart's chips (orderDiscountChips={false}).
@@ -23,7 +27,7 @@ export function OrderDiscountRow({ sale }: { sale: Sale }): JSX.Element | null {
     const own = discountLabel(discount, currency, format);
     const amount = discounts.length === 1 ? format({ amount: display.orderDiscountMinor, currency }) : null;
     return <View key={discount.id} testID={`order-discount-row-${index}`} className="flex-row items-center justify-between gap-2">
-      <DiscountChip label={discount.type === 'percentage' || discounts.length > 1 ? `Discount (${own})` : 'Order discount'}
+      <DiscountChip label={orderDiscountLabel(discount, discounts.length, own)}
         removeLabel={`Remove discount ${own}`} removeTestID={`order-discount-remove-${index}`} onRemove={() => sale.removeDiscount(discount.id)} />
       {amount ? <Text className="text-sm shrink-0">−{amount}</Text> : null}
     </View>;

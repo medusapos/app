@@ -3,20 +3,25 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { orderReference } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
-import { buildReceiptData, createOrderBuilder, finalizeOrder } from '@tallyui/pos';
+import { buildReceiptData, createOrderBuilder, type Discount, displayLineTotalMinor, finalizeOrder } from '@tallyui/pos';
 import { PaidSummary } from '../components/paid-summary';
 
 afterEach(cleanup);
 
-function renderSummary() {
+function renderSummary(discounts?: Discount[]) {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
   builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' }, regularUnitPriceMinor: 1200 });
-  builder.addLine({ productId: 'hat', name: 'Hat', quantity: 3, unitPrice: { amount: 350, currency: 'EUR' }, regularUnitPriceMinor: 425 });
+  if (discounts) {
+    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 1, unitPrice: { amount: 795, currency: 'EUR' } });
+    for (const discount of discounts) builder.applyOrderDiscount(discount);
+  } else {
+    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 3, unitPrice: { amount: 350, currency: 'EUR' }, regularUnitPriceMinor: 425 });
+  }
   builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
   const order = builder.getSnapshot();
-  const posOrder = finalizeOrder(order);
+  const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 2 } });
   render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={() => 'Tax'} awaiting={false} />);
-  return { order, posOrder };
+  return { order, posOrder, summary: within(screen.getByTestId('paid-summary')) };
 }
 
 it('heads the cart columns with Qty, Item, Price and Total', () => {
@@ -38,12 +43,42 @@ it('titles the summary with the finalized order reference, Guest and Today', () 
   expect(screen.getByTestId('paid-summary-title').textContent).toContain(`${orderReference(posOrder)} · Guest · Today · `);
 });
 
-it('shows each receipt line total and confirms payment in full', () => {
-  const { order } = renderSummary();
-  const receipt = buildReceiptData(order, { storeName: 'Store' });
+it('shows each cart line total and confirms payment in full', () => {
+  const { order, summary } = renderSummary();
+  for (const line of order.lineItems) {
+    const total = formatMoney({ amount: displayLineTotalMinor(order, line.id), currency: order.currency })!;
+    expect(within(summary.getByTestId(`paid-summary-line-${line.id}`)).getByText(total)).toBeTruthy();
+  }
+  expect(summary.getByText('Paid in full')).toBeTruthy();
+});
+
+it('shows a fixed order discount once and splits it across the line totals', () => {
+  const { order, summary } = renderSummary([{ type: 'fixed', value: 100 }]);
+  expect(summary.getByText('Order discount').parentElement!.textContent).toBe('Order discount−€1.00');
+  expect(summary.queryByText('Discount')).toBeNull();
   order.lineItems.forEach((line, index) => {
-    const total = formatMoney({ amount: receipt.lineItems[index].displayAmountMinor, currency: order.currency })!;
-    expect(within(screen.getByTestId(`paid-summary-line-${line.id}`)).getByText(total)).toBeTruthy();
+    const total = within(summary.getByTestId(`paid-summary-line-${line.id}`)).getByTestId('cart-line-price').nextElementSibling!.textContent;
+    expect(total).toBe(['€23.25', '€7.70'][index]);
+    expect(total).toBe(formatMoney({ amount: displayLineTotalMinor(order, line.id), currency: order.currency }));
   });
-  expect(screen.getByText('Paid in full')).toBeTruthy();
+});
+
+it('labels a percentage order discount with its rate', () => {
+  const { summary } = renderSummary([{ type: 'percentage', value: 10 }]);
+  expect(summary.getByText('Discount (10%)')).toBeTruthy();
+});
+
+it('leaves both order discount amounts empty and shows their combined discount', () => {
+  const { order, summary } = renderSummary([{ type: 'fixed', value: 100 }, { type: 'percentage', value: 10 }]);
+  for (const label of ['Discount (€1.00)', 'Discount (10%)']) {
+    expect(summary.getByText(label).nextElementSibling!.textContent).toBe('');
+  }
+  const { totals } = buildReceiptData(order, { storeName: 'Store' });
+  const combined = formatMoney({ amount: totals.discountMinor, currency: order.currency });
+  expect(summary.getByText('Discount').nextElementSibling!.textContent).toBe(`−${combined}`);
+});
+
+it('omits all discount rows without a discount', () => {
+  const { summary } = renderSummary([]);
+  expect(summary.queryByText(/^(Order discount$|Discount$|Discount \()/)).toBeNull();
 });
