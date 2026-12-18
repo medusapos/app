@@ -4,6 +4,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { REFUND_CHECK_ORDERS_SQL } from '../../src/api/tally/v1/refund-checks/query'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
@@ -304,6 +305,27 @@ medusaIntegrationTestRunner({
       const entries = await notes(sale)
       expect(entries[entries.length - 1]).toMatchObject({ kind: 'match', stripeMinor: 800, medusaMinor: 800, at: second.now.toISOString() })
       expect((await row(id)).stripe_mismatch_at).toBeNull()
+    })
+
+    it("the refund-checks index script creates the index with the read's predicate, and a second run is harmless", async () => {
+      const { default: refundChecksOrdersIndex } = await import('../../src/migration-scripts/refund-checks-orders-index')
+      await refundChecksOrdersIndex({ container: getContainer(), args: [] })
+      await refundChecksOrdersIndex({ container: getContainer(), args: [] })
+      const index = await db()('pg_indexes').where({ indexname: 'IDX_order_tally_refund_mismatches', tablename: 'order' }).first('indexdef')
+      expect(index).toBeDefined()
+      expect(index.indexdef).toContain('sales_channel_id')
+      expect(index.indexdef).toContain('deleted_at IS NULL')
+      expect(index.indexdef).toContain('jsonb_typeof')
+      expect(index.indexdef).toContain("'array'")
+    })
+    it('the refund-checks read uses that index', async () => {
+      const { default: refundChecksOrdersIndex } = await import('../../src/migration-scripts/refund-checks-orders-index')
+      await refundChecksOrdersIndex({ container: getContainer(), args: [] })
+      await db().transaction(async trx => {
+        await trx.raw('set local enable_seqscan = off')
+        const { rows } = await trx.raw<{ rows: { 'QUERY PLAN': string }[] }>(`explain ${REFUND_CHECK_ORDERS_SQL}`, ['sc_test'])
+        expect(rows.map(row => row['QUERY PLAN']).join('\n')).toContain('IDX_order_tally_refund_mismatches')
+      })
     })
 
     const checks = async () => {

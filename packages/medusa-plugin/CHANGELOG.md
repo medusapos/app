@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Upgrade step: run `npx medusa db:migrate`.** A new migration script, `refund-checks-orders-index`, adds the partial index `IDX_order_tally_refund_mismatches` on Medusa's `order` table, so `GET /tally/v1/refund-checks` reads only the orders the refund sweep has noted instead of scanning every order (#1438).
+  - It is the plugin's first change to one of Medusa's own tables.
+  - It runs once, after Medusa's own migrations.
+  - While the index builds, writes to `order` wait. On a large store, run the migration in a quiet hour.
+  - To undo it, run `drop index if exists "IDX_order_tally_refund_mismatches";` in the store's database. Nothing reads the index except the query planner.
 - `GET /tally/v1/orders` search also finds orders by a line item's title, product title or variant SKU (#1429).
 - `GET /tally/v1/orders` sets `needsPayment: true` on an order whose total is above 0 when no live payment has a capture. The key is absent otherwise, so captured sales keep their shape. No contract change (#1430).
 - `tally-refunds list` no longer tells you to rerun `apply-stripe` for a pending credit line whose refund has more than one live order transaction, since that rerun is always refused. Such a line now says it needs a manual correction (#1434).
