@@ -74,6 +74,30 @@ describe('closureReportHtml', () => {
     expect(row(totals, 'Refunds')).toBeUndefined();
   });
 
+  it('prints sales and refunds before the count for each matching tender', () => {
+    const page = parse(closureReportHtml(makeDocument()));
+    const [cash, card] = Array.from(page.querySelectorAll('section.tender'));
+    for (const tender of [cash, card]) {
+      expect(Array.from(tender.querySelectorAll('th'), (cell) => cell.textContent))
+        .toEqual(['Sales', 'Refunds', 'Expected', 'Counted', 'Variance']);
+    }
+    expect(row(cash, 'Sales')).toBe('€130.00');
+    expect(row(cash, 'Refunds')).toBe('€50.00');
+    expect(row(card, 'Sales')).toBe('€120.00');
+    expect(row(card, 'Refunds')).toBe('€0.00');
+  });
+
+  it('prints only the count rows for a tender without a payment method', () => {
+    const doc = makeDocument({
+      till_expected: { cash: 18000, card: 12000, gift: 500 }, expected: { cash: 18000, card: 12000, gift: 500 },
+      counted: { cash: 17800, card: 12000, gift: 500 }, variance: { cash: -200, card: 0, gift: 0 },
+    });
+    const gift = parse(closureReportHtml(doc)).querySelectorAll('section.tender')[2];
+    expect(gift.querySelector('h3')?.textContent).toBe('Gift');
+    expect(Array.from(gift.querySelectorAll('th'), (cell) => cell.textContent))
+      .toEqual(['Expected', 'Counted', 'Variance']);
+  });
+
   it("prints each tender's expected, counted and variance", () => {
     const page = parse(closureReportHtml(makeDocument()));
     const tenders = Array.from(page.querySelectorAll('section.tender'));
