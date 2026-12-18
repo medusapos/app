@@ -86,6 +86,11 @@ The first list (U1 to U7) has landed: U1 Z and X print (#270, #276), U2 Reports 
 - Landed 2026-12-12 (refill n): N1 UPC-A twin barcodes (#1265), N2a row press, hover and selected (#1270), N2b Reports buttons (#1269), N3 misc product "+ SKU" (#1267), N4 Default customer browse and paging (#1268), N5 failed first pull (#1266), N6 close reminder and Overdue (#1271).
 - Landed 2026-12-12: K1 60/40 Sale split (#1242), K2 In Stock lit by default (#1243), K3 "Card terminal" and "Print X-report" (#1244), K4 Closures stat dashes (#1245), K5 refund processed toast (#1246), K6 quick filter remove confirm (#1247).
 - Landed 2026-12-11: J1 sign-in focus (#1234), J2 list skeletons (#1235), J3 Orders searching line (#1236), J4 customer email check (#1237), J5 Offline mark on Customers, Coupons, Products and Reports (#1238), J6 Logs figures filter (#1239), J7 Customers and Coupons refresh busy (#1240).
+- Audit 2026-12-18d (live demo walk against v2): D1 a Gift Receipt pick lasts for one receipt only. v2: "The pick lasts for that sale only." (receipts docs). Before the fix, one Gift pick was saved for the device, so every later sale and reprint opened on Gift Receipt and printed without prices. Standard and the thermal templates stay saved per device, since Medusa has no admin template order. Built in the PR that adds this line.
+
+  | v2 paid screen, Template | MedusaPOS demo, a later reprint still on Gift |
+  |---|---|
+  | ![](demo-shots/18d-d1-paid-template-v2-tablet.png) | ![](demo-shots/18d-d1-reprint-stuck-on-gift-medusapos-tablet.png) |
 - C6 (shortcuts sheet order) waits on a desk call. B2 was freed by TU 6.25.0's dropdown overlay and built as refill m M10 (#1263).
 - Parked by the desk on 2026-12-09 until a native device build lane exists: a native till's customer display (row 24, D-b) and direct USB and Bluetooth scanners on native (row 25, D-c).
 

@@ -471,6 +471,20 @@ describe('the paid screen network receipt', () => {
     await act(async () => { click('Complete sale'); });
   }
 
+  it('a Gift Receipt pick lasts for that sale only', async () => {
+    await completeSale('external');
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
+    expect(screen.getByTestId('receipt-template-select').textContent).toBe('Gift Receipt');
+    click('New sale');
+    fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod('external');
+    take();
+    await act(async () => { click('Complete sale'); });
+    expect(screen.getByTestId('receipt-template-select').textContent).toBe('Thermal Receipt (80mm)');
+  });
+
   it('says Printed to Counter after a network print and offers Print again', async () => {
     saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
     await completeSale('external');

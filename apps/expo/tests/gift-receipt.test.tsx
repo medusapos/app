@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ReceiptReprintView } from '../components/receipt-reprint-view';
-import { sampleReceipt, saveReceiptTemplate } from '../lib/receipt-templates';
+import { sampleReceipt } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 
@@ -12,7 +13,9 @@ vi.mock('../lib/outbox-context', async (original) => ({
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('reprints with the saved Gift Receipt in the web frame', async () => {
+const receipt = sampleReceipt({ name: 'Reprint shop', currency: 'USD' });
+
+beforeEach(async () => {
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) ?? null,
@@ -21,10 +24,21 @@ it('reprints with the saved Gift Receipt in the web frame', async () => {
   });
   const baseUrl = 'https://store.test';
   saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-  saveReceiptTemplate(localStorage, baseUrl, 'gift');
-  const receipt = sampleReceipt({ name: 'Reprint shop', currency: 'USD' });
-  render(<SessionProvider><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /></SessionProvider>);
+  render(<SessionProvider><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /><PortalHost /></SessionProvider>);
+  fireEvent.click(await screen.findByTestId('receipt-template-select'));
+  fireEvent.click(await screen.findByTestId('receipt-template-option-gift'));
+});
+
+it('reprints with a picked Gift Receipt in the web frame', async () => {
   const page = (await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc');
   expect(page).toContain('Gift Receipt');
   expect(page).toContain('Reprint shop');
+});
+
+it('opens a fresh reprint on Standard after picking Gift', async () => {
+  expect(screen.getByTestId('receipt-template-select').textContent).toBe('Gift Receipt');
+  cleanup();
+  render(<SessionProvider><ReceiptReprintView receipt={receipt} onBack={vi.fn()} testID="reprint" /></SessionProvider>);
+  expect((await screen.findByTestId('receipt-template-select')).textContent).toBe('Standard Receipt');
+  expect(screen.queryByTestId('receipt-thermal-frame')?.getAttribute('srcdoc') ?? '').not.toContain('Gift Receipt');
 });

@@ -206,9 +206,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const topInset = useContext(StripHeightContext);
   const { record, isStored, state: outboxState, recent, savesInFlight, orders } = useOutboxContext();
-  // The paid screen and Orders share this till's saved template for the store.
-  const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl);
-  const { printerId: receiptPrinterId, save: setReceiptPrinterId } = useReceiptPrinter(defaultStorage(), session.baseUrl, receiptTemplateId);
   const printers = usePrinterProfiles(orders);
   const stockWarned = useRef(new Set<string>());
   useEffect(() => {
@@ -924,10 +921,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidHeadline = sale.stage.kind === 'receipt';
   // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
   const pickers = offersReceiptPickers(printers);
-  const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
   // orders.findOne resolves the outbox PosOrder.id; the builder's sale.stage.order.id is a different id.
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.id : undefined;
+  // The paid screen and Orders share this till's saved template for the store.
+  const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
+  const { printerId: receiptPrinterId, save: setReceiptPrinterId } = useReceiptPrinter(defaultStorage(), session.baseUrl, receiptTemplateId);
+  const paper = pickers ? RECEIPT_TEMPLATES.find((t) => t.id === receiptTemplateId)?.paper : undefined;
   const currentSaleId = useRef(saleId);
   currentSaleId.current = saleId;
   const emailQueue = useReceiptEmailQueue(defaultStorage(), session.baseUrl);
