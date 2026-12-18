@@ -24,7 +24,7 @@ Each migration has a `down`. Rolling back `Migration20261210090000` drops `tally
 
 No peer dependency changed (Medusa 2.21.0). No option is required. New, optional:
 
-- **Card readers (Stripe Terminal).** Register Medusa's Stripe provider a second time for the till: `{ resolve: '@medusajs/medusa/payment-stripe', id: 'terminal', options: { apiKey, capture: false } }` in the payment module's providers. Then add the plugin option `terminal: { providerId: 'pp_stripe_terminal', locationId: 'tml_…' }` with optional `readerIds`, `defaultReaderId` and `lockToDefault`; the Medusa Admin Store settings page can override the reader choices. Without the option, the till offers its external "Card terminal" tender as before, and the terminal routes answer `store_configuration`.
+- **Card readers (Stripe Terminal).** Register Medusa's Stripe provider a second time for the till: `{ resolve: '@medusajs/medusa/payment-stripe', id: 'terminal', options: { apiKey, capture: false } }` in the payment module's providers. Then add the plugin option `terminal: { providerId: 'pp_stripe_terminal', locationId: 'tml_…' }` with optional `readerIds`, `defaultReaderId` and `lockToDefault`; the Medusa Admin Store settings page can override the reader choices. Without the option, `/info` carries no `terminal`, so the till takes no card on a reader, and the terminal routes answer `store_configuration`.
 - **Stripe key.** A restricted key needs Terminal, PaymentIntents and Refunds set to Write. The refund checks also read `GET /v1/refunds`.
 
 The MedusaPOS app still works with 0.3.0: each feature below turns on only when `/info` reports the contract it needs. Card payments on a reader need contract 21. The till's lookup of a card leg after a restart needs contract 25.
