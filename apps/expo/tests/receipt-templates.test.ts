@@ -29,6 +29,37 @@ it('a picker save updates another mounted reader for the same store', () => {
   expect(reader.result.current.templateId).toBe('thermal-58mm');
 });
 
+it('reads a stored Gift as Standard and never overwrites a saved template with Gift', () => {
+  const key = 'medusapos.receipt-template.' + baseUrl;
+  sessionStorage.setItem(key, '"gift"');
+  expect(loadReceiptTemplate(sessionStorage, baseUrl)).toBe('standard');
+  saveReceiptTemplate(sessionStorage, baseUrl, 'thermal-58mm');
+  saveReceiptTemplate(sessionStorage, baseUrl, 'gift');
+  expect(sessionStorage.getItem(key)).toBe('"thermal-58mm"');
+  expect(loadReceiptTemplate(sessionStorage, baseUrl)).toBe('thermal-58mm');
+});
+
+it('keeps Gift only for the current sale without changing the saved template', () => {
+  const { result, rerender } = renderHook(({ key }) => useReceiptTemplate(sessionStorage, baseUrl, key),
+    { initialProps: { key: 'sale-1' } });
+  act(() => result.current.save('thermal-80mm'));
+  act(() => result.current.save('gift'));
+  expect(result.current.templateId).toBe('gift');
+  expect(loadReceiptTemplate(sessionStorage, baseUrl)).toBe('thermal-80mm');
+  rerender({ key: 'sale-2' });
+  expect(result.current.templateId).toBe('thermal-80mm');
+});
+
+it('clears Gift and saves Standard when picked on the same sale', () => {
+  const { result } = renderHook(() => useReceiptTemplate(sessionStorage, baseUrl, 'sale-1'));
+  act(() => result.current.save('thermal-58mm'));
+  act(() => result.current.save('gift'));
+  expect(result.current.templateId).toBe('gift');
+  act(() => result.current.save('standard'));
+  expect(result.current.templateId).toBe('standard');
+  expect(loadReceiptTemplate(sessionStorage, baseUrl)).toBe('standard');
+});
+
 it('uses the print dialog for missing or corrupt printer choices', () => {
   expect(loadReceiptPrinter(sessionStorage, baseUrl, 'thermal-80mm')).toBe(SYSTEM_PRINTER_ID);
   saveReceiptPrinter(null, baseUrl, 'thermal-80mm', 'counter');

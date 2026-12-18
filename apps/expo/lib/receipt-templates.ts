@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import {
   createPrintQueue, createSystemPrintTransport, DEFAULT_RECEIPT_HTML_TEMPLATE, RECEIPT_SCHEMA_VERSION, receiptTemplateData,
   renderLogiclessTemplate, renderReceiptHtml, SYSTEM_PRINTER_ID, type PrintTransport, type ReceiptData, type ReceiptPaper,
@@ -29,19 +29,28 @@ const subscribe = (listener: () => void) => {
 export function loadReceiptTemplate(storage: SessionStorage | null, baseUrl: string): ReceiptTemplateId {
   try {
     const id: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
+    if (id === 'gift') return 'standard';
     return RECEIPT_TEMPLATES.find((template) => template.id === id)?.id ?? 'standard';
   } catch { return 'standard'; }
 }
 
 export function saveReceiptTemplate(storage: SessionStorage | null, baseUrl: string, id: ReceiptTemplateId): void {
+  // Gift follows the v2 rule "The pick lasts for that sale only."
+  if (id === 'gift') return;
   storage?.setItem(PREFIX + baseUrl, JSON.stringify(id));
   listeners.forEach((listener) => listener());
 }
 
-export function useReceiptTemplate(storage: SessionStorage | null, baseUrl: string) {
+export function useReceiptTemplate(storage: SessionStorage | null, baseUrl: string, documentKey?: string) {
   const read = () => loadReceiptTemplate(storage, baseUrl);
-  const templateId = useSyncExternalStore(subscribe, read, read);
-  return { templateId, save: (id: ReceiptTemplateId) => saveReceiptTemplate(storage, baseUrl, id) };
+  const saved = useSyncExternalStore(subscribe, read, read);
+  const [giftKey, setGiftKey] = useState<string | undefined | null>(null);
+  if (giftKey !== null && giftKey !== documentKey) setGiftKey(null);
+  const templateId: ReceiptTemplateId = giftKey === documentKey ? 'gift' : saved;
+  return { templateId, save: (id: ReceiptTemplateId) => {
+    setGiftKey(id === 'gift' ? documentKey : null);
+    saveReceiptTemplate(storage, baseUrl, id);
+  } };
 }
 
 const PRINTER_PREFIX = 'medusapos.receipt-printer.';
