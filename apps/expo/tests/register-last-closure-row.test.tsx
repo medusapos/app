@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { Closure } from '@tallyui/pos';
+import { buildClosureDocument, LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_STORE_PAID_NOTE, type Closure } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RegisterGate } from '../components/register';
+import { closureContext } from '../components/register-close';
 import { useRegister, type RegisterContextValue } from '../lib/register-context';
 import { openRegisterFixture, OPEN_SESSION } from './register-fixture';
 
@@ -85,6 +86,58 @@ describe('the last closure row on the Open register card', () => {
     expect(screen.queryByTestId('last-closure-counted-cash')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
     expect((await screen.findByTestId('last-closure-counted-cash')).textContent).toBe('€150.00');
+  });
+
+  it('shows late refunds, cards to check and refund tax lines on the sheet as the printed Z does', async () => {
+    const lastClosure = { ...closure(), breakdowns: {
+      currency: 'EUR', transaction_count: 12, refund_count: 2, cashiers: [{ id: '1', name: 'Alex' }],
+      register_name: 'Main register', opened_by: '1', opened_by_name: 'Alex', closed_by_name: 'Alex',
+      approved_by: '1', approved_by_name: 'Alex',
+      payment_methods: { cash: { sales_minor: 13000, refunds_minor: 5000 }, card: { sales_minor: 12000, refunds_minor: 0 } },
+      tax_rates: { vat: { name: 'VAT 20%', net_minor: 16667, tax_minor: 3333, gross_minor: 20000 } },
+      opening_float: { expected_minor: 10000, counted_minor: 10000, variance_minor: 0 },
+      movements: [{ id: 'm1', type: 'paid_out', amountMinor: 500, reason: 'Petty cash',
+        created_at_gmt: '2026-09-11T10:00:00Z', created_by: '1', voids: null, voided_by: 'v1' }],
+      cash_rounding_minor: 2, tax_rounding_mixed: true,
+      tax_includes_store_paid: true, refunds_tax_partial: true, refunds_tax_unassigned_minor: 85,
+      cards_to_check: { count: 2, amount_minor: 3450 },
+      terminal_refunds_owed: { count: 1, amount_minor: 760 },
+      late_refunds: [
+        { amount_minor: 1299, tax_minor: 217, cash_rounding_minor: 1, by_method: { cash: 500 } },
+        { amount_minor: 650 },
+      ],
+    } };
+    mount({ lastClosure });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    const { closure: z } = buildClosureDocument(lastClosure, closureContext('EUR', { name: 'Test store' }));
+    expect((await screen.findByTestId('last-closure-refund-tax-unassigned')).textContent).toBe(z.refund_tax_unassigned!.amount_display);
+    const late = within(screen.getByTestId('last-closure-late-refunds'));
+    expect(late.getByText('Late refunds')).toBeTruthy();
+    const [first, second] = z.late_refunds!;
+    for (const entry of [first, second]) {
+      expect(late.getByText(entry.amount_display).previousElementSibling?.textContent).toBe(entry.name);
+    }
+    expect(late.getAllByText('Cash')).toHaveLength(1);
+    expect(late.getByText('Cash').nextElementSibling?.textContent).toBe((first as Record<string, unknown>).cash_display);
+    expect(late.getByText('Tax').nextElementSibling?.textContent).toBe(first.tax_display);
+    expect(late.getByText('Rounding').nextElementSibling?.textContent).toBe(first.cash_rounding_display);
+    expect(late.getByTestId('last-closure-late-refund-note').textContent).toBe(LATE_REFUND_NOTE);
+    expect(screen.getByTestId('last-closure-tax-store-paid-note').textContent).toBe(TAX_STORE_PAID_NOTE);
+    expect(screen.getByTestId('last-closure-refund-tax-note').textContent).toBe(REFUND_TAX_NOTE);
+    const cards = screen.getByTestId('last-closure-cards-to-check');
+    expect(cards.textContent).toBe(z.cards_to_check!.amount_display);
+    expect(cards.parentElement?.textContent).toContain(`${z.cards_to_check!.name} · 2`);
+    expect(screen.getByTestId('last-closure-refunds-owed')).toBeTruthy();
+  });
+
+  it('shows none of those lines for a closure without them', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    expect(await screen.findByTestId('last-closure-counted-cash')).toBeTruthy();
+    for (const id of ['last-closure-refund-tax-unassigned', 'last-closure-late-refunds', 'last-closure-late-refund-note',
+      'last-closure-tax-store-paid-note', 'last-closure-refund-tax-note', 'last-closure-cards-to-check']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
   });
 
   it('hides both the card and the row during an open session', () => {

@@ -206,6 +206,7 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
   const cash = z.breakdowns.payment_methods.find((row) => row.method === 'cash') as
     { sales_display: string; refunds?: string; refunds_minor?: number } | undefined;
   const others = z.tenders.filter((tender) => tender.name !== 'cash');
+  const cards = z.cards_to_check;
   const owed = z.terminal_refunds_owed as { count: number; amount_display: string };
   const counts = (tender: (typeof z.tenders)[number]) => <>
     <Row label="Counted" value={tender.counted_display} testID={`last-closure-counted-${tender.name}`} />
@@ -235,6 +236,8 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
         <Row label="Opened" value={z.opened_at.datetime} testID="last-closure-opened" />
         <Row label="Closed" value={z.closed_at.datetime} testID="last-closure-closed" />
         <Row label="Sales" value={z.period_sales_total_display} testID="last-closure-sales" />
+        {z.refund_tax_unassigned ? <Row label={z.refund_tax_unassigned.name} value={z.refund_tax_unassigned.amount_display}
+          testID="last-closure-refund-tax-unassigned" /> : null}
         <Row label="Opening float" value={z.breakdowns.opening_float.counted_display} testID="last-closure-float" />
         {z.tenders.filter((tender) => tender.name === 'cash').map((tender) => <View key={tender.name} testID={`last-closure-tender-${tender.name}`} className="border-t border-border pt-2">
           <Text className="font-semibold">{String(tender.label)}</Text>
@@ -251,14 +254,31 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
             {tender.counted !== '' ? counts(tender) : null}
           </View>)}
         </View> : null}
+        {z.has_cards_to_check && cards ? <Row label={`${cards.name} · ${cards.count}`} value={cards.amount_display}
+          testID="last-closure-cards-to-check" /> : null}
         {z.has_terminal_refunds_owed ? <Row label={`Refunds owed · ${owed.count}`} value={owed.amount_display} testID="last-closure-refunds-owed" /> : null}
         {movements.length ? <View testID="last-closure-movements" className="border-t border-border pt-2">
           <Text className="font-semibold">Paid in / out</Text>
           {movements.map((movement) => <Row key={movement.id} label={movement.type_label}
             value={`${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`} />)}
         </View> : null}
+        {z.has_late_refunds && z.late_refunds ? <View testID="last-closure-late-refunds" className="border-t border-border pt-2">
+          <Text className="font-semibold">Late refunds</Text>
+          {z.late_refunds.map((entry, index) => {
+            const { cash_display, tax, cash_rounding } = entry as Record<string, unknown>;
+            return <View key={index}>
+              <Row label={entry.name} value={entry.amount_display} />
+              {typeof cash_display === 'string' ? <Row label="Cash" value={cash_display} /> : null}
+              {tax !== undefined ? <Row label="Tax" value={entry.tax_display} /> : null}
+              {cash_rounding !== undefined && Number(cash_rounding) !== 0 ? <Row label="Rounding" value={entry.cash_rounding_display} /> : null}
+            </View>;
+          })}
+          <Text testID="last-closure-late-refund-note">{z.late_refund_note}</Text>
+        </View> : null}
         {typeof note === 'string' && note.trim() ? <Text testID="last-closure-count-note">{`Note · ${note}`}</Text> : null}
         {z.tax_rounding_note ? <Text testID="last-closure-tax-rounding-note">{z.tax_rounding_note}</Text> : null}
+        {z.tax_store_paid_note ? <Text testID="last-closure-tax-store-paid-note">{z.tax_store_paid_note}</Text> : null}
+        {z.refund_tax_note ? <Text testID="last-closure-refund-tax-note">{z.refund_tax_note}</Text> : null}
         {unsynced > 0 ? <Text testID="last-closure-unsynced" accessibilityRole="alert" className="text-warning">
           {`${unsynced} ${unsynced === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`}</Text> : null}
         {approver ? <Text testID="last-closure-approved-by" className="min-h-11">{`Approved by ${approver}`}</Text> : null}
