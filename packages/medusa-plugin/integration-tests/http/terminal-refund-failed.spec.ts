@@ -117,6 +117,15 @@ medusaIntegrationTestRunner({
       expect((await row(id)).stripe_mismatch_at).not.toBeNull()
       return { sale, id }
     }
+    it('the refund-checks read clears once the failed refund is undone', async () => {
+      const { sale, id } = await flagged()
+      expect((await api.get('/tally/v1/refund-checks', { headers })).data.checks).toMatchObject([{
+        orderId: sale.orderId, kind: 'stripe_less', stripeMinor: 0, medusaMinor: 400,
+      }])
+      await close(sale)
+      await undo(id)
+      expect((await api.get('/tally/v1/refund-checks', { headers })).data.checks).toEqual([])
+    })
     const collection = async (sale: Sale) => (await db()('payment').where({ id: sale.card }).first('payment_collection_id')).payment_collection_id
     const refunded = async (sale: Sale) => Number((await container.resolve(Modules.PAYMENT).retrievePaymentCollection(await collection(sale))).refunded_amount)
     const summary = async (sale: Sale) => JSON.parse(JSON.stringify((await container.resolve(Modules.ORDER).retrieveOrder(sale.orderId, { relations: ['summary'] })).summary))
