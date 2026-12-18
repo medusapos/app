@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `GET /tally/v1/orders` search also finds orders by a line item's title, product title or variant SKU (#1429).
+- `GET /tally/v1/orders` sets `needsPayment: true` on an order whose total is above 0 when no live payment has a capture. The key is absent otherwise, so captured sales keep their shape. No contract change (#1430).
+
 ## 0.4.0 — 2026-12-18
 
 ### Upgrading from 0.3.0
