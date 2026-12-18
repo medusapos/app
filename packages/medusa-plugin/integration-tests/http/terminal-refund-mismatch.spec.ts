@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/frame
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { REFUND_CHECK_ORDERS_SQL } from '../../src/api/tally/v1/refund-checks/query'
+import refundChecksOrdersIndex from '../../src/migration-scripts/refund-checks-orders-index'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
@@ -308,7 +309,6 @@ medusaIntegrationTestRunner({
     })
 
     it("the refund-checks index script creates the index with the read's predicate, and a second run is harmless", async () => {
-      const { default: refundChecksOrdersIndex } = await import('../../src/migration-scripts/refund-checks-orders-index')
       await refundChecksOrdersIndex({ container: getContainer(), args: [] })
       await refundChecksOrdersIndex({ container: getContainer(), args: [] })
       const index = await db()('pg_indexes').where({ indexname: 'IDX_order_tally_refund_mismatches', tablename: 'order' }).first('indexdef')
@@ -319,7 +319,6 @@ medusaIntegrationTestRunner({
       expect(index.indexdef).toContain("'array'")
     })
     it('the refund-checks read uses that index', async () => {
-      const { default: refundChecksOrdersIndex } = await import('../../src/migration-scripts/refund-checks-orders-index')
       await refundChecksOrdersIndex({ container: getContainer(), args: [] })
       await db().transaction(async trx => {
         await trx.raw('set local enable_seqscan = off')
