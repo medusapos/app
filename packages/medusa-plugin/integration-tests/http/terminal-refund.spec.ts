@@ -300,8 +300,8 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.counters.refunds).toBe(1)
     })
     it('split sale remainder: 3 × 0.99 ex 19% refunds 3.53 in total, card first', async () => {
-      const sale = await sell(3, 99, 200, 0, false, false), first = refund(sale, 1, 118)
-      expect(await result(first)).toMatchObject(applied(118, { external: 118 }))
+      const sale = await sell(3, 99, 200, 0, false, false), first = refund(sale, 1, 117)
+      expect(await result(first)).toMatchObject(applied(117, { external: 117 }))
       const [{ id }] = await medusa(sale)
       await db().transaction(async trx => {
         await trx.raw('create schema refund_backfill; alter table public.refund set schema refund_backfill; set local search_path to refund_backfill, public')
@@ -309,12 +309,12 @@ medusaIntegrationTestRunner({
         const migration = new Migration20261210140000(undefined as never, undefined as never)
         await migration.up()
         for (const sql of migration.getQueries()) await trx.raw(sql as string)
-        expect((await trx('tally_refund').where({ command_id: first.id }).first()).medusa_refunds).toMatchObject([{ paymentId: sale.card, totalMinor: 118, refundId: id }])
+        expect((await trx('tally_refund').where({ command_id: first.id }).first()).medusa_refunds).toMatchObject([{ paymentId: sale.card, totalMinor: 117, refundId: id }])
         await trx.raw('alter table refund set schema public; drop schema refund_backfill')
       })
-      expect(await result(refund(sale, 1, 117))).toMatchObject(applied(117, { external: 82, cash: 35 }))
+      expect(await result(refund(sale, 1, 118))).toMatchObject(applied(118, { external: 83, cash: 35 }))
       expect(await result(refund(sale, 1, 118))).toMatchObject(applied(118, { cash: 118 }))
-      expect(await amounts(sale)).toEqual([[sale.card, 1.18], [sale.card, 0.82], [sale.system, 0.35], [sale.system, 1.18]])
+      expect(await amounts(sale)).toEqual([[sale.card, 1.17], [sale.card, 0.83], [sale.system, 0.35], [sale.system, 1.18]])
       expect(fakeStripe.counters.refunds).toBe(2)
     })
     function paused(step: 'moneyStep') {

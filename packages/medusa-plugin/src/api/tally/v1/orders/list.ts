@@ -187,7 +187,7 @@ type PaymentRow = {
   refunds?: Array<{ id: string; raw_amount: Raw; note?: string | null; refund_reason?: { label?: string | null } | null } | null> | null
 }
 // TallyUI maps the contract 7 line fields as optional.
-export type PluginStoreOrderLine = StoreOrderLine & { soldTotalMinor: number; soldTaxMinor: number; returnedQuantity: number }
+export type PluginStoreOrderLine = StoreOrderLine & { soldTotalMinor: number; soldTaxMinor: number; returnedQuantity: number; grossMajor?: string }
 // Contract 11: the signed cash rounding the till handed back on top of `amountMinor` (#765)
 // Contract 13 adds a separate refund with the tally_refund id when only cash rounding was handed back (#780).
 export type PluginStoreOrderRefund = StoreOrderRefund & { cashRoundingMinor?: number }
@@ -349,6 +349,7 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
         ...(variantId ? { variantId } : {}), name: item.title, ...(sku ? { sku } : {}), quantity: Number(item.raw_quantity.value),
         subtotalMinor: before.netMinor, subtotalTaxMinor: before.taxMinor, totalMinor: after.netMinor, taxMinor: after.taxMinor,
         soldTotalMinor: sold.netMinor, soldTaxMinor: sold.taxMinor, returnedQuantity: returnedQuantity(item),
+        ...(sold.grossMajor !== undefined ? { grossMajor: sold.grossMajor } : {}),
       }
     }),
     fees: items.filter(isFee).map(item => charge(item.title, item, decimals)),

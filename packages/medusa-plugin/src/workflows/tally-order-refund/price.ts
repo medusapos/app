@@ -35,11 +35,23 @@ export function connectorSplit(gross: string | number, tax: string | number, dec
  * too: one rounding over their raw sum would refuse a correct refund. Line money is null when the order has no payment.
  */
 export function refundMoneyMinor(decimals: number, paymentRaw: string | number | null, shippingRaws: (string | number)[],
-  feeRaws: (string | number)[]): { linesMoneyMinor: number | null; shippingMinor: number } {
+  feeRaws: (string | number)[]): { linesMoneyMinor: number | null; shippingMinor: number; linesMoneyExactMajor: string | null; chargeCount: number } {
   const perItem = (raws: (string | number)[]) => raws.reduce<number>((sum, raw) => sum + medusaSumMinor(decimals, [raw]), 0)
   const shippingMinor = perItem(shippingRaws)
   const linesMoneyMinor = paymentRaw === null ? null : medusaSumMinor(decimals, [paymentRaw]) - shippingMinor - perItem(feeRaws)
-  return { linesMoneyMinor, shippingMinor }
+  let linesMoneyExactMajor: string | null = null
+  if (paymentRaw !== null) {
+    const [payment, ...charges] = [paymentRaw, ...shippingRaws, ...feeRaws].map(decimal)
+    const scale = Math.max(payment.scale, ...charges.map(charge => charge.scale))
+    let total = payment.digits * 10n ** BigInt(scale - payment.scale)
+    for (const charge of charges) total -= charge.digits * 10n ** BigInt(scale - charge.scale)
+    if (total >= 0n) {
+      const unit = 10n ** BigInt(scale)
+      const fraction = (total % unit).toString().padStart(scale, '0').replace(/0+$/, '')
+      linesMoneyExactMajor = (total / unit).toString() + (fraction ? '.' + fraction : '')
+    }
+  }
+  return { linesMoneyMinor, shippingMinor, linesMoneyExactMajor, chargeCount: shippingRaws.length + feeRaws.length }
 }
 
 /** @tallyui/pos 4.1.0 roundRatio(n, d, 'half_up') (dist/index.js:319). */
@@ -55,13 +67,18 @@ export function shareMinor(total: number, quantity: number, refunded: number, no
 }
 
 /** returnedQuantity: Medusa's return requested + received + dismissed on the item (#547's clamp guard; #565's refundable quantity). */
-export interface RefundableLine { id: string; quantity: number; netMinor: number; taxMinor: number; returnedQuantity: number }
+export interface RefundableLine { id: string; quantity: number; netMinor: number; taxMinor: number; returnedQuantity: number; grossMajor?: string }
 export interface PricedLine { orderLineId: string; quantity: number; restock: boolean; netMinor: number; taxMinor: number }
 export interface RefundRefusal { code: 'nothing_to_refund' | 'quantity_exceeds' | 'amount_mismatch' | 'order_state'; message: string; data?: Record<string, unknown> }
 
 export interface PriceRefundInput {
   lines: RefundableLine[]
+  /** Currency digits for scaling each line's unrounded whole-quantity grossMajor. */
+  decimals?: number
   linesMoneyMinor: number | null
+  linesMoneyExactMajor?: string | null
+  /** The order's shipping and fee items, each of which can add up to half a minor of rounding drift. */
+  chargeCount?: number
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
@@ -125,6 +142,86 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
   if (exceeded.length) return { ok: false, error: { code: 'quantity_exceeds',
     message: 'A line asks for more than its refundable quantity, or is not on the order.', data: { lines: exceeded } } }
   let linesMinor = priced.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
+  const takesAll = takesEveryLine(input.lines, input.earlier, request.lines)
+  // An outside return has no till money in already, so the cap would price that unit. Keep per-unit shares for these orders.
+  const { decimals } = input
+  const capped = priced.length > 0 && decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
+    && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))
+  const weights = new Map<string, bigint>()
+  const paidRaw = input.linesMoneyExactMajor
+  const paidExact = capped && paidRaw && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(paidRaw) ? decimal(paidRaw) : null
+  const paidDivisor = 10n ** BigInt(paidExact?.scale ?? 0)
+  let denominator = paidDivisor
+  let exactGross = 0n
+  let before = 0n
+  let last = true
+  if (capped) {
+    // #1407: put exact per-unit gross values over a common denominator before flooring the order total.
+    const scale = 10n ** BigInt(decimals)
+    const units = new Map<string, { numerator: bigint; divisor: bigint }>()
+    for (const { id, quantity, netMinor, taxMinor, grossMajor } of input.lines) {
+      if (quantity === 0) continue
+      const linePaid = BigInt(netMinor) + BigInt(taxMinor)
+      const gross = typeof grossMajor === 'string' && /^\d+(\.\d+)?$/.test(grossMajor) ? decimal(grossMajor) : null
+      const divisor = 10n ** BigInt(gross?.scale ?? 0)
+      const basis = linePaid * divisor
+      const raw = gross ? gross.digits * scale : basis
+      const limit = divisor * BigInt(quantity)
+      const numerator = raw < basis - limit || raw > basis + limit ? basis : raw
+      units.set(id, { numerator, divisor: limit })
+      let gcd = denominator, remainder = limit
+      while (remainder !== 0n) [gcd, remainder] = [remainder, gcd % remainder]
+      denominator = denominator / gcd * limit
+    }
+    const requested = new Map(priced.map(line => [line.orderLineId, line.quantity]))
+    for (const { id, quantity, returnedQuantity } of input.lines) {
+      const unit = units.get(id)
+      if (!unit) continue
+      const value = unit.numerator * (denominator / unit.divisor)
+      const already = Math.min(quantity, Math.max(refunded.get(id) ?? 0, returnedQuantity))
+      const now = requested.get(id) ?? 0
+      exactGross += BigInt(quantity) * value
+      before += BigInt(already) * value
+      weights.set(id, BigInt(now) * value)
+      if (already + now !== quantity) last = false
+    }
+  }
+  const driftRefusal = { ok: false as const, error: { code: 'order_state' as const,
+    message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
+  if (capped && !takesAll) {
+    const paid = BigInt(input.linesMoneyMinor)
+    const scaledPaid = paidExact ? paidExact.digits * 10n ** BigInt(decimals) * (denominator / paidDivisor) : paid * denominator
+    const drift = exactGross - scaledPaid
+    // Allow (lines + 1) minor plus half a minor per charge.
+    if (2n * (drift < 0n ? -drift : drift) > (2n * BigInt(input.lines.length + 1) + BigInt(input.chargeCount ?? 0)) * denominator) return driftRefusal
+    const selected = [...weights.values()].reduce((sum, weight) => sum + weight, 0n)
+    const already = input.earlier.reduce((sum, row) =>
+      row.lines.reduce((total, line) => total + BigInt(line.netMinor) + BigInt(line.taxMinor), sum), 0n)
+    const remaining = paid - already
+    const minimum = selected > 0n && remaining > 0n ? 1n : 0n
+    // Deduct any rounding excess so the order still covers the exact gross of unreturned units.
+    const excess = drift > 0n ? drift : 0n
+    const cumulative = before + selected - excess
+    const difference = (cumulative > 0n ? cumulative : 0n) / denominator - already
+    const refund = last || difference > remaining ? remaining : difference < minimum ? minimum : difference
+    linesMinor = Number(refund)
+
+    // Stable sort breaks equal remainders in request order without reordering priced.
+    const totalWeight = selected || BigInt(priced.length)
+    const shares = priced.map(line => {
+      const weight = selected === 0n ? 1n : weights.get(line.orderLineId)!
+      const product = refund * weight
+      return { line, share: product / totalWeight, rest: product % totalWeight }
+    })
+    let left = refund - shares.reduce((sum, part) => sum + part.share, 0n)
+    shares.sort((a, b) => a.rest === b.rest ? 0 : a.rest > b.rest ? -1 : 1)
+    for (const { line, share } of shares) {
+      const total = Number(share + (left > 0n ? 1n : 0n))
+      if (left > 0n) left--
+      line.taxMinor = Math.min(line.taxMinor, total)
+      line.netMinor = total - line.taxMinor
+    }
+  }
   const shippingLeft = Math.max(0, input.shippingMinor - input.earlier.reduce((sum, earlier) => sum + earlier.shippingMinor, 0))
   const mismatch = (serverMinor: number, message: string) => ({ ok: false as const, error: { code: 'amount_mismatch' as const,
     message, data: { expectedMinor: request.totalMinor, serverMinor } } })
@@ -134,14 +231,17 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
   }
   // Desk rulings A/B (2026-11-23): the last units take payment less gross shipping, fees and earlier line money only.
   // B/N1: the last covering net, else the largest net for a positive difference or covering largest gross's tax for a negative one.
-  if (takesEveryLine(input.lines, input.earlier, request.lines)) {
+  if (takesAll) {
     const remainderMinor = input.linesMoneyMinor - input.earlier.reduce((sum, earlier) =>
       sum + earlier.lines.reduce((total, line) => total + line.netMinor + line.taxMinor, 0), 0)
     const difference = remainderMinor - linesMinor
-    if (Math.abs(difference) > input.lines.length) {
-      return { ok: false, error: { code: 'order_state',
-        message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
+    let moneyDrift = Math.abs(difference) > input.lines.length
+    if (capped) {
+      const drift = BigInt(remainderMinor) * denominator - (exactGross - before)
+      // The cumulative floor can leave one extra minor for the last units (C6 has a gap of 1.05).
+      moneyDrift = (drift < 0n ? -drift : drift) > BigInt(input.lines.length + 1) * denominator
     }
+    if (moneyDrift) return driftRefusal
     const covering = [...priced].reverse().find(line => line.netMinor >= Math.abs(difference))
     if (covering || difference >= 0) {
       const target = covering ?? priced.reduce((largest, line) => line.netMinor >= largest.netMinor ? line : largest)
@@ -151,6 +251,18 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       const target = priced.reduce((largest, line) => line.netMinor + line.taxMinor >= largest.netMinor + largest.taxMinor ? line : largest)
       if (target.taxMinor + difference >= 0) {
         target.taxMinor += difference
+        linesMinor = remainderMinor
+      } else if (capped && remainderMinor >= 0) {
+        let left = -difference
+        for (const field of ['netMinor', 'taxMinor'] as const) {
+          if (left === 0) break
+          for (const line of [...priced].sort((a, b) => b[field] - a[field])) {
+            const take = Math.min(left, line[field])
+            line[field] -= take
+            left -= take
+            if (left === 0) break
+          }
+        }
         linesMinor = remainderMinor
       }
     }

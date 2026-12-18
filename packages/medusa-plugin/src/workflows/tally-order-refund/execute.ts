@@ -64,6 +64,8 @@ export interface RefundOrder {
   cashRoundings: CashRounding[]
   id: string; state?: string; tillId?: string; decimals: number; locationId?: string; tenders: TillTender[]
   lines: (RefundableLine & { fulfilledQuantity: number })[]; linesMoneyMinor: number | null; shippingMinor: number; payment: RefundPayment | null
+  linesMoneyExactMajor: string | null
+  chargeCount: number
   payments: RefundPayment[]; terminalTenderIds: string[]
 }
 
@@ -116,9 +118,12 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       const id = tender.clientPaymentId ?? tender.id, card = payments.find(candidate => candidate.terminalClientPaymentId && candidate.terminalClientPaymentId === id)
       return { ...tender, id, ...(card ? { capMinor: card.capturedMinor - card.refundedMinor } : {}) } as TillTender
     }),
-    lines: (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => ({ id: item.id, quantity: Number(item.quantity),
-      returnedQuantity: returnedQuantity(item), fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0),
-      ...asSoldSplit(item as unknown as SoldItem, decimals) })),
+    lines: (order.items ?? []).filter(item => item !== null).filter(item => !item.metadata?.tally_fee_uuid).map(item => {
+      const sold = asSoldSplit(item as unknown as SoldItem, decimals)
+      return { id: item.id, quantity: Number(item.quantity), returnedQuantity: returnedQuantity(item),
+        fulfilledQuantity: Number(item.detail?.fulfilled_quantity ?? 0), ...sold,
+        grossMajor: sold.grossMajor ?? minorToMajor(sold.netMinor + sold.taxMinor, decimals) }
+    }),
     ...refundMoneyMinor(decimals, payments.length ? minorToMajor(tillId ? payments.reduce((sum, item) => sum + item.amountMinor, 0) : payment!.amountMinor, decimals) : null,
       (order.shipping_methods ?? []).map(method => (method?.raw_total as unknown as Raw).value),
       (order.items ?? []).filter(item => item?.metadata?.tally_fee_uuid).map(item => (item!.raw_total as unknown as Raw).value)),
@@ -249,6 +254,9 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
       let outsideRefundsMinor = 0
       for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id))
       const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
+        linesMoneyExactMajor: current.linesMoneyExactMajor,
+        chargeCount: current.chargeCount,
+        decimals: current.decimals,
         earlier: earlier.map(entry => ({ lines: entry.lines, shippingMinor: Number(entry.shipping_minor), medusaRefundId: entry.medusa_refund_id,
           totalMinor: Number(entry.total_minor) })),
         paidMinor: current.tillId && funding.length ? base : current.payment?.amountMinor ?? null, outsideRefundsMinor,
