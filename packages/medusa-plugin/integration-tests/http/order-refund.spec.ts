@@ -533,17 +533,23 @@ medusaIntegrationTestRunner({
     async function threeAtNinetyNine() {
       return unitsAtNinetyNine(3)
     }
-    async function unitsAtNinetyNine(quantity: number) {
+    async function unitsAtNinetyNine(quantity: number, shippingNetMinor?: number) {
       const session = { sessionId: randomUUID(), registerId: randomUUID() }, clientLineId = randomUUID()
-      const netMinor = 99 * quantity, taxMinor = Math.round(18.81 * quantity), totalMinor = netMinor + taxMinor
+      const shippingTaxMinor = shippingNetMinor === undefined ? 0 : Math.round(shippingNetMinor * 0.19)
+      const shipping = shippingNetMinor === undefined ? [] : [{ clientShippingId: randomUUID(), name: 'Delivery',
+        amountMinor: shippingNetMinor, taxStatus: 'taxable', taxMinor: shippingTaxMinor }]
+      const subtotalMinor = 99 * quantity, netMinor = subtotalMinor + (shippingNetMinor ?? 0)
+      const taxMinor = Math.round(18.81 * quantity) + shippingTaxMinor, totalMinor = netMinor + taxMinor
       const tenderedMinor = Math.ceil(totalMinor / 100) * 100
       const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: false,
         sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: 99 }],
-        subtotalMinor: netMinor, taxMinor, totalMinor,
+        ...(shipping.length ? { shipping } : {}),
+        subtotalMinor, taxMinor, totalMinor,
         payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor, tenderedMinor, changeMinor: tenderedMinor - totalMinor }],
-        display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor: netMinor, discountMinor: 0, taxMinor,
-          totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: netMinor, discounts: [] }] },
-        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, 3)
+        display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor, discountMinor: 0, taxMinor,
+          totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: subtotalMinor, discounts: [] }],
+          ...(shipping.length ? { shipping: shipping.map(({ clientShippingId, amountMinor }) => ({ clientShippingId, amountMinor })) } : {}) },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, shipping.length ? 5 : 3)
       const [, created] = await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 }), sale])
       const orderId = created.serverRefs.orderId as string
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -595,6 +601,23 @@ medusaIntegrationTestRunner({
       }
       const refunds = await medusaRefunds(till.orderId)
       expect(refunds.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0)).toBe(total)
+    })
+
+    it('I-1407-3: the floor cap uses exact shipping when refunding one unit at a time', async () => {
+      const till = await unitsAtNinetyNine(10, 333)
+      const summary = knexOf()('order_summary').where({ order_id: till.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+      // Per-unit figures from C28 in price.unit.spec.ts. Medusa holds shipping at 3.9627 of the 15.74 paid.
+      const units = [117, 118, 118, 117, 118, 118, 118, 118, 117, 119]
+      for (const [index, totalMinor] of units.entries()) {
+        const [result] = await applied([unitsOf(till, 1, totalMinor)])
+        expect(result.refund.totalMinor).toBe(totalMinor)
+        const { totals } = await summary.clone()
+        if (index < units.length - 1) expect(totals.credit_line_total).toBe(0)
+        // the full return refunds the rounded line money 11.78 against 11.7773 exact; under one minor, known gap
+        else expect(totals.credit_line_total).toBeLessThan(0.01)
+      }
+      const refunds = await medusaRefunds(till.orderId)
+      expect(refunds.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0)).toBe(1178)
     })
 
     it('I-1407-2: a fully refunded order refuses one more minor unit without adding a refund', async () => {
