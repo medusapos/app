@@ -141,13 +141,15 @@ export function refundResult(id: string, row: Pick<RefundRow, 'id' | 'total_mino
 }
 
 /** Medusa refunds the plugin records (rows with their refund, live baselines): one figure for the up-front refusal and the parks (#547). */
-export async function recordedRefundsMinor(db: Knex, order: Pick<RefundOrder, 'id' | 'decimals'>, paymentId: string): Promise<number> {
+export async function recordedRefundsMinor(db: Knex, order: Pick<RefundOrder, 'id' | 'decimals'>, paymentId: string,
+  prospectiveRefundIds: string[] = []): Promise<number> {
   const entries = db('tally_refund').crossJoin(db.raw('jsonb_array_elements(medusa_refunds) as entry')).where({ order_id: order.id }).whereRaw("entry->>'refundId' is not null")
     .whereRaw("entry->>'failedAt' is null")
   const [{ sum }] = await entries.clone().whereRaw("entry->>'paymentId' = ?", [paymentId]).select(db.raw("sum((entry->>'totalMinor')::bigint) as sum"))
   const { metadata } = await db('order').where({ id: order.id }).first('metadata')
+  const baselineIds = (metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId)
   const baselines = await db('refund').where({ payment_id: paymentId }).whereNull('deleted_at')
-    .whereIn('id', (metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId))
+    .whereIn('id', [...new Set([...baselineIds, ...prospectiveRefundIds])])
     .whereNotIn('id', entries.select(db.raw("entry->>'refundId'"))).select('raw_amount')
   return Number(sum ?? 0) + medusaSumMinor(order.decimals, baselines.map(refund => refund.raw_amount.value))
 }
@@ -182,9 +184,11 @@ export function orderRefundRefusal(order: RefundOrder, payload: RefundPayloadWit
 export type RefundPricing = RefundRefusalOutcome | { ok: true; lines: PricedLine[]; totalMinor: number; roundingMinor: number
   refunds: SplitEntry[]; byMethod: Record<string, number>; medusaRefunds: MoneyEntry[] }
 
-/** The order.refund command's session check, eligibility checks and pricing, up to its refund row insert (the refund command and the refund quote). */
+/** The order.refund command's session check, eligibility checks and pricing, up to its refund row insert (the refund command and the refund quote).
+ * With writeBaselines false, pricing counts new Admin refund baselines in memory without writing them to the order. */
 export async function refundEligibilityAndPrice(container: MedusaContainer, trx: Knex, order: RefundOrder,
-  payload: RefundPayloadWithRounding, session: { id: string; register_id: string; status: string }, takesMoney: boolean): Promise<RefundPricing> {
+  payload: RefundPayloadWithRounding, session: { id: string; register_id: string; status: string }, takesMoney: boolean,
+  options: { writeBaselines: boolean }): Promise<RefundPricing> {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   if (!takesMoney || session.status !== 'open' || session.register_id !== payload.registerId) {
     return { ok: false, code: 'no_open_session', message: 'This refund needs an open session of its register.', data: { sessionId: payload.sessionId } }
@@ -209,6 +213,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   if (!current.tillId && current.payment && current.payment.capturedMinor <= 0) {
     return { ok: false, code: 'nothing_to_refund', message: "This order's payment has no captured money to refund." }
   }
+  let prospectiveRefundIds: string[] = []
   if (!current.tillId && !earlier.length && current.payment) {
     const { metadata } = await knex('order').where({ id: order.id }).first('metadata')
     const known = new Set((metadata?.tally_refund_baselines ?? []).map((entry: { refundId: string }) => entry.refundId))
@@ -218,14 +223,15 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
       refundId: refund.id, amountMinor: medusaSumMinor(current.decimals, [refund.raw_amount.value]),
       at: new Date().toISOString(), reason: PRE_TILL_REFUND_REASON,
     }))
-    if (baselines.length) await knex('order').where({ id: order.id }).update({ metadata: knex.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb),
+    prospectiveRefundIds = baselines.map(entry => entry.refundId)
+    if (options.writeBaselines && baselines.length) await knex('order').where({ id: order.id }).update({ metadata: knex.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb),
       '{tally_refund_baselines}', coalesce(metadata->'tally_refund_baselines', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify(baselines)]) })
   }
   const funding = current.tillId ? current.payments : current.payments.slice(0, 1)
   const base = funding.reduce((sum, part) => sum + (current.tillId && part.providerId === SYSTEM_PROVIDER_ID ? part.amountMinor : part.capturedMinor), 0)
   const pending = earlier.flatMap(entry => rowPlan(entry, current)).filter(entry => !entry.refundId)
   let outsideRefundsMinor = 0
-  for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id))
+  for (const part of funding) outsideRefundsMinor += Math.max(0, part.refundedMinor - await recordedRefundsMinor(trx, order, part.id, prospectiveRefundIds))
   const price = priceRefund({ lines: current.lines, linesMoneyMinor: current.linesMoneyMinor, shippingMinor: current.shippingMinor,
     linesMoneyExactMajor: current.linesMoneyExactMajor,
     chargeCount: current.chargeCount,
@@ -339,7 +345,7 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
     const takesMoney = await sessionTakesMoney(session, async (sql, params) => (await trx.raw(sql, params)).rows)
     if (row && !takesMoney) return parkRefund(container, { id, row, trx }, 'session', sessionClosedMessage(row.id), 'session_closed')
     if (!row && payload) {
-      const priced = await refundEligibilityAndPrice(container, trx, order, payload, session, takesMoney)
+      const priced = await refundEligibilityAndPrice(container, trx, order, payload, session, takesMoney, { writeBaselines: true })
       if (priced.ok === false) return { outcome: rejected(id, priced.code, priced.message, priced.data), keepClaim: false }
       const fields = { id: generateEntityId(undefined, 'tref'), client_refund_id: payload.clientRefundId, command_id: id,
         order_id: order.id, session_id: session.id, status: 'in_progress' as const, lines: priced.lines,
