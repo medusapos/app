@@ -78,7 +78,9 @@ test('Barcode Scanning spans the phone card’s inner width', async ({ page }) =
   await page.getByTestId('settings-list-scanner').click();
   const scanner = (await page.getByTestId('settings-scanner').boundingBox())!;
   const card = (await page.getByTestId('settings-section-card').boundingBox())!;
-  expect(scanner.width).toBeGreaterThanOrEqual(card.width - 2);
+  const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
+  expect(Math.abs(scanner.width - (card.width - 32))).toBeLessThanOrEqual(2);
+  expect(Math.abs(threshold.x - (card.x + 16))).toBeLessThanOrEqual(2);
 });
 
 test('a saved minChars gates the wedge scan, and the test-scan field reports its verdict', async ({ page }) => {

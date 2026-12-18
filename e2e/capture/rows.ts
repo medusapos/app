@@ -493,7 +493,7 @@ export const rows: CaptureRow[] = [
   { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
     await add(page, 'E2E-1', 'E2E-1');
     await page.getByText('E2E product 4', { exact: true }).click();
-    await page.locator('[data-testid^="variation-tile-"]')
+    await page.locator('[data-testid^="variation-tile-"]:not([data-testid^="variation-tile-"] *)')
       .filter({ has: page.locator('[data-testid$="-chips"]').getByText('B', { exact: true }) }).click();
     await page.getByTestId('variations-parent-tile').click();
     for (const [n, count] of [[1, 2], [4, 1]]) {
