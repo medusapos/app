@@ -14,6 +14,8 @@ export const ORDERS_MAX_PER_PAGE = 100
 export const ORDERS_MAX_IDS = 100
 // Each id becomes one $in bind; keep the plan manageable and well below Postgres's 65535-bind limit.
 export const MODIFIED_AFTER_MAX_ORDER_IDS = 5000
+// One search unions at most this many item matches and this many Medusa order matches, keeping the newest of each.
+export const ORDERS_SEARCH_MAX_ORDER_IDS = 5000
 // display_id is a Postgres integer: a longer run of digits matches no order rather than failing the query.
 const MAX_DISPLAY_ID = 2147483647
 
@@ -107,8 +109,21 @@ export async function modifiedAfterMoneyIds(db: Knex, instant: string, before: s
   return error ? { error } : { ids }
 }
 
+export async function itemSearchOrderIds(db: Knex, search: string, scope: { salesChannelId: string } | 'all', cap = ORDERS_SEARCH_MAX_ORDER_IDS): Promise<string[]> {
+  const pattern = search.replace(/[\\%_]/g, '\\$&')
+  const candidates = db('order as ord').whereNull('ord.deleted_at').where('ord.is_draft_order', false)
+  if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
+  return candidates.whereRaw(`exists (
+    select 1 from order_item as item
+    join order_line_item as line on line.id = item.item_id and line.deleted_at is null
+    where item.order_id = ord.id and item.version = ord.version and item.deleted_at is null
+      and (line.title ilike '%' || :pattern || '%' or line.product_title ilike '%' || :pattern || '%'
+        or line.variant_sku ilike '%' || :pattern || '%')
+  )`, { pattern }).orderBy('ord.created_at', 'desc').limit(cap).pluck('ord.id')
+}
+
 /** The query.graph filters for the till's sales channel, or null when the query can match no order. */
-export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string } | 'all', moneyIds: string[] = []): Record<string, unknown> | null {
+export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string } | 'all', moneyIds: string[] = [], searchIds?: string[]): Record<string, unknown> | null {
   // An empty filter value is set, and no order has an empty status, customer or register.
   if (query.status === '' || query.customerId === '' || query.registerId === '') return null
   const filters: Record<string, unknown> = { is_draft_order: false }
@@ -123,7 +138,11 @@ export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string
     filters.created_at = { ...(after !== undefined ? { $gte: after } : {}), ...(before !== undefined ? { $lt: before } : {}) }
   }
   const search = query.search?.trim()
-  if (search && /^\d+$/.test(search)) {
+  if (search && searchIds) {
+    const ids = query.ids ? query.ids.filter(id => searchIds.includes(id)) : searchIds
+    if (query.ids && !ids.length) return null
+    filters.id = ids
+  } else if (search && /^\d+$/.test(search)) {
     if (Number(search) > MAX_DISPLAY_ID) return null
     filters.display_id = Number(search)
   } else if (search) {

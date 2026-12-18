@@ -64,7 +64,8 @@ medusaIntegrationTestRunner({
       // CreateOrderDTO has no is_draft_order, though the order model stores it, as Medusa's own draft-order workflow does.
       const draft = { currency_code: 'eur', sales_channel_id: data.channelId, is_draft_order: true, status: 'draft' } as CreateOrderDTO
       const orders = await container.resolve(Modules.ORDER).createOrders([
-        { currency_code: 'eur', sales_channel_id: web.id, email: 'web@example.com' }, draft,
+        { currency_code: 'eur', sales_channel_id: web.id, email: 'web-test@example.com',
+          items: [{ title: 'Enamel mug', variant_sku: 'MUG-1', quantity: 1, unit_price: 5 }] }, draft,
       ])
       // createOrders re-lists the new rows by id, not in input order, so each is named by what it is.
       webOrderId = orders.find(order => order.sales_channel_id === web.id)!.id
@@ -130,6 +131,25 @@ medusaIntegrationTestRunner({
       expect(byRegister.data.orders.map(order => order.id)).toEqual([sales[1].orderId])
       const text = await list('?search=no-such-order')
       expect([text.status, text.data]).toEqual([200, { orders: [], hasMore: false, total: 0 }])
+    })
+
+    it('finds orders by a line item title, product title or SKU, in scope, together with the order search', async () => {
+      const product = await list('?search=pos%20TEST%20product')
+      expect(product.data.orders.map(order => order.id)).toEqual([sales[1].orderId, sales[0].orderId])
+      expect(product.data.total).toBe(2)
+
+      const sku = await list('?allChannels=true&search=mug-1')
+      expect(sku.data.orders.map(order => order.id)).toEqual([webOrderId])
+      const scoped = await list('?search=enamel')
+      expect(scoped.data).toEqual({ orders: [], hasMore: false, total: 0 })
+
+      const combined = await list('?allChannels=true&search=test')
+      expect(combined.data.orders.map(order => order.id).sort()).toEqual([webOrderId, sales[1].orderId, sales[0].orderId].sort())
+      expect(combined.data.total).toBe(3)
+
+      // The search matches _ literally, not as a wildcard.
+      const underscore = await list('?search=pos_test')
+      expect(underscore.data).toEqual({ orders: [], hasMore: false, total: 0 })
     })
 
     it('refuses without auth 401 and without tally_pos:use 403', async () => {

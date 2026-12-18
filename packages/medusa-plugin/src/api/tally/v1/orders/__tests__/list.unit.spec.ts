@@ -126,6 +126,25 @@ describe('orderFilters', () => {
     expect(orderFilters(query({ search: '  ' }), { salesChannelId: 'sc_1' })).toEqual({ sales_channel_id: 'sc_1', is_draft_order: false })
   })
 
+  it('uses search ids in place of the order search or display id', () => {
+    const scope = { salesChannelId: 'sc_1' }
+    expect(orderFilters(query({ search: 'mug' }), scope, [], ['o1', 'o2'])).toEqual({
+      is_draft_order: false, sales_channel_id: 'sc_1', id: ['o1', 'o2'],
+    })
+    expect(orderFilters(query({ search: '42' }), scope, [], ['o1'])).toEqual({
+      is_draft_order: false, sales_channel_id: 'sc_1', id: ['o1'],
+    })
+  })
+
+  it('intersects requested ids with search ids', () => {
+    expect(orderFilters(query({ search: 'mug', ids: ['o2', 'o3'] }), 'all', [], ['o1', 'o2'])).toMatchObject({ id: ['o2'] })
+    expect(orderFilters(query({ search: 'mug', ids: ['o3'] }), 'all', [], ['o1', 'o2'])).toBeNull()
+  })
+
+  it('ignores search ids for a blank search', () => {
+    expect(orderFilters(query({ search: '  ' }), { salesChannelId: 'sc_1' }, [], ['o1'])).not.toHaveProperty('id')
+  })
+
   it('matches nothing for an empty filter value', () => {
     expect(orderFilters(query({ status: '' }), { salesChannelId: 'sc_1' })).toBeNull()
     expect(orderFilters(query({ registerId: '' }), { salesChannelId: 'sc_1' })).toBeNull()
