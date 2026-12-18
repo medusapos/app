@@ -3,7 +3,7 @@ import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { getLocales } from 'expo-localization';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
-import { buildClosureDocument, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
+import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { closureReportHtml, printHtml, PRINT_FAILED } from '../lib/closure-print';
@@ -202,6 +202,10 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
   if (!open || !closure) return null;
   const context = closureContext(currency, store);
   const { closure: z, fiscal } = buildClosureDocument(closure, context);
+  const { cashiers, transactionCount, movements: sessionMovements, itemsSold, discountMinor, discountCount } = closureFigures(closure);
+  const noSaleCount = sessionMovements.filter(({ type, voided }) => type === 'no_sale' && !voided).length;
+  const showSession = !register.blind && (cashiers.length > 0 || transactionCount !== undefined || noSaleCount > 0
+    || itemsSold !== undefined || discountMinor !== undefined);
   // The frozen payment_methods row for cash (its sales and refunds at close); absent when cash took nothing.
   const cash = z.breakdowns.payment_methods.find((row) => row.method === 'cash') as
     { sales_display: string; refunds?: string; refunds_minor?: number } | undefined;
@@ -281,6 +285,17 @@ export function LastClosureSheet({ register, currency, store, open, onOpenChange
         {z.refund_tax_note ? <Text testID="last-closure-refund-tax-note">{z.refund_tax_note}</Text> : null}
         {unsynced > 0 ? <Text testID="last-closure-unsynced" accessibilityRole="alert" className="text-warning">
           {`${unsynced} ${unsynced === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`}</Text> : null}
+        {showSession ? <View testID="last-closure-session" className="border-t border-border pt-2">
+          <Text className="font-semibold">Session</Text>
+          {cashiers.length > 0 ? <Row label="Cashiers" value={cashiers.map((c) => c.name).join(', ')} testID="last-closure-session-cashiers" /> : null}
+          {transactionCount !== undefined ? <Row label="Sales" value={String(transactionCount)} testID="last-closure-session-sales" /> : null}
+          {itemsSold !== undefined ? <Row label="Items sold" value={String(itemsSold)} testID="last-closure-session-items-sold" /> : null}
+          {discountMinor !== undefined ? <Row label="Discounts" testID="last-closure-session-discounts"
+            value={`${discountCount} · ${context.formatMoney(minorToDecimal(discountMinor, context.exponent))}`} /> : null}
+          {transactionCount !== undefined && transactionCount !== 0 ? <Row label="Average sale" testID="last-closure-session-average-sale"
+            value={context.formatMoney(minorToDecimal(Math.round(closure.period_sales_total_minor / transactionCount), context.exponent))} /> : null}
+          {noSaleCount > 0 ? <Row label="No sale" value={String(noSaleCount)} testID="last-closure-session-no-sale" /> : null}
+        </View> : null}
         {approver ? <Text testID="last-closure-approved-by" className="min-h-11">{`Approved by ${approver}`}</Text> : null}
       </ScrollView>
       {canPrintHtml() && error ? <Text testID="last-closure-print-error" accessibilityRole="alert" className="text-destructive">{error}</Text> : null}

@@ -88,6 +88,50 @@ describe('the last closure row on the Open register card', () => {
     expect((await screen.findByTestId('last-closure-counted-cash')).textContent).toBe('€150.00');
   });
 
+  const sessionClosure = { ...closure(), period_sales_total_minor: 10003, breakdowns: {
+    transaction_count: 4, items_sold: 9, discount_minor: 350, discount_count: 2,
+    cashiers: [{ id: '1', name: 'Alex' }, { id: '2', name: 'Sam' }],
+    movements: [
+      { id: 'm1', type: 'no_sale', amountMinor: 0, reason: '' },
+      { id: 'm2', type: 'no_sale', amountMinor: 0, reason: '', voided_by: '1' },
+      { id: 'm3', type: 'paid_in', amountMinor: 500, reason: 'float' },
+    ],
+  } };
+
+  it('shows the frozen Session figures, rounding the average and counting only unvoided no sales', async () => {
+    mount({ lastClosure: sessionClosure });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    const session = within(await screen.findByTestId('last-closure-session'));
+    expect(session.getByText('Session')).toBeTruthy();
+    expect(session.getByTestId('last-closure-session-cashiers').textContent).toBe('Alex, Sam');
+    expect(session.getByTestId('last-closure-session-sales').textContent).toBe('4');
+    expect(session.getByTestId('last-closure-session-items-sold').textContent).toBe('9');
+    expect(session.getByTestId('last-closure-session-discounts').textContent).toBe('2 · €3.50');
+    expect(session.getByTestId('last-closure-session-average-sale').textContent).toBe('€25.01');
+    expect(session.getByTestId('last-closure-session-no-sale').textContent).toBe('1');
+  });
+
+  it('shows zero sales without an average sale', async () => {
+    mount({ lastClosure: { ...closure(), breakdowns: { transaction_count: 0 } } });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    expect((await screen.findByTestId('last-closure-session-sales')).textContent).toBe('0');
+    expect(screen.queryByTestId('last-closure-session-average-sale')).toBeNull();
+  });
+
+  it('omits Session when the closure has no session figures', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    expect(await screen.findByTestId('last-closure-counted-cash')).toBeTruthy();
+    expect(screen.queryByTestId('last-closure-session')).toBeNull();
+  });
+
+  it('omits Session on a blind register', async () => {
+    mount({ lastClosure: sessionClosure, blind: true });
+    fireEvent.click(screen.getByRole('button', { name: /Last closure/ }));
+    expect(await screen.findByTestId('last-closure-counted-cash')).toBeTruthy();
+    expect(screen.queryByTestId('last-closure-session')).toBeNull();
+  });
+
   it('shows late refunds, cards to check and refund tax lines on the sheet as the printed Z does', async () => {
     const lastClosure = { ...closure(), breakdowns: {
       currency: 'EUR', transaction_count: 12, refund_count: 2, cashiers: [{ id: '1', name: 'Alex' }],
