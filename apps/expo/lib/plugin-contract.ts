@@ -41,6 +41,8 @@ export const TERMINAL_PLUGIN_CONTRACT = 22;
 // The restart lookup (TallyUI#2466) asks the store for a card leg by clientPaymentId through /tally/v1/terminal/find,
 // and reads amountMinor on authorized answers. 25 is the contract that added both.
 export const FIND_PLUGIN_CONTRACT = 25;
+// GET /tally/v1/refund-checks lists the till channel's card refunds a manager must settle (#1387).
+export const REFUND_CHECKS_PLUGIN_CONTRACT = 26;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -50,6 +52,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   CLOSURE_RECOUNT_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, CLOSURE_STORED_FIGURES_PLUGIN_CONTRACT,
   STOCK_EDIT_PLUGIN_CONTRACT, OWN_PAYMENT_REFUND_PLUGIN_CONTRACT, TERMINAL_PLUGIN_CONTRACT,
   FIND_PLUGIN_CONTRACT,
+  REFUND_CHECKS_PLUGIN_CONTRACT,
 );
 
 /** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */

@@ -18,6 +18,7 @@ import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
 import { orderRowFilterStatus } from '../lib/order-filters';
 import { router } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
+import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT }
   from '../app/orders';
@@ -27,7 +28,7 @@ const { listOrders, searchCustomersPage, sessionState, connector } = vi.hoisted(
   listOrders: vi.fn(),
   searchCustomersPage: vi.fn(),
   sessionState: { session: null as Session | null, reportUnauthorized: vi.fn() },
-  connector: { orderFilters: null as OrderFilterField[] | null },
+  connector: { orderFilters: null as OrderFilterField[] | null, getOrders: null as ((context: unknown, ids: readonly string[]) => Promise<StoreOrder[]>) | null },
 }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
@@ -37,7 +38,8 @@ vi.mock('expo-router', () => ({
 vi.mock('../lib/pos-connector', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pos-connector')>();
   return {
-    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage }),
+    createPosConnector: () => ({ id: 'medusa', listOrders, searchCustomers: vi.fn(), searchCustomersPage,
+      ...(connector.getOrders && { getOrders: connector.getOrders }) }),
     authHeaders: () => ({ Authorization: 'Bearer t' }),
     // A test may stand in its own filter list; otherwise the real plugin-contract gate decides.
     storeOrderFilters: (capabilities?: ServerCapabilities) => connector.orderFilters ?? actual.storeOrderFilters(capabilities),
@@ -118,6 +120,7 @@ beforeEach(() => {
   billingFetch.mockReset().mockImplementation(async () => billingAnswer([]));
   vi.stubGlobal('fetch', billingFetch);
   connector.orderFilters = null;
+  connector.getOrders = null;
   sessionState.session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
   withSales();
   // This till's device id, the one its sales carry (getDeviceId reads it from here); no till name saved.
@@ -622,6 +625,22 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(screen.queryByTestId('order-filter-register')).toBeNull();
       view.unmount();
     }
+  });
+
+  it('shows card refunds to check and opens the order sheet from one', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3, { totalMinor: 4200 });
+    listOrders.mockResolvedValue(page([storeOrder(4)]));
+    connector.getOrders = vi.fn().mockResolvedValue([order]);
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    await mount();
+    expect(screen.getByText(REFUND_CHECKS_TITLE)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('refund-check-row')); await settle();
+    expect(connector.getOrders).toHaveBeenCalledWith(expect.anything(), [order.id]);
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
   });
 
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {

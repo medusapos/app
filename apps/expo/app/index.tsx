@@ -45,6 +45,7 @@ import { RemovedToast, useRemovedFromCart } from '../components/removed-toast';
 import { EarlierSaleNote, EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { EmailReceipt, EmailReceiptFailed, EmailReceiptQueued, EmailReceiptSent } from '../components/email-receipt';
 import { enqueueReceiptEmail, paidEmailNotice, useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
+import { useRefundChecks } from '../lib/refund-checks';
 import { PaidAwaiting, useAwaitingStore } from '../components/paid-awaiting';
 import { PaidChange } from '../components/paid-change';
 import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
@@ -217,9 +218,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // The store was short, so local stock is stale.
     if (fresh.length) void reconcileStock();
   }, [recent, reconcileStock]);
-  // Use the Orders screen's own attention rule.
+  // The Orders badge counts sales needing attention and card refunds to check.
   const attentionCount = needsAttention(recent, { stuckCommandIds: outboxState.stuck?.commandIds }).length;
-  useFrameBadge('orders', attentionCount);
+  const refundChecks = useRefundChecks(session);
+  useFrameBadge('orders', attentionCount + refundChecks.length);
   // The session's capability, not the held sync context's: a sale checks what the store accepts now (ADR-062).
   // isStored: after a failed save (TallyUI #149), or every 5 s while a save hangs (#161), the tender offers Continue once
   // the outbox confirms the order is stored; that yes also opens the cash drawer, as Continue never reaches the receipt.

@@ -14,6 +14,7 @@ import { OrderColumnsButton } from '../components/order-columns-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
 import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
+import { RefundChecksBlock } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -32,6 +33,7 @@ import { useStoreRefundStamps } from '../lib/store-refund-stamps';
 import { orderBillingCell, orderShippingCell, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
+import { useRefundChecks, type RefundCheck } from '../lib/refund-checks';
 import { requestReopen } from '../lib/reopen-order';
 import { requestTillReopen, resumeTillSale } from '../lib/till-reopen';
 import { playScanFeedback } from '../lib/scan-feedback';
@@ -96,6 +98,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const showSale = () => { const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href); };
   const onReceipt = (id: string) => { setInitialView('receipt'); setOpenId(id); };
   const [openStoreId, setOpenStoreId] = useState<string | null>(null);
+  const [checkedOrder, setCheckedOrder] = useState<StoreOrder | null>(null);
   const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpenStore = (order: StoreOrder) => { setStoreInitialView('detail'); setOpenStoreId(order.id); };
   const onReceiptStore = (order: StoreOrder) => { setStoreInitialView('receipt'); setOpenStoreId(order.id); };
@@ -104,7 +107,16 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedRefunds = useAppliedRefundCount(refundsCollection(localOrders));
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
+  const refundChecks = useRefundChecks(session, appliedCount);
   const store = useStoreOrders(session, search, filters, appliedCount, onUnauthorized);
+  const onOpenCheck = (check: RefundCheck) => {
+    const listed = store.orders.find(order => order.id === check.orderId);
+    if (listed) return onOpenStore(listed);
+    connector.getOrders?.({ ...context, capabilities: session.capabilities }, [check.orderId]).then(orders => {
+      const order = orders.find(item => item.id === check.orderId);
+      if (order) { setCheckedOrder(order); onOpenStore(order); }
+    }, () => {});
+  };
   const customerSearch = useOrderCustomerSearch(connector, context, networkOnline && store.filterFields.includes('customerId'), onUnauthorized);
   const onFilterCustomer = store.filterFields.includes('customerId')
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
@@ -146,7 +158,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const openSaleStore = useKeptWhileOpen(openId, openId ? store.orders.find((order) => order.clientOrderId === openId) ?? null : null);
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
-  const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? null);
+  const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
@@ -168,6 +180,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>
     <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4">
+      <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatPaidDate} />
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
@@ -200,7 +213,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         cashierNames={cashierNames}
         onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
-        emptyState={firstLoad || (store.refused && !store.loaded) || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
+        emptyState={firstLoad || (store.refused && !store.loaded) || refundChecks.length > 0 || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />
           <Text testID="orders-empty" className="text-foreground">{ORDERS_NO_MATCH_TEXT}</Text>
           <Button variant="ghost" size="sm" testID="orders-clear-filters"
