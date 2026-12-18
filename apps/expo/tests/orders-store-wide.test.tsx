@@ -18,6 +18,7 @@ import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
 import { orderRowFilterStatus } from '../lib/order-filters';
 import { router } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
+import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import OrdersScreen, { ORDERS_EMPTY_TEXT, ORDERS_FAILED_TEXT, ORDERS_LOADING_TEXT, ORDERS_NO_MATCH_TEXT, ORDERS_OFFLINE_MARK, ORDERS_OFFLINE_TEXT }
   from '../app/orders';
@@ -622,6 +623,20 @@ describe('Orders lists the whole store (row 10)', () => {
       expect(screen.queryByTestId('order-filter-register')).toBeNull();
       view.unmount();
     }
+  });
+
+  it('shows card refunds to check and opens the order sheet from one', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: 26 };
+    const order = storeOrder(3, { totalMinor: 4200 });
+    listOrders.mockResolvedValue(page([order]));
+    const check = { orderId: order.id, reference: order.reference, paymentId: 'pay_3', kind: 'stripe_more',
+      stripeMinor: 400, medusaMinor: 0, currency: 'eur', checkedAt: order.placedAt };
+    billingFetch.mockImplementation(async url => url.endsWith('/tally/v1/refund-checks') ? Response.json({ checks: [check] }) : billingAnswer([]));
+    await mount();
+    expect(screen.getByText(REFUND_CHECKS_TITLE)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('refund-check-row')); await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.getAllByText(formatMoney({ amount: 4200, currency: 'EUR' })!).length).toBeGreaterThan(0);
   });
 
   it('opens an order only the store has in its own read-only sheet, and the till\'s own sale in the till\'s sheet', async () => {
