@@ -37,6 +37,7 @@ export function closureReportHtml(document: ClosureDocument): string {
   const title = `Z report · Closure #${fiscal.receipt_number}`;
   const note = (z.breakdowns as Record<string, unknown>).variance_note;
   const approver = z.approved_by ? String(z.breakdowns.labels.approved_by_name || z.approved_by) : null;
+  const { cards_to_check: cards, terminal_refunds_owed: owed } = z;
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head>
 <body><main class="z-report">
@@ -47,7 +48,8 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${row('Opened', z.opened_at.datetime)}${row('Closed', z.closed_at.datetime)}
     ${z.breakdowns.labels.closed_by_name ? row('Closed by', z.breakdowns.labels.closed_by_name) : ''}
     ${row('Sales', z.period_sales_total_display)}
-    ${z.has_cash_rounding && z.cash_rounding ? row(z.cash_rounding.name, z.cash_rounding.amount_display) : ''}
+    ${z.has_cash_rounding && z.cash_rounding ? row(z.cash_rounding.name, z.cash_rounding.amount_display) : ''}${z.refund_tax_unassigned ? `
+    ${row(z.refund_tax_unassigned.name, z.refund_tax_unassigned.amount_display)}` : ''}
     ${row('Opening float', z.breakdowns.opening_float.counted_display)}
   </tbody></table>
   ${z.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
@@ -57,10 +59,23 @@ export function closureReportHtml(document: ClosureDocument): string {
   ${z.breakdowns.movements.length ? `<section class="movements"><h3>Paid in / out</h3><table class="rows"><tbody>
     ${z.breakdowns.movements.map((movement) => row(movement.type_label,
       `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
-  </tbody></table></section>` : ''}
+  </tbody></table></section>` : ''}${z.has_late_refunds && z.late_refunds ? `
+  <section class="late-refunds" data-testid="z-late-refunds"><h3>Late refunds</h3><table class="rows"><tbody>
+    ${z.late_refunds.map((entry) => {
+      const { cash_display, tax, cash_rounding } = entry as Record<string, unknown>;
+      return row(entry.name, entry.amount_display)
+        + (typeof cash_display === 'string' ? row('Cash', cash_display) : '')
+        + (tax !== undefined ? row('Tax', entry.tax_display) : '')
+        + (cash_rounding !== undefined && Number(cash_rounding) !== 0 ? row('Rounding', entry.cash_rounding_display) : '');
+    }).join('')}
+  </tbody></table><p class="note">${escapeHtml(z.late_refund_note)}</p></section>` : ''}
   ${typeof note === 'string' && note.trim() ? `<p class="note" data-testid="z-count-note">Note · ${escapeHtml(note)}</p>` : ''}
-  ${z.tax_rounding_note ? `<p class="note">${escapeHtml(z.tax_rounding_note)}</p>` : ''}
-  ${z.unsynced_count > 0 ? `<p class="warning">${escapeHtml(`${z.unsynced_count} ${z.unsynced_count === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`)}</p>` : ''}
+  ${z.tax_rounding_note ? `<p class="note">${escapeHtml(z.tax_rounding_note)}</p>` : ''}${z.tax_store_paid_note ? `
+  <p class="note">${escapeHtml(z.tax_store_paid_note)}</p>` : ''}${z.refund_tax_note ? `
+  <p class="note">${escapeHtml(z.refund_tax_note)}</p>` : ''}
+  ${z.unsynced_count > 0 ? `<p class="warning">${escapeHtml(`${z.unsynced_count} ${z.unsynced_count === 1 ? 'sale' : 'sales'} not sent yet · ${z.unsynced_total_display}`)}</p>` : ''}${z.has_cards_to_check && cards ? `
+  <p class="warning" data-testid="z-cards-to-check">${escapeHtml(`${cards.name} · ${cards.count} · ${cards.amount_display}`)}</p>` : ''}${z.has_terminal_refunds_owed && owed ? `
+  <p class="warning" data-testid="z-refunds-owed">${escapeHtml(`${owed.name} · ${owed.count} · ${owed.amount_display}`)}</p>` : ''}
   ${approver ? `<p class="approved">Approved by ${escapeHtml(approver)}</p>` : ''}
   <footer><p>Printed ${escapeHtml(order.printed.datetime)}</p></footer>
 </main></body></html>`;

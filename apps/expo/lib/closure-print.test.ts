@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildClosureDocument, buildXReportDocument, formatClosureDate, handoverSlip, TAX_ROUNDING_MIXED_NOTE, type Closure, type ClosureContext, type RegisterSession, type SalesFigures } from '@tallyui/pos';
+import {
+  buildClosureDocument, buildXReportDocument, formatClosureDate, handoverSlip, ENGLISH_CLOSURE_LABELS,
+  LATE_REFUND_NOTE, REFUND_TAX_NOTE, TAX_ROUNDING_MIXED_NOTE, TAX_STORE_PAID_NOTE,
+  type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
+} from '@tallyui/pos';
 import {
   closureReportHtml, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
   SUMMARY_PRINT_FAILED, X_PRINT_FAILED, type SalesSummaryInput,
@@ -111,6 +115,76 @@ describe('closureReportHtml', () => {
   it('prints the tax rounding note when the sales mixed roundings', () => {
     const page = parse(closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, tax_rounding_mixed: true } })));
     expect(page.querySelector('p.note')?.textContent).toBe(TAX_ROUNDING_MIXED_NOTE);
+  });
+
+  const refundContext = {
+    ...context,
+    i18n: {
+      ...context.i18n,
+      late_refund: ENGLISH_CLOSURE_LABELS.late_refund,
+      cards_to_check: ENGLISH_CLOSURE_LABELS.cards_to_check,
+      terminal_refunds_owed: ENGLISH_CLOSURE_LABELS.terminal_refunds_owed,
+      refund_tax_unassigned: ENGLISH_CLOSURE_LABELS.refund_tax_unassigned,
+    },
+  };
+
+  it('prints late refunds, card payments to check, refunds owed and tax details in document order', () => {
+    const doc = makeDocument({ breakdowns: {
+      ...breakdowns, cash_rounding_minor: 2, tax_rounding_mixed: true,
+      tax_includes_store_paid: true, refunds_tax_partial: true, refunds_tax_unassigned_minor: 85,
+      cards_to_check: { count: 2, amount_minor: 3450 },
+      terminal_refunds_owed: { count: 1, amount_minor: 760 },
+      late_refunds: [
+        { amount_minor: 1299, tax_minor: 217, cash_rounding_minor: 1, by_method: { cash: 500 } },
+        { amount_minor: 650 },
+      ],
+    } }, refundContext);
+    const z = doc.closure;
+    const page = parse(closureReportHtml(doc));
+    const totals = page.querySelector('main > table.rows')!;
+    const unassigned = z.refund_tax_unassigned!;
+    const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
+    expect(labels.slice(labels.indexOf('Sales'))).toEqual(['Sales', 'Cash rounding', unassigned.name, 'Opening float']);
+    expect(row(totals, unassigned.name)).toBe(unassigned.amount_display);
+    const late = page.querySelector('section.movements + section.late-refunds[data-testid="z-late-refunds"]')!;
+    expect(late.querySelector('h3')?.textContent).toBe('Late refunds');
+    const [first, second] = z.late_refunds!;
+    expect(Array.from(late.querySelectorAll<HTMLTableRowElement>('table.rows tbody tr'), (tr) =>
+      Array.from(tr.cells, (cell) => cell.textContent))).toEqual([
+      [first.name, first.amount_display],
+      ['Cash', (first as Record<string, unknown>).cash_display],
+      ['Tax', first.tax_display],
+      ['Rounding', first.cash_rounding_display],
+      [second.name, second.amount_display],
+    ]);
+    expect(late.querySelector('p.note')?.textContent).toBe(LATE_REFUND_NOTE);
+    expect(Array.from(page.querySelectorAll('main > p.note'), (p) => p.textContent))
+      .toEqual([TAX_ROUNDING_MIXED_NOTE, TAX_STORE_PAID_NOTE, REFUND_TAX_NOTE]);
+    const cards = z.cards_to_check!;
+    const owed = z.terminal_refunds_owed!;
+    expect(page.querySelector('p.warning + p.warning[data-testid="z-cards-to-check"]')?.textContent)
+      .toBe(`${cards.name} · ${cards.count} · ${cards.amount_display}`);
+    expect(page.querySelector('[data-testid="z-cards-to-check"] + p.warning[data-testid="z-refunds-owed"]')?.textContent)
+      .toBe(`${owed.name} · ${owed.count} · ${owed.amount_display}`);
+  });
+
+  it('omits late refunds, card and refund warnings and tax details from the default closure', () => {
+    const page = parse(closureReportHtml(makeDocument()));
+    expect(page.querySelector('.late-refunds')).toBeNull();
+    expect(page.querySelector('[data-testid="z-cards-to-check"]')).toBeNull();
+    expect(page.querySelector('[data-testid="z-refunds-owed"]')).toBeNull();
+    expect(row(page, ENGLISH_CLOSURE_LABELS.refund_tax_unassigned)).toBeUndefined();
+    expect(page.body.textContent).not.toContain(LATE_REFUND_NOTE);
+    expect(page.body.textContent).not.toContain(REFUND_TAX_NOTE);
+    expect(page.body.textContent).not.toContain(TAX_STORE_PAID_NOTE);
+  });
+
+  it('omits the Rounding row for a late refund with zero cash rounding', () => {
+    const doc = makeDocument({ breakdowns: {
+      ...breakdowns, late_refunds: [{ amount_minor: 450, cash_rounding_minor: 0 }],
+    } }, refundContext);
+    const late = parse(closureReportHtml(doc)).querySelector('section.late-refunds')!;
+    expect(row(late, 'Rounding')).toBeUndefined();
   });
 
   it('escapes every value it prints', () => {
