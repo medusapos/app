@@ -280,5 +280,79 @@ medusaIntegrationTestRunner({
       expect(entries[entries.length - 1]).toMatchObject({ kind: 'match', stripeMinor: 800, medusaMinor: 800, at: second.now.toISOString() })
       expect((await row(id)).stripe_mismatch_at).toBeNull()
     })
+
+    const checks = async () => {
+      const calls = fakeStripe.counters.refunds
+      const before = await db()('order').select('id', 'metadata').orderBy('id')
+      const { data } = await api.get('/tally/v1/refund-checks', { headers })
+      expect(fakeStripe.counters.refunds).toBe(calls)
+      expect(await db()('order').select('id', 'metadata').orderBy('id')).toEqual(before)
+      return data.checks
+    }
+    it('lists an open check for the till channel only', async () => {
+      const sale = await sell(1, 400, 400)
+      await issue(sale, 'failed')
+      const run = await sweep()
+      const { display_id } = await db()('order').where({ id: sale.orderId }).first('display_id')
+      expect(await checks()).toEqual([{
+        orderId: sale.orderId, reference: String(display_id), paymentId: sale.card, kind: 'stripe_less',
+        stripeMinor: 0, medusaMinor: 400, currency: 'eur', checkedAt: run.now.toISOString(),
+      }])
+      const channel = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels({ name: 'Another sales channel' })
+      expect(await db()('order').where({ id: sale.orderId }).update({ sales_channel_id: channel.id })).toBe(1)
+      expect(await checks()).toEqual([])
+    })
+    it('shows the Medusa total now while it still differs', async () => {
+      const sale = await sell(3, 400, 1200)
+      const first = fakeStripe.addDashboardRefund(await intent(sale), 400)
+      fakeStripe.addDashboardRefund(await intent(sale), 400)
+      const run = await sweep()
+      await require(`${built}/workflows/tally-order-refund/apply-stripe`).applyStripe(container, first.id)
+      const { display_id } = await db()('order').where({ id: sale.orderId }).first('display_id')
+      expect(await checks()).toEqual([{
+        orderId: sale.orderId, reference: String(display_id), paymentId: sale.card, kind: 'stripe_more',
+        stripeMinor: 800, medusaMinor: 400, currency: 'eur', checkedAt: run.now.toISOString(),
+      }])
+      await db()('payment').where({ id: sale.card }).update({ canceled_at: new Date() })
+      expect(await checks()).toEqual([])
+    })
+    it('ignores a malformed entry and lists the newest check first', async () => {
+      const a = await sell(1, 400, 400), b = await sell(1, 400, 400)
+      await issue(a, 'failed')
+      await issue(b, 'failed')
+      const run = await sweep()
+      for (const sale of [b, a]) {
+        const { metadata } = await db()('order').where({ id: sale.orderId }).first('metadata')
+        const entries = metadata.tally_refund_mismatches
+        if (sale === b) entries[0].at = new Date(run.now.getTime() + 60_000).toISOString()
+        else entries.push({ paymentId: a.card, kind: 'stripe_less', stripeMinor: '0', medusaMinor: 400, at: 5 })
+        await db()('order').where({ id: sale.orderId }).update({ metadata })
+      }
+      expect((await checks()).map((row) => row.orderId)).toEqual([b.orderId, a.orderId])
+    })
+    it('clears on a manager fix and stays clear through the next refund once the sweep settles', async () => {
+      const sale = await sell(3, 400, 1200)
+      fakeStripe.addDashboardRefund(await intent(sale), 400)
+      const first = await sweep(), note = await mismatch(sale, first, 400, 0)
+      expect(await checks()).toMatchObject([{ paymentId: sale.card, kind: 'stripe_more', stripeMinor: 400, medusaMinor: 0 }])
+      await require(`${built}/workflows/tally-order-refund/apply-stripe`).applyStripe(container, fakeStripe.refunds()[0].id)
+      expect(await checks()).toEqual([])
+      const second = await sweep(new Date(first.now.getTime() + 30 * 60_000))
+      expect(await notes(sale)).toEqual([{ ...note, resolved: 'apply_stripe', resolvedAt: expect.any(String) }, { ...note, medusaMinor: 400, kind: 'match', at: second.now.toISOString() }])
+      await issue(sale, 'succeeded')
+      expect(await checks()).toEqual([])
+    })
+    it('a false clear reopens at the next sweep', async () => {
+      const sale = await sell(3, 400, 1200)
+      fakeStripe.addDashboardRefund(await intent(sale), 400)
+      const first = await sweep()
+      expect(await checks()).toMatchObject([{ paymentId: sale.card, kind: 'stripe_more', stripeMinor: 400, medusaMinor: 0 }])
+      await issue(sale, 'succeeded')
+      expect(await checks()).toEqual([])
+      const second = await sweep(new Date(first.now.getTime() + 30 * 60_000))
+      expect(await checks()).toMatchObject([{
+        paymentId: sale.card, kind: 'stripe_more', stripeMinor: 800, medusaMinor: 400, checkedAt: second.now.toISOString(),
+      }])
+    })
   },
 })

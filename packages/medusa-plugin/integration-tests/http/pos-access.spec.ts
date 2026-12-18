@@ -52,6 +52,7 @@ medusaIntegrationTestRunner({
         '/tally/v1/promotions', '/tally/v1/permissions', '/tally/v1/stock-levels?variantId=x',
         '/tally/v1/terminal/readers', '/tally/v1/terminal/status?clientPaymentId=x&paymentIntentId=y',
         '/tally/v1/terminal/find?clientPaymentId=x',
+        '/tally/v1/refund-checks',
       ]) {
         const response = await api.get(url, { headers, validateStatus: () => true })
         expect(response.status).toBe(403)

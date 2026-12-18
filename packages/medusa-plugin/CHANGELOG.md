@@ -6,6 +6,7 @@
 - `GET /tally/v1/orders` sets `needsPayment: true` on an order whose total is above 0 when no live payment has a capture. The key is absent otherwise, so captured sales keep their shape. No contract change (#1430).
 - `tally-refunds list` no longer tells you to rerun `apply-stripe` for a pending credit line whose refund has more than one live order transaction, since that rerun is always refused. Such a line now says it needs a manual correction (#1434).
 - The refund sweep now adds a `kind: "match"` entry to an order's `tally_refund_mismatches` when a payment it had flagged matches Stripe again, and notes a mismatch again if one returns after that. `tally-refunds list` still shows only the mismatches (#1387).
+- `GET /tally/v1/refund-checks` lists the till channel's open card-refund checks: payments whose latest refund-sweep entry is a mismatch while Medusa's refunded total still differs from Stripe's figure. Read-only; the sweep runs every 15 minutes. Contract 26 (#1387).
 
 ## 0.4.0 — 2026-12-18
 
