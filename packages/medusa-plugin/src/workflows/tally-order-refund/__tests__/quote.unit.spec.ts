@@ -49,4 +49,13 @@ describe('quoteRefund', () => {
     const result = await quoteRefund(async () => ({ ok: false, code: 'nothing_to_refund', message: 'Nothing', data: undefined }), 0)
     expect(result).toStrictEqual({ ok: false, code: 'nothing_to_refund', message: 'Nothing' })
   })
+
+  it('returns a cash rounding mismatch unchanged on the first pass', async () => {
+    const refused: RefundPricing = { ok: false, code: 'amount_mismatch',
+      message: "The cash rounding differs from the sale's.",
+      data: { expectedRoundingMinor: 2, requestedRoundingMinor: 3 } }
+    const priceAt = jest.fn(async () => refused)
+    expect(await quoteRefund(priceAt, 1000)).toStrictEqual(refused)
+    expect(priceAt).toHaveBeenCalledTimes(1)
+  })
 })

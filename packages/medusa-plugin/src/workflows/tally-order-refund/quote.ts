@@ -16,9 +16,9 @@ export interface QuotedLine {
 export async function quoteRefund(priceAt: (totalMinor: number) => Promise<RefundPricing>,
   requestedTotalMinor: number): Promise<RefundQuote> {
   let priced = await priceAt(requestedTotalMinor)
-  // Price the store's figure once. A second mismatch is the command's refusal at that figure.
-  if (!priced.ok && priced.code === 'amount_mismatch') {
-    priced = await priceAt(Number(priced.data!.serverMinor))
+  // Only a total mismatch gets a second pass. Cash rounding refusals stand as returned.
+  if (!priced.ok && priced.code === 'amount_mismatch' && typeof priced.data?.serverMinor === 'number') {
+    priced = await priceAt(priced.data.serverMinor)
   }
   if (!priced.ok) {
     const { code, message, data } = priced
