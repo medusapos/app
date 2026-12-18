@@ -558,14 +558,23 @@ medusaIntegrationTestRunner({
       expect(await db()('order_change').where({ id: change.id }).first('status')).toEqual({ status: 'canceled' })
       expect(await db()('order_change').where({ order_id: sale.orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested'])).toEqual([])
     })
-    it.each([{ referenceId: 'refund_other', amount: 6 }, { referenceId: null, amount: 5 }])('S38 refuses a credit-line action with mismatched id or amount (%j)', async ({ referenceId, amount }) => {
+    it.each([
+      { referenceId: 'refund_other', amount: 6 },
+      { referenceId: null, amount: 5 },
+      { referenceId: null, amount: 6, reference: 'payment_collection' },
+      { referenceId: null, amount: 6, second: true },
+    ])('S38 refuses a credit-line change whose action differs in id, amount or reference, or has a second action (%j)', async ({ referenceId, amount, reference, second = false }) => {
       const sale = await sell(), id = await dashboard(sale, 600)
       await withPending(sale, id, false, async () => {})
       const { id: refundId } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
       const orders = container.resolve(Modules.ORDER)
       const change = await orders.createOrderChange({ order_id: sale.orderId, change_type: 'credit_line' })
       await orders.addOrderAction({ order_change_id: change.id, order_id: sale.orderId, version: change.version,
-        action: 'CREDIT_LINE_ADD', reference: 'refund', reference_id: referenceId ?? refundId, amount })
+        action: 'CREDIT_LINE_ADD', reference: reference ?? 'refund', reference_id: referenceId ?? refundId, amount })
+      if (second) {
+        await orders.addOrderAction({ order_change_id: change.id, order_id: sale.orderId, version: change.version,
+          action: 'CREDIT_LINE_ADD', reference: 'refund', reference_id: 'refund_other', amount: 1 })
+      }
       try {
         await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Order ${sale.orderId} has an order change in progress; finish or cancel it`))
         expect(await credits(sale)).toEqual([])
