@@ -76,7 +76,8 @@ async function reopenUntilOpen(page: Page, row: string) {
   await expect.poll(async () => {
     if (!await marker.count() && await reopen.isVisible() && await reopen.isEnabled({ timeout: 1_000 }).catch(() => false)) {
       await reopen.click();
-      await expect(marker.or(reopenError)).toBeVisible();
+      // #1455 The marker and the earlier error can both show while the reopen lands.
+      await expect(marker.or(reopenError).first()).toBeVisible();
     }
     // Between the Orders and Sale screens neither shows; that is still pending.
     // The error unmounts when the reopen lands, so read its text without waiting.
