@@ -42,7 +42,7 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
   const ownPayment = options?.ownPayment === true;
   if (order.status === 'canceled') return { offered: false, reason: 'canceled' };
   const paidMinor = sum(order.payments.map((payment) => payment.amountMinor));
-  if (order.paymentRecordUnreadable || paidMinor === 0) return { offered: false, reason: 'no_payment' };
+  if (order.paymentRecordUnreadable || order.needsPayment === true || paidMinor === 0) return { offered: false, reason: 'no_payment' };
   // The plugin takes R = 0 on a rounded sale, so a guessed R would refund the wrong money without a refusal.
   if (!ownPayment && options?.roundingUnknown && !Number.isSafeInteger(order.cashRoundingMinor)) return { offered: false, reason: 'rounding_unknown' };
   if (order.refunds.some((refund) => refund.lines === undefined)) return { offered: false, reason: 'lines_unknown' };

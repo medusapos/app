@@ -166,6 +166,7 @@ export const ORDER_FIELDS = [
   'shipping_methods.tax_lines.code', 'shipping_methods.tax_lines.description', 'shipping_methods.adjustments.code',
   'shipping_methods.adjustments.raw_amount', 'shipping_methods.adjustments.is_tax_inclusive',
   'payment_collections.payments.id', 'payment_collections.payments.provider_id', 'payment_collections.payments.raw_amount',
+  'payment_collections.payments.captures.id',
   'payment_collections.payments.canceled_at', 'payment_collections.payments.refunds.id',
   'payment_collections.payments.refunds.raw_amount', 'payment_collections.payments.refunds.note',
   'payment_collections.payments.refunds.refund_reason.label',
@@ -182,6 +183,7 @@ type ItemRow = ChargeRow & Parameters<typeof returnedQuantity>[0] & {
 }
 type PaymentRow = {
   id: string; provider_id: string; raw_amount: Raw; canceled_at?: string | Date | null
+  captures?: Array<{ id?: string | null } | null> | null
   refunds?: Array<{ id: string; raw_amount: Raw; note?: string | null; refund_reason?: { label?: string | null } | null } | null> | null
 }
 // TallyUI maps the contract 7 line fields as optional.
@@ -311,6 +313,8 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
 
   const payments = present(row.payment_collections).flatMap(collection => present(collection.payments))
     .filter(payment => payment.canceled_at == null)
+  const captured = payments.some(payment => present(payment.captures).length > 0)
+  const totalMinor = majorToMinor(row.raw_total.value, decimals)
   const kind = payments.length === 1 ? tillKind(metadata) : undefined
   const refunds = payments.flatMap(payment => present(payment.refunds))
   const extra = roundingOnly.get(row.id) ?? []
@@ -357,8 +361,9 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
     discountMinor: discount.netMinor,
     discountTaxMinor: discount.taxMinor,
     taxMinor: majorToMinor(row.raw_tax_total.value, decimals),
-    totalMinor: majorToMinor(row.raw_total.value, decimals),
+    totalMinor,
     ...(cashRoundingMinor !== 0 ? { cashRoundingMinor } : {}),
+    ...(totalMinor > 0 && !captured ? { needsPayment: true } : {}),
     // Medusa records no provider name, so title is left out.
     payments: payments.map((payment): StoreOrderPayment => ({
       method: payment.provider_id, ...(kind ? { kind } : {}), amountMinor: majorToMinor(payment.raw_amount.value, decimals),

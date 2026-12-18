@@ -34,6 +34,11 @@ describe('store order detail payments', () => {
     expect(sheet.getByTestId('store-order-detail-paid-in-full').textContent).toBe('Paid in full');
   });
 
+  it('does not mark a till order paid in full while the store says it still needs payment', async () => {
+    const sheet = await openSheet({ needsPayment: true });
+    expect(sheet.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
+  });
+
   it('marks the payment paid but not the order when the till took less than the total', async () => {
     const sheet = await openSheet({ payments: [{ ...cash, amountMinor: 1199 }] });
     expect(within(sheet.getByTestId('store-order-detail-payment-pay_cash')).getByText('Paid')).toBeTruthy();

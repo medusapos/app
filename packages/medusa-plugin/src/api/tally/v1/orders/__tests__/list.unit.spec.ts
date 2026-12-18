@@ -186,6 +186,7 @@ const tillOrder: OrderRow = {
   ],
   payment_collections: [{ payments: [
     { id: 'pay_1', provider_id: 'pp_system_default', raw_amount: raw('31.93'), canceled_at: null,
+      captures: [{ id: 'cap_1' }],
       refunds: [{ id: 'ref_1', raw_amount: raw('1.19'), note: null, refund_reason: { label: 'Damaged' } }] },
     { id: 'pay_void', provider_id: 'pp_system_default', raw_amount: raw('31.93'), canceled_at: '2026-11-19T09:59:00.000Z' },
   ] }],
@@ -266,10 +267,23 @@ describe('roundingOnlyByOrder', () => {
 
 describe('toStoreOrder', () => {
   const refunded = { ...tillOrder, payment_collections: [{ payments: [{ id: 'payment', provider_id: 'cash', raw_amount: raw(10),
+    captures: [{ id: 'cap_payment' }],
     refunds: ['first', 'second', 'admin'].map(id => ({ id, raw_amount: raw(1), note: id })) }] }] }
   const firstLine = { orderLineId: 'item_a', quantity: 2, netMinor: 90, taxMinor: 10 }
   const secondLine = { orderLineId: 'item_b', quantity: 1, netMinor: 95, taxMinor: 5 }
   const bare = ['first', 'second', 'admin'].map(id => ({ id, amountMinor: 100, reason: id }))
+
+  it('says the order still needs payment when no live payment was captured', () => {
+    expect(toStoreOrder(tillOrder)).not.toHaveProperty('needsPayment')
+    const [live, canceled] = tillOrder.payment_collections![0]!.payments!
+    const uncaptured = { ...live!, captures: [] }
+    expect(toStoreOrder({ ...tillOrder, payment_collections: [{ payments: [uncaptured, canceled] }] }).needsPayment).toBe(true)
+    const voided = { ...canceled!, captures: [{ id: 'cap_void' }] }
+    expect(toStoreOrder({ ...tillOrder, payment_collections: [{ payments: [uncaptured, voided] }] }).needsPayment).toBe(true)
+    const unpaid = { ...tillOrder, payment_collections: [] }
+    expect(toStoreOrder(unpaid).needsPayment).toBe(true)
+    expect(toStoreOrder({ ...unpaid, raw_total: raw(0) })).not.toHaveProperty('needsPayment')
+  })
 
   it("R1: puts each till refund's lines on its refund and none on an Admin refund", () => {
     const lines = new Map([['second', [secondLine]], ['first', [firstLine]]])
@@ -394,7 +408,8 @@ describe('toStoreOrder', () => {
         raw_original_tax_total: raw('1.595042016806722689'), raw_total: raw('9.99'), raw_tax_total: raw('1.595042016806722689'),
         tax_lines: [vat19] },
     ],
-    payment_collections: [{ payments: [{ id: 'pay_2', provider_id: 'pp_system_default', raw_amount: raw('32.7') }] }],
+    payment_collections: [{ payments: [{ id: 'pay_2', provider_id: 'pp_system_default', raw_amount: raw('32.7'),
+      captures: [{ id: 'cap_2' }] }] }],
   }
 
   it('row 315 U3: pricesIncludeTax reads the lines, not a fee in the other mode', () => {
