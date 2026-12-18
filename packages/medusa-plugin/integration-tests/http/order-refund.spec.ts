@@ -680,7 +680,7 @@ medusaIntegrationTestRunner({
       expect(order.credit_lines[0].reference).toBe('payment_collection')
     })
 
-    it('I-1450-C28S: the C28 order with its shipping refunded in the last refund gives back all 15.74 paid', async () => {
+    it('I-1450-C28S: the C28 order with its shipping refunded in the last refund gives back all 15.74 and keeps the exact shipping as a credit line', async () => {
       const till = await unitsAtNinetyNine(10, 333)
       const summary = knexOf()('order_summary').where({ order_id: till.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
       for (const totalMinor of [117, 118, 118, 117, 118, 118, 118, 118, 117]) {
@@ -690,13 +690,30 @@ medusaIntegrationTestRunner({
       const [refusal] = (await post([unitsOf(till, 1, 0, 396)])).data.results
       expect(refusal.status).toBe('rejected')
       expect(refusal.error.code).toBe('amount_mismatch')
-      console.log('MEASURE C28S last', JSON.stringify(refusal.error.data))
-      await applied([unitsOf(till, 1, refusal.error.data.serverMinor, 396)])
+      expect(refusal.error.data).toEqual({ expectedMinor: 0, serverMinor: 515 })
+      const [last] = await applied([unitsOf(till, 1, refusal.error.data.serverMinor, 396)])
+      expect(last.refund.totalMinor).toBe(515)
       const { totals } = await summary.clone()
       const rows = await knexOf()('order_credit_line').where({ order_id: till.orderId }).whereNull('deleted_at')
       const { data: { order } } = await api.get(`/admin/orders/${till.orderId}?fields=id,payment_status,summary,*credit_lines`, { headers })
       const refunds = await medusaRefunds(till.orderId)
-      console.log('MEASURE C28S final', JSON.stringify({ totals, rows, order, refunds }))
+      expect(totals.credit_line_total).toBeCloseTo(3.9627, 6)
+      expect(totals.pending_difference).toBe(0)
+      expect(totals.refunded_total).toBeCloseTo(15.74, 6)
+      expect(totals.paid_total).toBeCloseTo(15.74, 6)
+      expect(totals.current_order_total).toBe(0)
+      // #1450 measurement: Medusa books the refunded exact shipping (3.9627) as a live credit line although the order reads refunded; refund-failed refuses orders with a live credit line (see the refund-failed issue)
+      expect(rows.length).toBe(1)
+      expect(rows[0].amount).toBe('3.9627')
+      expect(rows[0].reference).toBe('payment_collection')
+      expect(order.payment_status).toBe('refunded')
+      expect(order.summary.paid_total).toBeCloseTo(15.74, 6)
+      expect(order.summary.refunded_total).toBeCloseTo(15.74, 6)
+      expect(order.summary.credit_line_total).toBeCloseTo(3.9627, 6)
+      expect(order.summary.pending_difference).toBe(0)
+      expect(order.credit_lines.length).toBe(1)
+      expect(order.credit_lines[0].amount).toBeCloseTo(3.9627, 6)
+      expect(order.credit_lines[0].reference).toBe('payment_collection')
       expect(refunds.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0)).toBe(1574)
     })
 
