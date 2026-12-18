@@ -515,6 +515,10 @@ medusaIntegrationTestRunner({
       await db()('order_transaction').insert({ ...transaction, id: `ordtrx_${randomUUID()}` })
       await expect(apply(id)).rejects.toThrow(new Error(`applied; credit line pending, run again: tally-refunds apply-stripe ${id}: Refund ${refundId} has 2 live order transactions; it needs a manual correction; see the operator docs`))
       expect(await credits(sale)).toEqual([])
+      const { listParkedRefunds } = require(`${built}/workflows/tally-order-refund/admin`)
+      const listed = (await listParkedRefunds(container)).pendingCredits.filter(row => row.refund_id === refundId)
+      expect(listed).toHaveLength(1)
+      expect(listed[0].transaction_count).toBe(2)
     })
     it('S34 refuses to resume during an order edit and leaves the marker pending', async () => {
       const sale = await sell(), id = await dashboard(sale, 600)
@@ -539,7 +543,7 @@ medusaIntegrationTestRunner({
       await withPending(sale, id, false, async () => {
         const { display_id, currency_code } = await db()('order').where({ id: sale.orderId }).first('display_id', 'currency_code')
         const { id: refund_id } = await db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at').first('id')
-        expect(await listed()).toEqual([{ order_id: sale.orderId, display_id, refund_id, stripe_refund_id: id, amount: '6', currency_code }])
+        expect(await listed()).toEqual([{ order_id: sale.orderId, display_id, refund_id, stripe_refund_id: id, amount: '6', currency_code, transaction_count: 1 }])
       })
       await apply(id)
       expect(await listed()).toEqual([])

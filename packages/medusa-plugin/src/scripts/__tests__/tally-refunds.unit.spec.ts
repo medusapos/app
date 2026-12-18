@@ -50,11 +50,21 @@ it('lists the resolution and its time at the end of the mismatch line', async ()
 it('lists a pending credit line after moves with its resume command', async () => {
   const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
   jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [], pendingCredits: [
-    { order_id: 'order_1', display_id: 12, refund_id: 'ref_1', stripe_refund_id: 're_1', amount: '6', currency_code: 'eur' },
+    { order_id: 'order_1', display_id: 12, refund_id: 'ref_1', stripe_refund_id: 're_1', amount: '6', currency_code: 'eur', transaction_count: 1 },
   ] })
   await tallyRefunds(args)
   expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds'], ['pending credit lines'],
     ['order order_1 (#12), Medusa refund ref_1, credit line 6 eur pending; run tally-refunds apply-stripe re_1 again']])
+})
+
+it('lists a pending credit line with two live transactions as a manual correction, not a rerun', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [], pendingCredits: [
+    { order_id: 'order_1', display_id: 12, refund_id: 'ref_1', stripe_refund_id: 're_1', amount: '6', currency_code: 'eur', transaction_count: 2 },
+  ] })
+  await tallyRefunds(args)
+  expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds'], ['pending credit lines'],
+    ['order order_1 (#12), Medusa refund ref_1, credit line 6 eur pending; 2 live order transactions, needs a manual correction; see the operator docs']])
 })
 
 it.each([[['refund-failed']], [['apply-stripe']], [['apply-stripe', '-flag']], [['apply-stripe', 're_1', 'extra']]])('prints usage for %j', async argv => {

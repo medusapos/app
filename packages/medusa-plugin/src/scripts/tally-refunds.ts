@@ -28,7 +28,10 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
     }
     if (pendingCredits.length) logger.info('pending credit lines')
     for (const row of pendingCredits) {
-      logger.info(`order ${row.order_id} (#${row.display_id}), Medusa refund ${row.refund_id}, credit line ${row.amount} ${row.currency_code} pending; run tally-refunds apply-stripe ${row.stripe_refund_id} again`)
+      const hint = row.transaction_count === 1
+        ? `run tally-refunds apply-stripe ${row.stripe_refund_id} again`
+        : `${row.transaction_count} live order transactions, needs a manual correction; see the operator docs`
+      logger.info(`order ${row.order_id} (#${row.display_id}), Medusa refund ${row.refund_id}, credit line ${row.amount} ${row.currency_code} pending; ${hint}`)
     }
     if (mismatches.length) logger.info('refund mismatches')
     for (const row of mismatches) {
