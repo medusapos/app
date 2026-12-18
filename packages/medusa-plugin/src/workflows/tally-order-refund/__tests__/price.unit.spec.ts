@@ -759,4 +759,48 @@ describe('#1407 cumulative floor cap', () => {
     expect(priceRefund({ ...order, refundableMoneyMinor: remainder, request: request({ lines: [one], totalMinor: remainder }) }))
       .toMatchObject({ ok: false, error: { code: 'order_state', data: { state: 'money_drift' } } })
   })
+
+  it.each([
+    { id: 'C22', grossMajor: '0.03', paidMinor: 3, totals: [1, 1, 1, 0, 0, 0, 0, 0, 0, 0] },
+    { id: 'C23', grossMajor: '0.049', paidMinor: 5, totals: [1, 1, 1, 1, 1, 0, 0, 0, 0, 0] },
+    // C25: at 1.24 minor per unit with 0.4 excess, only step 1 needs the minimum because its floor difference is 0.
+    { id: 'C25', grossMajor: '0.124', paidMinor: 12, totals: [1, 1, 1, 1, 1, 2, 1, 1, 1, 2] },
+  ])('$id applies the one-minor minimum only while paid line money remains', ({ grossMajor, paidMinor, totals }) => {
+    const lines = [{ ...a, quantity: 10, netMinor: paidMinor, taxMinor: 0, grossMajor }]
+    const earlier: PriceRefundInput['earlier'] = []
+    let refunded = 0
+    for (const totalMinor of totals) {
+      const result = priceRefund({ ...sale, lines, paidMinor, linesMoneyMinor: paidMinor, earlier,
+        refundableMoneyMinor: paidMinor - refunded, request: request({ lines: [one], totalMinor }) })
+      expect(result).toMatchObject({ ok: true, totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refunded += result.totalMinor
+      expect(refunded).toBeLessThanOrEqual(paidMinor)
+    }
+  })
+
+  it('C24 refunds the raw floor difference without needing the minimum at unit gross of at least two minor', () => {
+    for (let g = 2000; g <= 2999; g += 37) {
+      const gross = 7 * g
+      const grossMajor = '0.' + String(gross).padStart(5, '0')
+      const paidMinor = Math.round(gross / 1000)
+      const excess = Math.max(0, gross - 1000 * paidMinor)
+      const lines = [{ ...a, quantity: 7, netMinor: paidMinor, taxMinor: 0, grossMajor }]
+      const earlier: PriceRefundInput['earlier'] = []
+      let refunded = 0
+      for (let k = 1; k <= 7; k++) {
+        const totalMinor = k === 7 ? paidMinor - refunded
+          : Math.floor(Math.max(0, k * g - excess) / 1000) - Math.floor(Math.max(0, (k - 1) * g - excess) / 1000)
+        if (k < 7) expect(totalMinor).toBeGreaterThanOrEqual(1)
+        const result = priceRefund({ ...sale, lines, paidMinor, linesMoneyMinor: paidMinor, earlier,
+          refundableMoneyMinor: paidMinor - refunded, request: request({ lines: [one], totalMinor }) })
+        expect(result).toMatchObject({ ok: true, totalMinor })
+        if (!result.ok) throw new Error(JSON.stringify(result.error))
+        earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+        refunded += result.totalMinor
+        expect(refunded).toBeLessThanOrEqual(paidMinor)
+      }
+    }
+  })
 })
