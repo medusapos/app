@@ -6,6 +6,7 @@ import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-gua
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { stripeFor, stripeForProvider } from '../tally-order-create/terminal-legs'
 import { pendingCreditLineOn } from './credit-line-pending'
+import { untracedCreditLine } from './credit-line-trace'
 import type { MoneyEntry } from './money-plan'
 import { medusaSumMinor } from './price'
 import type { SplitEntry } from './split'
@@ -37,8 +38,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     if (!web && session?.status !== 'closed') return refuse(`Session ${row.session_id} is ${session?.status ?? 'missing'}`)
     const closure = web ? null : await trx('tally_register_closure').where({ session_id: row.session_id }).whereNull('deleted_at').forUpdate().first('id')
     if (!web && !closure) return refuse(`Session ${row.session_id} has no filed closure`)
-    const creditLine = await trx('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at').first('id')
-    if (creditLine) return refuse(`Order ${orderId} has a live credit line; this command cannot undo the refund without leaving the store credit behind. It needs a manual correction; see the operator docs`)
+    if (await untracedCreditLine(trx, orderId)) return refuse(`Order ${orderId} has a live credit line; this command cannot undo the refund without leaving the store credit behind. It needs a manual correction; see the operator docs`)
 
     if (!candidates.length && prior) return refuse(`Refund command ${commandId} already undone at ${prior.failedAt}`)
     if (candidates.length !== 1) return refuse(`Refund command ${commandId} has ${candidates.length} recorded till card entries; expected one`)
