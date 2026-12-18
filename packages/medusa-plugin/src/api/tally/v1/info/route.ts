@@ -1,12 +1,14 @@
 import type { MedusaRequest, MedusaResponse } from '@medusajs/framework/http'
 import type { MedusaContainer } from '@medusajs/framework/types'
-import { Modules } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { TALLY_DISPLAY_MODULE } from '../../../../modules/tally-display'
 import type TallyDisplayModuleService from '../../../../modules/tally-display/service'
 import { TALLY_LEDGER_MODULE } from '../../../../modules/tally-ledger'
 import type TallyLedgerModuleService from '../../../../modules/tally-ledger/service'
 import { terminalConfig } from '../../../../modules/tally-terminal/config'
 import type { TallyPluginOptions } from '../../../../workflows/tally-order-create/run'
+import { saleChannelId } from '../../../../workflows/tally-order-create/sale-region'
+import { tillStockLocation } from '../stock-levels/location'
 import { approvalThresholdMinor, LINE_TAX, MEDUSA_VERSION, PLUGIN_CONTRACT, PLUGIN_VERSION, SUPPORTED_ORDER_CREATE_VERSIONS,
   SUPPORTED_ORDER_REFUND_VERSIONS, SUPPORTED_REGISTER_VERSIONS, TAX_ROUNDING } from '../versions'
 
@@ -23,6 +25,15 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const options = req.scope.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE).getPluginOptions()
   const sync = options.experimentalSync
   const terminal = await terminalCapability(req.scope, options)
+  let saleChannel: { id: string; stockLocationId?: string } | undefined
+  try {
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+    const id = await saleChannelId(query, options)
+    if (id) {
+      const till = await tillStockLocation(query, options)
+      saleChannel = till.ok ? { id, stockLocationId: till.location.id } : { id }
+    }
+  } catch {}
   return res.json({ contracts: {
     'order.create': SUPPORTED_ORDER_CREATE_VERSIONS, register: SUPPORTED_REGISTER_VERSIONS,
     'order.refund': SUPPORTED_ORDER_REFUND_VERSIONS, ...(sync ? { sync: [1] } : {}),
@@ -35,6 +46,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   chargeTaxMode: true, pluginContract: PLUGIN_CONTRACT, pluginVersion: PLUGIN_VERSION, medusaVersion: MEDUSA_VERSION,
   // TallyUI reads customerDisplay to offer a second-device customer display (ADR-085 d2, d7).
   customerDisplay: req.scope.resolve<TallyDisplayModuleService>(TALLY_DISPLAY_MODULE).customerDisplay(),
+  // TallyUI apps read saleChannel to count and tax at the plugin's sale location (#1345).
+  ...(saleChannel ? { saleChannel } : {}),
   // TallyUI reads terminal to offer the store's Stripe reader for card legs (ADR 0027).
   ...(terminal ? { terminal } : {}) })
 }

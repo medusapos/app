@@ -11,6 +11,7 @@
   This way Medusa does not record store credit smaller than one minor unit. Units worth less than one minor unit plus the order's rounding drift (up to half a minor per line, shipping and fee item) are the exception: each refund of them is at least one minor unit until the order's line money is used up, and after that they come back as a stock-only return.
   A part refund is now refused (`money_drift`) when the difference between the payment after shipping and fees and the line total exceeds the rounding allowance of one minor unit per line, plus one, plus half a minor per shipping and fee item.
   A till older than contract 27 that sends the old per-unit figure gets `amount_mismatch` with the server's figure and refunds again at that figure.
+- **/info advertises the sale channel (#1345).** `saleChannel: { id, stockLocationId? }` tells the till which sales channel and stock location the plugin sells from; apps use it in place of the store's default channel.
 
 ## 0.5.0 — 2026-12-18
 
