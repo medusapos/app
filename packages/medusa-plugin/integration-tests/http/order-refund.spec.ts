@@ -533,16 +533,16 @@ medusaIntegrationTestRunner({
     async function threeAtNinetyNine() {
       return unitsAtNinetyNine(3)
     }
-    async function unitsAtNinetyNine(quantity: number, shippingNetMinor?: number) {
+    async function unitsAtNinetyNine(quantity: number, shippingNetMinor?: number, unitPriceMinor = 99) {
       const session = { sessionId: randomUUID(), registerId: randomUUID() }, clientLineId = randomUUID()
       const shippingTaxMinor = shippingNetMinor === undefined ? 0 : Math.round(shippingNetMinor * 0.19)
       const shipping = shippingNetMinor === undefined ? [] : [{ clientShippingId: randomUUID(), name: 'Delivery',
         amountMinor: shippingNetMinor, taxStatus: 'taxable', taxMinor: shippingTaxMinor }]
-      const subtotalMinor = 99 * quantity, netMinor = subtotalMinor + (shippingNetMinor ?? 0)
-      const taxMinor = Math.round(18.81 * quantity) + shippingTaxMinor, totalMinor = netMinor + taxMinor
+      const subtotalMinor = unitPriceMinor * quantity, netMinor = subtotalMinor + (shippingNetMinor ?? 0)
+      const taxMinor = Math.round(unitPriceMinor * 0.19 * quantity) + shippingTaxMinor, totalMinor = netMinor + taxMinor
       const tenderedMinor = Math.ceil(totalMinor / 100) * 100
       const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: false,
-        sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: 99 }],
+        sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor }],
         ...(shipping.length ? { shipping } : {}),
         subtotalMinor, taxMinor, totalMinor,
         payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor, tenderedMinor, changeMinor: tenderedMinor - totalMinor }],
@@ -607,17 +607,45 @@ medusaIntegrationTestRunner({
       const till = await unitsAtNinetyNine(10, 333)
       const summary = knexOf()('order_summary').where({ order_id: till.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
       // Per-unit figures from C28 in price.unit.spec.ts. Medusa holds shipping at 3.9627 of the 15.74 paid.
+      // Desk ruling 2026-12-18 (#1450): the last unit refunds 1.19 so the customer gets back exactly 11.78 of what they paid; the sub-minor credit Medusa books is the lesser wrong. Do not "fix" this to 11.77.
       const units = [117, 118, 118, 117, 118, 118, 118, 118, 117, 119]
       for (const [index, totalMinor] of units.entries()) {
         const [result] = await applied([unitsOf(till, 1, totalMinor)])
         expect(result.refund.totalMinor).toBe(totalMinor)
         const { totals } = await summary.clone()
+        console.log('MEASURE C28', index + 1, totalMinor, totals.credit_line_total, totals.pending_difference, totals.refunded_total)
         if (index < units.length - 1) expect(totals.credit_line_total).toBe(0)
         // the full return refunds the rounded line money 11.78 against 11.7773 exact; under one minor, known gap
         else expect(totals.credit_line_total).toBeLessThan(0.01)
       }
       const refunds = await medusaRefunds(till.orderId)
       expect(refunds.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0)).toBe(1178)
+      const rows = await knexOf()('order_credit_line').where({ order_id: till.orderId })
+      const { data: { order } } = await api.get(`/admin/orders/${till.orderId}?fields=id,payment_status,summary,*credit_lines`, { headers })
+      console.log('MEASURE final', JSON.stringify({ rows, order, refunds }))
+    })
+
+    it('I-1450-F2: the one-minor minimum applies to the first of twelve 0.01 EUR units ex 19%', async () => {
+      const till = await unitsAtNinetyNine(12, undefined, 1)
+      const summary = knexOf()('order_summary').where({ order_id: till.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+      // Exact gross 0.1428, paid 0.14. Unit 1 floors to zero (1.19 - 0.28 minor) before the minimum.
+      for (let k = 1; k <= 12; k++) {
+        const [refusal] = (await post([unitsOf(till, 1, 0)])).data.results
+        console.log('MEASURE refusal', k, JSON.stringify(refusal))
+        expect(refusal.status).toBe('rejected')
+        expect(refusal.error.code).toBe('amount_mismatch')
+        const totalMinor = refusal.error.data.serverMinor
+        if (k === 1) expect(totalMinor).toBe(1)
+        const [result] = await applied([unitsOf(till, 1, totalMinor)])
+        expect(result.refund.totalMinor).toBe(totalMinor)
+        const { totals } = await summary.clone()
+        console.log('MEASURE F2', k, totalMinor, totals.credit_line_total, totals.pending_difference, totals.refunded_total)
+      }
+      const refunds = await medusaRefunds(till.orderId)
+      expect(refunds.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0)).toBe(14)
+      const rows = await knexOf()('order_credit_line').where({ order_id: till.orderId })
+      const { data: { order } } = await api.get(`/admin/orders/${till.orderId}?fields=id,payment_status,summary,*credit_lines`, { headers })
+      console.log('MEASURE final', JSON.stringify({ rows, order, refunds }))
     })
 
     it('I-1407-2: a fully refunded order refuses one more minor unit without adding a refund', async () => {
