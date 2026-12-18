@@ -590,5 +590,36 @@ medusaIntegrationTestRunner({
         expect((await marker(refundId)).status).toBe('pending')
       } finally { await orders.cancelOrderChange(change.id) }
     })
+    it('S40 refund-failed stays blocked by a pending credit whose payment link is soft-deleted', async () => {
+      const sale = await sell(), commandId = await issue(sale, 'succeeded'), till = fakeStripe.refunds()[0], id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {
+        fakeStripe.setRefundStatus(till.id, 'failed')
+        await sweep(); await close(sale)
+        const link = db()('order_payment_collection').where({ order_id: sale.orderId, payment_collection_id: await collection(sale) })
+        expect(await link.clone().whereNull('deleted_at').update({ deleted_at: db().fn.now() })).toBe(1)
+        try {
+          const before = await snapshot(sale), { refundFailed } = require(`${built}/workflows/tally-order-refund/refund-failed`)
+          await expect(refundFailed(container, commandId)).rejects.toThrow(`${blocked(sale, id)}; nothing written`)
+          expect(await snapshot(sale)).toEqual(before)
+        } finally {
+          await link.update({ deleted_at: null })
+        }
+      })
+    })
+    it('S41 apply-stripe stays blocked by a pending credit on another payment whose link is soft-deleted', async () => {
+      const sale = await sell(3, 400, 800), id = await dashboard(sale, 600)
+      await withPending(sale, id, false, async () => {})
+      const pending = db()('refund').whereRaw("metadata->>'stripe_refund_id' = ?", [id]).whereNull('deleted_at')
+      expect(await pending.clone().update({ payment_id: sale.system })).toBe(1)
+      const { payment_collection_id: cashId } = await db()('payment').where({ id: sale.system }).first('payment_collection_id')
+      const link = db()('order_payment_collection').where({ order_id: sale.orderId, payment_collection_id: cashId })
+      expect(await link.clone().whereNull('deleted_at').update({ deleted_at: db().fn.now() })).toBe(1)
+      try {
+        await refused(sale, await dashboard(sale, 200), blocked(sale, id))
+      } finally {
+        await link.update({ deleted_at: null })
+        await pending.update({ payment_id: sale.card })
+      }
+    })
   },
 })
