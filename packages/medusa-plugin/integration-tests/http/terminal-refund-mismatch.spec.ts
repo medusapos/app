@@ -228,5 +228,44 @@ medusaIntegrationTestRunner({
         } finally { await holder.raw("select pg_advisory_unlock(hashtext('tally_refund'), hashtext(?))", [sale.orderId]) }
       })
     })
+    it('adds a settling entry once a flagged payment matches again', async () => {
+      const sale = await sell(1, 400, 400), id = await issue(sale, 'failed'), first = await sweep()
+      const note = await mismatch(sale, first, 0, 400)
+      expect(await notes(sale)).toEqual([note])
+      fakeStripe.setRefundStatus(fakeStripe.refunds()[0].id, 'succeeded')
+      const second = await sweep(new Date(first.now.getTime() + 15 * 60_000))
+      const match = { paymentId: sale.card, stripeMinor: 400, medusaMinor: 400, paymentIntentId: await intent(sale), kind: 'match', at: second.now.toISOString() }
+      expect(await notes(sale)).toEqual([note, match])
+      expect(second.warnings).toEqual([])
+      expect((await row(id)).stripe_mismatch_at).toEqual(first.now)
+      const third = await sweep(new Date(second.now.getTime() + 15 * 60_000))
+      expect(await notes(sale)).toEqual([note, match])
+      expect(third.warnings).toEqual([])
+      expect((await row(id)).stripe_mismatch_at).toEqual(first.now)
+    })
+    it('notes a returning mismatch again after a settle', async () => {
+      const sale = await sell(1, 400, 400)
+      await issue(sale, 'failed')
+      const first = await sweep(), note = await mismatch(sale, first, 0, 400)
+      const refundId = fakeStripe.refunds()[0].id
+      fakeStripe.setRefundStatus(refundId, 'succeeded')
+      const second = await sweep(new Date(first.now.getTime() + 15 * 60_000))
+      const match = { ...note, stripeMinor: 400, kind: 'match', at: second.now.toISOString() }
+      expect(await notes(sale)).toEqual([note, match])
+      fakeStripe.setRefundStatus(refundId, 'failed')
+      const third = await sweep(new Date(second.now.getTime() + 15 * 60_000))
+      expect(await notes(sale)).toEqual([note, match, await mismatch(sale, third, 0, 400)])
+    })
+    it('lists only the mismatches', async () => {
+      const sale = await sell(1, 400, 400)
+      await issue(sale, 'failed')
+      const first = await sweep(), note = await mismatch(sale, first, 0, 400)
+      fakeStripe.setRefundStatus(fakeStripe.refunds()[0].id, 'succeeded')
+      const second = await sweep(new Date(first.now.getTime() + 15 * 60_000))
+      expect(await notes(sale)).toEqual([note, { ...note, stripeMinor: 400, kind: 'match', at: second.now.toISOString() }])
+      const { mismatches } = await require(`${built}/workflows/tally-order-refund/admin`).listParkedRefunds(container)
+      const order = await db()('order').where({ id: sale.orderId }).first()
+      expect(mismatches).toEqual([{ ...note, order_id: sale.orderId, display_id: order.display_id, currency_code: 'eur' }])
+    })
   },
 })

@@ -2581,7 +2581,15 @@ medusaIntegrationTestRunner({
         expect(await medusaRefunds(orderId)).toEqual([])
         const resolved = await metadata()
         expect(await webSweep(now)).toEqual([])
-        expect(await metadata()).toEqual(resolved)
+        const settled = await metadata()
+        expect(settled).toEqual({
+          ...resolved,
+          tally_refund_mismatches: [...resolved.tally_refund_mismatches, {
+            paymentId, stripeMinor: 0, medusaMinor: 0, paymentIntentId: pi, kind: 'match', at: now.toISOString(),
+          }],
+        })
+        expect(await webSweep(now)).toEqual([])
+        expect(await metadata()).toEqual(settled)
       })
 
       it('WS2: leaves a succeeded web Stripe till refund unflagged', async () => {
