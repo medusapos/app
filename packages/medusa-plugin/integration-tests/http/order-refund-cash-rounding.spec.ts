@@ -50,6 +50,8 @@ medusaIntegrationTestRunner({
       expect(response.data.results).toHaveLength(commands.length)
       return response.data.results
     }
+    const quote = (payload: Record<string, unknown>) =>
+      api.post(`/tally/v1/orders/${payload.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })
     async function applied(commands: unknown[]) {
       const results = await post(commands)
       for (const result of results) expect(result).toMatchObject({ status: 'applied' })
@@ -359,6 +361,39 @@ medusaIntegrationTestRunner({
         logger.mockRestore()
         money.mockRestore()
       }
+    })
+
+    it('CR-Q1: the quote includes positive cash rounding in the refund total', async () => {
+      const till = await sell(124, 2, 2)
+      const response = await quote(refund(till, 2, 0, 2).payload)
+      expect(response.status).toBe(200)
+      expect(response.data).toMatchObject({ ok: true, totalMinor: 250, roundingMinor: 2 })
+      expect(await refundRows(till.orderId)).toEqual([])
+      const [result] = await applied([refund(till, 2, 250, 2)])
+      expect(result.refund).toEqual(cashResult(till, 250))
+    })
+
+    it('CR-Q2: the quote includes negative cash rounding in the refund total', async () => {
+      const till = await sell(126, 2, -2)
+      const response = await quote(refund(till, 2, 0, -2).payload)
+      expect(response.status).toBe(200)
+      expect(response.data).toMatchObject({ ok: true, totalMinor: 250, roundingMinor: -2 })
+      expect(await refundRows(till.orderId)).toEqual([])
+      const [result] = await applied([refund(till, 2, 250, -2)])
+      expect(result.refund).toEqual(cashResult(till, 250))
+    })
+
+    it('CR-Q3: the quote and command reject incorrect cash rounding with the same error', async () => {
+      const till = await sell(124, 2, 2)
+      const { data: quoted } = await quote(refund(till, 2, 0, 3).payload)
+      expect(quoted).toMatchObject({ ok: false, code: 'amount_mismatch', message: expect.any(String),
+        data: { expectedRoundingMinor: 2, requestedRoundingMinor: 3 } })
+      const { code, message, data } = quoted
+      const [result] = await post([refund(till, 2, 251, 3)])
+      expect(result.status).toBe('rejected')
+      expect(result.error).toEqual({ code, message, data })
+      expect(await refundRows(till.orderId)).toEqual([])
+      expect(await medusaRefunds(till.orderId)).toEqual([])
     })
   },
 })
