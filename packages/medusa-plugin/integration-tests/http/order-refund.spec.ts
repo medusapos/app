@@ -67,6 +67,8 @@ medusaIntegrationTestRunner({
     function post(commands: unknown[], as = headers) {
       return api.post('/tally/v1/commands', { commands }, { headers: as, validateStatus: () => true })
     }
+    const quote = (payload: Record<string, unknown>, as = headers) =>
+      api.post(`/tally/v1/orders/${payload.orderId}/refund-quote`, payload, { headers: as, validateStatus: () => true })
     async function applied(commands: unknown[]) {
       const response = await post(commands)
       expect(response.data.results?.map(result => result.status)).toEqual(commands.map(() => 'applied'))
@@ -2107,6 +2109,117 @@ medusaIntegrationTestRunner({
       ]])
     })
 
+    describe('refund quote (contract 28)', () => {
+      it('Q1: quotes a full till refund without starting it', async () => {
+        const sale = await tillSale()
+        const { payload } = refund(sale, { totalMinor: 0 })
+        const response = await quote(payload)
+        expect(response.status).toBe(200)
+        expect(response.data).toMatchObject({ ok: true, totalMinor: 1000, roundingMinor: 0, quotedAt: expect.any(String),
+          lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true, stockOnly: false }] })
+        expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        const [result] = await applied([command('order.refund', { ...payload, totalMinor: 1000 }, 2)])
+        expect(result.refund.totalMinor).toBe(1000)
+      })
+
+      it('Q2: C28 quotes each unit at the cumulative floor cap', async () => {
+        const till = await unitsAtNinetyNine(10, 333)
+        for (const totalMinor of [117, 118, 118, 117, 118, 118, 118, 118, 117, 119]) {
+          const { data: quoted } = await quote(unitsOf(till, 1, 0).payload)
+          expect(quoted).toMatchObject({ ok: true, totalMinor })
+          const [result] = await applied([unitsOf(till, 1, quoted.totalMinor)])
+          expect(result.refund.totalMinor).toBe(quoted.totalMinor)
+        }
+      })
+
+      it('Q3: quotes the free line alone as a stock-only return at zero', async () => {
+        const till = await remainderSale('shipping', true)
+        const priced = till.full.payload.lines.filter(line => line.orderLineId !== till.freeId)
+        for (const [index, line] of priced.entries()) {
+          const totalMinor = index === 0 ? 117 : 118
+          await applied([command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(), lines: [line], totalMinor }, 2)])
+        }
+        const payload = { ...till.full.payload, lines: [{ orderLineId: till.freeId!, quantity: 1, restock: true }], totalMinor: 0 }
+        expect((await quote(payload)).data).toMatchObject({ ok: true, totalMinor: 0, lines: [{ stockOnly: true }] })
+        const [result] = await applied([command('order.refund', payload, 2)])
+        expect(result.refund.totalMinor).toBe(0)
+      })
+
+      it('Q4: quotes an adjustment without lines', async () => {
+        const till = await tillSale()
+        const { payload } = refund(till, { lines: [], adjustmentMinor: 100, totalMinor: 0 })
+        expect((await quote(payload)).data).toMatchObject({ ok: true, totalMinor: 100 })
+        await applied([command('order.refund', { ...payload, totalMinor: 100 }, 2)])
+      })
+
+      it('Q5: returns the command refusal for shipping over the gross cap', async () => {
+        const till = await remainderSale('shipping')
+        const payload = { ...till.full.payload, lines: [], shippingMinor: 596, totalMinor: 0 }
+        const { data: quoted } = await quote(payload)
+        expect(quoted).toMatchObject({ ok: false, code: 'amount_mismatch',
+          message: 'The shipping refunded is more than the order has left to refund.', data: expect.any(Object) })
+        const { code, message, data } = quoted
+        const order = command('order.refund', { ...payload, totalMinor: data.expectedMinor }, 2)
+        expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code, message, data } }])
+      })
+
+      it('Q7: rejects a different order in the path and malformed lines', async () => {
+        const sale = await tillSale(), other = await tillSale()
+        const { payload } = refund(sale, { totalMinor: 0 })
+        const mismatch = await api.post(`/tally/v1/orders/${other.orderId}/refund-quote`, payload, { headers, validateStatus: () => true })
+        expect(mismatch.status).toBe(400)
+        expect(mismatch.data).toEqual({ code: 'invalid_payload', message: 'orderId: expected the order in the path' })
+        const malformed = await quote({ ...payload, lines: 'x' })
+        expect(malformed.status).toBe(400)
+        expect(malformed.data.code).toBe('invalid_payload')
+      })
+
+      it('Q-prop: the command on the same state agrees with the quote', async () => {
+        let seed = 20261218
+        const mulberry32 = () => {
+          let t = seed += 0x6d2b79f5
+          t = Math.imul(t ^ t >>> 15, t | 1)
+          t ^= t + Math.imul(t ^ t >>> 7, t | 61)
+          return ((t ^ t >>> 14) >>> 0) / 4294967296
+        }
+        let ready = 0, refused = 0
+        for (let i = 0; i < 10; i++) {
+          const till = await remainderSale('shipping')
+          const remaining = [...till.full.payload.lines]
+          if (mulberry32() < 0.4) {
+            const lines = remaining.splice(Math.floor(mulberry32() * remaining.length), 1)
+            const earlier = { ...till.full.payload, clientRefundId: randomUUID(), lines, totalMinor: 0 }
+            const { data: first } = await quote(earlier)
+            expect(first.ok).toBe(true)
+            await applied([command('order.refund', { ...earlier, totalMinor: first.totalMinor }, 2)])
+          }
+          const mask = 1 + Math.floor(mulberry32() * ((1 << remaining.length) - 1))
+          const lines = remaining.filter((_, index) => mask & (1 << index)).map(line => ({ ...line, restock: mulberry32() < 0.5 }))
+          const payload = { ...till.full.payload, lines, totalMinor: 0,
+            shippingMinor: [0, 0, 100, 595, 596][Math.floor(mulberry32() * 5)],
+            adjustmentMinor: [0, 0, 50][Math.floor(mulberry32() * 3)],
+            destination: ['original_method', 'cash'][Math.floor(mulberry32() * 2)] }
+          const { data: quoted } = await quote(payload)
+          const totalMinor = quoted.ok ? quoted.totalMinor : quoted.code === 'amount_mismatch' ? quoted.data.expectedMinor : 0
+          const order = command('order.refund', { ...payload, clientRefundId: randomUUID(), totalMinor }, 2)
+          const [result] = (await post([order])).data.results
+          if (quoted.ok) {
+            expect(result.status).toBe('applied')
+            expect(result.refund.totalMinor).toBe(quoted.totalMinor)
+            ready++
+          } else {
+            expect(quoted.ok).toBe(false)
+            const { code, message, data } = quoted
+            expect(result.status).toBe('rejected')
+            expect(result.error).toStrictEqual({ code, message, ...(data === undefined ? {} : { data }) })
+            refused++
+          }
+        }
+        expect(ready).toBeGreaterThanOrEqual(3)
+        expect(refused).toBeGreaterThanOrEqual(1)
+      })
+    })
+
     describe('I7: refusals', () => {
       it('a user without approve_variance (RBAC on) is forbidden', async () => {
         await tallyPosRoles({ container, args: [] })
@@ -2116,6 +2229,17 @@ medusaIntegrationTestRunner({
         const order = refund(till)
         expect((await post([order], cashier)).data.results).toEqual([{ id: order.id, status: 'rejected',
           error: { code: 'forbidden', message: expect.any(String) } }])
+        expect(await medusaRefunds(till.orderId)).toEqual([])
+      })
+
+      it('Q6: a cashier without approve_variance is forbidden a refund quote', async () => {
+        await tallyPosRoles({ container, args: [] })
+        const [cashierRole] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
+        const cashier = await login(cashierRole.id)
+        const till = await tillSale()
+        const response = await quote(refund(till, { totalMinor: 0 }).payload, cashier)
+        expect(response.status).toBe(200)
+        expect(response.data).toEqual({ ok: false, code: 'forbidden', message: 'Only a manager may refund a sale.' })
         expect(await medusaRefunds(till.orderId)).toEqual([])
       })
 
@@ -2247,6 +2371,17 @@ medusaIntegrationTestRunner({
           message: expect.any(String), data: { expectedMinor: 1000, serverMinor: 700 } } }])
         const { metadata } = await knex('order').where({ id: sale.orderId }).first('metadata')
         expect(metadata.tally_refund_baselines).toEqual([{ refundId: admin.id, amountMinor: 300, at: expect.any(String), reason: expect.any(String) }])
+      })
+
+      it('Q-baseline: a full refund quote counts an Admin refund without writing its baseline', async () => {
+        const sale = await webSale(), knex = knexOf()
+        expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 3 }, { headers })).status).toBe(200)
+        const { payload } = refund(sale, { totalMinor: 0 })
+        expect((await quote(payload)).data).toMatchObject({ ok: true, totalMinor: 700 })
+        const { metadata } = await knex('order').where({ id: sale.orderId }).first('metadata')
+        expect(metadata.tally_refund_baselines).toBeUndefined()
+        expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
+        await applied([command('order.refund', { ...payload, totalMinor: 700 }, 2)])
       })
 
       it('SC10-baseline: an uncaptured payment is refused nothing_to_refund before any baseline is written', async () => {
