@@ -79,7 +79,7 @@ describe('storeOrderDetailFigures', () => {
       taxLines: [{ label: 'VAT 20%', ratePpm: 200_000, amountMinor: 300 }], taxMinor: 300, totalMinor: 1800,
     });
     expect(storeOrderDetailFigures(full)).toMatchObject({
-      subtotal: '€12.00', discount: '-€2.00', shipping: '€5.00', tax: '€3.00', total: '€18.00',
+      subtotal: '€12.00', discount: '−€2.00', shipping: '€5.00', tax: '€3.00', total: '€18.00',
       taxLines: [{ label: 'VAT 20%', amount: '€3.00' }],
     });
   });
