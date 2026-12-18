@@ -147,8 +147,9 @@ medusaIntegrationTestRunner({
       expect(combined.data.orders.map(order => order.id).sort()).toEqual([webOrderId, sales[1].orderId, sales[0].orderId].sort())
       expect(combined.data.total).toBe(3)
 
-      const percent = await list('?search=50%25')
-      expect([percent.status, percent.data.total]).toEqual([200, 0])
+      // The search matches _ literally, not as a wildcard.
+      const underscore = await list('?search=pos_test')
+      expect(underscore.data).toEqual({ orders: [], hasMore: false, total: 0 })
     })
 
     it('refuses without auth 401 and without tally_pos:use 403', async () => {
