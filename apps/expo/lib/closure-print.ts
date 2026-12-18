@@ -48,6 +48,7 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${row('Opened', z.opened_at.datetime)}${row('Closed', z.closed_at.datetime)}
     ${z.breakdowns.labels.closed_by_name ? row('Closed by', z.breakdowns.labels.closed_by_name) : ''}
     ${row('Sales', z.period_sales_total_display)}
+    ${Number(z.period_refunds_total || 0) !== 0 ? row('Refunds', z.period_refunds_total_display) : ''}
     ${z.has_cash_rounding && z.cash_rounding ? row(z.cash_rounding.name, z.cash_rounding.amount_display) : ''}${z.refund_tax_unassigned ? `
     ${row(z.refund_tax_unassigned.name, z.refund_tax_unassigned.amount_display)}` : ''}
     ${row('Opening float', z.breakdowns.opening_float.counted_display)}

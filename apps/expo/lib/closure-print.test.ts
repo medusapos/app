@@ -61,8 +61,17 @@ describe('closureReportHtml', () => {
     expect(row(totals, 'Closed')).toBe(formatClosureDate('2026-09-11T17:00:00Z', context).datetime);
     expect(row(totals, 'Closed by')).toBe('Alex');
     expect(row(totals, 'Sales')).toBe('€250.00');
+    expect(row(totals, 'Refunds')).toBe('€50.00');
+    const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
+    expect(labels[labels.indexOf('Sales') + 1]).toBe('Refunds');
     expect(row(totals, 'Opening float')).toBe('€100.00');
     expect(page.querySelector('footer')?.textContent).toBe(`Printed ${formatClosureDate(context.printedAt, context).datetime}`);
+  });
+
+  it('prints no Refunds row for a closure without refunds', () => {
+    const doc = makeDocument({ period_refunds_total_minor: 0 });
+    const totals = parse(closureReportHtml(doc)).querySelector('main > table.rows')!;
+    expect(row(totals, 'Refunds')).toBeUndefined();
   });
 
   it("prints each tender's expected, counted and variance", () => {
@@ -83,7 +92,7 @@ describe('closureReportHtml', () => {
     const totals = parse(closureReportHtml(rounded)).querySelector('main > table.rows')!;
     expect(row(totals, 'Cash rounding')).toBe('€0.02');
     const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
-    expect(labels[labels.indexOf('Sales') + 1]).toBe('Cash rounding');
+    expect(labels.slice(labels.indexOf('Sales'), labels.indexOf('Sales') + 3)).toEqual(['Sales', 'Refunds', 'Cash rounding']);
     expect(row(parse(closureReportHtml(makeDocument())), 'Cash rounding')).toBeUndefined();
   });
 
@@ -144,7 +153,7 @@ describe('closureReportHtml', () => {
     const totals = page.querySelector('main > table.rows')!;
     const unassigned = z.refund_tax_unassigned!;
     const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
-    expect(labels.slice(labels.indexOf('Sales'))).toEqual(['Sales', 'Cash rounding', unassigned.name, 'Opening float']);
+    expect(labels.slice(labels.indexOf('Sales'))).toEqual(['Sales', 'Refunds', 'Cash rounding', unassigned.name, 'Opening float']);
     expect(row(totals, unassigned.name)).toBe(unassigned.amount_display);
     const late = page.querySelector('section.movements + section.late-refunds[data-testid="z-late-refunds"]')!;
     expect(late.querySelector('h3')?.textContent).toBe('Late refunds');
