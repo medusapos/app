@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Upgrade step: run `npx medusa db:migrate`.** A new migration script, `refund-checks-orders-index`, adds the partial index `IDX_order_tally_refund_mismatches` on Medusa's `order` table, so `GET /tally/v1/refund-checks` reads only the orders the refund sweep has noted instead of scanning every order (#1438).
+  - It is the plugin's first change to one of Medusa's own tables.
+  - It runs once, after Medusa's own migrations.
+  - While the index builds, writes to `order` wait. On a large store, run the migration in a quiet hour.
+  - To undo it, run `drop index if exists "IDX_order_tally_refund_mismatches";` in the store's database. Nothing reads the index except the query planner.
+
 ## 0.5.0 — 2026-12-18
 
 ### Upgrading from 0.4.0

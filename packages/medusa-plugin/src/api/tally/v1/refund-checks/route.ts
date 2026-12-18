@@ -5,6 +5,7 @@ import type TallyLedgerModuleService from '../../../../modules/tally-ledger/serv
 import { currencyDecimals } from '../../../../workflows/tally-order-create/money'
 import { saleChannelId } from '../../../../workflows/tally-order-create/sale-region'
 import { medusaSumMinor } from '../../../../workflows/tally-order-refund/price'
+import { REFUND_CHECK_ORDERS_SQL } from './query'
 
 type Entry = { paymentId: string; kind: 'stripe_more' | 'stripe_less' | 'match'; stripeMinor: number; medusaMinor: number; at: string }
 type Order = { id: string; display_id: number; currency_code: string; entries: unknown[] }
@@ -18,10 +19,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!channelId) return res.json({ checks: [] })
 
   const knex = req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const { rows } = await knex.raw<{ rows: Order[] }>(`
-    select id, display_id, currency_code, metadata->'tally_refund_mismatches' as entries
-    from "order" where sales_channel_id = ? and deleted_at is null
-      and jsonb_typeof(metadata->'tally_refund_mismatches') = 'array'`, [channelId])
+  const { rows } = await knex.raw<{ rows: Order[] }>(REFUND_CHECK_ORDERS_SQL, [channelId])
   const candidates = rows.flatMap(order => {
     const latest = new Map<string, Entry>()
     for (const entry of order.entries) {
