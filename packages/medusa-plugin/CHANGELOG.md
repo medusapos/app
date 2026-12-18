@@ -1,12 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-18
 
-- `GET /tally/v1/orders` search also finds orders by a line item's title, product title or variant SKU (#1429).
-- `GET /tally/v1/orders` sets `needsPayment: true` on an order whose total is above 0 when no live payment has a capture. The key is absent otherwise, so captured sales keep their shape. No contract change (#1430).
-- `tally-refunds list` no longer tells you to rerun `apply-stripe` for a pending credit line whose refund has more than one live order transaction, since that rerun is always refused. Such a line now says it needs a manual correction (#1434).
-- The refund sweep now adds a `kind: "match"` entry to an order's `tally_refund_mismatches` when a payment it had flagged matches Stripe again, and notes a mismatch again if one returns after that. `tally-refunds list` still shows only the mismatches (#1387).
-- `GET /tally/v1/refund-checks` lists the till channel's open card-refund checks: payments whose latest refund-sweep entry is a mismatch while Medusa's refunded total still differs from Stripe's figure. Read-only; the sweep runs every 15 minutes. Contract 26 (#1387).
+### Upgrading from 0.4.0
+
+Run `npm install @medusapos/medusa-plugin@0.5.0`, then restart the backend. This release has:
+- no migrations;
+- no new or changed options;
+- no peer dependency change (Medusa 2.21.0);
+- nothing new needed on the Stripe key.
+
+To go back, install 0.4.0 and restart. There is nothing in the database to undo. One thing reads differently afterwards. From 0.5.0 on, the refund sweep also notes in an order's `tally_refund_mismatches` when a flagged card payment agrees with Stripe again, as a `kind: "match"` entry. `tally-refunds list` in 0.4.0 shows those entries, and every earlier entry for a payment, under "refund mismatches". Check each row's kind before you act on it.
+
+The MedusaPOS app still works with 0.4.0. The till shows card refunds to check only when `/info` reports plugin contract 26.
+
+### What's in it
+
+- **Card refunds to check, on the till (plugin contract 26, #1387).**
+  - The refund sweep may find that Stripe refunded more or less than the store recorded for a card payment. When that payment was taken on the till's sales channel, the MedusaPOS app lists the order under "Card refunds to check" on its Orders screen and counts it in the Orders badge.
+  - Each row shows the order number, both figures, when the sweep checked, and that a manager must settle it with the store's refund tools. Tapping a row opens the order. The till changes nothing and shows no customer details.
+  - A check leaves the list once Medusa's refunded total matches Stripe's again.
+  - The app reads the new route `GET /tally/v1/refund-checks`. The route is read-only, scoped to the till's sales channel, and never calls Stripe. The sweep still runs every 15 minutes; the app reads every 5 minutes.
+- **The refund sweep notes when a payment settles (#1387).** When a payment it had flagged matches Stripe again, it adds a `kind: "match"` entry to the order's `tally_refund_mismatches`. If the payment goes wrong again later, it flags it again.
+- **`tally-refunds list` shows only what is still wrong (#1439).** A payment appears under "refund mismatches" only while its latest sweep entry is a mismatch, and only with that latest entry. Payments that have since settled no longer appear.
+- **`tally-refunds list` and credit lines with two transactions (#1434).** For a pending credit line whose refund has more than one live order transaction, `tally-refunds list` used to say to rerun `apply-stripe`, but that rerun is always refused. It now says the line needs a manual correction.
+- **Orders search finds products (#1429).** Searching the till's Orders also finds an order by a line item's title, its product title or its variant SKU.
+- **No Refund on an order nothing was paid for (#1430).** The till no longer offers Refund on a store order with nothing captured, such as a pending web order. `GET /tally/v1/orders` marks an order `needsPayment: true` when its total is above 0 and no live payment has a capture; captured sales keep their shape. No contract change.
 
 ## 0.4.0 — 2026-12-18
 
