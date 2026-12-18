@@ -8,8 +8,8 @@
   - While the index builds, writes to `order` wait. On a large store, run the migration in a quiet hour.
   - To undo it, run `drop index if exists "IDX_order_tally_refund_mismatches";` in the store's database. Nothing reads the index except the query planner.
 - **Part returns (plugin contract 27, #1407).** A part return may now refund a little less than its units' share of what the order paid (less than two minor units on an order of several lines); the difference is made up on the refund that returns the last unit.
-  This way Medusa does not record store credit smaller than one minor unit. Units cheaper than one minor unit are the exception: each refund of them is at least one minor unit until the order's line money is used up, and after that they come back as a stock-only return.
-  A part refund on an order whose payment differs from its lines by more than rounding is now refused (`money_drift`), as the last unit already was.
+  This way Medusa does not record store credit smaller than one minor unit. Units worth less than one minor unit plus the order's rounding drift (up to half a minor per line, shipping and fee item) are the exception: each refund of them is at least one minor unit until the order's line money is used up, and after that they come back as a stock-only return.
+  A part refund is now refused (`money_drift`) when the difference between the payment after shipping and fees and the line total exceeds the rounding allowance of one minor unit per line, plus one, plus half a minor per shipping and fee item.
   A till older than contract 27 that sends the old per-unit figure gets `amount_mismatch` with the server's figure and refunds again at that figure.
 
 ## 0.5.0 — 2026-12-18

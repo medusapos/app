@@ -151,7 +151,7 @@ describe('the last units take the remainder', () => {
   it('A-fee: the three product lines take 353 of the 472 payment, excluding the gross 119 fee', () => {
     // The line money comes from the order's raw figures, so a fee left in it (472 against 354) would be money drift.
     const money = refundMoneyMinor(2, '4.72', [], ['1.19'])
-    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0, linesMoneyExactMajor: '3.53' })
+    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0, linesMoneyExactMajor: '3.53', chargeCount: 1 })
     expect(priceRefund({ ...order, ...money, refundableMoneyMinor: 472,
       request: request({ lines: take('ordli_a', 'ordli_b', 'ordli_c'), totalMinor: 353 }) }))
       .toEqual({ ok: true, totalMinor: 353, lines: [
@@ -249,7 +249,7 @@ describe('the last units take the remainder', () => {
     const tiny = ['ordli_a', 'ordli_b', 'ordli_c', 'ordli_d'].map(id => ({ id, quantity: 1, returnedQuantity: 0, ...connectorSplit('0.006', '0.00096', 2) }))
     expect(tiny[0]).toMatchObject({ netMinor: 1, taxMinor: 0 })
     const money = refundMoneyMinor(2, '0.024', [], [])
-    expect(money).toEqual({ linesMoneyMinor: 2, shippingMinor: 0, linesMoneyExactMajor: '0.024' })
+    expect(money).toEqual({ linesMoneyMinor: 2, shippingMinor: 0, linesMoneyExactMajor: '0.024', chargeCount: 0 })
     const price = (totalMinor: number) => priceRefund({ ...order, lines: tiny, ...money, paidMinor: 2, refundableMoneyMinor: 2,
       request: request({ lines: take('ordli_a', 'ordli_b', 'ordli_c', 'ordli_d'), totalMinor }) })
     // The dropped difference prices the lines at 4; the cap refuses 4, and the cap's 2 is not the price (#547).
@@ -286,7 +286,7 @@ describe('refundMoneyMinor rounds shipping and fees per item', () => {
 
   it.each(cases)('%s', (_name, payment, shipping, fees, linesMoneyMinor, shippingMinor, totalMinor, linesMoneyExactMajor) => {
     const money = refundMoneyMinor(2, payment, shipping, fees)
-    expect(money).toEqual({ linesMoneyMinor, shippingMinor, linesMoneyExactMajor })
+    expect(money).toEqual({ linesMoneyMinor, shippingMinor, linesMoneyExactMajor, chargeCount: shipping.length + fees.length })
     // The till's full refund: every line at full quantity, all the shipping, adjustment 0; fees stay with the store.
     expect(totalMinor).toBe(medusaSumMinor(2, [payment]) - fees.reduce((sum, fee) => sum + medusaSumMinor(2, [fee]), 0))
     expect(fullRefund(money, medusaSumMinor(2, [payment]), totalMinor)).toMatchObject({ ok: true, totalMinor })
@@ -299,11 +299,11 @@ describe('refundMoneyMinor rounds shipping and fees per item', () => {
   })
 
   it('an order with no payment has no line money', () => {
-    expect(refundMoneyMinor(2, null, ['5.355'], ['1.19'])).toEqual({ linesMoneyMinor: null, shippingMinor: 536, linesMoneyExactMajor: null })
+    expect(refundMoneyMinor(2, null, ['5.355'], ['1.19'])).toEqual({ linesMoneyMinor: null, shippingMinor: 536, linesMoneyExactMajor: null, chargeCount: 2 })
   })
 
   it('subtracts exact shipping and fees for the cap while retaining the rounded till amounts', () => {
-    expect(refundMoneyMinor(2, '15.74', ['3.9627'], [])).toEqual({ linesMoneyMinor: 1178, shippingMinor: 396, linesMoneyExactMajor: '11.7773' })
+    expect(refundMoneyMinor(2, '15.74', ['3.9627'], [])).toEqual({ linesMoneyMinor: 1178, shippingMinor: 396, linesMoneyExactMajor: '11.7773', chargeCount: 1 })
     expect(refundMoneyMinor(2, '20', ['1.005'], ['0.333']).linesMoneyExactMajor).toBe('18.662')
   })
 
@@ -440,7 +440,7 @@ describe('the goodwill clamp (#547)', () => {
     // Paid 4.72 = lines 3.53 + a 1.19 fee the store keeps; 0.01 goodwill refunded at a till (a row), or in Medusa Admin (no
     // row, not baselined), which is refused up front.
     const money = refundMoneyMinor(2, '4.72', [], ['1.19'])
-    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0, linesMoneyExactMajor: '3.53' })
+    expect(money).toEqual({ linesMoneyMinor: 353, shippingMinor: 0, linesMoneyExactMajor: '3.53', chargeCount: 1 })
     const order = { lines, ...money, paidMinor: 472, earlier: [goodwillRow()], outsideRefundsMinor: 0, unrecorded: [], refundableMoneyMinor: 471 }
     expect(priceRefund({ ...order, request: request({ lines: all, totalMinor: 353 }) })).toEqual({ ok: true, totalMinor: 353, lines: priced([99, 99, 98]) })
     expect(priceRefund({ ...order, request: request({ lines: all, totalMinor: 352 }) })).toEqual(refused(differs, 352, 353))
@@ -847,5 +847,32 @@ describe('#1407 cumulative floor cap', () => {
       earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
       refundableMoneyMinor -= result.totalMinor
     }
+  })
+
+  const shipping = ['3.9627', '3.9627', '3.9627', '3.9627']
+  const fees = ['1.2138', '1.2138', '1.2138']
+  const chargedSale = { ...sale, lines: [{ ...a, quantity: 2, netMinor: 400, taxMinor: 76, grossMajor: '4.76' }],
+    paidMinor: 2423, refundableMoneyMinor: 2423, ...refundMoneyMinor(2, '24.23', shipping, fees) }
+
+  it('C29 allows rounding drift from four shipping items and three fees on a part refund', () => {
+    expect(chargedSale.chargeCount).toBe(7)
+    expect(priceRefund({ ...chargedSale, request: request({ lines: [one], totalMinor: -1 }) }))
+      .toMatchObject({ ok: false, error: { code: 'amount_mismatch', data: { serverMinor: 235 } } })
+    expect(priceRefund({ ...chargedSale, request: request({ lines: [one], totalMinor: 235 }) }))
+      .toMatchObject({ ok: true, totalMinor: 235 })
+    expect(priceRefund({ ...chargedSale, request: request({ lines: [{ ...one, quantity: 2 }], totalMinor: 476 }) }))
+      .toMatchObject({ ok: true, totalMinor: 476 })
+  })
+
+  it('C29b allows no charge drift when chargeCount is absent', () => {
+    const { chargeCount, ...order } = chargedSale
+    expect(priceRefund({ ...order, request: request({ lines: [one], totalMinor: -1 }) }))
+      .toMatchObject({ ok: false, error: { code: 'order_state', data: { state: 'money_drift' } } })
+  })
+
+  it('C29c refuses drift of 6.22 minor when seven charges allow 5.5 minor in total', () => {
+    const order = { ...chargedSale, paidMinor: 2419, refundableMoneyMinor: 2419, ...refundMoneyMinor(2, '24.19', shipping, fees) }
+    expect(priceRefund({ ...order, request: request({ lines: [one], totalMinor: -1 }) }))
+      .toMatchObject({ ok: false, error: { code: 'order_state', data: { state: 'money_drift' } } })
   })
 })

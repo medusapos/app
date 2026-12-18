@@ -35,7 +35,7 @@ export function connectorSplit(gross: string | number, tax: string | number, dec
  * too: one rounding over their raw sum would refuse a correct refund. Line money is null when the order has no payment.
  */
 export function refundMoneyMinor(decimals: number, paymentRaw: string | number | null, shippingRaws: (string | number)[],
-  feeRaws: (string | number)[]): { linesMoneyMinor: number | null; shippingMinor: number; linesMoneyExactMajor: string | null } {
+  feeRaws: (string | number)[]): { linesMoneyMinor: number | null; shippingMinor: number; linesMoneyExactMajor: string | null; chargeCount: number } {
   const perItem = (raws: (string | number)[]) => raws.reduce<number>((sum, raw) => sum + medusaSumMinor(decimals, [raw]), 0)
   const shippingMinor = perItem(shippingRaws)
   const linesMoneyMinor = paymentRaw === null ? null : medusaSumMinor(decimals, [paymentRaw]) - shippingMinor - perItem(feeRaws)
@@ -51,7 +51,7 @@ export function refundMoneyMinor(decimals: number, paymentRaw: string | number |
       linesMoneyExactMajor = (total / unit).toString() + (fraction ? '.' + fraction : '')
     }
   }
-  return { linesMoneyMinor, shippingMinor, linesMoneyExactMajor }
+  return { linesMoneyMinor, shippingMinor, linesMoneyExactMajor, chargeCount: shippingRaws.length + feeRaws.length }
 }
 
 /** @tallyui/pos 4.1.0 roundRatio(n, d, 'half_up') (dist/index.js:319). */
@@ -77,6 +77,8 @@ export interface PriceRefundInput {
   decimals?: number
   linesMoneyMinor: number | null
   linesMoneyExactMajor?: string | null
+  /** The order's shipping and fee items, each of which can add up to half a minor of rounding drift. */
+  chargeCount?: number
   /** The order's shipping, gross, in minor units. */
   shippingMinor: number
   /** What earlier refunds of this order took back; medusaRefundId null when the row recorded no Medusa refund. */
@@ -190,7 +192,8 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     const paid = BigInt(input.linesMoneyMinor)
     const scaledPaid = paidExact ? paidExact.digits * 10n ** BigInt(decimals) * (denominator / paidDivisor) : paid * denominator
     const drift = exactGross - scaledPaid
-    if ((drift < 0n ? -drift : drift) > BigInt(input.lines.length + 1) * denominator) return driftRefusal
+    // Allow (lines + 1) minor plus half a minor per charge.
+    if (2n * (drift < 0n ? -drift : drift) > (2n * BigInt(input.lines.length + 1) + BigInt(input.chargeCount ?? 0)) * denominator) return driftRefusal
     const selected = [...weights.values()].reduce((sum, weight) => sum + weight, 0n)
     const already = input.earlier.reduce((sum, row) =>
       row.lines.reduce((total, line) => total + BigInt(line.netMinor) + BigInt(line.taxMinor), sum), 0n)
