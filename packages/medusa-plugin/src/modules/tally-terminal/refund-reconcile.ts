@@ -69,6 +69,8 @@ async function reconcileCandidates<T extends Candidate>(container: MedusaContain
       const kind = compareRefunds(stripeMinor, medusaMinor)
       if (kind === 'unknown' || stripeMinor === null) continue
       const paymentId = payment.id
+      const current = await knex('order').where({ id: orderId }).first('metadata')
+      if (refundNoteToAppend(current?.metadata?.tally_refund_mismatches ?? [], { paymentId, paymentIntentId, stripeMinor, medusaMinor, kind }, now) === null) continue
       const noted = await knex.transaction(async trx => {
         const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
         if (!lock.locked) return false

@@ -267,5 +267,18 @@ medusaIntegrationTestRunner({
       const order = await db()('order').where({ id: sale.orderId }).first()
       expect(mismatches).toEqual([{ ...note, order_id: sale.orderId, display_id: order.display_id, currency_code: 'eur' }])
     })
+    it('a settling match sets no mismatch marker on a healthy till refund', async () => {
+      const sale = await sell(3, 400, 1200)
+      fakeStripe.addDashboardRefund(await intent(sale), 400)
+      const first = await sweep()
+      expect(await notes(sale)).toEqual([await mismatch(sale, first, 400, 0)])
+      await require(`${built}/workflows/tally-order-refund/apply-stripe`).applyStripe(container, fakeStripe.refunds()[0].id)
+      const id = await issue(sale, 'succeeded')
+      const second = await sweep(new Date(first.now.getTime() + 30 * 60_000))
+      expect(second.warnings).toEqual([])
+      const entries = await notes(sale)
+      expect(entries[entries.length - 1]).toMatchObject({ kind: 'match', stripeMinor: 800, medusaMinor: 800, at: second.now.toISOString() })
+      expect((await row(id)).stripe_mismatch_at).toBeNull()
+    })
   },
 })
