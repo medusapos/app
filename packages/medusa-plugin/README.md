@@ -369,6 +369,7 @@ Undo the failed one first with `refund-failed` ([Undoing a card refund that Stri
 - While a credit line is pending, `apply-stripe` for another Stripe refund on that order and `refund-failed` on that order refuse and write nothing. `tally-refunds list` shows every pending credit line under "pending credit lines".
 - A rerun refuses, and the line stays pending, when the order was canceled after the refund was recorded (Medusa adds no credit line to a canceled order: that needs a manual correction) or has an order change in progress (finish or cancel it, then run the command again).
 - If the process was killed midway through adding the line, a rerun cancels the half-made Medusa order change that carries this refund's id and amount, then adds the line. Any other order change in progress still blocks the rerun.
+- A run killed after Medusa created its credit-line order change but before it added the action leaves a `credit_line` change with no action. That change is not recognisably this refund's, so every rerun refuses with "order change in progress", and Medusa Admin cannot cancel a credit-line change. It needs a manual correction (see "Gaps that need a manual correction" under [Undoing a card refund that Stripe failed](#undoing-a-card-refund-that-stripe-failed)): cancel that order change, then run the same `apply-stripe` again.
 
 A credit line the command added is still a live credit line, so `refund-failed` refuses on that order afterwards, as for any credit line.
 
