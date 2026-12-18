@@ -43,6 +43,8 @@ export const TERMINAL_PLUGIN_CONTRACT = 22;
 export const FIND_PLUGIN_CONTRACT = 25;
 // GET /tally/v1/refund-checks lists the till channel's card refunds a manager must settle (#1387).
 export const REFUND_CHECKS_PLUGIN_CONTRACT = 26;
+// POST /tally/v1/orders/{id}/refund-quote prices a refund selection without starting it (refund quote P2).
+export const REFUND_QUOTE_PLUGIN_CONTRACT = 28;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -53,6 +55,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   STOCK_EDIT_PLUGIN_CONTRACT, OWN_PAYMENT_REFUND_PLUGIN_CONTRACT, TERMINAL_PLUGIN_CONTRACT,
   FIND_PLUGIN_CONTRACT,
   REFUND_CHECKS_PLUGIN_CONTRACT,
+  REFUND_QUOTE_PLUGIN_CONTRACT,
 );
 
 /** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */

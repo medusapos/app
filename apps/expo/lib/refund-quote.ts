@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PosRefundTax, RefundQuote, RefundQuoteLine, RefundSelection } from '@tallyui/pos';
+import { REFUND_QUOTE_PLUGIN_CONTRACT } from './plugin-contract';
+import { authHeaders } from './pos-connector';
+import type { Session } from './session';
+
+// Wait for the cashier to finish changing the selection before asking the store.
+export const REFUND_QUOTE_DEBOUNCE_MS = 250;
+// Bound the wait for a store answer, including reading its body.
+export const REFUND_QUOTE_TIMEOUT_MS = 10_000;
+
+export type RefundQuoteBase = { clientRefundId: string; clientOrderId?: string; registerId: string; sessionId: string };
+type TaxOf = (lines: RefundQuoteLine[]) => PosRefundTax | undefined;
+
+export function parseRefundQuote(body: unknown, selectionKey: string, taxOf?: TaxOf): RefundQuote {
+  const failed: RefundQuote = { selectionKey, status: 'failed' };
+  if (!body || typeof body !== 'object' || !('ok' in body)) return failed;
+  if (body.ok === false && 'message' in body && typeof body.message === 'string') {
+    return { selectionKey, status: 'refused', message: body.message };
+  }
+  if (body.ok !== true || !('totalMinor' in body) || typeof body.totalMinor !== 'number' ||
+    !Number.isSafeInteger(body.totalMinor) || body.totalMinor < 0 || !('lines' in body) || !Array.isArray(body.lines)) return failed;
+
+  const lines: RefundQuoteLine[] = [];
+  for (const line of body.lines) {
+    if (!line || typeof line !== 'object') return failed;
+    const { orderLineId, quantity, netMinor, taxMinor, stockOnly } = line;
+    if (typeof orderLineId !== 'string' || !Number.isSafeInteger(quantity) || !Number.isSafeInteger(netMinor) ||
+      !Number.isSafeInteger(taxMinor) || typeof stockOnly !== 'boolean') return failed;
+    lines.push({ orderLineId, quantity, netMinor, taxMinor, stockOnly });
+  }
+  const tax = taxOf?.(lines);
+  return { selectionKey, status: 'ready', lines, totalMinor: body.totalMinor, ...(tax && { tax }) };
+}
+
+export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
+  session: Session | null; orderId: string; base: RefundQuoteBase | null; resetKey?: unknown; taxOf?: TaxOf;
+}) {
+  const [quote, setQuote] = useState<RefundQuote>();
+  const cache = useRef(new Map<string, RefundQuote>());
+  const latest = useRef<RefundSelection | null>(null);
+  // Only one phase is active at a time: waiting to send, then waiting for the answer.
+  const cancel = useRef<(() => void) | null>(null);
+  const contract = session?.capabilities?.pluginContract ?? 0;
+  const enabled = contract >= REFUND_QUOTE_PLUGIN_CONTRACT && base !== null;
+  const baseUrl = session?.baseUrl;
+  const token = session?.token;
+  const { clientRefundId, clientOrderId, registerId, sessionId } = base ?? {};
+
+  // Reset during render so the form never receives a previous order's quote before effects run.
+  const [scope, setScope] = useState({ enabled, resetKey, orderId, baseUrl, token });
+  const changed = scope.enabled !== enabled || !Object.is(scope.resetKey, resetKey) || scope.orderId !== orderId ||
+    scope.baseUrl !== baseUrl || scope.token !== token;
+  if (changed) {
+    setScope({ enabled, resetKey, orderId, baseUrl, token });
+    setQuote(undefined);
+  }
+  useEffect(() => () => {
+    cancel.current?.();
+    cancel.current = null;
+    latest.current = null;
+    cache.current.clear();
+  }, [scope]);
+
+  const request = useCallback((selection: RefundSelection, retry: boolean) => {
+    if (!enabled || token === undefined) return;
+    latest.current = selection;
+    cancel.current?.();
+    cancel.current = null;
+    const { selectionKey, lines, shippingMinor, adjustmentMinor, cashRoundingMinor, destination } = selection;
+    if (retry) cache.current.delete(selectionKey);
+    const cached = cache.current.get(selectionKey);
+    if (cached) {
+      setQuote(cached);
+      return;
+    }
+    setQuote({ selectionKey, status: 'loading' });
+
+    const send = async () => {
+      const controller = new AbortController();
+      const { signal } = controller;
+      const failed: RefundQuote = { selectionKey, status: 'failed' };
+      const timeout = setTimeout(() => {
+        controller.abort();
+        cancel.current = null;
+        if (latest.current?.selectionKey === selectionKey) setQuote(failed);
+      }, REFUND_QUOTE_TIMEOUT_MS);
+      cancel.current = () => { clearTimeout(timeout); controller.abort(); };
+
+      let answer = failed;
+      try {
+        const response = await fetch(`${baseUrl}/tally/v1/orders/${encodeURIComponent(orderId)}/refund-quote`, {
+          method: 'POST', headers: { ...authHeaders(token), 'content-type': 'application/json' }, signal,
+          body: JSON.stringify({
+            clientRefundId, orderId, clientOrderId, registerId, sessionId, lines, shippingMinor, adjustmentMinor,
+            cashRoundingMinor: cashRoundingMinor || undefined, totalMinor: 0, destination,
+            reason: 'Refund quote', createdAt: new Date().toISOString(),
+          }),
+        });
+        if (response.status === 200 || response.status === 400) {
+          const body = await response.json();
+          if (!signal.aborted) answer = parseRefundQuote(body, selectionKey, taxOf);
+        }
+      } catch {
+        answer = failed;
+      }
+      clearTimeout(timeout);
+      if (signal.aborted || latest.current?.selectionKey !== selectionKey) return;
+      cancel.current = null;
+      if (answer.status === 'ready' || answer.status === 'refused') cache.current.set(selectionKey, answer);
+      setQuote(answer);
+    };
+
+    if (retry) void send();
+    else {
+      const timer = setTimeout(send, REFUND_QUOTE_DEBOUNCE_MS);
+      cancel.current = () => clearTimeout(timer);
+    }
+  }, [enabled, baseUrl, token, orderId, clientRefundId, clientOrderId, registerId, sessionId, taxOf]);
+
+  const onSelectionChange = useCallback((selection: RefundSelection) => request(selection, false), [request]);
+  const onRetry = useCallback(() => {
+    if (latest.current) request(latest.current, true);
+  }, [request]);
+  return { quote: changed ? undefined : quote, onSelectionChange, onRetry };
+}
