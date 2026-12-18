@@ -7,6 +7,9 @@
   - It runs once, after Medusa's own migrations.
   - While the index builds, writes to `order` wait. On a large store, run the migration in a quiet hour.
   - To undo it, run `drop index if exists "IDX_order_tally_refund_mismatches";` in the store's database. Nothing reads the index except the query planner.
+- **Part returns (plugin contract 27, #1407).** A part return may now refund up to one minor unit less than the unit's rounded price.
+  The refund that returns the last unit makes up the difference, so Medusa never records store credit smaller than one minor unit.
+  A till older than contract 27 that sends the old per-unit figure gets `amount_mismatch` with the server's figure and refunds again at that figure.
 
 ## 0.5.0 — 2026-12-18
 

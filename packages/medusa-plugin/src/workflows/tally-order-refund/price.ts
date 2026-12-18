@@ -128,7 +128,9 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     message: 'A line asks for more than its refundable quantity, or is not on the order.', data: { lines: exceeded } } }
   let linesMinor = priced.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
   const takesAll = takesEveryLine(input.lines, input.earlier, request.lines)
-  if (!takesAll && priced.length && input.decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)) {
+  // An outside return has no till money in already, so the cap would price that unit. Keep per-unit shares for these orders.
+  if (!takesAll && priced.length && input.decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
+    && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))) {
     // #1407: put exact per-unit gross values over a common denominator before flooring the order total.
     const scale = 10n ** BigInt(input.decimals)
     const units = new Map<string, { numerator: bigint; divisor: bigint }>()
@@ -151,6 +153,7 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     }
     const requested = new Map(priced.map(line => [line.orderLineId, line.quantity]))
     const weights = new Map<string, bigint>()
+    let exactGross = 0n
     let before = 0n
     let last = true
     for (const { id, quantity, returnedQuantity } of input.lines) {
@@ -159,6 +162,7 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       const value = unit.numerator * (denominator / unit.divisor)
       const already = Math.min(quantity, Math.max(refunded.get(id) ?? 0, returnedQuantity))
       const now = requested.get(id) ?? 0
+      exactGross += BigInt(quantity) * value
       before += BigInt(already) * value
       weights.set(id, BigInt(now) * value)
       if (already + now !== quantity) last = false
@@ -168,7 +172,10 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       row.lines.reduce((total, line) => total + BigInt(line.netMinor) + BigInt(line.taxMinor), sum), 0n)
     const remaining = paid - already
     const minimum = selected > 0n && remaining > 0n ? 1n : 0n
-    const difference = (before + selected) / denominator - already
+    // Deduct any rounding excess so the order still covers the exact gross of unreturned units.
+    const excess = exactGross > paid * denominator ? exactGross - paid * denominator : 0n
+    const cumulative = before + selected - excess
+    const difference = (cumulative > 0n ? cumulative : 0n) / denominator - already
     const refund = last || difference > remaining ? remaining : difference < minimum ? minimum : difference
     linesMinor = Number(refund)
 

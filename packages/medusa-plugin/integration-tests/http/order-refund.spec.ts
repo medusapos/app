@@ -240,7 +240,7 @@ medusaIntegrationTestRunner({
     })
 
     it.each([
-      ['F6-two-then-last', 2, 236, 117], ['F6-one-then-two', 1, 118, 235],
+      ['F6-two-then-last', 2, 235, 118], ['F6-one-then-two', 1, 117, 236],
     ] as const)('%s: sequential partial returns refund exactly 353', async (_tag, count, firstMinor, lastMinor) => {
       const till = await remainderSale()
       const first = { ...till.full, payload: { ...till.full.payload, lines: till.full.payload.lines.slice(0, count), totalMinor: firstMinor } }
@@ -275,13 +275,14 @@ medusaIntegrationTestRunner({
       expect(await returns(till.orderId)).toEqual([expect.objectContaining({ status: 'received' })])
     })
 
-    it('I-546-1: the ADR N1 sale: a, b, c at 118 each, then the free z alone is a stock-only return with no Medusa refund', async () => {
+    it('I-546-1: the ADR N1 sale: a at 117, b and c at 118, then the free z alone is a stock-only return with no Medusa refund', async () => {
       const till = await remainderSale('shipping', true)
       expect(till.freeId).toEqual(expect.any(String))
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
-      for (const line of till.full.payload.lines.filter(entry => entry.orderLineId !== till.freeId)) {
-        const one = command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(), lines: [line], totalMinor: 118 })
-        expect((await applied([one]))[0].refund.totalMinor).toBe(118)
+      for (const [index, line] of till.full.payload.lines.filter(entry => entry.orderLineId !== till.freeId).entries()) {
+        const totalMinor = index === 0 ? 117 : 118
+        const one = command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(), lines: [line], totalMinor })
+        expect((await applied([one]))[0].refund.totalMinor).toBe(totalMinor)
       }
       const stock = await stockOf(data.inventoryD)
       const money = jest.spyOn(workflow, 'moneyStep')
@@ -289,7 +290,8 @@ medusaIntegrationTestRunner({
         lines: [{ orderLineId: till.freeId!, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 0 })
       expect((await post([z])).data).toEqual({ results: [{ id: z.id, status: 'applied', refund: { totalMinor: 0, byMethod: {}, refunds: [] } }] })
       expect(money).not.toHaveBeenCalled()
-      expect(await medusaRefunds(till.orderId)).toEqual([1, 2, 3].map(() => ({ paymentId: till.paymentId, amount: 1.18 })))
+      expect((await medusaRefunds(till.orderId)).sort((a, b) => a.amount - b.amount))
+        .toEqual([1.17, 1.18, 1.18].map(amount => ({ paymentId: till.paymentId, amount })))
       const received = (await returns(till.orderId)).filter(entry => entry.status === 'received')
       expect(received).toHaveLength(4)
       expect(await stockOf(data.inventoryD)).toBe(stock + 1)
@@ -367,7 +369,7 @@ medusaIntegrationTestRunner({
       const [a, b, c] = till.full.payload.lines
       const part = (lines: unknown[], totalMinor: number, adjustmentMinor = 0) => command('order.refund', { ...till.full.payload,
         clientRefundId: randomUUID(), lines, adjustmentMinor, totalMinor })
-      expect((await applied([part([a], 118)]))[0].refund.totalMinor).toBe(118)
+      expect((await applied([part([a], 117)]))[0].refund.totalMinor).toBe(117)
       expect((await applied([part([{ ...b, restock: false }], 118)]))[0].refund.totalMinor).toBe(118)
       expect((await applied([part([], 1, 1)]))[0].refund.totalMinor).toBe(1)
       // Received counts once; a dismiss lands in both return_dismissed and written_off, and only the first is counted.
@@ -376,9 +378,9 @@ medusaIntegrationTestRunner({
       const detail = (id: string) => { const found = (order.items as Row[]).find(item => item.id === id)!.detail
         return [found.return_requested_quantity, found.return_received_quantity, found.return_dismissed_quantity, found.written_off_quantity].map(Number) }
       expect([detail(a.orderLineId), detail(b.orderLineId), detail(c.orderLineId)]).toEqual([[0, 1, 0, 0], [0, 0, 1, 1], [0, 0, 0, 0]])
-      // C = 353 − 118 − 118 − 1 = 116; the last line prices at the 117 left and the clamp takes the goodwill off it.
-      expect((await applied([part([c], 116)]))[0].refund.totalMinor).toBe(116)
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([0.01, 1.16, 1.18, 1.18])
+      // Goodwill clamps the last line to C = 353 − 117 − 118 − 1 = 117.
+      expect((await applied([part([c], 117)]))[0].refund.totalMinor).toBe(117)
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([0.01, 1.17, 1.17, 1.18])
     })
 
     /** #565: the sale's lines by variant (a = A, stocked; b = B, not stocked; c = C, stocked), and a return of a received in Admin. */
@@ -429,7 +431,7 @@ medusaIntegrationTestRunner({
       const till = await remainderSale()
       const [firstLine, ...others] = till.full.payload.lines
       const part = (lines: unknown[], totalMinor: number) => command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(), lines, totalMinor })
-      const first = part([firstLine], 118), second = part(others, 235)
+      const first = part([firstLine], 117), second = part(others, 236)
       await applied([first])
       await applied([second])
       const note = 'goodwill in Admin'
@@ -481,10 +483,10 @@ medusaIntegrationTestRunner({
       const stock = [await stockOf(data.inventoryA), await stockOf(data.inventoryC)]
       const [first, ...others] = till.full.payload.lines
       const part = (lines: unknown[], totalMinor: number) => command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(), lines, totalMinor })
-      expect((await applied([part([first], 118)]))[0].refund.totalMinor).toBe(118)
-      expect((await applied([part(others, 235)]))[0].refund.totalMinor).toBe(235)
+      expect((await applied([part([first], 117)]))[0].refund.totalMinor).toBe(117)
+      expect((await applied([part(others, 236)]))[0].refund.totalMinor).toBe(236)
       expect([await stockOf(data.inventoryA), await stockOf(data.inventoryC)]).toEqual([stock[0] + 1, stock[1] + 1])
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([1.18, 2.35])
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([1.17, 2.36])
       expect(await returns(till.orderId)).toEqual([expect.objectContaining({ status: 'received' }), expect.objectContaining({ status: 'received' })])
     })
 
@@ -494,15 +496,14 @@ medusaIntegrationTestRunner({
       const unit = (totalMinor: number) => command('order.refund', { clientRefundId: randomUUID(), orderId: till.orderId,
         registerId: till.registerId, sessionId: till.sessionId, lines: [{ orderLineId: till.lineId, quantity: 1, restock: true }],
         shippingMinor: 0, adjustmentMinor: 0, totalMinor, destination: 'original_method', reason: 'Wrong size', createdAt: openedAt })
-      // Line 2000 incl. 19%: net round(2000 − 319.33) = 1681, tax 319. Unit 1: round(1681/2) + round(319/2) = 841 + 160 = 1001;
-      // unit 2 is the last, so it takes the remainder 2000 − 1001 = 999.
-      expect((await applied([unit(1001)]))[0].refund.totalMinor).toBe(1001)
+      // The unit gross of 10.00 gives 1000 minor units, leaving 2000 − 1000 = 1000 for the last unit.
+      expect((await applied([unit(1000)]))[0].refund.totalMinor).toBe(1000)
       expect(await stockA()).toBe(stock + 1)
       expect(await returns(till.orderId)).toEqual([expect.objectContaining({ status: 'received' })])
-      expect((await applied([unit(999)]))[0].refund.totalMinor).toBe(999)
+      expect((await applied([unit(1000)]))[0].refund.totalMinor).toBe(1000)
       expect(await stockA()).toBe(stock + 2)
       expect((await returns(till.orderId)).map(row => row.status)).toEqual(['received', 'received'])
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([9.99, 10.01])
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([10, 10])
       const third = unit(1000)
       expect((await post([third])).data.results).toEqual([{ id: third.id, status: 'rejected', error: { code: 'quantity_exceeds',
         message: expect.any(String), data: { lines: [{ orderLineId: till.lineId, quantity: 1, refundableQuantity: 0 }] } } }])
@@ -515,9 +516,9 @@ medusaIntegrationTestRunner({
       const sold = { id: till.lineId, soldTotalMinor: 1681, soldTaxMinor: 319 }
       expect(await readLine()).toMatchObject({ ...sold, totalMinor: 1681, taxMinor: 319, returnedQuantity: 0 })
 
-      const unit = unitsOf(till, 1, 1001)
+      const unit = unitsOf(till, 1, 1000)
       unit.payload.lines[0].restock = restock
-      expect((await applied([unit]))[0].refund.totalMinor).toBe(1001)
+      expect((await applied([unit]))[0].refund.totalMinor).toBe(1000)
       const after = await readLine()
       expect(after).toMatchObject({ ...sold, returnedQuantity: 1 })
       if (restock) expect(after.totalMinor + after.taxMinor).not.toBe(2000)
@@ -530,14 +531,19 @@ medusaIntegrationTestRunner({
         destination: 'original_method', reason: 'Wrong size', createdAt: openedAt })
     /** #583: 3 × 0.99 EUR ex 19% on one line of variant A, no shipping, paid 3.53 cash (gross 3.5343). */
     async function threeAtNinetyNine() {
+      return unitsAtNinetyNine(3)
+    }
+    async function unitsAtNinetyNine(quantity: number) {
       const session = { sessionId: randomUUID(), registerId: randomUUID() }, clientLineId = randomUUID()
+      const netMinor = 99 * quantity, taxMinor = Math.round(18.81 * quantity), totalMinor = netMinor + taxMinor
+      const tenderedMinor = Math.ceil(totalMinor / 100) * 100
       const sale = command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: false,
-        sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor: 99 }],
-        subtotalMinor: 297, taxMinor: 56, totalMinor: 353,
-        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 353, tenderedMinor: 400, changeMinor: 47 }],
-        display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor: 297, discountMinor: 0, taxMinor: 56,
-          totalMinor: 353, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: 297, discounts: [] }] },
-        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: 297, taxMinor: 56, grossMinor: 353 }] }, 3)
+        sessionId: session.sessionId, lines: [{ clientLineId, variantId: data.variantA, quantity, unitPriceMinor: 99 }],
+        subtotalMinor: netMinor, taxMinor, totalMinor,
+        payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor, tenderedMinor, changeMinor: tenderedMinor - totalMinor }],
+        display: { currency: 'EUR', exponent: 2, taxInclusive: false, subtotalMinor: netMinor, discountMinor: 0, taxMinor,
+          totalMinor, orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: netMinor, discounts: [] }] },
+        taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor, taxMinor, grossMinor: totalMinor }] }, 3)
       const [, created] = await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 }), sale])
       const orderId = created.serverRefs.orderId as string
       const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -556,25 +562,62 @@ medusaIntegrationTestRunner({
       expect((await medusaRefunds(till.orderId)).map(entry => entry.amount)).toEqual([10, 10, 10])
     })
 
-    it('I-583-2: 3 × 0.99 ex 19% on one line refunds 1 unit at 118, then the last 2 at 235: 353, the line as sold', async () => {
+    it('I-583-2: 3 × 0.99 ex 19% on one line refunds 1 unit at 117 = floor(117.81), then the last two at 236: 353, the line as sold', async () => {
       const till = await threeAtNinetyNine()
       // As sold: gross 3 × 0.99 × 1.19 = 3.5343, net round(353.43 − 56.43) = 297, tax round(353.43) − 297 = 56.
-      // Unit 1: round(297/3) + round(56/3) = 99 + 19 = 118. Units 2–3 are the last: net 297 − 99 = 198, tax 56 − 19 = 37, 235 = 353 − 118.
-      expect((await applied([unitsOf(till, 1, 118)]))[0].refund.totalMinor).toBe(118)
-      expect((await applied([unitsOf(till, 2, 235)]))[0].refund.totalMinor).toBe(235)
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([1.18, 2.35])
+      // The first unit refunds 117 = floor(117.81), then the last two take 236 = 353 − 117.
+      expect((await applied([unitsOf(till, 1, 117)]))[0].refund.totalMinor).toBe(117)
+      expect((await applied([unitsOf(till, 2, 236)]))[0].refund.totalMinor).toBe(236)
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([1.17, 2.36])
     })
 
-    it('I-583-3: 2 × 10.00 incl. 19% with a 1.00 line discount refunds 951 then 949: the payment, the discount counted once', async () => {
+    // Per-unit figures from C1–C4 in price.unit.spec.ts.
+    it.each([
+      { quantity: 3, total: 353, units: [117, 118, 118] },
+      { quantity: 7, total: 825, units: [117, 118, 118, 118, 118, 117, 119] },
+      { quantity: 10, total: 1178, units: [117, 118, 118, 118, 117, 118, 118, 118, 118, 118] },
+      { quantity: 20, total: 2356, units: [117, 118, 118, 118, 117, 118, 118, 118, 118, 117, 118, 118, 118, 118, 117, 118, 118, 118, 118, 118] },
+    ])('I-1407-1: refunding $quantity units one at a time leaves no store credit', async ({ quantity, total, units }) => {
+      const till = await unitsAtNinetyNine(quantity)
+      const summary = knexOf()('order_summary').where({ order_id: till.orderId }).whereNull('deleted_at').orderBy('version', 'desc').first('totals')
+      let refunded = 0
+      for (let k = 1; k <= quantity; k++) {
+        const excess = Math.max(0, quantity * 11781 - 100 * total)
+        const cap = (j: number) => Math.floor(Math.max(0, j * 11781 - excess) / 100)
+        const totalMinor = k === quantity ? total - refunded : cap(k) - cap(k - 1)
+        expect(totalMinor).toBe(units[k - 1])
+        const [result] = await applied([unitsOf(till, 1, totalMinor)])
+        expect(result.refund.totalMinor).toBe(totalMinor)
+        refunded += result.refund.totalMinor
+        const { totals } = await summary.clone()
+        expect(totals.credit_line_total).toBe(0)
+        if (k === quantity) expect(Math.abs(totals.pending_difference)).toBeLessThan(0.01)
+      }
+      const refunds = await medusaRefunds(till.orderId)
+      expect(refunds.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0)).toBe(total)
+    })
+
+    it('I-1407-2: a fully refunded order refuses one more minor unit without adding a refund', async () => {
+      const till = await threeAtNinetyNine()
+      const full = unitsOf(till, 3, 353)
+      await applied([full])
+      const excess = command('order.refund', { ...full.payload, clientRefundId: randomUUID(), lines: [], adjustmentMinor: 1, totalMinor: 1 })
+      expect((await post([excess])).data.results).toEqual([{ id: excess.id, status: 'rejected', error: { code: 'amount_mismatch',
+        message: capMessage, data: { expectedMinor: 1, serverMinor: 0 } } }])
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount)).toEqual([3.53])
+      expect(await tillRefunds(till.orderId).pluck('command_id')).toEqual([full.id])
+    })
+
+    it('I-583-3: 2 × 10.00 incl. 19% with a 1.00 line discount refunds 950 then 950: the payment, the discount counted once', async () => {
       const till = await twoOfA(2, 100)
       // As sold: gross 2000 − 100 = 1900; tax (2000 − 100)/1.19 × 0.19 = 303.36, net round(1596.64) = 1597, tax 303.
-      // Unit 1: round(1597/2) + round(303/2) = 799 + 152 = 951 (half up); unit 2 is the last: 798 + 151 = 949 = 1900 − 951.
-      expect((await applied([unitsOf(till, 1, 951)]))[0].refund.totalMinor).toBe(951)
-      expect((await applied([unitsOf(till, 1, 949)]))[0].refund.totalMinor).toBe(949)
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([9.49, 9.51])
+      // The discounted unit gross is 1900 / 2 = 950, leaving 950 for the last unit.
+      expect((await applied([unitsOf(till, 1, 950)]))[0].refund.totalMinor).toBe(950)
+      expect((await applied([unitsOf(till, 1, 950)]))[0].refund.totalMinor).toBe(950)
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((x, y) => x - y)).toEqual([9.5, 9.5])
     })
 
-    it('I-G5a-1: an order-target coupon of 1.00 on 2 × 10.00 incl. 19% refunds 951 then 949, the coupon counted once', async () => {
+    it('I-G5a-1: an order-target coupon of 1.00 on 2 × 10.00 incl. 19% refunds 950 then 950, the coupon counted once', async () => {
       const code = `coupon-refund-${randomUUID()}`
       const promotion = await container.resolve(Modules.PROMOTION).createPromotions({
         code, type: 'standard', status: 'active', is_tax_inclusive: true,
@@ -596,9 +639,9 @@ medusaIntegrationTestRunner({
         entity: 'order', fields: ['items.id', 'items.adjustments.*'], filters: { id: orderId } }) as unknown as Rows
       expect(order.items).toMatchObject([{ adjustments: [{ promotion_id: promotion.id }] }])
       const till = { ...session, orderId, lineId: order.items[0].id as string }
-      expect((await applied([unitsOf(till, 1, 951)]))[0].refund.totalMinor).toBe(951)
-      expect((await applied([unitsOf(till, 1, 949)]))[0].refund.totalMinor).toBe(949)
-      expect((await medusaRefunds(orderId)).map(entry => entry.amount).sort((left, right) => left - right)).toEqual([9.49, 9.51])
+      expect((await applied([unitsOf(till, 1, 950)]))[0].refund.totalMinor).toBe(950)
+      expect((await applied([unitsOf(till, 1, 950)]))[0].refund.totalMinor).toBe(950)
+      expect((await medusaRefunds(orderId)).map(entry => entry.amount).sort((left, right) => left - right)).toEqual([9.5, 9.5])
     })
 
     it('I-G5b-1: buy 1 get 1 free on 2 × 10.00 incl. 19% stores one 10.00 adjustment and refunds 500 then 500', async () => {
@@ -690,24 +733,24 @@ medusaIntegrationTestRunner({
       expect(await medusaRefunds(till.orderId)).toEqual([expect.objectContaining({ amount: 9.99 })])
     })
 
-    it('F3-parked: a received row holds back 118 from the cap and its line money leaves 235 for the last two', async () => {
+    it('F3-parked: a received row holds back 117 from the cap and its line money leaves 236 for the last two', async () => {
       const till = await remainderSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
-      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([first])).data).toEqual(parkedRefund(first.id, 'money_unconfirmed'))
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       const row = await knex('tally_refund').where({ command_id: first.id }).first()
       expect(row).toMatchObject({ status: 'needs_admin', medusa_refund_id: null })
       expect(row.received_at).not.toBeNull()
-      expect(Number(row.total_minor)).toBe(118)
+      expect(Number(row.total_minor)).toBe(117)
       const over = command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(),
-        lines: till.full.payload.lines.slice(1), adjustmentMinor: 118, totalMinor: 353 })
+        lines: till.full.payload.lines.slice(1), adjustmentMinor: 117, totalMinor: 353 })
       expect((await post([over])).data.results).toEqual([{ id: over.id, status: 'rejected', error: { code: 'amount_mismatch',
-        message: expect.any(String), data: { expectedMinor: 353, serverMinor: 235 } } }])
-      const last = command('order.refund', { ...over.payload, clientRefundId: randomUUID(), adjustmentMinor: 0, totalMinor: 235 })
-      expect((await applied([last]))[0].refund.totalMinor).toBe(235)
-      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 2.35 }])
+        message: expect.any(String), data: { expectedMinor: 353, serverMinor: 236 } } }])
+      const last = command('order.refund', { ...over.payload, clientRefundId: randomUUID(), adjustmentMinor: 0, totalMinor: 236 })
+      expect((await applied([last]))[0].refund.totalMinor).toBe(236)
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 2.36 }])
       expect(await returns(till.orderId)).toEqual([expect.objectContaining({ status: 'received' }), expect.objectContaining({ status: 'received' })])
     })
 
@@ -715,7 +758,7 @@ medusaIntegrationTestRunner({
       const till = await remainderSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       jest.spyOn(workflow, 'beginReturn').mockRejectedValueOnce(new TypeError('begin probe'))
-      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([first])).data.results[0]).toMatchObject({ status: 'rejected', error: { code: 'internal_error' } })
       expect(await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund').where({ command_id: first.id }).first()).toBeUndefined()
       expect(await returns(till.orderId)).toEqual([])
@@ -937,8 +980,8 @@ medusaIntegrationTestRunner({
     it('F2-apply-twice: one Medusa refund can be recorded by only one till refund', async () => {
       const till = await remainderSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
-      const orders = till.full.payload.lines.slice(0, 2).map(line => command('order.refund', {
-        ...till.full.payload, clientRefundId: randomUUID(), lines: [line], totalMinor: 118 }))
+      const orders = till.full.payload.lines.slice(0, 2).map((line, index) => command('order.refund', {
+        ...till.full.payload, clientRefundId: randomUUID(), lines: [line], totalMinor: index === 0 ? 117 : 118 }))
       for (const order of orders) {
         jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
         expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
@@ -949,15 +992,15 @@ medusaIntegrationTestRunner({
       expect(first.received_at).not.toBeNull()
       expect(second.received_at).not.toBeNull()
       const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
-      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.18, note: 'by hand' } })
+      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.17, note: 'by hand' } })
       const medusa = await knex('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
       await resolve(orders[0].id, 'apply', medusa.id)
       expect(await knex('tally_refund').where({ id: first.id }).first()).toMatchObject({ status: 'applied', medusa_refund_id: medusa.id })
-      expect(await commandRow(orders[0].id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 118 } } })
+      expect(await commandRow(orders[0].id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 117 } } })
       await expect(resolve(orders[1].id, 'apply', medusa.id)).rejects.toThrow(`Refund ${medusa.id} is already recorded by refund ${first.id}; nothing written`)
       expect(await knex('tally_refund').where({ id: second.id }).first()).toEqual(second)
       expect(await commandRow(orders[1].id)).toEqual(parked)
-      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.18 }])
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.17 }])
     })
 
     it('F3-filed-closure: a filed closure refuses new refunds and movements before the session transitions', async () => {
@@ -1221,8 +1264,9 @@ medusaIntegrationTestRunner({
     // The refund row and its command, byte for byte.
     const bytes = async (commandId: string) => Promise.all(['tally_refund t where command_id', 'tally_command t where id'].map(async from =>
       (await knexOf().raw(`select row_to_json(t)::text as json from ${from} = ?`, [commandId])).rows[0]?.json))
+    // Line 1 is only sent for pricing after line 0 is refunded.
     const oneLine = (till: Awaited<ReturnType<typeof remainderSale>>, n: number) => command('order.refund', { ...till.full.payload,
-      clientRefundId: randomUUID(), lines: [till.full.payload.lines[n]], totalMinor: 118 })
+      clientRefundId: randomUUID(), lines: [till.full.payload.lines[n]], totalMinor: n === 0 ? 117 : 118 })
 
     it('W2-long-run: a retry past the lease answers in_progress and keeps the command; the first run\'s result lands once', async () => {
       const before = await stockA()
@@ -1274,8 +1318,8 @@ medusaIntegrationTestRunner({
       const hand = await knexOf()('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
       await refundsScript('baseline', till.orderId, hand.id, 'test', 'reason')
       await resolve(order.id, 'resume')
-      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 118 } } })
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([0.01, 1.18])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 117 } } })
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([0.01, 1.17])
       expect(await returns(till.orderId)).toEqual([expect.objectContaining({ status: 'received',
         items: [expect.objectContaining({ quantity: 1, received_quantity: 1 })] })])
     })
@@ -1359,7 +1403,7 @@ medusaIntegrationTestRunner({
     })
 
     it('L2: a run whose lock is lost inside the money step never pays twice: the retry parks money_unconfirmed', async () => {
-      // 1.18 of a 3.53 payment, so Medusa's captured-amount cap cannot hide a second refund.
+      // 1.17 of a 3.53 payment, so Medusa's captured-amount cap cannot hide a second refund.
       const till = await remainderSale()
       const pause = paused('moneyStep')
       const order = oneLine(till, 0)
@@ -1376,7 +1420,7 @@ medusaIntegrationTestRunner({
         pause.release()
       }
       await first
-      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.18 }])
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.17 }])
       expect(retry).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
       expect(parked).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', reason: 'money_unconfirmed',
         message: expect.stringContaining('tally-ledger-resolve resume money-not-sent') } })
@@ -1385,8 +1429,8 @@ medusaIntegrationTestRunner({
       expect(await knexOf()('tally_refund').where({ command_id: order.id }).first()).toMatchObject({ status: 'needs_admin',
         medusa_refund_id: expect.any(String) })
       await resolve(order.id, 'resume')
-      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 118 } } })
-      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.18 }])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 117 } } })
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.17 }])
     })
 
     it('L3: a lost-lock run whose money step throws keeps its intent; runs park money_unconfirmed until resume money-not-sent', async () => {
@@ -1586,8 +1630,8 @@ medusaIntegrationTestRunner({
       const hand = await knexOf()('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
       await refundsScript('baseline', till.orderId, hand.id, 'test', 'reason')
       await resolve(order.id, 'resume')
-      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 118 } } })
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([0.01, 1.18])
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied', result: { status: 'applied', refund: { totalMinor: 117 } } })
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([0.01, 1.17])
     })
 
     it('W2-crash-between-parks: a row parked before a crash whose command park never landed is re-parked by the retry; resume finishes it once', async () => {
@@ -1625,10 +1669,11 @@ medusaIntegrationTestRunner({
       } finally {
         pause.release()
       }
-      expect((await first).data.results).toEqual([expect.objectContaining({ id: holder.id, status: 'applied' })])
+      expect((await first).data.results).toEqual([expect.objectContaining({ id: holder.id, status: 'applied',
+        refund: expect.objectContaining({ totalMinor: 117 }) })])
       expect((await post([blocked])).data.results).toEqual([expect.objectContaining({ id: blocked.id, status: 'applied',
         refund: expect.objectContaining({ totalMinor: 118 }) })])
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount)).toEqual([1.18, 1.18])
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([1.17, 1.18])
     })
 
     // #571: a till refund whose money moved but has no medusa_refund_id is named for tally-ledger-resolve, not sent to Admin.
@@ -1640,7 +1685,7 @@ medusaIntegrationTestRunner({
         await original(...args)
         throw new Error('record probe')
       })
-      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([first])).data).toEqual(parkedRefund(first.id, 'money_unconfirmed'))
       if (resumeFirst) {
         await resolve(first.id, 'resume')
@@ -1649,14 +1694,14 @@ medusaIntegrationTestRunner({
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       expect(await knex('tally_refund').where({ command_id: first.id }).first()).toMatchObject({ medusa_refund_id: null })
       const beforeReturns = await returns(till.orderId)
-      // Medusa shows 118 the rows do not record, so the last two lines are refused before the cap (which held the 118 back twice).
+      // Medusa shows 117 the rows do not record, so the last two lines are refused before the cap (which held the 117 back twice).
       const last = command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(),
-        lines: till.full.payload.lines.slice(1), totalMinor: 235 })
+        lines: till.full.payload.lines.slice(1), totalMinor: 236 })
       expect((await post([last])).data.results).toEqual([{ id: last.id, status: 'rejected', error: { code: 'order_state',
         message: `An earlier refund of this order moved money but is not recorded yet (command ${first.id}). Finish it with tally-ledger-resolve <command> apply <medusaRefundId>, or resume, then refund again.`,
-        data: { reason: 'refund_pending_resolve', outsideMinor: 118, commandIds: [first.id] } } }])
+        data: { reason: 'refund_pending_resolve', outsideMinor: 117, commandIds: [first.id] } } }])
       expect(await knex('tally_refund').where({ command_id: last.id }).first()).toBeUndefined()
-      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.18 }])
+      expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId: till.paymentId, amount: 1.17 }])
       expect(await returns(till.orderId)).toEqual(beforeReturns)
     }
 
@@ -1672,7 +1717,7 @@ medusaIntegrationTestRunner({
       const till = await remainderSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       const spy = jest.spyOn(workflow, 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
-      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const first = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       try {
         expect((await post([first])).data).toEqual(parkedRefund(first.id, 'admin_check'))
       } finally {
@@ -1682,12 +1727,12 @@ medusaIntegrationTestRunner({
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       expect(await knex('tally_refund').where({ command_id: first.id }).first()).toMatchObject({ money_started_at: null, medusa_refund_id: null })
       const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
-      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.18, note: 'goodwill in Admin' } })
-      // Medusa shows 118 no row records, but the parked row's money never started, so the refusal sends the operator to Admin.
+      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.17, note: 'goodwill in Admin' } })
+      // Medusa shows 117 no row records, but the parked row's money never started, so the refusal sends the operator to Admin.
       const last = command('order.refund', { ...till.full.payload, clientRefundId: randomUUID(),
-        lines: till.full.payload.lines.slice(1), totalMinor: 235 })
+        lines: till.full.payload.lines.slice(1), totalMinor: 236 })
       expect((await post([last])).data.results).toEqual([{ id: last.id, status: 'rejected', error: { code: 'order_state',
-        message: outsideMessage, data: { reason: 'refunded_outside_till', outsideMinor: 118 } } }])
+        message: outsideMessage, data: { reason: 'refunded_outside_till', outsideMinor: 117 } } }])
       expect(await knex('tally_refund').where({ command_id: last.id }).first()).toBeUndefined()
     })
 
@@ -1738,18 +1783,18 @@ medusaIntegrationTestRunner({
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       if (received) jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
       else refundAfterPricing(till.paymentId, 0.01)
-      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([order])).data).toEqual(parkedRefund(order.id, received ? 'money_unconfirmed' : 'refund_unrecorded'))
       if (received) await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 0.01, note: 'by hand' } })
       const row = await knex('tally_refund').where({ command_id: order.id }).first(), parked = await commandRow(order.id)
       expect(row).toMatchObject({ status: 'needs_admin', medusa_refund_id: null })
       expect(row.received_at !== null).toBe(received)
-      expect(Number(row.total_minor)).toBe(118)
+      expect(Number(row.total_minor)).toBe(117)
       const medusa = await knex('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
       const stock = [await stockOf(data.inventoryA), await stockOf(data.inventoryC)], beforeReturns = await returns(till.orderId)
       const figures = await loadSessionFigures(container, till.sessionId)
       await expect(resolve(order.id, 'apply', medusa.id)).rejects.toThrow(received
-        ? `Refund ${medusa.id} is 1, refund ${row.id} is 118; nothing written`
+        ? `Refund ${medusa.id} is 1, refund ${row.id} is 117; nothing written`
         : `Refund ${row.id} has not been received; use resume`)
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
       expect(await commandRow(order.id)).toEqual(parked)
@@ -1763,19 +1808,19 @@ medusaIntegrationTestRunner({
       const till = await remainderSale()
       const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
-      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
-      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.18, note: 'by hand' } })
+      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.17, note: 'by hand' } })
       const r1 = await knex('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
       await knex('tally_refund').where({ command_id: order.id }).update({ medusa_refund_id: r1.id })
-      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.18, note: 'by hand' } })
+      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.17, note: 'by hand' } })
       const r2 = await knex('refund').where({ payment_id: till.paymentId }).whereNot({ id: r1.id }).whereNull('deleted_at').first('id')
       const row = await knex('tally_refund').where({ command_id: order.id }).first(), parked = await commandRow(order.id)
       expect(row).toMatchObject({ status: 'needs_admin', medusa_refund_id: r1.id })
       expect(row.received_at).not.toBeNull()
-      expect(Number(row.total_minor)).toBe(118)
+      expect(Number(row.total_minor)).toBe(117)
       await expect(resolve(order.id, 'apply', r2.id)).rejects.toThrow(
         `Refund ${row.id} already records Medusa refund ${r1.id}; use resume; nothing written`)
       expect(await knex('tally_refund').where({ id: row.id }).first()).toEqual(row)
@@ -1887,7 +1932,7 @@ medusaIntegrationTestRunner({
     it.each(['B1-baseline', 'B4-baseline-fails-closed'])('%s: a hand refund baseline preserves metadata and is required on resume', async tag => {
       const till = await remainderSale()
       refundAfterPricing(till.paymentId, 0.01)
-      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([order])).data).toEqual(parkedRefund(order.id, 'refund_unrecorded'))
       expect(await commandRow(order.id)).toMatchObject({ needs_admin_reason: { reason: 'refund_unrecorded' } })
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
@@ -1912,12 +1957,12 @@ medusaIntegrationTestRunner({
       }
       await resolve(order.id, 'resume')
       expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([0.01, 1.18])
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount).sort((a, b) => a - b)).toEqual([0.01, 1.17])
     })
 
     it.each(['another payment', 'recorded', 'already baselined', 'amount guard'])('B2-baseline-refusals: %s', async scenario => {
       const till = await remainderSale()
-      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       let paymentId = till.paymentId
       if (scenario === 'another payment') paymentId = (await remainderSale()).paymentId
@@ -1948,15 +1993,15 @@ medusaIntegrationTestRunner({
         await expect(refusal).rejects.toThrow('or hand-made if an admin made it')
         await resolve(order.id, 'resume')
         expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'refund_unrecorded' } })
-        expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: 1.18 }])
+        expect(await medusaRefunds(till.orderId)).toEqual([{ paymentId, amount: 1.17 }])
       }
       expect((await service.retrieveOrder(till.orderId)).metadata).toEqual(metadata)
     })
 
     it('B3-hand-made: only the explicit flag baselines a hand refund equal to the parked row', async () => {
       const till = await remainderSale()
-      refundAfterPricing(till.paymentId, 1.18)
-      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      refundAfterPricing(till.paymentId, 1.17)
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([order])).data).toEqual(parkedRefund(order.id, 'refund_unrecorded'))
       expect(await commandRow(order.id)).toMatchObject({ needs_admin_reason: { reason: 'refund_unrecorded' } })
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
@@ -1964,11 +2009,11 @@ medusaIntegrationTestRunner({
       await expect(refundsScript('baseline', till.orderId, hand.id, 'test reason')).rejects.toThrow('nothing written')
       await refundsScript('baseline', till.orderId, hand.id, 'hand-made', 'test', 'reason')
       expect((await container.resolve(Modules.ORDER).retrieveOrder(till.orderId)).metadata?.tally_refund_baselines).toEqual([{
-        refundId: hand.id, amountMinor: 118, at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/), reason: 'test reason',
+        refundId: hand.id, amountMinor: 117, at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/), reason: 'test reason',
       }])
       await resolve(order.id, 'resume')
       expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
-      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount)).toEqual([1.18, 1.18])
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount)).toEqual([1.17, 1.17])
     })
 
     it.each([false, true])('B5-baseline-needs-reason: hand-made flag %s', async handMade => {
@@ -1994,7 +2039,7 @@ medusaIntegrationTestRunner({
     it('B7-baseline-numeric-word: a number from yargs joins the reason', async () => {
       const till = await remainderSale()
       refundAfterPricing(till.paymentId, 0.01)
-      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 118 } }
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
       expect((await post([order])).data).toEqual(parkedRefund(order.id, 'refund_unrecorded'))
       const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
       const hand = await knex('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
