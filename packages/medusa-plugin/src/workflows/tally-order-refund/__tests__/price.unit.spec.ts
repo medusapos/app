@@ -547,3 +547,88 @@ describe('a stock-only return (#546)', () => {
     }
   })
 })
+
+describe('#1407 cumulative floor cap', () => {
+  const a = { id: 'A', quantity: 3, returnedQuantity: 0, netMinor: 297, taxMinor: 56, grossMajor: '3.5343' }
+  const one = { orderLineId: a.id, quantity: 1, restock: true }
+  const sale = { ...base, lines: [a], decimals: 2, linesMoneyMinor: 353, paidMinor: 353, shippingMinor: 0, refundableMoneyMinor: 353 }
+
+  it.each([
+    { id: 'C1', decimals: 2, item: a, totals: [117, 118, 118] },
+    { id: 'C2', decimals: 2, item: { ...a, quantity: 7, netMinor: 693, taxMinor: 132, grossMajor: '8.2467' },
+      totals: [117, 118, 118, 118, 118, 117, 119] },
+    { id: 'C3', decimals: 2, item: { ...a, quantity: 10, netMinor: 990, taxMinor: 188, grossMajor: '11.781' },
+      totals: [117, 118, 118, 118, 118, 117, 118, 118, 118, 118] },
+    { id: 'C4', decimals: 2, item: { ...a, quantity: 20, netMinor: 1980, taxMinor: 376, grossMajor: '23.562' },
+      totals: [117, 118, 118, 118, 118, 117, 118, 118, 118, 118, 117, 118, 118, 118, 118, 117, 118, 118, 118, 118] },
+    { id: 'C5', decimals: 0, item: { ...a, taxMinor: 30, grossMajor: '326.7' }, totals: [108, 109, 110] },
+    { id: 'C6', decimals: 3, item: { ...a, netMinor: 2997, taxMinor: 150, grossMajor: '3.14685' }, totals: [1048, 1049, 1050] },
+    { id: 'C7', decimals: 2, item: { ...a, netMinor: 2521, taxMinor: 479, grossMajor: '30' }, totals: [1000, 1000, 1000] },
+    { id: 'C10', decimals: 2, item: { ...a, grossMajor: '3.60' }, totals: [117, 118, 118] },
+  ])('$id refunds $item.quantity units one at a time at $decimals decimals', ({ id, decimals, item, totals }) => {
+    const earlier: PriceRefundInput['earlier'] = []
+    const paidMinor = item.netMinor + item.taxMinor
+    let refunded = 0
+    for (const totalMinor of totals) {
+      const result = priceRefund({ ...sale, lines: [item], decimals, paidMinor, linesMoneyMinor: paidMinor, earlier,
+        refundableMoneyMinor: paidMinor - refunded, request: request({ lines: [one], totalMinor }) })
+      expect(result).toMatchObject({ ok: true, totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refunded += result.totalMinor
+      if (id === 'C1' && earlier.length === 2) {
+        const { netMinor, taxMinor } = result.lines[0]
+        expect(netMinor + taxMinor).toBe(118)
+        expect(taxMinor).toBe(18)
+        expect(netMinor).toBe(100)
+      }
+      if (id === 'C4') {
+        expect(result.totalMinor).toBeGreaterThanOrEqual(1)
+        if (earlier.length < 20) expect(refunded).toBeLessThanOrEqual(Math.floor(earlier.length * 11781 / 100))
+      }
+    }
+    expect(refunded).toBe(paidMinor)
+  })
+
+  it('C1 refuses the old first-unit figure of 118', () => {
+    expect(priceRefund({ ...sale, request: request({ lines: [one], totalMinor: 118 }) }))
+      .toMatchObject({ ok: false, error: { code: 'amount_mismatch', data: { serverMinor: 117 } } })
+  })
+
+  it('C8 refunds at least one minor unit when earlier line money already exceeds the cap', () => {
+    const earlier = [{ lines: [{ ...one, netMinor: 198, taxMinor: 38 }], shippingMinor: 0, medusaRefundId: 'refund_1', totalMinor: 236 }]
+    expect(priceRefund({ ...sale, earlier, refundableMoneyMinor: 353 - 236, request: request({ lines: [one], totalMinor: 1 }) }))
+      .toMatchObject({ ok: true, totalMinor: 1 })
+  })
+
+  it('C9 keeps the share price when the gross is missing', () => {
+    const lines = [{ id: a.id, quantity: 3, returnedQuantity: 0, netMinor: 297, taxMinor: 56 }]
+    expect(priceRefund({ ...sale, lines, request: request({ lines: [one], totalMinor: 118 }) }))
+      .toMatchObject({ ok: true, totalMinor: 118 })
+  })
+
+  // A = 353.43 / 3 = 117.81, B = 532.86 / 2 = 266.43. Each step uses floor(before + selected).
+  // 1. floor(0 + 117.81) = 117, all 117 to A.
+  // 2. floor(117.81 + 266.43) = 384, so 384 - 117 = 267 to B.
+  // 3. floor(384.24 + 384.24) = 768, so 768 - 384 = 384. In weights 11781:26643,
+  //    A gets 117 + 28296/38424 and B 266 + 10128/38424 before rounding. A wins the extra cent, giving 118 and 266.
+  // 4. floor(768.48 + 117.81) = 886. B/N1 takes the paid remainder 886 - 768 = 118, all to A.
+  it('C11 floors across both lines and splits by largest remainder', () => {
+    const b = { id: 'B', quantity: 2, returnedQuantity: 0, netMinor: 498, taxMinor: 35, grossMajor: '5.3286' }
+    const other = { ...one, orderLineId: b.id }
+    const earlier: PriceRefundInput['earlier'] = []
+    let refundableMoneyMinor = 886
+    for (const step of [{ lines: [one], totalMinor: 117 }, { lines: [other], totalMinor: 267 },
+      { lines: [one, other], totalMinor: 384 }, { lines: [one], totalMinor: 118 }]) {
+      const result = priceRefund({ ...sale, lines: [a, b], paidMinor: 886, linesMoneyMinor: 886, earlier,
+        refundableMoneyMinor, request: request(step) })
+      expect(result).toMatchObject({ ok: true, totalMinor: step.totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      if (step.lines.length === 2) {
+        expect(result.lines).toEqual([{ ...one, netMinor: 100, taxMinor: 18 }, { ...other, netMinor: 249, taxMinor: 17 }])
+      }
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refundableMoneyMinor -= result.totalMinor
+    }
+  })
+})
