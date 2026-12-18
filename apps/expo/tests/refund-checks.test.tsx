@@ -39,6 +39,14 @@ it('shows only outstanding checks and opens the pressed check', () => {
   expect(container.firstChild).toBeNull();
   rerender(<RefundChecksBlock checks={[check]} {...props} />);
   const row = screen.getByTestId('refund-check-row');
+  expect(REFUND_CHECK_KIND_TEXT).toEqual({
+    stripe_more: 'Stripe refunded more than the store recorded',
+    stripe_less: 'Stripe refunded less than the store recorded',
+  });
+  expect(row.textContent).toContain('Stripe refunded more than the store recorded');
+  expect(row.textContent).toContain(
+    `Stripe ${formatMoney({ amount: 400, currency: 'EUR' })} · Store ${formatMoney({ amount: 0, currency: 'EUR' })} · Checked today`);
+  expect(row.textContent).not.toContain('Medusa');
   for (const text of ['Order #12', REFUND_CHECK_KIND_TEXT.stripe_more, 'Checked today', REFUND_CHECK_MANAGER_TEXT,
     formatMoney({ amount: 400, currency: 'EUR' }), formatMoney({ amount: 0, currency: 'EUR' })]) expect(row.textContent).toContain(text);
   fireEvent.click(row);
