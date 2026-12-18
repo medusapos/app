@@ -39,6 +39,16 @@ describe('store order detail payments', () => {
     expect(sheet.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
   });
 
+  it('does not mark a till order paid in full while a returned line awaits its refund', async () => {
+    const returned = await openSheet({ lines: [{ ...sale.lines[0], returnedQuantity: 1 }], totalMinor: 0 });
+    expect(returned.queryByTestId('store-order-detail-paid-in-full')).toBeNull();
+    expect(returned.getByTestId('store-order-detail-payment-pay_cash')).toBeTruthy();
+
+    cleanup();
+    const unreturned = await openSheet({ lines: [{ ...sale.lines[0], returnedQuantity: 0 }] });
+    expect(unreturned.getByTestId('store-order-detail-paid-in-full').textContent).toBe('Paid in full');
+  });
+
   it('marks the payment paid but not the order when the till took less than the total', async () => {
     const sheet = await openSheet({ payments: [{ ...cash, amountMinor: 1199 }] });
     expect(within(sheet.getByTestId('store-order-detail-payment-pay_cash')).getByText('Paid')).toBeTruthy();
