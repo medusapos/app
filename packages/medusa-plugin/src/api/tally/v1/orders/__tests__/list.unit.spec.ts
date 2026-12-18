@@ -344,6 +344,16 @@ describe('toStoreOrder', () => {
     ])
   })
 
+  it('includes the unrounded as-sold gross on a till line', () => {
+    const biscuit = { ...tillOrder.items![1]!, quantity: 1, raw_unit_price: raw('3.333') }
+    const mapped = toStoreOrder({ ...tillOrder, items: [biscuit] })
+    expect(mapped.lines[0]).toHaveProperty('grossMajor', '3.9662700000000000000')
+  })
+
+  it('omits grossMajor on a fee', () => {
+    expect(toStoreOrder(tillOrder).fees[0]).not.toHaveProperty('grossMajor')
+  })
+
   it('maps a tax-exclusive till order', () => {
     const mapped = toStoreOrder(tillOrder)
     expect(mapped).toEqual({
