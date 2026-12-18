@@ -18,6 +18,8 @@ export const TallyTerminalPayment = model.define('tally_terminal_payment', {
   capture_state: model.enum(['none', 'captured', 'failed', 'uncertain']).default('none'),
   // Set once process_payment_intent was accepted (or may have reached the reader), so a retry knows whether to resend.
   processed_at: model.dateTime().nullable(),
+  // set when find saw no PaymentIntent; the leg is closed for good (#1423)
+  closed_at: model.dateTime().nullable(),
 }).indexes([
   { name: 'IDX_tally_terminal_payment_payment_intent_id', on: ['payment_intent_id'], where: 'deleted_at is null' },
   { name: 'IDX_tally_terminal_payment_client_payment_id', on: ['client_payment_id'], unique: true, where: null },

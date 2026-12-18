@@ -20,9 +20,13 @@ export type FakeReader = {
 }
 
 type CaptureFailure = { kind: 'network' } | { kind: 'refused'; intentStatus: string }
+type IntentCreateHook = (paymentIntentId: string) => Promise<void> | void
+type IntentCancelHook = (paymentIntentId: string) => Promise<void> | void
 
 const state = {
   intents: new Map<string, FakePaymentIntent>(),
+  nextIntentCreate: undefined as IntentCreateHook | undefined,
+  nextIntentCancel: undefined as IntentCancelHook | undefined,
   refunds: new Map<string, StripeRefund & { object: 'refund' }>(),
   readers: new Map<string, FakeReader>(),
   // Readers mid-authorization: cancel_action answers terminal_reader_busy.
@@ -100,6 +104,9 @@ export default class Stripe {
       state.intents.set(created.id, created)
       state.counters.paymentIntentsCreated++
       if (key) state.idempotency.set(key, created.id)
+      const hook = state.nextIntentCreate
+      state.nextIntentCreate = undefined
+      if (hook) await hook(created.id)
       return copy(created)
     },
     retrieve: async (id: string) => copy(intent(id)),
@@ -112,6 +119,9 @@ export default class Stripe {
       return copy(found)
     },
     cancel: async (id: string) => {
+      const hook = state.nextIntentCancel
+      state.nextIntentCancel = undefined
+      if (hook) await hook(id)
       if (state.failIntentCancel) {
         state.failIntentCancel = false
         throw Object.assign(new Error('An error occurred with our connection to Stripe.'), { type: 'StripeConnectionError' })
@@ -303,6 +313,8 @@ export function installFakeStripeFetch(): () => void {
 }
 
 export const fakeStripe = {
+  onNextIntentCreate(fn: IntentCreateHook) { state.nextIntentCreate = fn },
+  onNextIntentCancel(fn: IntentCancelHook) { state.nextIntentCancel = fn },
   addReader(id: string, options: { location: string; status?: 'online' | 'offline'; label?: string }) {
     state.readers.set(id, { id, object: 'terminal.reader', label: options.label ?? id, location: options.location,
       status: options.status ?? 'online', device_type: 'simulated_wisepos_e', action: null })
@@ -344,6 +356,8 @@ export const fakeStripe = {
   get counters() { return { ...state.counters } },
   reset() {
     state.intents.clear()
+    state.nextIntentCreate = undefined
+    state.nextIntentCancel = undefined
     state.refunds.clear()
     state.readers.clear()
     state.authorizing.clear()

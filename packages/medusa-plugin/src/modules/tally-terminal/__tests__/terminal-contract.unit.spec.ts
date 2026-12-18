@@ -1,5 +1,5 @@
 import {
-  answerForIntent, collectDecision, configFailureAnswer, heldAmountMinor, parseCollectRequest, parseRef, readerAllowed, readerListFailure,
+  answerForIntent, collectDecision, configFailureAnswer, findClosure, heldAmountMinor, parseCollectRequest, parseRef, readerAllowed, readerListFailure,
   refusalForReaderError, type TerminalRowView,
 } from '../contract'
 import {
@@ -14,6 +14,15 @@ const action = (status: ReaderAction['status'], failure_code: string | null = nu
 const row = (extra: Partial<TerminalRowView> = {}): TerminalRowView =>
   ({ amount_minor: '1234', currency_code: 'eur', reader_id: 'tmr_A', payment_intent_id: 'pi_1', state: 'pending', ...extra })
 const request = { clientPaymentId: ID, amountMinor: 1234, currency: 'eur', readerId: 'tmr_A' }
+
+describe('findClosure', () => {
+  it('creates a closed row when none exists', () => expect(findClosure(undefined)).toBe('create'))
+  it('closes an open row without a PaymentIntent', () => expect(findClosure({ payment_intent_id: null, closed_at: null })).toBe('close'))
+  it('leaves a closed row without a PaymentIntent alone', () => expect(findClosure({ payment_intent_id: null, closed_at: new Date() })).toBe('closed'))
+  it.each([null, new Date()])('settles a PaymentIntent regardless of closed_at (%s)', closed_at => {
+    expect(findClosure({ payment_intent_id: 'pi_1', closed_at })).toBe('settle')
+  })
+})
 
 describe('parseCollectRequest', () => {
   it('accepts a well-formed body and lower-cases the currency', () => {
