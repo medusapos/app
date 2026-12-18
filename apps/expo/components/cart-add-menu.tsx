@@ -52,7 +52,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       if (opening.current === current) setListed(result?.coupons ?? null);
     });
   };
-  const title = kind === 'fee' ? 'Add fee' : kind === 'shipping' ? 'Add shipping' : 'Add custom item';
+  const title = kind === 'fee' ? 'Add Fee' : kind === 'shipping' ? 'Add Shipping' : 'Add Miscellaneous Product';
   useShortcut('discount.open', discountShortcut ? () => openDiscount(true) : null);
   // Stopgap until TallyUI's Dialog closes on an Escape typed in its fields: a window capture listener, as useEscapeBack.
   useEffect(() => {
@@ -92,10 +92,10 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
       </DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={kind !== null && kind !== 'discount'} onOpenChange={(open) => { if (!open) close(); }}>
-      <DialogContent testID="cart-add-dialog">
-        <DialogTitle className="sr-only">{title}</DialogTitle>
+      <DialogContent side="left" showClose testID="cart-add-dialog">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         {/* Only stores declaring chargeTaxMode (contract 15) show the switch; otherwise TallyUI's finalize converts the charge to the order's mode and amountIncludesTax is not sent. */}
-        {kind !== null && kind !== 'discount' && <ChargeForm kind={kind} sku currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
+        {kind !== null && kind !== 'discount' && <ChargeForm layout="dialog" kind={kind} sku currency={sale.order.currency} lineTax={sale.capabilities?.lineTax}
             pricesIncludeTax={sale.capabilities?.chargeTaxMode === true ? sale.order.pricesIncludeTax : undefined}
             allowPercent shippingTaxFromStore={sale.capabilities?.taxRounding?.granularity === 'woocommerce'} onClose={close}
             onApply={({ kind, name, amountMinor, percent, taxStatus, taxClass, amountIncludesTax, sku }) => {

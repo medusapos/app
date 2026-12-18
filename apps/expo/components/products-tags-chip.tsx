@@ -51,7 +51,7 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
           accessibilityLabel={copy.search} testID={`${copy.id}-search`} />
         <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
           {shown.length ? shown.map((tag) => <Pressable key={tag.id} testID={`${copy.item}-${tag.id}`} role="radio"
-            aria-checked={tag.id === selected?.id} className={`rounded-md px-2 py-2 ${tag.id === selected?.id ? 'bg-accent' : ''}`}
+            aria-checked={tag.id === selected?.id} className={`rounded-md px-2 py-2 ${tag.id === selected?.id ? 'bg-muted' : ''}`}
             onPress={() => {
               onSelect(tag.id);
               openChange(false);

@@ -184,18 +184,26 @@ it('greys Add new customer when the connector cannot create customers', async ()
   expect(screen.queryByTestId('new-customer-dialog')).toBeNull();
 });
 it.each([
-  ['Add Fee', 'Add fee', 'Gift wrap'],
-  ['Add Miscellaneous Product', 'Add custom item', 'Engraving'],
-])('%s applies and closes the dialog', async (item, title, name) => {
+  ['Add Fee', 'Add Fee', 'Fee Name', 'Gift wrap'],
+  ['Add Miscellaneous Product', 'Add Miscellaneous Product', 'Name', 'Engraving'],
+])('%s applies and closes the dialog', async (item, title, nameLabel, name) => {
   await start();
   openMenu(item);
-  const form = within(screen.getByTestId('cart-add-dialog')).getByTestId('charge-form');
-  expect(form.getAttribute('aria-label')).toBe(title);
-  fireEvent.change(within(form).getByLabelText('Name'), { target: { value: name } });
+  const dialog = within(screen.getByTestId('cart-add-dialog'));
+  expect(dialog.getByRole('heading', { name: title })).toBeTruthy();
+  const form = dialog.getByTestId('charge-form');
+  fireEvent.change(within(form).getByLabelText(nameLabel), { target: { value: name } });
   fireEvent.change(within(form).getByLabelText('Amount'), { target: { value: '2.00' } });
   click('Add to Cart');
   expect((item === 'Add Fee' ? screen.getByTestId('cart-fee-0') : cartLine(name)).textContent).toContain(name);
   expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
+});
+it('Add Shipping opens a dialog with its title and Shipping Method Title field', async () => {
+  await start();
+  openMenu('Add Shipping');
+  const dialog = within(screen.getByTestId('cart-add-dialog'));
+  expect(dialog.getByRole('heading', { name: 'Add Shipping' })).toBeTruthy();
+  expect(dialog.getByLabelText('Shipping Method Title')).toBeTruthy();
 });
 it('records the optional miscellaneous product SKU on the completed sale', async () => {
   const { pickMethod, take } = await import('./tender-pane');
@@ -312,7 +320,7 @@ it('Escape typed in the Alt+D sheet\'s focused amount input closes the sheet', a
   fireEvent.keyDown(amount, { key: 'Escape' });
   expect(discountSheet()).toBeNull();
 });
-it.each(['Name', 'Amount'])('Escape typed in the Add Fee dialog\'s %s input closes it', async (label) => {
+it.each(['Fee Name', 'Amount'])('Escape typed in the Add Fee dialog\'s %s input closes it', async (label) => {
   await start();
   openMenu('Add Fee');
   fireEvent.keyDown(within(screen.getByTestId('cart-add-dialog')).getByLabelText(label), { key: 'Escape' });

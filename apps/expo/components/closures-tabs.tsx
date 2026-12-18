@@ -17,7 +17,7 @@ export function ClosuresTabs({ value, onChange, count }: {
     <ToggleGroup type="single" variant="outline" aria-label="Sessions" value={value}
       onValueChange={(next) => { if (next) onChange(next as ClosuresTab); }}>
       {TABS.map((tab) => <ToggleGroupItem key={tab.value} value={tab.value} testID={`closures-tab-${tab.value}`}
-        className={value === tab.value ? 'bg-accent' : ''}>
+        className={value === tab.value ? 'bg-muted' : ''}>
         <Text>{tab.label}</Text>
       </ToggleGroupItem>)}
     </ToggleGroup>

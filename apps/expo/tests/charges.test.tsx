@@ -106,7 +106,7 @@ it('a fee added at the till shows in the cart and raises the total', async () =>
   const before = await totalMinor();
   openMenu('Add Fee');
   const form = within(screen.getByTestId('charge-form'));
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Gift wrap' } });
+  fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Gift wrap' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   expect(screen.getByTestId('cart-fee-0').textContent).toContain('Gift wrap');
@@ -125,7 +125,7 @@ it('a 10% fee on an inclusive store adds 10% of the cart', async () => {
   openMenu('Add Fee');
   const form = within(screen.getByTestId('charge-form'));
   fireEvent.click(form.getByTestId('charge-form-unit-percent'));
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Service' } });
+  fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Service' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '10' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   expect(screen.getByTestId('cart-fee-0').textContent).toContain('Service');
@@ -142,7 +142,7 @@ it('a 10% fee on an exclusive store is 10% of the net cart, taxed', async () => 
   openMenu('Add Fee');
   const form = within(screen.getByTestId('charge-form'));
   fireEvent.click(form.getByTestId('charge-form-unit-percent'));
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Service' } });
+  fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Service' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '10' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   expect(await totalMinor()).toBe(2640);
@@ -154,7 +154,7 @@ it('a percent fee follows the cart when a line changes', async () => {
   openMenu('Add Fee');
   const form = within(screen.getByTestId('charge-form'));
   fireEvent.click(form.getByTestId('charge-form-unit-percent'));
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Service' } });
+  fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Service' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '10' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
@@ -236,7 +236,7 @@ it("without chargeTaxMode a fee's Edit offers no Amount Includes Tax", async () 
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   openMenu('Add Fee');
   const form = within(screen.getByTestId('charge-form'));
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Gift wrap' } });
+  fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Gift wrap' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '2.00' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   click('Edit total of Gift wrap');
@@ -298,7 +298,7 @@ it("without chargeTaxMode an exclusive store's fee has no switch and is booked i
   const form = within(screen.getByTestId('charge-form'));
   expect(screen.queryByText(/includes tax/i)).toBeNull();
   expect(form.queryByRole('switch', { name: 'Amount Includes Tax' })).toBeNull();
-  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Gift wrap' } });
+  fireEvent.change(form.getByLabelText('Fee Name'), { target: { value: 'Gift wrap' } });
   fireEvent.change(form.getByLabelText('Amount'), { target: { value: '1.00' } });
   fireEvent.click(form.getByRole('button', { name: 'Add to Cart' }));
   expect(await totalMinor()).toBe(2525);

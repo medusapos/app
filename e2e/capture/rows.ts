@@ -548,7 +548,8 @@ export const rows: CaptureRow[] = [
       await page.getByTestId('cart-add-menu').click();
       await page.getByRole('menuitem', { name: kind, exact: true }).click();
       const form = page.getByTestId('charge-form');
-      await form.getByLabel('Name', { exact: true }).fill(name);
+      const nameLabels: Record<string, string> = { 'Add Fee': 'Fee Name', 'Add Shipping': 'Shipping Method Title' };
+      await form.getByLabel(nameLabels[kind], { exact: true }).fill(name);
       await form.getByLabel('Amount', { exact: true }).fill(amount);
       await form.getByRole('button', { name: 'Add to Cart', exact: true }).click();
       await expect(form).toHaveCount(0);
