@@ -108,6 +108,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           {tendered && order.clientOrderId && order.payments.length === 1 ? <Text testID="store-order-detail-payment-tendered"
             className="text-muted-foreground">{`Tendered ${money(tendered.tenderedMinor)} · change ${money(tendered.changeMinor)}`}</Text> : null}
           {order.clientOrderId && order.needsPayment !== true && refundedMinor === null
+            && !order.lines.some(line => (line.returnedQuantity ?? 0) > 0)
             && order.payments.reduce((total, payment) => total + payment.amountMinor, 0) >= order.totalMinor
             ? <Text testID="store-order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
