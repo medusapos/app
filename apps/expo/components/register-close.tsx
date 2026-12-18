@@ -3,7 +3,7 @@ import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
 import { getLocales } from 'expo-localization';
 import { Button, Dialog, DialogContent, DialogTitle, Input, Label, Text } from '@tallyui/components';
 import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/core';
-import { buildClosureDocument, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
+import { buildClosureDocument, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import { closureReportHtml, printHtml, PRINT_FAILED } from '../lib/closure-print';
@@ -148,7 +148,13 @@ export function ApprovalDialog({ baseUrl, online, request: send, onResult, conte
   </Dialog>;
 }
 
-const I18N = { over: 'Over', short: 'Short', exact: 'Exact', paid_in: 'Paid in', paid_out: 'Paid out', no_sale: 'No sale', void: 'Void', cash_rounding: 'Cash rounding' };
+const I18N = {
+  over: 'Over', short: 'Short', exact: 'Exact', paid_in: 'Paid in', paid_out: 'Paid out', no_sale: 'No sale', void: 'Void', cash_rounding: 'Cash rounding',
+  late_refund: ENGLISH_CLOSURE_LABELS.late_refund,
+  cards_to_check: ENGLISH_CLOSURE_LABELS.cards_to_check,
+  terminal_refunds_owed: ENGLISH_CLOSURE_LABELS.terminal_refunds_owed,
+  refund_tax_unassigned: ENGLISH_CLOSURE_LABELS.refund_tax_unassigned,
+};
 
 export function closureContext(currency: string, store: { name: string; address?: string }): ClosureContext {
   const locale = getLocales()[0]?.languageTag ?? 'en';
