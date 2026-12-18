@@ -91,6 +91,11 @@ The first list (U1 to U7) has landed: U1 Z and X print (#270, #276), U2 Reports 
   | v2 paid screen, Template | MedusaPOS demo, a later reprint still on Gift |
   |---|---|
   | ![](demo-shots/18d-d1-paid-template-v2-tablet.png) | ![](demo-shots/18d-d1-reprint-stuck-on-gift-medusapos-tablet.png) |
+- Audit 2026-12-18e (live demo walk against v2, plugin 0.5.0): E2 the printed Z shows refunds. v2: the drawer runs "through cash sales, cash refunds, paid in and paid out", and the closure carries "each payment method with its sales, refunds" (reconciliation docs). Before the fix, the demo's Z printed Sales €37.90 and no refund anywhere, so it did not add up to the tenders: the €7.55 card refund was only folded into Card. E2a, a Refunds row after Sales when the period has refunds, is built in the PR that adds this line. E2b, each tender's Sales and Refunds rows, follows in its own PR.
+
+  | v2 closure panel | MedusaPOS demo, printed Z with no refunds |
+  |---|---|
+  | ![](demo-shots/18e-e2-closure-panel-v2-tablet.png) | ![](demo-shots/18e-e2-z-no-refunds-medusapos-tablet.png) |
 - C6 (shortcuts sheet order) waits on a desk call. B2 was freed by TU 6.25.0's dropdown overlay and built as refill m M10 (#1263).
 - Parked by the desk on 2026-12-09 until a native device build lane exists: a native till's customer display (row 24, D-b) and direct USB and Bluetooth scanners on native (row 25, D-c).
 
