@@ -25,7 +25,7 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
     subtotal: money(receipt.totals.subtotalMinor),
     tax: money(receipt.totals.taxMinor),
     total: money(receipt.totals.totalMinor),
-    ...(receipt.totals.discountMinor > 0 ? { discount: `-${money(receipt.totals.discountMinor)}` } : {}),
+    ...(receipt.totals.discountMinor > 0 ? { discount: `−${money(receipt.totals.discountMinor)}` } : {}),
     ...(receipt.shipping.length > 0 ? { shipping: money(receipt.shipping.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
     ...(receipt.fees.length > 0 ? { fees: money(receipt.fees.reduce((sum, line) => sum + line.amountMinor, 0)) } : {}),
     // Match the receipt: one zero row for an untaxed exempt sale, otherwise mark included tax on each rate.
