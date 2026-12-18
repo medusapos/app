@@ -36,6 +36,20 @@ export async function reconcileTerminalRefunds(container: MedusaContainer, now =
   await reconcileCandidates(container, rows, now, () => stripe)
 }
 
+export function refundNoteToAppend(notes: unknown[], figures: {
+  paymentId: string; paymentIntentId: string; stripeMinor: number; medusaMinor: number; kind: 'match' | 'stripe_more' | 'stripe_less'
+}, at: Date): object | null {
+  const { paymentId, stripeMinor, medusaMinor, paymentIntentId, kind } = figures
+  let latest: Record<string, unknown> | undefined
+  for (const note of notes) {
+    if (note && typeof note === 'object' && 'paymentId' in note && note.paymentId === paymentId) latest = note as Record<string, unknown>
+  }
+  if (kind === 'match') {
+    if (!latest || latest.kind === 'match') return null
+  } else if (latest?.kind === kind && latest.stripeMinor === stripeMinor && latest.medusaMinor === medusaMinor) return null
+  return { paymentId, stripeMinor, medusaMinor, paymentIntentId, kind, at }
+}
+
 type Candidate = { order_id: string; payment_intent_id: string | null; payment_session_id?: string; payment_id?: string }
 async function reconcileCandidates<T extends Candidate>(container: MedusaContainer, rows: T[], now: Date, client: (row: T) => ReturnType<typeof stripeFor>) {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION), logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -53,16 +67,21 @@ async function reconcileCandidates<T extends Candidate>(container: MedusaContain
       if (refunds.some(refund => new Date(refund!.created_at).getTime() > settledBefore)) continue
       const medusaMinor = medusaSumMinor(currencyDecimals(payment.currency_code), refunds.map(refund => (refund!.raw_amount as unknown as { value: string }).value))
       const kind = compareRefunds(stripeMinor, medusaMinor)
-      if (kind === 'match' || kind === 'unknown') continue
+      if (kind === 'unknown' || stripeMinor === null) continue
       const paymentId = payment.id
+      const current = await knex('order').where({ id: orderId }).first('metadata')
+      if (refundNoteToAppend(current?.metadata?.tally_refund_mismatches ?? [], { paymentId, paymentIntentId, stripeMinor, medusaMinor, kind }, now) === null) continue
       const noted = await knex.transaction(async trx => {
         const { rows: [lock] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
         if (!lock.locked) return false
-        const figures = { paymentId, stripeMinor, medusaMinor }
+        const order = await trx('order').where({ id: orderId }).forUpdate().first('metadata')
+        if (!order) return false
+        const note = refundNoteToAppend(order.metadata?.tally_refund_mismatches ?? [], { paymentId, paymentIntentId, stripeMinor, medusaMinor, kind }, now)
+        if (!note) return false
         const count = await trx('order').where({ id: orderId })
-          .whereRaw("not (coalesce(metadata->'tally_refund_mismatches', '[]'::jsonb) @> ?::jsonb)", [JSON.stringify([figures])])
           .update({ metadata: trx.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb), '{tally_refund_mismatches}',
-            coalesce(metadata->'tally_refund_mismatches', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify([{ ...figures, paymentIntentId, kind, at: now }])]) })
+            coalesce(metadata->'tally_refund_mismatches', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify([note])]) })
+        if (!count || kind === 'match') return false
         await trx('tally_refund').where({ order_id: orderId }).whereNull('stripe_mismatch_at')
           .whereRaw('medusa_refunds @> ?::jsonb', [JSON.stringify([{ paymentId }])]).update({ stripe_mismatch_at: now })
         return count

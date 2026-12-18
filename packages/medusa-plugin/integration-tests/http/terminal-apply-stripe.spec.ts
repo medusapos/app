@@ -266,14 +266,24 @@ medusaIntegrationTestRunner({
       })
       expect(rows[0]).toEqual(rows[1])
     })
-    it('S13 counts the new baseline and leaves the sweep note unchanged', async () => {
+    it('S13 counts the new baseline and the sweep adds one settling entry', async () => {
       const { sale, id } = await flagged()
       await applied(sale, id)
       const { recordedRefundsMinor } = require(`${built}/workflows/tally-order-refund/execute`)
       expect(await recordedRefundsMinor(db(), { id: sale.orderId, decimals: 2 }, sale.card)).toBe(400)
       const before = await snapshot(sale)
       await sweep()
-      expect((await snapshot(sale)).metadata).toEqual(before.metadata)
+      const settled = (await snapshot(sale)).metadata
+      const entries = before.metadata.tally_refund_mismatches
+      expect(settled).toEqual({
+        ...before.metadata,
+        tally_refund_mismatches: [...entries, {
+          paymentId: sale.card, stripeMinor: 400, medusaMinor: 400,
+          paymentIntentId: entries[entries.length - 1].paymentIntentId, kind: 'match', at: expect.any(String),
+        }],
+      })
+      await sweep()
+      expect((await snapshot(sale)).metadata).toEqual(settled)
     })
     const credits = (sale: Sale) => db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at')
       .where('version', db()('order').where({ id: sale.orderId }).select('version'))
