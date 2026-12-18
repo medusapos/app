@@ -129,17 +129,21 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
   let linesMinor = priced.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
   const takesAll = takesEveryLine(input.lines, input.earlier, request.lines)
   // An outside return has no till money in already, so the cap would price that unit. Keep per-unit shares for these orders.
-  if (!takesAll && priced.length && input.decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
-    && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))) {
+  const { decimals } = input
+  const capped = priced.length > 0 && decimals !== undefined && input.lines.every(line => line.quantity === 0 || line.grossMajor !== undefined)
+    && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))
+  const weights = new Map<string, bigint>()
+  let denominator = 1n
+  let exactGross = 0n
+  let before = 0n
+  let last = true
+  if (capped) {
     // #1407: put exact per-unit gross values over a common denominator before flooring the order total.
-    const scale = 10n ** BigInt(input.decimals)
+    const scale = 10n ** BigInt(decimals)
     const units = new Map<string, { numerator: bigint; divisor: bigint }>()
-    let denominator = 1n
-    let paid = 0n
     for (const { id, quantity, netMinor, taxMinor, grossMajor } of input.lines) {
       if (quantity === 0) continue
       const linePaid = BigInt(netMinor) + BigInt(taxMinor)
-      paid += linePaid
       const gross = typeof grossMajor === 'string' && /^\d+(\.\d+)?$/.test(grossMajor) ? decimal(grossMajor) : null
       const divisor = 10n ** BigInt(gross?.scale ?? 0)
       const basis = linePaid * divisor
@@ -152,10 +156,6 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       denominator = denominator / gcd * limit
     }
     const requested = new Map(priced.map(line => [line.orderLineId, line.quantity]))
-    const weights = new Map<string, bigint>()
-    let exactGross = 0n
-    let before = 0n
-    let last = true
     for (const { id, quantity, returnedQuantity } of input.lines) {
       const unit = units.get(id)
       if (!unit) continue
@@ -167,6 +167,9 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       weights.set(id, BigInt(now) * value)
       if (already + now !== quantity) last = false
     }
+  }
+  if (capped && !takesAll) {
+    const paid = BigInt(input.linesMoneyMinor)
     const selected = [...weights.values()].reduce((sum, weight) => sum + weight, 0n)
     const already = input.earlier.reduce((sum, row) =>
       row.lines.reduce((total, line) => total + BigInt(line.netMinor) + BigInt(line.taxMinor), sum), 0n)
@@ -208,7 +211,13 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
     const remainderMinor = input.linesMoneyMinor - input.earlier.reduce((sum, earlier) =>
       sum + earlier.lines.reduce((total, line) => total + line.netMinor + line.taxMinor, 0), 0)
     const difference = remainderMinor - linesMinor
-    if (Math.abs(difference) > input.lines.length) {
+    let moneyDrift = Math.abs(difference) > input.lines.length
+    if (capped) {
+      const drift = BigInt(remainderMinor) * denominator - (exactGross - before)
+      // The cumulative floor can leave one extra minor for the last units (C6 has a gap of 1.05).
+      moneyDrift = (drift < 0n ? -drift : drift) > BigInt(input.lines.length + 1) * denominator
+    }
+    if (moneyDrift) {
       return { ok: false, error: { code: 'order_state',
         message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
     }

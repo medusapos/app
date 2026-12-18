@@ -686,4 +686,77 @@ describe('#1407 cumulative floor cap', () => {
     }
     expect(refunded).toBe(672)
   })
+
+  it('C18 refunds the last unit of a discounted line after flooring the first', () => {
+    const lines = [{ ...a, quantity: 2, netMinor: 27, taxMinor: 5, grossMajor: '0.3213' }]
+    const earlier: PriceRefundInput['earlier'] = []
+    let refunded = 0
+    for (const totalMinor of [15, 17]) {
+      const result = priceRefund({ ...sale, lines, paidMinor: 32, linesMoneyMinor: 32, earlier,
+        refundableMoneyMinor: 32 - refunded, request: request({ lines: [one], totalMinor }) })
+      expect(result).toMatchObject({ ok: true, totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refunded += result.totalMinor
+    }
+  })
+
+  it('C19 keeps the exact gross of unreturned lines covered when the order rounds below the line sum', () => {
+    const lines = [
+      { ...a, quantity: 1, netMinor: 50, taxMinor: 10, grossMajor: '0.595' },
+      { ...a, id: 'B', quantity: 1, netMinor: 50, taxMinor: 10, grossMajor: '0.595' },
+      { ...a, id: 'C', quantity: 1, netMinor: 70, taxMinor: 13, grossMajor: '0.833' },
+    ]
+    const earlier: PriceRefundInput['earlier'] = []
+    const totals = [59, 59, 84]
+    const grossThousandthsOfMinor = [59500, 59500, 83300]
+    let refunded = 0
+    for (const item of lines) {
+      const totalMinor = totals[earlier.length]
+      const result = priceRefund({ ...sale, lines, paidMinor: 202, linesMoneyMinor: 202, earlier,
+        refundableMoneyMinor: 202 - refunded, request: request({ lines: [{ ...one, orderLineId: item.id }], totalMinor }) })
+      expect(result).toMatchObject({ ok: true, totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refunded += result.totalMinor
+      if (earlier.length < lines.length) {
+        const unreturned = grossThousandthsOfMinor.slice(earlier.length).reduce((sum, gross) => sum + gross, 0)
+        expect(1000 * refunded).toBeLessThanOrEqual(1000 * 202 - unreturned)
+      }
+    }
+  })
+
+  it('C20 uses the order payment when rounding five lines separately loses 2.45 minor units', () => {
+    const lines = ['L1', 'L2', 'L3', 'L4', 'L5'].map(id =>
+      ({ id, quantity: 1, returnedQuantity: 0, netMinor: 89, taxMinor: 16, grossMajor: '1.0549' }))
+    const earlier: PriceRefundInput['earlier'] = []
+    const totals = [105, 105, 106, 105, 106]
+    let refunded = 0
+    for (const item of lines) {
+      const totalMinor = totals[earlier.length]
+      const result = priceRefund({ ...sale, lines, paidMinor: 527, linesMoneyMinor: 527, earlier,
+        refundableMoneyMinor: 527 - refunded, request: request({ lines: [{ ...one, orderLineId: item.id }], totalMinor }) })
+      expect(result).toMatchObject({ ok: true, totalMinor })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_' + earlier.length, totalMinor: result.totalMinor })
+      refunded += result.totalMinor
+    }
+  })
+
+  it('C21 refuses real money drift on the last unit of a capped order', () => {
+    const lines = [{ ...a, quantity: 2, netMinor: 27, taxMinor: 5, grossMajor: '0.3213' }]
+    const earlier: PriceRefundInput['earlier'] = []
+    const order = { ...sale, lines, paidMinor: 40, linesMoneyMinor: 40, earlier, refundableMoneyMinor: 40 }
+    const quote = priceRefund({ ...order, request: request({ lines: [one], totalMinor: -1 }) })
+    expect(quote).toMatchObject({ ok: false, error: { code: 'amount_mismatch' } })
+    if (quote.ok || typeof quote.error.data?.serverMinor !== 'number') throw new Error(JSON.stringify(quote))
+    const totalMinor = quote.error.data.serverMinor
+    const result = priceRefund({ ...order, request: request({ lines: [one], totalMinor }) })
+    expect(result).toMatchObject({ ok: true, totalMinor })
+    if (!result.ok) throw new Error(JSON.stringify(result.error))
+    earlier.push({ lines: result.lines, shippingMinor: 0, medusaRefundId: 'refund_0', totalMinor: result.totalMinor })
+    const remainder = 40 - result.totalMinor
+    expect(priceRefund({ ...order, refundableMoneyMinor: remainder, request: request({ lines: [one], totalMinor: remainder }) }))
+      .toMatchObject({ ok: false, error: { code: 'order_state', data: { state: 'money_drift' } } })
+  })
 })
