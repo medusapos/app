@@ -32,7 +32,7 @@ test('a tile shows how many of its product the open sale holds, and loses the co
 
   // E2E product 4 has two variants, so its tile opens them in place (v2's "Open in place"); B is the tile whose chips read B.
   await tile(page, FOUR).click();
-  const variantB = page.locator('[data-testid^="variation-tile-"]')
+  const variantB = page.locator('[data-testid^="variation-tile-"]:not([data-testid^="variation-tile-"] *)')
     .filter({ has: page.locator('[data-testid$="-chips"]').getByText('B', { exact: true }) });
   await variantB.click();
   await expect(lines(page, FOUR)).toHaveCount(1);

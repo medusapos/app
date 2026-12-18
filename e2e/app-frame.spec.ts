@@ -35,7 +35,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await openArea(page, 'POS');
       await expect(page.getByRole('heading', { name: / · Register 1$/ })).toBeVisible();
       // Back to the sale dismisses to it: one sale screen is mounted (hidden stack screens stay in the DOM).
-      await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveCount(1);
+      await expect(page.getByPlaceholder('Search products', { exact: true })).toHaveCount(1);
     });
 
     test('every area has the account avatar at the top right, Settings on a phone only, opening the user sheet (row 14a)', async ({ page }) => {
@@ -101,7 +101,7 @@ test.describe('Health in the rail at 1280 × 800', () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { name: / · Register 1$/ })).toBeVisible();
-    await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveCount(1);
+    await expect(page.getByPlaceholder('Search products', { exact: true })).toHaveCount(1);
   });
 
   test('switches the Health card from Database to Logs', async ({ page }) => {

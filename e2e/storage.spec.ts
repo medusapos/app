@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 import { addE2E1, adminToken, backend, captureSales, chooseRegion, credentials, openArea, ordersByClientId, sellBySku, signIn, stockBySku, tenderCash, test, variantIdBySku } from './helpers';
 
-const SEARCH_PLACEHOLDER = 'Search or scan barcode / SKU';
+const SEARCH_PLACEHOLDER = 'Search products';
 
 // Fills in and submits the sign-in form, like `signIn` (helpers.ts), but without that helper's
 // own wait for "Up to date": a storage-start failure never reaches it, showing the blocked

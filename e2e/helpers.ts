@@ -2,6 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { expect, test as base, type BrowserContext, type Locator, type Page, type Request, type Response } from '@playwright/test';
 import { E2E_RUN } from './ports';
 
+// The current build (TallyUI 6.45) says "Search products", and released builds driven by the carry-over spec say "Search or scan barcode / SKU".
+export const productSearchPlaceholder = /^(?:Search products|Search or scan barcode \/ SKU)$/;
+
 // Both the quiet marker and the released build's idle text mean no sale or till update is queued.
 export async function expectSalesSynced(page: Page, options?: { timeout?: number }): Promise<void> {
   await expect(page.getByTestId('sync-status-quiet').or(page.getByText('Sales are up to date.', { exact: true })).first())
@@ -10,7 +13,7 @@ export async function expectSalesSynced(page: Page, options?: { timeout?: number
 
 // The drill's stack layers and the poster tile's parts share the product tile test ID prefix.
 export function productTiles(page: Page): Locator {
-  return page.getByTestId(/^product-tile-(?!.*-(?:stack(?:-far|-near)?|face|fallback|words)$)/);
+  return page.locator('[data-testid^="product-tile-"]:not([data-testid^="product-tile-"] *)');
 }
 
 // The e2e Medusa store this run talks to (per-checkout port, e2e/ports.ts).
@@ -230,7 +233,7 @@ export async function expectSwitchThumbInTrack(sw: Locator) {
 
 // Numeric cash is in EUR major units. Return the displayed receipt total before New sale.
 export async function sellBySku(page: Page, skus: string[], cash: 'exact' | number | 'external') {
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder(productSearchPlaceholder);
   for (const sku of skus) {
     await search.fill(sku);
     await search.press('Enter');
@@ -651,7 +654,7 @@ export async function fulfilWebOrder(token: string, orderId: string): Promise<vo
 
 // Adds one E2E-1 by scanning its SKU into the search box.
 export async function addE2E1(page: Page) {
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder(productSearchPlaceholder);
   await search.fill('E2E-1');
   await search.press('Enter');
   await expect(search).toHaveValue('');

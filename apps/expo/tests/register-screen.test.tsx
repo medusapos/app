@@ -139,7 +139,7 @@ describe('pay in / pay out amounts (keypad and typed)', () => {
     expect(panel.queryByTestId('register-panel-sales-count')).toBeNull();
     fireEvent.click(sheet.getByTestId('movement-back'));
     expect(screen.queryByTestId('movement-sheet')).toBeNull();
-    expect(panel.getByTestId('register-panel-sales-count')).toBeTruthy();
+    expect(panel.getByTestId('register-panel-paid-in')).toBeTruthy();
     expect(await registerCollections(store.orders).movements.find().exec()).toHaveLength(0);
   });
 
@@ -596,6 +596,19 @@ describe('closing the register', () => {
     expect(sheet.getByTestId('closure-title').textContent).toBe('Closure #1 written');
     expect(sheet.queryByTestId('closure-number')).toBeNull();
     expect(within(sheet.getByTestId('closure-body')).getByTestId('closure-variance-cash')).toBeTruthy();
+  });
+
+  it('closing from the side panel shows the session and other tenders on the closure sheet (U2, TU#2458)', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await payByCard();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { fireEvent.click(button('New sale')); });
+    await closeWith(await startCount(), '100.00');
+    const sheet = within(await screen.findByTestId('closure-sheet'));
+    expect(sheet.getByTestId('closure-session')).toBeTruthy();
+    expect(sheet.getByTestId('closure-other-tenders')).toBeTruthy();
   });
 
   it("on the web, the closure sheet's Print closure prints the closure in a frame, not the app", async () => {

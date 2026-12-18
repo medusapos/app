@@ -78,7 +78,9 @@ test('Barcode Scanning spans the phone card’s inner width', async ({ page }) =
   await page.getByTestId('settings-list-scanner').click();
   const scanner = (await page.getByTestId('settings-scanner').boundingBox())!;
   const card = (await page.getByTestId('settings-section-card').boundingBox())!;
-  expect(scanner.width).toBeGreaterThanOrEqual(card.width - 2);
+  const threshold = (await page.getByText('Barcode Average Time Input Threshold (ms)', { exact: true }).first().boundingBox())!;
+  expect(Math.abs(scanner.width - (card.width - 32))).toBeLessThanOrEqual(2);
+  expect(Math.abs(threshold.x - (card.x + 16))).toBeLessThanOrEqual(2);
 });
 
 test('a saved minChars gates the wedge scan, and the test-scan field reports its verdict', async ({ page }) => {
@@ -140,7 +142,7 @@ test('the test field keeps focus for a fast scan after a slow attempt', async ({
 // The same minChars is the Products search's minCodeLength (TallyUI #148): below it, Enter does no code lookup.
 test('a saved minChars gates Enter in the Products search: a shorter code stays a search', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
 
   await openSettings(page, 'Barcode Scanning');
   await setMinChars(page, '6');
@@ -203,7 +205,7 @@ test('the frame\'s Sale from Settings returns to the same sale, with one Product
   await expect(cart).toBeVisible();
   await expect(cart).toHaveAccessibleName(/^Cart, 1 item$/);
   // Hidden stack screens stay in the DOM, so this counts every mounted Products screen.
-  await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveCount(1);
+  await expect(page.getByPlaceholder('Search products', { exact: true })).toHaveCount(1);
   await expect(cart).not.toHaveAccessibleName('Cart, New');
 });
 

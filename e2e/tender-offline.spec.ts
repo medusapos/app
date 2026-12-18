@@ -6,7 +6,7 @@ test('an offline take asks first; Cancel takes nothing, confirm takes and the sa
   test.setTimeout(5 * 60_000);
   await signIn(page);
   // E2E-2: other specs depend on E2E-1's stock.
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-2');
   await search.press('Enter');
   await expect(search).toHaveValue('');

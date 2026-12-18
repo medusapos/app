@@ -37,7 +37,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 
       await closeStoreRegister();
       await signIn(page, 'Europe', false);
       await addE2E1(page);
-      const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+      const search = page.getByPlaceholder('Search products', { exact: true });
       for (const sku of ['E2E-2', 'E2E-3']) {
         await search.fill(sku);
         await search.press('Enter');
@@ -124,7 +124,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
         await shot(page, 'products');
         // A long status stays on one line (TallyUI #169); without the register bar beside it, it fits at 360
         // and needs no ellipsis.
-        const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+        const search = page.getByPlaceholder('Search products', { exact: true });
         await search.fill('E2E product');
         const status = page.getByTestId('catalogue-status-row').getByText(/^Up to date · 5 products · \d+ matching$/);
         await expect(status).toBeVisible();

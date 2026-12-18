@@ -245,7 +245,9 @@ describe('order detail (row 10)', () => {
     const sheet = within(await screen.findByTestId('order-detail-sheet'));
     expect(sheet.getAllByText(`Order ${orderReference(order)}`).length).toBeGreaterThan(0);
     expect(sheet.getByText('Completed')).toBeTruthy();
-    expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
+    const line = within(sheet.getByTestId('order-detail-line-0'));
+    expect(line.getByText('Blue shirt')).toBeTruthy();
+    expect(line.getByText('1')).toBeTruthy();
     expect(sheet.queryByTestId('order-detail-customer')).toBeNull();
     expect(sheet.getByText('Cash')).toBeTruthy();
     expect(sheet.getAllByText(formatMoney({ amount: order.totalMinor, currency: 'EUR' })!).length).toBeGreaterThan(0);
@@ -260,14 +262,16 @@ describe('order detail (row 10)', () => {
     fireEvent.click(screen.getByRole('button', { name: `Open order ${orderReference(order)}` }));
     const sheet = within(await screen.findByTestId('order-detail-sheet'));
     expect(sheet.getByTestId('order-detail-tab-view')).toBeTruthy();
-    expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
+    const line = within(sheet.getByTestId('order-detail-line-0'));
+    expect(line.getByText('Blue shirt')).toBeTruthy();
+    expect(line.getByText('1')).toBeTruthy();
     fireEvent.click(sheet.getByTestId('order-detail-tab-json'));
     expect(sheet.getByTestId('order-detail-json-toggle-root')).toBeTruthy();
     fireEvent.click(sheet.getByTestId('order-detail-json-mode'));
     const record = JSON.parse(sheet.getByTestId('order-detail-json-raw').textContent!);
     expect(record.id).toBe(order.id);
     expect(record.lines[0].name).toBe(order.lines[0].name);
-    expect(sheet.queryByText('Blue shirt x1')).toBeNull();
+    expect(sheet.queryByTestId('order-detail-line-0')).toBeNull();
     expect(within(sheet.getByRole('tabpanel')).getByText(`Order ${orderReference(order)}`)).toBeTruthy();
   });
 
@@ -283,7 +287,9 @@ describe('order detail (row 10)', () => {
     await waitFor(() => expect(screen.queryByTestId('order-detail-sheet')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name }));
     const sheet = within(await screen.findByTestId('order-detail-sheet'));
-    expect(sheet.getByText('Blue shirt x1')).toBeTruthy();
+    const line = within(sheet.getByTestId('order-detail-line-0'));
+    expect(line.getByText('Blue shirt')).toBeTruthy();
+    expect(line.getByText('1')).toBeTruthy();
     expect(sheet.queryByTestId('order-detail-json')).toBeNull();
   });
 
@@ -408,7 +414,9 @@ describe('order detail (row 10)', () => {
     fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'blue' } });
     expect(screen.getByTestId(`orders-row-${blue.id}`)).toBeTruthy();
     expect(screen.queryByTestId(`orders-row-${red.id}`)).toBeNull();
-    expect(within(screen.getByTestId('order-detail-sheet')).getByText('Red hat x1')).toBeTruthy();
+    const line = within(within(screen.getByTestId('order-detail-sheet')).getByTestId('order-detail-line-0'));
+    expect(line.getByText('Red hat')).toBeTruthy();
+    expect(line.getByText('1')).toBeTruthy();
   });
 });
 

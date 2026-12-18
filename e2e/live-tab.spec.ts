@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { appliedResponse, backend, expectSalesSynced, sellBySku, signIn, test } from './helpers';
 
-const SEARCH_PLACEHOLDER = 'Search or scan barcode / SKU';
+const SEARCH_PLACEHOLDER = 'Search products';
 
 test('a second tab takes over, and "Use here" reclaims it', async ({ page, context }) => {
   await signIn(page);

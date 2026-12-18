@@ -14,7 +14,7 @@ function stripRow(page: Page, name: string) {
 }
 
 async function addBySku(page: Page, sku: string) {
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill(sku);
   await search.press('Enter');
   await expect(search).toHaveValue('');

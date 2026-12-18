@@ -174,7 +174,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     const sales = captureCommands<CashSale>(page);
     const refunds = captureCommands<RefundPayload>(page, 'order.refund');
     await signIn(page);
-    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    const search = page.getByPlaceholder('Search products', { exact: true });
     for (const sku of cart) {
       await search.fill(sku);
       await search.press('Enter');

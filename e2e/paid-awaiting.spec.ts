@@ -7,7 +7,7 @@ test('an offline sale\'s paid screen says Awaiting store until the store has it'
   await signIn(page);
   await context.setOffline(true);
   // E2E-2: other specs depend on E2E-1's stock.
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-2');
   await search.press('Enter');
   await expect(search).toHaveValue('');

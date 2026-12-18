@@ -376,7 +376,7 @@ classic.describe('with a classic scrollbar', () => {
   // The receipt header carries the register name and a two-line store address (#1358, #1359), so each count is one line fewer than before.
   async function paidFourLines(page: Page, extra: string[] = []) {
     await signIn(page);
-    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    const search = page.getByPlaceholder('Search products', { exact: true });
     for (const sku of ['E2E-1', ...more, ...extra]) {
       await search.fill(sku);
       await search.press('Enter');
