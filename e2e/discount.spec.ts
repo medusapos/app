@@ -92,7 +92,7 @@ test('a 10% order discount reads once, as the totals\' "Discount (10%)" row, and
   await signIn(page);
   await addE2E1(page);
   await addE2E1(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-2');
   await search.press('Enter');
   const checkout = page.getByTestId('cart-checkout');

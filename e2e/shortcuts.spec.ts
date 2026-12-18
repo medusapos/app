@@ -4,7 +4,7 @@ import { addE2E1, cartLine, signIn, test } from './helpers';
 // v2's hotkeys on the web (lib/shortcuts.ts): Alt+F, Alt+P, Alt+O and the help sheet behind `?` / Alt+/. No sale is
 // completed here, so E2E-1's shared stock is untouched.
 const sheet = (page: Page) => page.getByTestId('shortcuts-sheet');
-const search = (page: Page) => page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+const search = (page: Page) => page.getByPlaceholder('Search products', { exact: true });
 
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });

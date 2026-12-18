@@ -478,7 +478,6 @@ function CardReadersSection({ session }: { session: Session }) {
 // TU's count fields keep a refused draft on screen; its text fields fall back to the stored value.
 const DRAFT_KEEPING_FIELDS = new Set(['threshold', 'minChars']);
 function ScannerSection({ session }: { session: Session }) {
-  const stacked = useContext(SettingsStackedContext);
   const { settings, save } = useScannerSettings(defaultStorage(), session.baseUrl);
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -528,10 +527,7 @@ function ScannerSection({ session }: { session: Session }) {
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
-  // Give the boxed scanner groups back the phone card's horizontal padding.
-  return <View testID="settings-scanner" className={stacked ? '-mx-4 gap-6' : 'gap-6'}>
-    {/* TU's barcode groups are boxed and cannot be flattened, so box this section's own groups to line up with them. */}
-    <SettingsFlatContext.Provider value={false}>
+  return <View testID="settings-scanner" className="gap-6">
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
       sound={{ values: { enabled: settings.playSound, theme: settings.soundTheme, volume: settings.soundVolume,
         success: settings.soundSuccess, failure: settings.soundFailure, ...(Platform.OS !== 'web' && { haptic: settings.soundHaptic }) },
@@ -542,7 +538,7 @@ function ScannerSection({ session }: { session: Session }) {
           } catch (err) { setSwitchError(err instanceof Error ? err.message : 'Could not save.'); }
         }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
       onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history,
-        onOpenTroubleshooting: () => { void Linking.openURL(`${SCANNER_GUIDE_URL}#if-a-scan-doesnt-come-through`); }, capture: <View className="gap-3 px-4 py-3">
+        onOpenTroubleshooting: () => { void Linking.openURL(`${SCANNER_GUIDE_URL}#if-a-scan-doesnt-come-through`); }, capture: <View className="gap-3 py-3">
         <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" help="Click or tap here, then scan a barcode."
           value={keyDisplay} onKeyPress={captureKey} blurOnSubmit={false} submitBehavior="submit" />
         <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" editable={false} value={analysis?.code ?? ''} />
@@ -555,7 +551,7 @@ function ScannerSection({ session }: { session: Session }) {
       setError(null);
       setResetCount(count => count + 1);
     }}><TallyText>Reset to defaults</TallyText></Button>
-    {cameraSupported ? <SettingsGroup title="Camera">
+    {cameraSupported ? <SettingsGroup title="Camera" divider>
       <SettingsRow label="Use camera" actionAlign="end"
         description={`Shows a camera button beside the Sale's search box. The ${Platform.OS === 'web' ? 'browser' : 'device'} asks for the camera the first time.`} action={
         <Switch accessibilityLabel="Use camera to scan barcodes" testID="settings-scanner-camera" className="flex-row" checked={settings.camera} onCheckedChange={(checked) => {
@@ -565,7 +561,6 @@ function ScannerSection({ session }: { session: Session }) {
       } />
     </SettingsGroup> : null}
     {switchError ? <Text testID="settings-scanner-switch-error" role="alert" className="text-sm text-destructive">{switchError}</Text> : null}
-    </SettingsFlatContext.Provider>
   </View>;
 }
 

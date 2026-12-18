@@ -65,7 +65,7 @@ test('an exclusive sale of E2E-1 is applied with no warnings and the till\'s tot
 
 test('an unlisted product stays hidden', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-U');
   const emptyTitle = page.getByTestId('catalogue-empty-title');
   await expect(emptyTitle).toBeVisible();

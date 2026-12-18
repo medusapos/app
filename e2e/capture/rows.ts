@@ -15,7 +15,7 @@ export type CaptureRow = {
 };
 
 const phone = (size: Size) => size === 'phone';
-const search = (page: Page) => page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+const search = (page: Page) => page.getByPlaceholder('Search products', { exact: true });
 const tiles = productTiles;
 const headerState = (page: Page) => page.getByTestId('header-register-state');
 const nothing = async () => {};
@@ -493,7 +493,7 @@ export const rows: CaptureRow[] = [
   { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
     await add(page, 'E2E-1', 'E2E-1');
     await page.getByText('E2E product 4', { exact: true }).click();
-    await page.locator('[data-testid^="variation-tile-"]')
+    await page.locator('[data-testid^="variation-tile-"]:not([data-testid^="variation-tile-"] *)')
       .filter({ has: page.locator('[data-testid$="-chips"]').getByText('B', { exact: true }) }).click();
     await page.getByTestId('variations-parent-tile').click();
     for (const [n, count] of [[1, 2], [4, 1]]) {

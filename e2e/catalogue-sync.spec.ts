@@ -14,7 +14,7 @@ test('a tap syncs, a press and hold opens the menu, and Clear and Refresh refill
   await expect(page.getByText(/Up to date · 5 products/)).toBeVisible();
   await expect(page.getByTestId('catalogue-clear-refresh')).toHaveCount(0);
 
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E product 2');
   const box = (await arrow.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

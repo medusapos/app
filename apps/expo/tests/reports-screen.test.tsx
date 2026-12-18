@@ -913,6 +913,7 @@ describe('ReportsScreen', () => {
     fireEvent.click(screen.getByTestId('report-sheet-close'));
     expect(screen.getByTestId('card-orders-figure').textContent).toBe('1');
     expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('12.00'));
+    fireEvent.click(screen.getByTestId('hero-compare'));
     fireEvent.click(screen.getByTestId('hero-compare-week'));
     expect(screen.getByTestId('reports-orders-left-out').textContent).toBe('1 order left out');
     fireEvent.click(screen.getByTestId('reports-orders-left-out'));

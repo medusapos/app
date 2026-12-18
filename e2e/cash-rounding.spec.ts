@@ -128,7 +128,8 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     const closureSheet = page.getByTestId('closure-sheet');
     await expect(closureSheet.getByTestId('closure-title')).toHaveText(/^Closure #\d+ written$/);
     await closureSheet.getByTestId('closure-print').click();
-    const afterSales = page.frameLocator('#closure-print-frame').locator('xpath=//tr[th[normalize-space()="Sales"]]/following-sibling::tr[1]');
+    // Tender sections repeat the Sales row, so the first one is the period's.
+    const afterSales = page.frameLocator('#closure-print-frame').locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr[1]');
     await expect(afterSales.locator('th')).toHaveText('Cash rounding');
     await expect(afterSales.locator('td')).toHaveText(eur(rounding));
     await closureSheet.getByTestId('closure-done').click();
@@ -174,7 +175,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     const sales = captureCommands<CashSale>(page);
     const refunds = captureCommands<RefundPayload>(page, 'order.refund');
     await signIn(page);
-    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    const search = page.getByPlaceholder('Search products', { exact: true });
     for (const sku of cart) {
       await search.fill(sku);
       await search.press('Enter');

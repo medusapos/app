@@ -30,7 +30,7 @@ test('two cash sales in quick succession both reach Medusa once, with no reload'
   await expect.poll(() => held).toBe(true);
   expect(new Set(heldTypes)).toEqual(new Set(['order.create']));
 
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-1');
   await search.press('Enter');
   await expect(search).toHaveValue('');

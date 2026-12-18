@@ -40,7 +40,7 @@ function mount(items = products, lastSyncedAt: Date | null = null, lastStockChec
     wrapper: ({ children }) => <ConnectorProvider connector={medusaConnector}>{children}</ConnectorProvider>,
   });
   const input = screen.getByRole('searchbox') as HTMLInputElement;
-  expect(input.placeholder).toBe('Search or scan barcode / SKU');
+  expect(input.placeholder).toBe('Search products');
   return { input, onSelect, container };
 }
 
