@@ -782,6 +782,18 @@ export const rows: CaptureRow[] = [
     // reset() opened the register moments ago: its open toast (3 s) would still cover the card.
     await expect(page.getByTestId('register-open-toast')).toBeHidden({ timeout: 10_000 });
   } },
+  { id: '09b.1', title: 'Last closure / session', state: 'Last closure sheet after a close, scrolled to the Session block (A2)', reach: async (page, size) => {
+    await closeRegister(page);
+    if (phone(size)) await headerState(page).click();
+    await expect(page.getByTestId('open-register-amount')).toBeVisible();
+    await expect(page.getByTestId('open-register-last-closure')).toBeVisible();
+    await expect(page.getByTestId('register-open-toast')).toBeHidden({ timeout: 10_000 });
+    await page.getByTestId('open-register-last-closure').click();
+    await expect(page.getByTestId('last-closure')).toBeVisible();
+    const session = page.getByTestId('last-closure-session');
+    await session.scrollIntoViewIfNeeded();
+    await expect(session).toBeVisible();
+  } },
   { id: '09c', title: 'Register panel / cashier sheet', state: 'Session open: the header register entry opens the one sheet (#513)', reach: async (page, size) => {
     if (phone(size)) await page.getByTestId('user-menu').click();
     else await page.getByRole('button', { name: 'Open register panel', exact: true }).click();
