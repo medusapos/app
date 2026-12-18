@@ -195,7 +195,9 @@ describe('Refund a sale another till took (row 84)', () => {
     fireEvent.click(await screen.findByRole('button', { name: `Open order #${nextSale.reference}` }));
     const nextSheet = within(await screen.findByTestId('store-order-detail-sheet'));
     expect(nextSheet.queryByTestId('store-order-json')).toBeNull();
-    expect(nextSheet.getByText('Green scarf x1')).toBeTruthy();
+    const line = within(nextSheet.getByTestId('order-detail-line-0'));
+    expect(line.getByText('Green scarf')).toBeTruthy();
+    expect(line.getByText('1')).toBeTruthy();
   });
 
   it('another till\'s cash sale is refunded through the same form', async () => {

@@ -139,7 +139,7 @@ vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
 
-const productTileId = /^product-tile-(?!.*-(?:stack(?:-far|-near)?|face|fallback|words)$)/;
+const productTileId = /^product-tile-(?!.*-(?:stack(?:-far|-near)?|face|fallback|words|square)$)/;
 type Replicated = ReturnType<typeof useReplicatedProducts>;
 const reconcileStock = vi.fn(async () => {});
 const replicated = (over: Partial<Replicated>): Replicated => ({ products: [], state: 'synced', error: null,

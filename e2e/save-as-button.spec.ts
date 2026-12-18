@@ -56,7 +56,7 @@ test('a saved Sale drinks button restores its filters and toggles off after relo
     await onSale.click();
     await categories.getByRole('radio', { name: 'Drinks', exact: true }).click();
     await expect(productTiles(page)).toHaveCount(1);
-    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    const search = page.getByPlaceholder('Search products', { exact: true });
     await search.fill('E2E');
     await page.getByTestId('sale-filter-clear-all').click();
     await expect(search).toHaveValue('E2E');
@@ -71,7 +71,7 @@ test('a saved Sale drinks button restores its filters and toggles off after relo
 
 test('a search-only button restores the catalogue search and clears it on a second tap', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-2');
   await expect(productTiles(page)).toHaveCount(1);
   await page.getByTestId('save-as-button').click();

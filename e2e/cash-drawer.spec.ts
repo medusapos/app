@@ -143,6 +143,6 @@ test('a printer that does not answer never holds up a cash sale', async ({ page 
     // sellBySku waits for the paid screen's New sale and starts the next sale.
     await sellBySku(page, ['E2E-1'], 'exact');
     await expect.poll(() => sent).toEqual([PIN2]);
-    await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder('Search products', { exact: true })).toBeVisible();
   });
 });

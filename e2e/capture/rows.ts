@@ -15,7 +15,7 @@ export type CaptureRow = {
 };
 
 const phone = (size: Size) => size === 'phone';
-const search = (page: Page) => page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+const search = (page: Page) => page.getByPlaceholder('Search products', { exact: true });
 const tiles = productTiles;
 const headerState = (page: Page) => page.getByTestId('header-register-state');
 const nothing = async () => {};

@@ -12,7 +12,7 @@ for (const status of [200, 400]) {
     });
     await signIn(page);
     await context.setOffline(true);
-    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    const search = page.getByPlaceholder('Search products', { exact: true });
     await search.fill('E2E-2');
     await search.press('Enter');
     await expect(search).toHaveValue('');

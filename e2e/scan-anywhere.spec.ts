@@ -17,7 +17,7 @@ test('entering an EAN-13 twin adds the UPC-A product and clears the sale search'
     const updated = await setBarcode('036000291452');
     expect(updated.ok, await updated.clone().text()).toBeTruthy();
     await signIn(page);
-    const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+    const search = page.getByPlaceholder('Search products', { exact: true });
     await search.fill('0036000291452');
     await search.press('Enter');
     await expect(cartLine(page, 'E2E product 2')).toBeVisible();
@@ -33,7 +33,7 @@ test('entering an EAN-13 twin adds the UPC-A product and clears the sale search'
 
 test('a paid scan warns without pressing the focused New sale, and the next cart starts without the warning', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E-2');
   await search.press('Enter');
   await expect(search).toHaveValue('');
@@ -75,14 +75,14 @@ test('a keyboard-wedge scan adds from anywhere on the wide sale screen, and an u
   await wedgeScan(page, 'ZZZ-NOPE', { enter: true });
   await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
   await expect(page.getByTestId('scan-toast')).toContainText('ZZZ-NOPE — not in this store');
-  await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveValue('ZZZ-NOPE');
+  await expect(page.getByPlaceholder('Search products', { exact: true })).toHaveValue('ZZZ-NOPE');
   await expect(cartLineQuantity(page, 'E2E product 1')).toHaveText('2');
   await expect(cartLineQuantity(page, 'E2E product 2')).toHaveText('1');
 });
 
 test('Enter in the sale search on a code that matches nothing shows Barcode not found and keeps the code', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('ZZZ-NOPE');
   await search.press('Enter');
   await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
@@ -92,7 +92,7 @@ test('Enter in the sale search on a code that matches nothing shows Barcode not 
 
 test('Enter in the sale search on a product name keeps the search without a miss toast', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
   await search.fill('E2E product 2');
   await search.press('Enter');
   await expect(page.getByTestId('scan-toast')).toHaveCount(0);

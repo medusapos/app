@@ -140,7 +140,7 @@ test('the test field keeps focus for a fast scan after a slow attempt', async ({
 // The same minChars is the Products search's minCodeLength (TallyUI #148): below it, Enter does no code lookup.
 test('a saved minChars gates Enter in the Products search: a shorter code stays a search', async ({ page }) => {
   await signIn(page);
-  const search = page.getByPlaceholder('Search or scan barcode / SKU', { exact: true });
+  const search = page.getByPlaceholder('Search products', { exact: true });
 
   await openSettings(page, 'Barcode Scanning');
   await setMinChars(page, '6');
@@ -203,7 +203,7 @@ test('the frame\'s Sale from Settings returns to the same sale, with one Product
   await expect(cart).toBeVisible();
   await expect(cart).toHaveAccessibleName(/^Cart, 1 item$/);
   // Hidden stack screens stay in the DOM, so this counts every mounted Products screen.
-  await expect(page.getByPlaceholder('Search or scan barcode / SKU', { exact: true })).toHaveCount(1);
+  await expect(page.getByPlaceholder('Search products', { exact: true })).toHaveCount(1);
   await expect(cart).not.toHaveAccessibleName('Cart, New');
 });
 
