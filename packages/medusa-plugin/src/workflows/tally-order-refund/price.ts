@@ -168,15 +168,19 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       if (already + now !== quantity) last = false
     }
   }
+  const driftRefusal = { ok: false as const, error: { code: 'order_state' as const,
+    message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
   if (capped && !takesAll) {
     const paid = BigInt(input.linesMoneyMinor)
+    const drift = exactGross - paid * denominator
+    if ((drift < 0n ? -drift : drift) > BigInt(input.lines.length + 1) * denominator) return driftRefusal
     const selected = [...weights.values()].reduce((sum, weight) => sum + weight, 0n)
     const already = input.earlier.reduce((sum, row) =>
       row.lines.reduce((total, line) => total + BigInt(line.netMinor) + BigInt(line.taxMinor), sum), 0n)
     const remaining = paid - already
     const minimum = selected > 0n && remaining > 0n ? 1n : 0n
     // Deduct any rounding excess so the order still covers the exact gross of unreturned units.
-    const excess = exactGross > paid * denominator ? exactGross - paid * denominator : 0n
+    const excess = drift > 0n ? drift : 0n
     const cumulative = before + selected - excess
     const difference = (cumulative > 0n ? cumulative : 0n) / denominator - already
     const refund = last || difference > remaining ? remaining : difference < minimum ? minimum : difference
@@ -217,10 +221,7 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       // The cumulative floor can leave one extra minor for the last units (C6 has a gap of 1.05).
       moneyDrift = (drift < 0n ? -drift : drift) > BigInt(input.lines.length + 1) * denominator
     }
-    if (moneyDrift) {
-      return { ok: false, error: { code: 'order_state',
-        message: "The order's money and its lines differ by more than rounding; an admin must look at this order.", data: { state: 'money_drift' } } }
-    }
+    if (moneyDrift) return driftRefusal
     const covering = [...priced].reverse().find(line => line.netMinor >= Math.abs(difference))
     if (covering || difference >= 0) {
       const target = covering ?? priced.reduce((largest, line) => line.netMinor >= largest.netMinor ? line : largest)
@@ -230,6 +231,18 @@ export function priceRefund(input: PriceRefundInput): { ok: true; lines: PricedL
       const target = priced.reduce((largest, line) => line.netMinor + line.taxMinor >= largest.netMinor + largest.taxMinor ? line : largest)
       if (target.taxMinor + difference >= 0) {
         target.taxMinor += difference
+        linesMinor = remainderMinor
+      } else if (capped && remainderMinor >= 0) {
+        let left = -difference
+        for (const field of ['netMinor', 'taxMinor'] as const) {
+          if (left === 0) break
+          for (const line of [...priced].sort((a, b) => b[field] - a[field])) {
+            const take = Math.min(left, line[field])
+            line[field] -= take
+            left -= take
+            if (left === 0) break
+          }
+        }
         linesMinor = remainderMinor
       }
     }
