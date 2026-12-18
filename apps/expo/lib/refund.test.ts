@@ -90,6 +90,8 @@ describe('refundFormInput', () => {
   it('refuses canceled, unpaid, unreadable and fully refunded sales', () => {
     expect(refundFormInput(order({ paid: 353, status: 'canceled' }), cash)).toEqual({ offered: false, reason: 'canceled' });
     expect(refundFormInput(order({ paid: 353, payments: [] }), cash)).toEqual({ offered: false, reason: 'no_payment' });
+    expect(refundFormInput(order({ paid: 353, needsPayment: true }), cash)).toEqual({ offered: false, reason: 'no_payment' });
+    expect(refundFormInput(order({ paid: 353, needsPayment: false }), cash).offered).toBe(true);
     expect(refundFormInput(order({ paid: 353, paymentRecordUnreadable: true }), cash)).toEqual({ offered: false, reason: 'no_payment' });
     const refunds = [{ id: 'r1', amountMinor: 353, lines: threeLines().map(({ id }) => earlierLine(id)) }];
     expect(refundFormInput(order({ paid: 353, refunds }), cash)).toEqual({ offered: false, reason: 'refunded' });
