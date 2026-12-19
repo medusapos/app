@@ -334,9 +334,11 @@ describe('toStoreOrder', () => {
 
   it('includes only the matched cashier id and omits it without a match', () => {
     const row = { ...tillOrder, metadata: { ...tillOrder.metadata, tally_cashier_ref: 'Cashier@example.com' } }
-    const cashierIds = new Map([['cashier@example.com', 'user_1']])
+    // Keyed by the ref as stored: Postgres folds case when the route builds the map, so the row lookup must not.
+    const cashierIds = new Map([['Cashier@example.com', 'user_1']])
     expect(toStoreOrder(row, undefined, undefined, undefined, cashierIds)).toEqual({ ...toStoreOrder(tillOrder), cashierId: 'user_1' })
     expect(toStoreOrder(row, undefined, undefined, undefined, new Map())).not.toHaveProperty('cashierId')
+    expect(toStoreOrder(row, undefined, undefined, undefined, new Map([['cashier@example.com', 'user_1']]))).not.toHaveProperty('cashierId')
     expect(toStoreOrder(tillOrder, undefined, undefined, undefined, cashierIds)).not.toHaveProperty('cashierId')
   })
 
