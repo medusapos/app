@@ -1352,6 +1352,14 @@ describe('Product settings sheet', () => {
       expect(JSON.parse(localStorage.getItem(settingsKey)!).browse).toBe('chips');
     });
 
+    it('joins the category tally into the status line at the tiles (19b B3)', async () => {
+      localStorage.setItem(settingsKey, JSON.stringify({ browse: 'tiles' }));
+      await mount();
+      const status = screen.getByTestId('catalogue-status-row').textContent;
+      expect(status).toMatch(/^1 category · Up to date · 2 products/);
+      expect(screen.getByTestId('catalogue-footer').textContent).toBe(status);
+    });
+
     it('keeps the category open when a saved quick filter also applies a search in tiles mode', async () => {
       localStorage.setItem(settingsKey, JSON.stringify({ browse: 'tiles' }));
       localStorage.setItem('medusapos.saved-filter-buttons.https://store.test',
