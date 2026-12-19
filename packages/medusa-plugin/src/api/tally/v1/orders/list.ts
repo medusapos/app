@@ -297,7 +297,7 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
   const decimals = currencyDecimals(row.currency_code)
   const metadata = row.metadata ?? {}
   const cashierRef = nonEmpty(metadata.tally_cashier_ref)
-  const cashierId = cashierRef && cashierIds?.get(cashierRef.toLowerCase())
+  const cashierId = cashierRef && cashierIds?.get(cashierRef)
   const cashRoundingMinor = storedCashRoundings(metadata).reduce((sum, entry) => sum + entry.minor, 0)
   const items = present(row.items)
   const shippingMethods = present(row.shipping_methods)

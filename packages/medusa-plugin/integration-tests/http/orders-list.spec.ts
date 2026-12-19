@@ -262,6 +262,34 @@ medusaIntegrationTestRunner({
       }
     })
 
+    it('omits cashierId and filters nothing for an email two users share case-insensitively', async () => {
+      const users = container.resolve(Modules.USER)
+      const uuid = randomUUID()
+      const a = await users.createUsers({ email: `ann-${uuid}@example.com` })
+      const b = await users.createUsers({ email: `Ann-${uuid}@example.com` })
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, metadata: { tally_cashier_ref: a.email },
+      })
+
+      const page = await list()
+      expect(page.status).toBe(200)
+      const row = page.data.orders.find(order => order.id === sale.id)
+      expect(row).toBeDefined()
+      expect(row).not.toHaveProperty('cashierId')
+      const responses = [page]
+      for (const user of [a, b]) {
+        const response = await list(`?cashierId=${user.id}`)
+        responses.push(response)
+        expect(response.status).toBe(200)
+        expect(response.data).toEqual({ orders: [], hasMore: false, total: 0 })
+      }
+      for (const { data } of responses) {
+        const body = JSON.stringify(data)
+        expect(body).not.toContain(a.email)
+        expect(body).not.toContain(b.email)
+      }
+    })
+
     it('refuses without auth 401 and without tally_pos:use 403', async () => {
       expect((await list('', { 'X-Tally-Protocol': '1' })).status).toBe(401)
       const response = await list('', await loginWithRoles([]))

@@ -24,6 +24,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (parsed.query.cashierId !== undefined) {
     const user = parsed.query.cashierId && await db('user').where('id', parsed.query.cashierId).whereNull('deleted_at').first('email')
     if (!user) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
+    const [{ count }] = await db('user').whereNull('deleted_at').whereRaw('lower(email) = lower(?)', [user.email]).count('* as count')
+    if (Number(count) !== 1) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
     const candidates = db('order').whereNull('deleted_at').where('is_draft_order', false)
     if (scope !== 'all') candidates.where('sales_channel_id', scope.salesChannelId)
     cashierOrderIds = await candidates.whereRaw("lower(metadata->>'tally_cashier_ref') = lower(?)", [user.email])
@@ -70,10 +72,13 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const orders = data as unknown as OrderRow[]
   const refs = [...new Set(orders.flatMap(order => {
     const ref = order.metadata?.tally_cashier_ref
-    return typeof ref === 'string' && ref ? [ref.toLowerCase()] : []
+    return typeof ref === 'string' && ref ? [ref] : []
   }))]
-  const users = refs.length ? await db('user').whereNull('deleted_at').whereRaw('lower(email) = any(?)', [refs])
-    .groupByRaw('lower(email)').havingRaw('count(*) = 1').select(db.raw('lower(email) as ref, min(id) as id')) : []
+  const { rows: users } = refs.length ? await db.raw<{ rows: { ref: string; id: string }[] }>(`
+    select r.ref, min(u.id) as id from unnest(?::text[]) as r(ref)
+    join "user" as u on lower(u.email) = lower(r.ref) and u.deleted_at is null
+    group by r.ref having count(*) = 1
+  `, [refs]) : { rows: [] }
   const cashierIds = new Map<string, string>(users.map(user => [user.ref, user.id]))
   const ids = orders.flatMap(order => order.payment_collections?.flatMap(collection => collection?.payments?.flatMap(payment =>
     payment?.refunds?.flatMap(refund => refund ? [refund.id] : []) ?? []) ?? []) ?? [])
