@@ -23,14 +23,14 @@ The MedusaPOS app still works with 0.6.0. It sends an eight-digit receipt search
 ### What's in it
 
 - **Orders search (plugin contract 29, #1477).** `GET /tally/v1/orders?search=` now finds a sale the way a cashier asks for it:
-  - The plugin finds orders where each of the first ten words matches somewhere on the order, in any order. A word can match the order's email, the customer's name, company or email, a billing or shipping name, company or phone, or a line's title, product title or SKU. A word of eight or more characters also matches the receipt reference (the end of the till's client order id, the eight characters printed on the receipt); a shorter part of a reference finds nothing.
-  - Every search except `#n` also includes the orders Medusa's own search (`q`) finds, so it is never narrower than Medusa Admin's. Those orders need not match every word.
+  - The plugin finds orders where each of the first ten words matches somewhere on the order, in any order. A word can match the order's email, the customer's name, company or email, a billing or shipping name, company or phone, or a line's title, product title or SKU. A word of eight or more characters also matches the receipt reference (the end of the till's client order id, the eight characters printed on the receipt); a shorter part of a reference does not match it.
+  - Every search except `#n` also includes the orders Medusa's own search (`q`) finds, so it is never narrower than Medusa Admin's. Those orders need not match every word. An all-digit search also matches the order number.
   - `#` followed by digits finds that order number exactly, and nothing else.
-  - The word match reads at most the 5,000 newest matching orders.
+  - Each part of a search (the word match, Medusa's `q`, the order number) reads at most the 5,000 newest matching orders.
   - The matching uses `ilike` with no new index. How long it takes on a store with tens of thousands of orders is not measured yet (#1483).
 - **Orders by cashier (plugin contract 30, #1480).** Each `GET /tally/v1/orders` row carries `cashierId`: the id of the Medusa user whose email matches the order's `tally_cashier_ref`, ignoring case. The route also accepts a `cashierId` filter.
   - An order has no cashier when its `tally_cashier_ref` matches no Medusa user, only a deleted user, or more than one user that is not deleted.
-  - Filtering by an unknown or deleted user, or one whose email two users share, returns no orders.
+  - Filtering by an unknown or deleted user, or by one whose email (ignoring case) another user that is not deleted also has, returns no orders.
   - The filter reads at most the 5,000 newest orders by that cashier.
 - **Web order refunds (#1484).** When a refund would leave Medusa recording store credit, the refusal now tells the cashier to refund shipping or an extra amount in Medusa Admin. The code `order_state` and reason `credit_line` are unchanged.
 
