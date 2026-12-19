@@ -41,6 +41,8 @@ medusaIntegrationTestRunner({
     const send = async (item: ReturnType<typeof command>) => (await api.post('/tally/v1/commands', { commands: [item] }, { headers, validateStatus: () => true })).data
     const result = async (item: ReturnType<typeof command>) => (await send(item)).results[0]
     const row = (id: string) => db()('tally_refund').where({ command_id: id }).first()
+    const liveLines = (orderId: string) => db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at').orderBy('id')
+    const creditLineRefusal = /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/
 
     async function sell(quantity = 3, unitPriceMinor = 400, cardMinor = 600, rounding = 0, failCapture = false, pricesIncludeTax = true) {
       const sessionId = randomUUID(), registerId = randomUUID(), clientLineId = randomUUID(), cashId = randomUUID(), cardId = randomUUID()
@@ -360,7 +362,7 @@ medusaIntegrationTestRunner({
       await sweep()
       await close(sale)
       expect(await db()('order_credit_line').where({ order_id: sale.orderId }).whereNull('deleted_at')).toHaveLength(1)
-      await refused(sale, id, /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/)
+      await refused(sale, id, creditLineRefusal)
     })
     it('R20 rolls back when the current order version has no live summary', async () => {
       const { sale, id } = await flagged()
@@ -435,21 +437,135 @@ medusaIntegrationTestRunner({
       for (const id of [first, second]) await refused(sale, id, /already undone at .*; nothing written$/)
       expect((await snapshot(sale)).corrections.map(correction => correction.sequence)).toEqual([1, 2])
     })
-    it('R28 refuses an amount-only refund undo when the order has a live credit line', async () => {
-      const sale = await sell(3, 400, 1200), { orderId, sessionId, registerId } = sale
+    async function goodwill(sale: Sale, totalMinor: number) {
+      const { orderId, sessionId, registerId } = sale
       const item = command('order.refund', { clientRefundId: randomUUID(), orderId, sessionId, registerId, lines: [], shippingMinor: 0,
-        adjustmentMinor: 400, totalMinor: 400, destination: 'original_method', reason: 'Goodwill', createdAt: openedAt })
+        adjustmentMinor: totalMinor, totalMinor, destination: 'original_method', reason: 'Goodwill', createdAt: openedAt })
       expect(await result(item)).toMatchObject({ status: 'applied' })
+      return item
+    }
+    async function failLatestRefund(sale: Sale) {
       const paymentIntent = await intent(sale), refunds = fakeStripe.refunds().filter(entry => entry.payment_intent === paymentIntent)
       expect(refunds[refunds.length - 1].status).toBe('succeeded')
       fakeStripe.setRefundStatus(refunds[refunds.length - 1].id, 'failed')
+    }
+    it('R28 undoes an amount-only refund and keeps the credit line it left', async () => {
+      const sale = await sell(3, 400, 1200), { orderId } = sale, item = await goodwill(sale, 400)
+      await failLatestRefund(sale)
+      await sweep()
+      expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
+      const closureId = await close(sale)
+      const creditLines = await liveLines(orderId)
+      expect(creditLines).toHaveLength(1)
+      await undone(sale, item.id, closureId)
+      expect(await liveLines(orderId)).toEqual(creditLines)
+      await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 4 } })
+      expect(new Set((await liveLines(orderId)).map(line => line.metadata.created_in_version)).size).toBe(1)
+      expect(Number((await summary(sale)).pending_difference)).toBe(0)
+    })
+    it('R29 undoes a return refund whose adjustment left a credit line', async () => {
+      const sale = await sell(3, 400, 1200), { orderId, sessionId, registerId } = sale
+      const item = command('order.refund', { clientRefundId: randomUUID(), orderId, sessionId, registerId,
+        lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 100, totalMinor: 500,
+        destination: 'original_method', reason: 'Wrong size', createdAt: openedAt })
+      expect(await result(item)).toMatchObject({ status: 'applied' })
+      await failLatestRefund(sale)
+      await sweep()
+      await close(sale)
+      const lines = await liveLines(orderId)
+      expect(lines).toHaveLength(1)
+      expect(Number(lines[0].amount)).toBe(1)
+      const before = Number((await summary(sale)).pending_difference)
+      expect(await undo(item.id)).toMatchObject({ amountMinor: 500 })
+      expect(await liveLines(orderId)).toEqual(lines)
+      expect(Number((await summary(sale)).pending_difference)).toBeCloseTo(before - 5, 6)
+    })
+    it('R30 refuses when a refund-shaped credit line follows a till refund that left none', async () => {
+      const sale = await sell(3, 400, 1200), id = await issue(sale, 'failed')
+      const { createOrderRefundCreditLinesWorkflow } = require(require.resolve('@medusajs/core-flows').replace(/index\.js$/, 'order/workflows/payments/create-order-refund-credit-lines.js'))
+      await createOrderRefundCreditLinesWorkflow(container).run({ input: { order_id: sale.orderId, amount: 1 } })
+      await sweep()
+      expect((await row(id)).stripe_mismatch_at).not.toBeNull()
+      await close(sale)
+      expect(await liveLines(sale.orderId)).toHaveLength(1)
+      await refused(sale, id, creditLineRefusal)
+    })
+    it('R31 refuses when a dashboard refund added its own credit line after two till refunds', async () => {
+      const sale = await sell(3, 400, 1200), first = await goodwill(sale, 200)
+      await failLatestRefund(sale)
+      await goodwill(sale, 100)
+      await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 1 } })
+      await sweep()
+      expect((await row(first.id)).stripe_mismatch_at).not.toBeNull()
+      await close(sale)
+      await refused(sale, first.id, creditLineRefusal)
+    })
+    it.each(['earlier', 'later'])('R32 undoes two failed goodwill refunds that each left a credit line, %s first', async order => {
+      const sale = await sell(3, 400, 1200), { orderId } = sale, first = await goodwill(sale, 200)
+      await failLatestRefund(sale)
+      const second = await goodwill(sale, 100)
+      await failLatestRefund(sale)
+      await sweep()
+      await close(sale)
+      const lines = await liveLines(orderId)
+      for (const item of order === 'earlier' ? [first, second] : [second, first]) {
+        expect(await undo(item.id)).toMatchObject({ amountMinor: item === first ? 200 : 100 })
+      }
+      expect(await liveLines(orderId)).toEqual(lines)
+      expect((await snapshot(sale)).corrections.map(c => c.sequence)).toEqual([1, 2])
+    })
+    it('R33 undoes a card refund on a card and cash sale whose credit line names another payment collection', async () => {
+      const sale = await sell(), { orderId } = sale, item = await goodwill(sale, 400)
+      await failLatestRefund(sale)
+      await sweep()
+      expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
+      const closureId = await close(sale)
+      const creditLines = await liveLines(orderId)
+      expect(creditLines).toHaveLength(1)
+      const cash = await db()('payment').where({ id: sale.system }).first('payment_collection_id')
+      const card = await db()('payment').where({ id: sale.card }).first('payment_collection_id')
+      expect(cash.payment_collection_id).not.toBe(card.payment_collection_id)
+      expect(await db()('order_payment_collection').where({ order_id: orderId, payment_collection_id: cash.payment_collection_id })
+        .whereNull('deleted_at').first('order_id')).toBeDefined()
+      const [line] = creditLines
+      const change = await db()('order_change').where({ order_id: orderId, version: line.metadata.created_in_version,
+        change_type: 'credit_line', status: 'confirmed' }).whereNull('deleted_at').first('id')
+      expect(await db()('order_credit_line').where({ id: line.id }).whereNull('deleted_at')
+        .update({ reference_id: cash.payment_collection_id })).toBe(1)
+      expect(await db()('order_change_action').where({ order_change_id: change.id, action: 'CREDIT_LINE_ADD' }).whereNull('deleted_at')
+        .update({ reference_id: cash.payment_collection_id })).toBe(1)
+      await undone(sale, item.id, closureId)
+      const after = await liveLines(orderId)
+      expect(after).toHaveLength(1)
+      expect(after[0].reference_id).toBe(cash.payment_collection_id)
+    })
+    it("R34 undoes the refund when a canceled order change shares the credit line's version", async () => {
+      const sale = await sell(3, 400, 1200), { orderId } = sale, item = await goodwill(sale, 400)
+      await failLatestRefund(sale)
+      await sweep()
+      expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
+      const closureId = await close(sale)
+      const [line] = await liveLines(orderId)
+      const change = await db()('order_change').where({ order_id: orderId, version: line.metadata.created_in_version,
+        change_type: 'credit_line', status: 'confirmed' }).whereNull('deleted_at').first()
+      await db()('order_change').insert({ ...change, id: `ordch_${randomUUID()}`, status: 'canceled', change_type: 'transfer',
+        confirmed_at: null, confirmed_by: null })
+      await undone(sale, item.id, closureId)
+    })
+    it('R35 refuses a credit line that names a payment collection not linked to the order', async () => {
+      const sale = await sell(3, 400, 1200), { orderId } = sale, item = await goodwill(sale, 400)
+      await failLatestRefund(sale)
       await sweep()
       expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
       await close(sale)
-      const creditLines = await db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at')
-      expect(creditLines).toHaveLength(1)
-      await refused(sale, item.id, /live credit line; this command cannot undo the refund without leaving the store credit behind\. It needs a manual correction; see the operator docs; nothing written$/)
-      expect(await db()('order_credit_line').where({ order_id: orderId }).whereNull('deleted_at')).toEqual(creditLines)
+      const [line] = await liveLines(orderId)
+      const change = await db()('order_change').where({ order_id: orderId, version: line.metadata.created_in_version,
+        change_type: 'credit_line', status: 'confirmed' }).whereNull('deleted_at').first('id')
+      expect(await db()('order_credit_line').where({ id: line.id }).whereNull('deleted_at')
+        .update({ reference_id: 'pay_col_unlinked' })).toBe(1)
+      expect(await db()('order_change_action').where({ order_change_id: change.id, action: 'CREDIT_LINE_ADD' }).whereNull('deleted_at')
+        .update({ reference_id: 'pay_col_unlinked' })).toBe(1)
+      await refused(sale, item.id, creditLineRefusal)
     })
   },
 })

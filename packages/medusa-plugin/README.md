@@ -324,7 +324,7 @@ When in doubt, the command refuses.
 - A second Admin refund pays out again.
 
 Until the plugin covers these cases (#1396), they need a hand-written `medusa exec` script or SQL from someone who knows Medusa's order versions:
-- **Credit line.** The order has a live credit line. Medusa adds one whenever a refund is more than the amount owed: an amount-only (goodwill or shipping) refund, or an Admin refund, on a fully paid order. A credit line can't be traced back to its refund.
+- **Credit line.** The order has a live credit line that no till refund of this order left. When a till refund is more than the order owed (refunded shipping, a goodwill amount), Medusa books the difference as a credit line. The command traces such a line to its refund through the next order version and its amount, keeps it, and undoes the refund. The order then shows the undone amount as owed again. Any other live credit line, including an Admin credit line, an Admin refund's line, or a line `apply-stripe` added, still refuses.
 - **Order transaction.** The refund has no live order transaction, more than one, or one for a different amount.
 
 **Limits of the matching.** It pairs a Medusa refund with a failed Stripe refund created within −60 s/+120 s of it.
