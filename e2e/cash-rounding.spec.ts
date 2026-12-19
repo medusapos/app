@@ -203,7 +203,7 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
     await expectSalesSynced(page);
 
-    // 2. The form, every line at its remaining quantity: its Rounding row is the line remainder plus R.
+    // 2. Since contract 28, the store's quote includes the remainder in the lines, so the Rounding row shows the sale's R alone.
     let sheet = await openNewestSale(page);
     await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
     await sheet.getByTestId('order-detail-refund').click();
@@ -242,16 +242,16 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     // The emptying total is the rounded sale, a multiple of €0.05: no notice.
     await expect(cashStep).toHaveCount(0);
     const row = modal.getByTestId('refund-rounding');
-    // No Rounding row means the form's share is 0, read here as no remainder.
-    const rowText = await row.count() ? await row.textContent() : null;
-    const rowMinor = rowText === null ? R : (/[-−]/.test(rowText) ? -1 : 1) * minorOf(rowText);
-    const remainder = rowMinor - R;
-    expect(remainder, `${sale}; Rounding row ${rowText}`).not.toBe(0);
+    await expect(row).toBeVisible();
+    const rowText = (await row.textContent())!;
+    const rowMinor = (/[-−]/.test(rowText) ? -1 : 1) * minorOf(rowText);
+    expect(rowMinor, `${sale}; Rounding row ${rowText}`).toBe(R);
+    await expect(formTotalText).toHaveText(eur(rounded));
     const formTotal = await refundInModal(page, { units: 0, reason: 'e2e v2 emptying refund with a remainder' });
 
     // 3. The captured order.refund: v2, R as cashRoundingMinor, no goodwill, the form's total, applied.
     await expect.poll(() => refunds.length > 0 && refunds.every(({ status }) => status !== undefined)).toBe(true);
-    expect(refunds, `${sale}; remainder ${remainder}`).toHaveLength(1);
+    expect(refunds, sale).toHaveLength(1);
     const [refund] = refunds;
     expect(refund.version).toBe(2);
     expect(refund.payload.cashRoundingMinor).toBe(R);
