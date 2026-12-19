@@ -24,8 +24,11 @@ export async function untracedCreditLine(db: Knex, orderId: string): Promise<boo
   }
 
   const refunds = await db('tally_refund').where({ order_id: orderId }).select('medusa_refunds')
+  const collectionIds = new Set(await db('order_payment_collection').where({ order_id: orderId }).whereNull('deleted_at')
+    .pluck('payment_collection_id'))
   for (const [version, group] of groups) {
-    const changes = await db('order_change').where({ order_id: orderId, version }).whereNull('deleted_at').select('id', 'change_type', 'status')
+    const changes = await db('order_change').where({ order_id: orderId, version }).whereNull('deleted_at')
+      .whereNotIn('status', ['canceled', 'declined']).select('id', 'change_type', 'status')
     if (changes.length !== 1 || changes[0].change_type !== 'credit_line' || changes[0].status !== 'confirmed') return true
     const actions = await db('order_change_action').where({ order_change_id: changes[0].id }).whereNull('deleted_at')
       .select('action', 'reference', 'reference_id', 'amount')
@@ -42,7 +45,8 @@ export async function untracedCreditLine(db: Knex, orderId: string): Promise<boo
     ))) return true
     const payment = await db('refund as r').join('payment as p', 'p.id', 'r.payment_id')
       .where({ 'r.id': tx.reference_id }).first('p.payment_collection_id')
-    if (!payment || payment.payment_collection_id !== action.reference_id) return true
+    // Medusa books the line against the order's first payment collection.
+    if (!payment || !collectionIds.has(action.reference_id) || !collectionIds.has(payment.payment_collection_id)) return true
 
     const summaries = await db('order_summary').where(previous).whereNull('deleted_at').select('totals')
     if (summaries.length !== 1) return true
