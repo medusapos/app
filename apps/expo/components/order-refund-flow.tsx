@@ -71,7 +71,7 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   const gate = !!tenders && !!storeOrder && records !== null && refundsOffered(capabilities);
   const input = gate && tenders && storeOrder ? refundFormInput(storeOrder, tenders,
     { refundVersion: refundVersion(capabilities), cashRoundings, roundingUnknown, ownPayment,
-      quote: refundQuoteOffered(capabilities) && !ownPayment }) : null;
+      quote: refundQuoteOffered(capabilities) }) : null;
   // Until the store's copy carries each applied refund, the form would read stale remaining quantities: no new refund starts.
   const unlanded = unlandedRefunds(records ?? [], storeOrder?.refunds ?? []);
   const canRefund = gate && !resume && unlanded.length === 0 && !!input?.offered;

@@ -1,0 +1,2427 @@
+{
+ "source": "medusapos own-payment probe 2026-12-19 (t-20261219134051-916645), local plugin contract 28, order.refund v2",
+ "cases": {
+  "C3": [
+   {
+    "unit": 1,
+    "tillMinor": 118,
+    "serverMinor": 117,
+    "order": {
+     "totalMinor": 1178,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 990,
+       "subtotalTaxMinor": 188,
+       "totalMinor": 990,
+       "taxMinor": 188,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 2,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 1060,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 891,
+       "subtotalTaxMinor": 169,
+       "totalMinor": 891,
+       "taxMinor": 169,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 1,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 3,
+    "tillMinor": 117,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 942,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 792,
+       "subtotalTaxMinor": 150,
+       "totalMinor": 792,
+       "taxMinor": 150,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 2,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 4,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 825,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 693,
+       "subtotalTaxMinor": 132,
+       "totalMinor": 693,
+       "taxMinor": 132,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 3,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 5,
+    "tillMinor": 118,
+    "serverMinor": 117,
+    "order": {
+     "totalMinor": 707,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 594,
+       "subtotalTaxMinor": 113,
+       "totalMinor": 594,
+       "taxMinor": 113,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 4,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GX6J98S4Y5VW8KDE2R2C",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:11.474Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 6,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 589,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 495,
+       "subtotalTaxMinor": 94,
+       "totalMinor": 495,
+       "taxMinor": 94,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 5,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GX6J98S4Y5VW8KDE2R2C",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:11.474Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GYHGQBYC4XH1MN14ENTP",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:12.848Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 7,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 471,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 396,
+       "subtotalTaxMinor": 75,
+       "totalMinor": 396,
+       "taxMinor": 75,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 6,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GX6J98S4Y5VW8KDE2R2C",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:11.474Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GYHGQBYC4XH1MN14ENTP",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:12.848Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GZYS2BXTSKJF536X93VR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:14.297Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 8,
+    "tillMinor": 117,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 353,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 297,
+       "subtotalTaxMinor": 56,
+       "totalMinor": 297,
+       "taxMinor": 56,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 7,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GX6J98S4Y5VW8KDE2R2C",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:11.474Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GYHGQBYC4XH1MN14ENTP",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:12.848Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GZYS2BXTSKJF536X93VR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:14.297Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H18R66V8G8X56DJK6DTY",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:15.640Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 9,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 236,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 198,
+       "subtotalTaxMinor": 38,
+       "totalMinor": 198,
+       "taxMinor": 38,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 8,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GX6J98S4Y5VW8KDE2R2C",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:11.474Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GYHGQBYC4XH1MN14ENTP",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:12.848Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GZYS2BXTSKJF536X93VR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:14.297Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H18R66V8G8X56DJK6DTY",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:15.640Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H2S5VW7N1K3GFSH4WRGW",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:17.189Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 10,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 118,
+     "lines": [
+      {
+       "id": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+       "productId": "prod_01MA75GQ6X4JQDVXC52WPY1RZC",
+       "variantId": "variant_01MA75GQ76Q2XB6CZ5J2JHWAZS",
+       "name": "Probe 0.99",
+       "sku": "PX-85b1f7d2-58ba-473a-8e70-f7feca626e4d",
+       "quantity": 10,
+       "subtotalMinor": 99,
+       "subtotalTaxMinor": 19,
+       "totalMinor": 99,
+       "taxMinor": 19,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 9,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75GQJESKQ6CTENJTD5V12Z",
+       "method": "pp_system_default",
+       "amountMinor": 1178
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75GS8CKGPR43KY88V1DTTX",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:07.436Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GTHJ1G12XH5MCJ42N2BN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:08.754Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GVTYFAT9WQ4CFR62J7GR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:10.078Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GX6J98S4Y5VW8KDE2R2C",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:11.474Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GYHGQBYC4XH1MN14ENTP",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:12.848Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75GZYS2BXTSKJF536X93VR",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:14.297Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H18R66V8G8X56DJK6DTY",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:15.640Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H2S5VW7N1K3GFSH4WRGW",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:17.189Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H425ARSKGKRF8AA84DT9",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:18.501Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75GQH6PA1FR3BWQ3J7F9VF",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75GQH65GZ5QFDX4W1DRK34",
+       "name": "In-store pickup",
+       "totalMinor": 0,
+       "taxMinor": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 0
+        }
+       ],
+       "methodId": "so_01MA75GQ12DYPCR42B3FQW5GPJ"
+      }
+     ],
+     "fees": []
+    }
+   }
+  ],
+  "C28": [
+   {
+    "unit": 1,
+    "tillMinor": 118,
+    "serverMinor": 117,
+    "order": {
+     "totalMinor": 1574,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 990,
+       "subtotalTaxMinor": 188,
+       "totalMinor": 990,
+       "taxMinor": 188,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 0,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 2,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 1457,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 891,
+       "subtotalTaxMinor": 169,
+       "totalMinor": 891,
+       "taxMinor": 169,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 1,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 3,
+    "tillMinor": 117,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 1339,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 792,
+       "subtotalTaxMinor": 150,
+       "totalMinor": 792,
+       "taxMinor": 150,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 2,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 4,
+    "tillMinor": 118,
+    "serverMinor": 117,
+    "order": {
+     "totalMinor": 1221,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 693,
+       "subtotalTaxMinor": 132,
+       "totalMinor": 693,
+       "taxMinor": 132,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 3,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 5,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 1103,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 594,
+       "subtotalTaxMinor": 113,
+       "totalMinor": 594,
+       "taxMinor": 113,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 4,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HBTESGVJY2MNXEBD00A5",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:26.446Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 6,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 985,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 495,
+       "subtotalTaxMinor": 94,
+       "totalMinor": 495,
+       "taxMinor": 94,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 5,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HBTESGVJY2MNXEBD00A5",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:26.446Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HD4AVT60V5WNGFKBHR1G",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:27.786Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 7,
+    "tillMinor": 118,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 868,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 396,
+       "subtotalTaxMinor": 75,
+       "totalMinor": 396,
+       "taxMinor": 75,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 6,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HBTESGVJY2MNXEBD00A5",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:26.446Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HD4AVT60V5WNGFKBHR1G",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:27.786Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HEEXT2HBZY1JAKDD5ZPN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:29.149Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 8,
+    "tillMinor": 117,
+    "serverMinor": 118,
+    "order": {
+     "totalMinor": 750,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 297,
+       "subtotalTaxMinor": 56,
+       "totalMinor": 297,
+       "taxMinor": 56,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 7,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HBTESGVJY2MNXEBD00A5",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:26.446Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HD4AVT60V5WNGFKBHR1G",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:27.786Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HEEXT2HBZY1JAKDD5ZPN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:29.149Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HFRR2H82BGJXJKY2D6G0",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:30.489Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 9,
+    "tillMinor": 118,
+    "serverMinor": 117,
+    "order": {
+     "totalMinor": 632,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 198,
+       "subtotalTaxMinor": 38,
+       "totalMinor": 198,
+       "taxMinor": 38,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 8,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HBTESGVJY2MNXEBD00A5",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:26.446Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HD4AVT60V5WNGFKBHR1G",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:27.786Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HEEXT2HBZY1JAKDD5ZPN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:29.149Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HFRR2H82BGJXJKY2D6G0",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:30.489Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HH3KGC7HTS3FVTFA5PJE",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:31.859Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   },
+   {
+    "unit": 10,
+    "tillMinor": 119,
+    "serverMinor": 119,
+    "order": {
+     "totalMinor": 514,
+     "lines": [
+      {
+       "id": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+       "productId": "prod_01MA75H66J8PDAKAWZ72XDY44C",
+       "variantId": "variant_01MA75H66SXXWZCSGE3WRM7FMT",
+       "name": "Probe 0.99",
+       "sku": "PX-055e6cc2-b55e-4c9e-9338-ebd8e3741c03",
+       "quantity": 10,
+       "subtotalMinor": 99,
+       "subtotalTaxMinor": 19,
+       "totalMinor": 99,
+       "taxMinor": 19,
+       "soldTotalMinor": 990,
+       "soldTaxMinor": 188,
+       "returnedQuantity": 9,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 188
+        }
+       ]
+      }
+     ],
+     "payments": [
+      {
+       "id": "pay_01MA75H6G4EMY46NXSKC31HFAS",
+       "method": "pp_system_default",
+       "amountMinor": 1574
+      }
+     ],
+     "refunds": [
+      {
+       "id": "ref_01MA75H7YEGB8DJ16JWSDTTKVK",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:22.478Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75H97EWVC4NH0D9XPCH599",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:23.790Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HAHDBH8XSVHWR1ERTEH6",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:25.133Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HBTESGVJY2MNXEBD00A5",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:26.446Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HD4AVT60V5WNGFKBHR1G",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:27.786Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HEEXT2HBZY1JAKDD5ZPN",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:29.149Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HFRR2H82BGJXJKY2D6G0",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:30.489Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 99,
+         "taxMinor": 19
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HH3KGC7HTS3FVTFA5PJE",
+       "amountMinor": 118,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:31.859Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 100,
+         "taxMinor": 18
+        }
+       ]
+      },
+      {
+       "id": "ref_01MA75HJEG7T8DZ3FTY9P4JDK7",
+       "amountMinor": 117,
+       "reason": "probe",
+       "refundedAt": "2026-12-19T12:48:33.232Z",
+       "lines": [
+        {
+         "orderLineId": "ordli_01MA75H6F1PARQS7GYYK5BG61A",
+         "quantity": 1,
+         "netMinor": 98,
+         "taxMinor": 19
+        }
+       ]
+      }
+     ],
+     "shipping": [
+      {
+       "id": "ordsm_01MA75H6F1F5YXD8XXX5MD225E",
+       "name": "Delivery 3.33",
+       "totalMinor": 333,
+       "taxMinor": 63,
+       "taxLines": [
+        {
+         "code": "DE19",
+         "ratePpm": 190000,
+         "amountMinor": 63
+        }
+       ],
+       "methodId": "so_01MA75H6727JT5ZS9CY1M7W6Z0"
+      }
+     ],
+     "fees": []
+    }
+   }
+  ]
+ }
+}

@@ -261,12 +261,31 @@ it('U9 offers units left after a full money refund only from contract 28, until 
   expect(refundFormInput(returned, order.payments, options)).toEqual({ offered: false, reason: 'refunded' });
 });
 
-it('U10 keeps the web order on its own payment and local remainder path at contract 28', () => {
-  const web = { ...withRemainder, lines: [{ ...store.lines[0], clientLineId: undefined }] };
+describe('U10 web order refunds to the original payment only', () => {
+  const web = { ...withRemainder, clientOrderId: undefined, lines: [{ ...store.lines[0], clientLineId: undefined }] };
   const card: PosOrder['payments'] = [{ id: 'p1', method: 'external', amountMinor: 1189 }];
-  const input = refundFormInput(web, card, { ...options, ownPayment: true });
-  expect(input).toStrictEqual(refundFormInput(web, card, { refundVersion: 2, ownPayment: true }));
-  expect(input).toMatchObject({ offered: true, ownPayment: true, quote: false, remainderShareMinor: -1, originalMethod: { only: true } });
+
+  it('keeps the priceRefund remainder at contract 27', () => {
+    const input = refundFormInput(web, card, { refundVersion: 2, ownPayment: true, quote: refundQuoteOffered(capabilities(27)) });
+    expect(input).toStrictEqual(refundFormInput(web, card, { refundVersion: 2, ownPayment: true }));
+    expect(input).toMatchObject({ offered: true, ownPayment: true, quote: false, remainderShareMinor: -1, originalMethod: { only: true } });
+  });
+
+  it('uses the store quote without a local remainder at contract 28', () => {
+    const input = refundFormInput(web, card, { ...options, ownPayment: true });
+    expect(input).toMatchObject({ offered: true, ownPayment: true, quote: true, remainderShareMinor: 0, originalMethod: { only: true } });
+  });
+
+  it('offers units left after a full money refund from contract 28 only, until all units are returned', () => {
+    const refund = { id: 'r1', amountMinor: 1189, lines: [] };
+    const paidBack = { ...web, refunds: [refund] };
+    expect(refundFormInput(paidBack, card, { ...options, ownPayment: true }))
+      .toMatchObject({ offered: true, ownPayment: true, quote: true, refundedMinor: 1189, originalMethod: { only: true } });
+    expect(refundFormInput(paidBack, card, { refundVersion: 2, ownPayment: true, quote: refundQuoteOffered(capabilities(27)) }))
+      .toEqual({ offered: false, reason: 'refunded' });
+    const returned = { ...web, refunds: [{ ...refund, lines: [quotedLine] }] };
+    expect(refundFormInput(returned, card, { ...options, ownPayment: true })).toEqual({ offered: false, reason: 'refunded' });
+  });
 });
 
 it('U11 leaves the store remainder out of the emptying selection and passes through the sale rounding', () => {

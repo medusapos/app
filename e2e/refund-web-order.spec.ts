@@ -92,9 +92,8 @@ test("an uncaptured web order's refund shows the store's sentence and moves no m
     const modal = page.getByTestId('refund-modal');
     await modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true }).click();
     await modal.getByTestId('refund-reason').fill('e2e uncaptured web order');
-    await modal.getByTestId('refund-submit').click();
-    await modal.getByTestId('refund-confirm').click();
-    await expect(modal.getByTestId('refund-error')).toHaveText("This order's payment has no captured money to refund.", { timeout: 15_000 });
+    await expect(modal.getByTestId('refund-quote-refused')).toHaveText("This order's payment has no captured money to refund.", { timeout: 15_000 });
+    await expect(modal.getByTestId('refund-submit')).toHaveAttribute('aria-disabled', 'true');
     expect(await refundedMinor(token, web.id)).toBe(0);
   } finally {
     await cleanUp(token, webId, start);
@@ -122,10 +121,9 @@ test("a captured web order not yet handed over is refused with the store's sente
     const modal = page.getByTestId('refund-modal');
     await modal.locator('[data-testid^="refund-qty-"]').first().getByText('+', { exact: true }).click();
     await modal.getByTestId('refund-reason').fill('e2e unfulfilled web order');
-    await modal.getByTestId('refund-submit').click();
-    await modal.getByTestId('refund-confirm').click();
-    await expect(modal.getByTestId('refund-error')).toHaveText(
+    await expect(modal.getByTestId('refund-quote-refused')).toHaveText(
       "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin.", { timeout: 15_000 });
+    await expect(modal.getByTestId('refund-submit')).toHaveAttribute('aria-disabled', 'true');
     expect(await refundedMinor(token, web.id)).toBe(0);
 
     await modal.getByTestId('refund-cancel').click();
