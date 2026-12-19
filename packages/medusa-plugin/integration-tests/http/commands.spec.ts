@@ -412,6 +412,53 @@ medusaIntegrationTestRunner({
         }
       })
 
+      it('plugin option locationId picks one of two locations: /info, stock-levels and a sale without payload.locationId all use it', async () => {
+        const inventory = container.resolve(Modules.INVENTORY)
+        const options = ledger.getPluginOptions()
+        await linkSpare('add')
+        const spy = jest.spyOn(ledger, 'getPluginOptions')
+        try {
+          const spare = { inventory_item_id: data.inventoryA, location_id: data.spareId }
+          const [existing] = await inventory.listInventoryLevels(spare)
+          if (existing) {
+            await inventory.updateInventoryLevels({ ...spare, stocked_quantity: 5 })
+          } else {
+            await createInventoryLevelsWorkflow(container).run({ input: { inventory_levels: [{ ...spare, stocked_quantity: 5 }] } })
+          }
+
+          async function snapshot() {
+            const [level] = await inventory.listInventoryLevels(spare)
+            return {
+              [data.berlinId]: await levelA(),
+              [data.spareId]: [Number(level.stocked_quantity), Number(level.reserved_quantity)],
+            }
+          }
+
+          for (const locationId of [data.spareId, data.berlinId]) {
+            spy.mockReturnValue({ ...options, locationId })
+            const before = await snapshot()
+            const [stocked, reserved] = before[locationId]
+
+            const info = await api.get('/tally/v1/info', { headers })
+            expect(info.data.saleChannel).toEqual({ id: data.channelId, stockLocationId: locationId })
+            const stock = await api.get('/tally/v1/stock-levels', { headers, params: { variantId: data.variantA } })
+            expect(stock.data.location.id).toBe(locationId)
+            expect(stock.data.stockedQuantity).toBe(stocked)
+
+            const sale = command()
+            const response = await post([sale])
+            expect(response.data.results).toEqual([expect.objectContaining({ id: sale.id, status: 'applied' })])
+            expect(await saleAt(response.data.results[0].serverRefs.orderId)).toEqual([locationId])
+            expect(await snapshot()).toEqual({
+              ...before, [locationId]: [stocked - sale.payload.lines[0].quantity, reserved],
+            })
+          }
+        } finally {
+          spy.mockRestore()
+          await linkSpare('remove')
+        }
+      })
+
       it('an unknown location is refused as unstored store_configuration with no order', async () => {
         await expectRefused(command({ locationId: 'sloc_unknown' }), 'payload.locationId: no stock location with this id')
       })
