@@ -129,7 +129,7 @@ describe('Till refund quotes', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('U3 shows and sends the quoted 1189 instead of the estimated 1190 and records tax by rate', async () => {
+  it('U3 shows and sends the quoted 1189 instead of the estimated 1190 and omits tax for the changed net', async () => {
     post.mockResolvedValueOnce(ready());
     const form = await select();
     expect(post.mock.calls[0][0]).toBe('https://store.test/tally/v1/orders/order_1/refund-quote');
@@ -140,9 +140,7 @@ describe('Till refund quotes', () => {
     expect(sent()).toMatchObject({ version: 2, payload: { totalMinor: 1189, lines: selection.lines } });
     expect(body(0)).toMatchObject({ clientRefundId: sent().payload.clientRefundId, clientOrderId: order.id, orderId: store.id,
       sessionId: 'session-1', registerId: 'register-1', lines: selection.lines });
-    expect((await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON().tax).toStrictEqual({
-      taxMinor: 190, rates: [{ code: 'vat', ratePpm: 190000, netMinor: 1000, taxMinor: 190 }],
-    });
+    expect((await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON().tax).toBeUndefined();
   });
 
   it('U5 shows the store refusal and prevents confirmation', async () => {
@@ -197,9 +195,31 @@ describe('Till refund quotes', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenCalledTimes(2);
   });
+
+  it('U13 requotes a different selection rejected at the same stale total', async () => {
+    post.mockResolvedValueOnce(ready()).mockResolvedValueOnce(ready(1188))
+      .mockResolvedValueOnce(ready()).mockResolvedValueOnce(ready(1188));
+    send.mockImplementation(mismatch);
+    const form = await select();
+    await confirm(form);
+    await waitFor(() => expect(form.getByTestId('refund-total').textContent).toBe(money(1188)));
+    expect(form.getByTestId('refund-error').textContent).toBe(REFUND_FIGURE_CHANGED);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(sent().payload).toMatchObject({ totalMinor: 1189, lines: selection.lines });
+
+    fireEvent.click(form.getByTestId('refund-restock-line_1'));
+    await waitFor(() => expect(form.getByTestId('refund-total').textContent).toBe(money(1189)));
+    expect(post).toHaveBeenCalledTimes(3);
+    await confirm(form);
+    await waitFor(() => expect(form.getByTestId('refund-total').textContent).toBe(money(1188)));
+    expect(post).toHaveBeenCalledTimes(4);
+    expect(sent(1).payload).toMatchObject({ totalMinor: 1189, lines: [{ ...selection.lines[0], restock: false }] });
+    expect(body(3)).toEqual({ ...body(2), createdAt: expect.any(String) });
+    expect(form.getByTestId('refund-error').textContent).toBe(REFUND_FIGURE_CHANGED);
+  });
 });
 
-it('U4 returns tax by rate including shipping only when the quoted line tax matches', () => {
+it('U4 returns tax by rate including shipping only when the quoted line net and tax match', () => {
   const shipped = { ...store, shipping: [{ name: 'Delivery', totalMinor: 100, taxMinor: 19 }],
     payments: [{ ...store.payments[0], amountMinor: 1309 }], totalMinor: 1309 };
   const input = refundFormInput(shipped, order.payments, options);
@@ -209,8 +229,14 @@ it('U4 returns tax by rate including shipping only when the quoted line tax matc
   const expected = refundTaxOf({ lines: input.lines, refunds: input.refunds, request: selected.lines,
     orderTaxLines: shipped.taxLines, shipping: { lines: shipped.shipping, refundableMinor: 119, amountMinor: 119 } });
   expect(expected?.rates).toBeDefined();
-  expect(taxOf([quotedLine], selected)).toStrictEqual(expected);
-  expect(taxOf([{ ...quotedLine, taxMinor: 191 }], selected)).toBeUndefined();
+  const matching = { ...quotedLine, netMinor: 1000 };
+  expect(taxOf([matching], selected)).toStrictEqual(expected);
+  expect(taxOf([{ ...matching, taxMinor: 191 }], selected)).toBeUndefined();
+  expect(taxOf([quotedLine], selected)).toBeUndefined();
+  const extra = { ...quotedLine, orderLineId: 'line_2', netMinor: 0, taxMinor: 0 };
+  expect(taxOf([matching, extra], selected)).toBeUndefined();
+  expect(taxOf([], selected)).toBeUndefined();
+  expect(taxOf([{ ...extra, stockOnly: true }, matching], selected)).toStrictEqual(expected);
 });
 
 it('U9 offers units left after a full money refund only from contract 28, until all units are returned', () => {

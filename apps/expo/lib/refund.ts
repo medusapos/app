@@ -111,8 +111,16 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
 export function quoteTaxOf(input: Extract<RefundFormInput, { offered: true }>, order: StoreOrder):
   (lines: RefundQuoteLine[], selection: RefundSelection) => PosRefundTax | undefined {
   return (lines, selection) => {
-    const { taxMinor } = priceRefund(input.lines, input.refunds, selection.lines);
-    if (taxMinor !== sum(lines.map((line) => line.taxMinor))) return undefined;
+    // The store can change a line's net while keeping its tax.
+    const { priced } = priceRefund(input.lines, input.refunds, selection.lines);
+    const unmatched = new Map(priced.map((line) => [line.orderLineId, line]));
+    for (const { orderLineId, netMinor, taxMinor, stockOnly } of lines) {
+      const line = unmatched.get(orderLineId);
+      if (!line && stockOnly && netMinor === 0 && taxMinor === 0) continue;
+      if (!line || line.netMinor !== netMinor || line.taxMinor !== taxMinor) return undefined;
+      unmatched.delete(orderLineId);
+    }
+    if (unmatched.size) return undefined;
     return refundTaxOf({
       lines: input.lines, refunds: input.refunds, request: selection.lines, orderTaxLines: order.taxLines,
       shipping: selection.shippingMinor > 0 ? { lines: order.shipping, refundableMinor: input.refundableShippingMinor,

@@ -2,7 +2,7 @@ import { useRef, useState, type JSX } from 'react';
 import { RefundModal, type RefundFormValue } from '@tallyui/components';
 import type { OrderRefundEnvelope, StoreOrder } from '@tallyui/core';
 import {
-  getDeviceId, mintUuid, RefundAnswerPendingError, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
+  getDeviceId, mintUuid, RefundAnswerPendingError, refundSelectionKey, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
 } from '@tallyui/pos';
 import { refundCashIncrementMinor } from '../lib/cash-rounding';
 import { ownPaymentRemainderPlan, quoteTaxOf, REFUND_REASON_MAX, refundEmptiesLines, refundRequest, type RefundFormInput } from '../lib/refund';
@@ -42,7 +42,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const inFlight = useRef(false);
   const sessionId = register.session?.status === 'open' ? register.session.id : null;
   const ready = !!sessionId && !!boundRegisterId;
-  const staleTotal = useRef<number | null>(null);
+  const staleTotal = useRef<{ key: string; totalMinor: number } | null>(null);
   const { quote, onSelectionChange, onRetry } = useRefundQuote({
     session, orderId: order.id, resetKey: clientRefundId, taxOf: quoteTaxOf(input, order),
     base: input.quote && ready ? { clientRefundId, clientOrderId: order.clientOrderId, registerId: boundRegisterId, sessionId } : null,
@@ -69,8 +69,10 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
       if (outcome.kind === 'applied') { onApplied(record); return onClose(); }
       // A rejection is final for its command; the next confirm sends a new one for the same refund.
       if (outcome.kind === 'rejected') {
-        if (input.quote && outcome.error.code === 'amount_mismatch' && staleTotal.current !== value.totalMinor) {
-          staleTotal.current = value.totalMinor;
+        if (input.quote && outcome.error.code === 'amount_mismatch') {
+          const key = refundSelectionKey({ ...value, cashRoundingMinor: value.cashRoundingMinor ?? 0 });
+          if (staleTotal.current?.key === key && staleTotal.current.totalMinor === value.totalMinor) return setMessage(outcomeMessage(outcome));
+          staleTotal.current = { key, totalMinor: value.totalMinor };
           setMessage(REFUND_FIGURE_CHANGED);
           return onRetry();
         }
