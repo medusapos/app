@@ -53,9 +53,23 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   }
   if (typeof store.name !== 'string') throw new StoreSettingsError('misconfigured', 'No store name configured.');
   const currency = defaultCurrency.currency_code.toUpperCase();
-  const channel = await request(`/admin/sales-channels/${store.default_sales_channel_id}?fields=id,name,stock_locations.id,stock_locations.name,stock_locations.address.*`);
+  let channelId = store.default_sales_channel_id;
+  let stockLocationId: string | undefined;
+  try {
+    const { saleChannel } = await request('/tally/v1/info');
+    if (isRecord(saleChannel) && typeof saleChannel.id === 'string' && saleChannel.id) {
+      channelId = saleChannel.id;
+      if (typeof saleChannel.stockLocationId === 'string' && saleChannel.stockLocationId) stockLocationId = saleChannel.stockLocationId;
+    }
+  } catch {}
+  const channel = await request(`/admin/sales-channels/${channelId}?fields=id,name,stock_locations.id,stock_locations.name,stock_locations.address.*`);
   const locations = isRecord(channel.sales_channel) ? channel.sales_channel.stock_locations : undefined;
-  const location: unknown = Array.isArray(locations) ? locations[0] : undefined;
+  const location: unknown = !Array.isArray(locations) ? undefined : stockLocationId
+    ? locations.find((entry) => isRecord(entry) && entry.id === stockLocationId)
+    : locations[0];
+  if (stockLocationId && !location) {
+    throw new StoreSettingsError('misconfigured', "The plugin's stock location is not on its sales channel.");
+  }
   if (!isRecord(location) || typeof location.id !== 'string' || typeof location.name !== 'string') {
     throw new StoreSettingsError('misconfigured', 'No stock location on the default sales channel.');
   }
