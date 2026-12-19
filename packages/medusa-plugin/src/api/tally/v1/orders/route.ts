@@ -30,7 +30,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   let union: string[] | undefined
   if (search) {
     const { words, displayId } = parseOrderSearch(search)
-    const ids = await wordSearchOrderIds(req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION), words, scope)
+    const ids = search.startsWith('#') && displayId !== undefined
+      ? []
+      : await wordSearchOrderIds(req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION), words, scope)
     if (ids.length || displayId !== undefined) {
       const searches = [orderFilters(parsed.query, scope, moneyIds)]
       if (/^\d+$/.test(search)) {

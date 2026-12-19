@@ -116,6 +116,7 @@ export function parseOrderSearch(search: string) {
 }
 
 export async function wordSearchOrderIds(db: Knex, words: string[], scope: { salesChannelId: string } | 'all', cap = ORDERS_SEARCH_MAX_ORDER_IDS): Promise<string[]> {
+  if (!words.length) return []
   const candidates = db('order as ord').whereNull('ord.deleted_at').where('ord.is_draft_order', false)
   if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
   for (const word of words) {

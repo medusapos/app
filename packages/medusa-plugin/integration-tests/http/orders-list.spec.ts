@@ -173,6 +173,10 @@ medusaIntegrationTestRunner({
 
     it('finds exactly the display id after #', async () => {
       const { displayId, orderId } = sales[0]
+      await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId,
+        items: [{ title: `Box #${displayId}9`, quantity: 1, unit_price: 5 }],
+      })
       const response = await list(`?search=%23${displayId}`)
       expect(response.data.orders.map(order => [order.id, order.reference])).toEqual([[orderId, displayId]])
       expect(response.data.total).toBe(1)

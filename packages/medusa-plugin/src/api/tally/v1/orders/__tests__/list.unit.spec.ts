@@ -1,4 +1,5 @@
-import { modifiedAfterCapError, orderFilters, orderPage, parseOrderSearch, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, type OrderRow } from '../list'
+import type { Knex } from '@medusajs/framework/mikro-orm/knex'
+import { modifiedAfterCapError, orderFilters, orderPage, parseOrderSearch, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, wordSearchOrderIds, type OrderRow } from '../list'
 
 const raw = (value: string | number) => ({ value })
 const vat19 = { rate: 19, code: 'VAT19', description: 'VAT' }
@@ -21,6 +22,13 @@ describe('parseOrderSearch', () => {
     for (const term of ['#', '# 1', '#1a', '##1', '#1 mug', 'mug #1']) {
       expect(parseOrderSearch(term).displayId).toBeUndefined()
     }
+  })
+})
+
+describe('wordSearchOrderIds', () => {
+  it('returns no ids without querying the database when there are no words', async () => {
+    const db = (() => { throw new Error('Unexpected database query') }) as unknown as Knex
+    await expect(wordSearchOrderIds(db, [], 'all')).resolves.toEqual([])
   })
 })
 
