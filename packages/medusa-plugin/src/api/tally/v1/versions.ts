@@ -52,8 +52,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 26 adds GET /tally/v1/refund-checks, the till channel's open card-refund checks from the refund sweep (#1387)
 // Contract 27 adds grossMajor on each GET /tally/v1/orders line and the cumulative floor cap on part refunds (#1407)
 // Contract 28 adds POST /tally/v1/orders/{id}/refund-quote: the order.refund command's checks and price, run without writes (refund quote P2)
+// Contract 29 makes GET /tally/v1/orders search match every word and find the receipt reference, #n and customer names (audit 19b B1/B2)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 28
+export const PLUGIN_CONTRACT = 29
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {
