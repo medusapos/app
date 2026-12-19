@@ -2,10 +2,11 @@ import { useRef, useState, type JSX } from 'react';
 import { RefundModal, type RefundFormValue } from '@tallyui/components';
 import type { OrderRefundEnvelope, StoreOrder } from '@tallyui/core';
 import {
-  getDeviceId, mintUuid, RefundAnswerPendingError, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
+  getDeviceId, mintUuid, RefundAnswerPendingError, refundSelectionKey, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
 } from '@tallyui/pos';
 import { refundCashIncrementMinor } from '../lib/cash-rounding';
-import { ownPaymentRemainderPlan, REFUND_REASON_MAX, refundEmptiesLines, refundRequest, type RefundFormInput } from '../lib/refund';
+import { ownPaymentRemainderPlan, quoteTaxOf, REFUND_REASON_MAX, refundEmptiesLines, refundRequest, type RefundFormInput } from '../lib/refund';
+import { useRefundQuote } from '../lib/refund-quote';
 import { useRegister } from '../lib/register-context';
 import { defaultStorage, REGISTER_ID_KEY } from '../lib/session';
 import { useSession } from '../lib/session-context';
@@ -14,6 +15,7 @@ import { useNetworkOnline } from '../lib/use-network-online';
 import { outcomeMessage, REFUND_IN_PROGRESS } from './order-refund-dialog';
 
 const NOT_READY = 'Open the register to refund';
+export const REFUND_FIGURE_CHANGED = "The store's figure changed. Check the new figure and confirm again.";
 
 /**
  * A partial refund (#569) in TallyUI's RefundModal: the form prices, this sends. One refund id per opening (ADR-080
@@ -40,6 +42,11 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const inFlight = useRef(false);
   const sessionId = register.session?.status === 'open' ? register.session.id : null;
   const ready = !!sessionId && !!boundRegisterId;
+  const staleTotal = useRef<{ key: string; totalMinor: number } | null>(null);
+  const { quote, onSelectionChange, onRetry } = useRefundQuote({
+    session, orderId: order.id, resetKey: clientRefundId, taxOf: quoteTaxOf(input, order),
+    base: input.quote && ready ? { clientRefundId, clientOrderId: order.clientOrderId, registerId: boundRegisterId, sessionId } : null,
+  });
 
   async function confirm(value: RefundFormValue, extra: { tax?: PosRefundTax }) {
     if (inFlight.current) return;
@@ -47,7 +54,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
     if (value.reason.trim().length > REFUND_REASON_MAX) return setMessage(`Keep the reason to ${REFUND_REASON_MAX} characters.`);
     const request = refundRequest(value, input);
     // The plugin puts the remainder on one line's net; omit the inaccurate rate net so the Z flags it partial (TallyUI#2029).
-    const tax = !input.ownPayment && input.remainderShareMinor !== 0 && refundEmptiesLines(value, input) ? undefined : extra.tax;
+    const tax = !input.quote && !input.ownPayment && input.remainderShareMinor !== 0 && refundEmptiesLines(value, input) ? undefined : extra.tax;
     const createdAt = new Date().toISOString();
     const envelope: OrderRefundEnvelope = { id: mintUuid(), type: 'order.refund', version: input.refundVersion, createdAt,
       deviceId: getDeviceId(defaultStorage(), REGISTER_ID_KEY), attempt: 1,
@@ -61,7 +68,16 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
       const { outcome, record } = await submitOrderRefund({ refunds, transport: commandTransport(), envelope, ...(tax ? { tax } : {}) });
       if (outcome.kind === 'applied') { onApplied(record); return onClose(); }
       // A rejection is final for its command; the next confirm sends a new one for the same refund.
-      if (outcome.kind === 'rejected') return setMessage(outcomeMessage(outcome));
+      if (outcome.kind === 'rejected') {
+        if (input.quote && outcome.error.code === 'amount_mismatch') {
+          const key = refundSelectionKey({ ...value, cashRoundingMinor: value.cashRoundingMinor ?? 0 });
+          if (staleTotal.current?.key === key && staleTotal.current.totalMinor === value.totalMinor) return setMessage(outcomeMessage(outcome));
+          staleTotal.current = { key, totalMinor: value.totalMinor };
+          setMessage(REFUND_FIGURE_CHANGED);
+          return onRetry();
+        }
+        return setMessage(outcomeMessage(outcome));
+      }
       onUnanswered(outcome.kind === 'needs_admin' ? '' : outcomeMessage(outcome), record);
     } catch (error) {
       if (error instanceof RefundAnswerPendingError) return onUnanswered(REFUND_IN_PROGRESS, error.record);
@@ -74,6 +90,8 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   const error = !ready ? NOT_READY : message || undefined;
   const plan = ownPaymentRemainderPlan(input.remainderShareMinor);
   return <RefundModal open onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
+    // An undefined quote enables local pricing, including before the first selection arrives.
+    {...(input.quote ? { quote: quote ?? { status: 'loading' as const, selectionKey: '' }, onSelectionChange, onRetry } : {})}
     lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
     // ADR-097: since @tallyui 6.33.0 (TallyUI#2417) lines and shipping carry Medusa's per-line tax rows, so a refund records
     // its tax by rate; a line without rows falls back to the order's single rate.

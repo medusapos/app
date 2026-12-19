@@ -78,7 +78,7 @@ it('T4 maps ready lines and includes tax only when taxOf returns it', async () =
   const { result } = renderHook(() => useRefundQuote({ ...inputs, taxOf }));
   act(() => { result.current.onSelectionChange(selection('A')); });
   await advance(REFUND_QUOTE_DEBOUNCE_MS);
-  expect(taxOf).toHaveBeenCalledExactlyOnceWith([line]);
+  expect(taxOf).toHaveBeenCalledExactlyOnceWith([line], selection('A'));
   expect(result.current.quote).toStrictEqual({ ...quoteA, tax });
 });
 
@@ -323,4 +323,17 @@ it.each(['answer', 'timeout'])('T16 drops an old %s between reset and passive cl
   await advance(REFUND_QUOTE_TIMEOUT_MS);
   if (kind === 'answer') expect(taxOf).toHaveBeenCalledOnce();
   expect(result.current.quote).toBeUndefined();
+});
+
+it('T17 keeps both callbacks stable when taxOf changes and uses the latest taxOf', async () => {
+  post.mockResolvedValue(Response.json(ready));
+  const { result, rerender } = renderHook((taxMinor) => useRefundQuote({ ...inputs, taxOf: () => ({ taxMinor }) }),
+    { initialProps: 20 });
+  const { onSelectionChange, onRetry } = result.current;
+  act(() => { onSelectionChange(selection('A')); });
+  rerender(21);
+  expect(result.current.onSelectionChange).toBe(onSelectionChange);
+  expect(result.current.onRetry).toBe(onRetry);
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(result.current.quote?.tax).toEqual({ taxMinor: 21 });
 });
