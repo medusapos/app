@@ -70,7 +70,7 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
   });
   const refunds = excess.length ? [...tillRefunds, { lines: excess }] : tillRefunds;
   const available = refundableLines(lines, refunds);
-  if (quote && !available.some((line) => line.refundableQuantity > 0)) return { offered: false, reason: 'refunded' };
+  if (quote && paidMinor - refundedMinor <= 0 && !available.some((line) => line.refundableQuantity > 0)) return { offered: false, reason: 'refunded' };
   const earlierLineMoney = tillRefunds.map((refund) => sum(refund.lines.map((line) => line.netMinor + line.taxMinor)));
   const shippingMinor = sum(order.shipping.map(gross));
   // Earlier shipping is an upper estimate: the store does not return each refund's shipping.

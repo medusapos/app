@@ -242,3 +242,8 @@ it('U11 leaves the store remainder out of the emptying selection and passes thro
   expect(refundFormInput(drift, order.payments, options)).toMatchObject({ offered: true, remainderShareMinor: 0 });
   expect(refundFormInput(drift, order.payments, { refundVersion: 2 })).toEqual({ offered: false, reason: 'money_drift' });
 });
+
+it('U12 offers money left after every unit is returned on the quote path', () => {
+  const returned = { ...store, refunds: [{ id: 'r1', amountMinor: 1000, lines: [quotedLine] }] };
+  expect(refundFormInput(returned, order.payments, options)).toMatchObject({ offered: true, quote: true, refundedMinor: 1000 });
+});
