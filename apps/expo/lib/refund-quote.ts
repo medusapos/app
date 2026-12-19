@@ -26,7 +26,7 @@ export function parseRefundQuote(body: unknown, selectionKey: string, taxOf?: (l
     if (!line || typeof line !== 'object') return failed;
     const { orderLineId, quantity, netMinor, taxMinor, stockOnly } = line;
     if (typeof orderLineId !== 'string' || !Number.isSafeInteger(quantity) || !Number.isSafeInteger(netMinor) ||
-      !Number.isSafeInteger(taxMinor) || typeof stockOnly !== 'boolean') return failed;
+      netMinor < 0 || !Number.isSafeInteger(taxMinor) || taxMinor < 0 || typeof stockOnly !== 'boolean') return failed;
     lines.push({ orderLineId, quantity, netMinor, taxMinor, stockOnly });
   }
   const tax = taxOf?.(lines);
@@ -51,25 +51,30 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
 
   // Reset during render so the form never receives a previous order's quote before effects run.
   const [scope, setScope] = useState({ enabled, resetKey, orderId, baseUrl, token });
+  const generation = useRef(0);
   const changed = scope.enabled !== enabled || !Object.is(scope.resetKey, resetKey) || scope.orderId !== orderId ||
     scope.baseUrl !== baseUrl || scope.token !== token;
   if (changed) {
+    generation.current++;
     setScope({ enabled, resetKey, orderId, baseUrl, token });
     setQuote(undefined);
   }
   useEffect(() => () => {
     cancel.current?.();
     cancel.current = null;
-    latest.current = null;
     cache.current.clear();
   }, [scope]);
+  useEffect(() => () => { latest.current = null; }, [orderId, resetKey]);
 
   const request = useCallback((selection: RefundSelection, retry: boolean) => {
-    if (!enabled || token === undefined) return;
     latest.current = selection;
     cancel.current?.();
     cancel.current = null;
     const { selectionKey, lines, shippingMinor, adjustmentMinor, cashRoundingMinor, destination } = selection;
+    if (!enabled || token === undefined || (!lines.length && shippingMinor === 0 && adjustmentMinor === 0)) {
+      setQuote(undefined);
+      return;
+    }
     if (retry) cache.current.delete(selectionKey);
     const cached = cache.current.get(selectionKey);
     if (cached) {
@@ -78,11 +83,14 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
     }
     setQuote({ selectionKey, status: 'loading' });
 
+    const requestGeneration = generation.current;
     const send = async () => {
+      if (requestGeneration !== generation.current) return;
       const controller = new AbortController();
       const { signal } = controller;
       const failed: RefundQuote = { selectionKey, status: 'failed' };
       const timeout = setTimeout(() => {
+        if (requestGeneration !== generation.current) return;
         controller.abort();
         cancel.current = null;
         if (latest.current?.selectionKey === selectionKey) setQuote(failed);
@@ -107,7 +115,7 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
         answer = failed;
       }
       clearTimeout(timeout);
-      if (signal.aborted || latest.current?.selectionKey !== selectionKey) return;
+      if (requestGeneration !== generation.current || signal.aborted || latest.current?.selectionKey !== selectionKey) return;
       cancel.current = null;
       if (answer.status === 'ready' || answer.status === 'refused') cache.current.set(selectionKey, answer);
       setQuote(answer);
@@ -119,6 +127,10 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
       cancel.current = () => clearTimeout(timer);
     }
   }, [enabled, baseUrl, token, orderId, clientRefundId, clientOrderId, registerId, sessionId]);
+
+  useEffect(() => {
+    if (latest.current) request(latest.current, false);
+  }, [scope]);
 
   const onSelectionChange = useCallback((selection: RefundSelection) => request(selection, false), [request]);
   const onRetry = useCallback(() => {
