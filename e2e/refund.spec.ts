@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
+import { adminToken, captureCommands, closeOrderDetail, expectSalesSynced, inventoryLevel, openArea, refundInModal, sellBySku, setInventoryLevel, signIn, test } from './helpers';
 
 // Partial refunds (#569): order.refund v1 for this till's synced sale, from the Orders sheet's refund form. E2E-1's stock
 // (50) is shared across specs, so each test puts it back where it found it.
@@ -77,6 +77,7 @@ test('Two refunds on a cash sale: one unit, then the last unit, restocking each;
 test('A refund with no lines, then the last units: Refund is offered again; no third refund', async ({ page }) => {
   const token = await adminToken();
   const start = await inventoryLevel(token, 'E2E-1');
+  const refunds = captureCommands<{ totalMinor: number }>(page, 'order.refund');
   try {
     await signIn(page);
     const totalMinor = Math.round(await sellBySku(page, ['E2E-1', 'E2E-1'], 'exact') * 100);
@@ -94,18 +95,23 @@ test('A refund with no lines, then the last units: Refund is offered again; no t
     await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
     await sheet.getByTestId('order-detail-refund').click();
     await expect(page.getByTestId('refund-previously-refunded')).toBeVisible();
-    // C10 (#636): the earlier goodwill caps the last units; the cashier enters it back as a negative adjustment.
+    // C10 (#636) From contract 28, the store prices the last units at what is left after the earlier goodwill, so the cashier enters nothing back.
     const modal = page.getByTestId('refund-modal');
     const stepper = modal.locator('[data-testid^="refund-qty-"]').first();
     const lineId = ((await stepper.getAttribute('data-testid')) ?? '').slice('refund-qty-'.length);
     const remaining = Number(await modal.getByTestId(`refund-remaining-${lineId}`).textContent());
     expect(remaining).toBe(2);
     for (let press = 0; press < remaining; press++) await stepper.getByText('+', { exact: true }).click();
-    await expect(modal.getByTestId('refund-invalid')).toContainText('You can refund at most');
-    expect(minorOf(await modal.getByTestId('refund-invalid').textContent())).toBe(totalMinor - 100);
-    await expect(modal.getByTestId('refund-submit')).toBeDisabled();
-    const second = await refundInModal(page, { units: 0, adjustment: '-1.00', reason: 'e2e refund the rest' });
+    await modal.getByTestId('refund-reason').fill('e2e refund the rest');
+    await expect(modal.getByTestId('refund-estimate-label')).toHaveCount(0, { timeout: 15_000 });
+    const second = minorOf(await modal.getByTestId('refund-total').textContent());
     expect(second).toBe(totalMinor - 100);
+    await expect(modal.getByTestId('refund-invalid')).toHaveCount(0);
+    await expect(modal.getByTestId('refund-submit')).toBeEnabled();
+    await modal.getByTestId('refund-submit').click();
+    await modal.getByTestId('refund-confirm').click();
+    await expect(modal).toHaveCount(0, { timeout: 15_000 });
+    expect(refunds[1].payload.totalMinor).toBe(totalMinor - 100);
     expect(first + second).toBe(totalMinor);
     await expect.poll(async () => (await inventoryLevel(token, 'E2E-1')).stockedQuantity).toBe(start.stockedQuantity);
 
