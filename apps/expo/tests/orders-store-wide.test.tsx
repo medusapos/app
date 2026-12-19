@@ -617,6 +617,33 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders.mock.lastCall![0]).not.toHaveProperty('capabilities');
   });
 
+  it('plugin contract 26: a product-name search without a register filter carries the capabilities', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 26 };
+    sessionState.session = { ...sessionState.session!, capabilities };
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'Earl' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, search: 'Earl' });
+  });
+
+  it('plugin contract 26: a digit-only search without a register filter keeps the plain context', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 26 } };
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: '1042' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: '1042' });
+    expect(listOrders.mock.lastCall![0]).not.toHaveProperty('capabilities');
+  });
+
+  it('a SKU search with digits and letters carries the capabilities', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 26 };
+    sessionState.session = { ...sessionState.session!, capabilities };
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: 'SHOW-MUG-2' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, search: 'SHOW-MUG-2' });
+  });
+
   it('below plugin contract 3 there is no Register pill', async () => {
     for (const capabilities of [{ orderCreate: 1, pluginContract: 2 }, { orderCreate: 1 }]) {
       sessionState.session = { ...sessionState.session!, capabilities };

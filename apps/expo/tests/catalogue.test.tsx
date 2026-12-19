@@ -248,8 +248,8 @@ describe('Catalogue', () => {
     };
     // ProductGrid exposes the column allocation as each cell's percentage width.
     expect(screen.getByTestId('product-tile-Blue Hat').parentElement!.style.width).toBe('50%');
-    // TallyUI 6.47.0's grid inset puts column breakpoints at 16 + n * 168.
-    for (const [width, columns] of [[300, 2], [519, 2], [520, 3], [688, 4], [856, 5], [1024, 6], [1600, 6], [400, 2]]) {
+    // TallyUI 6.48.0 puts column breakpoints at 8 + n * 168.
+    for (const [width, columns] of [[300, 2], [511, 2], [512, 3], [679, 3], [680, 4], [847, 4], [848, 5], [1015, 5], [1016, 6], [1600, 6], [400, 2]]) {
       act(() => pane.__reactLayoutHandler({ nativeEvent: { layout: { width } } }));
       for (const tile of screen.getAllByTestId(/^product-tile-/)) {
         expect(parseFloat(tile.parentElement!.style.width)).toBeCloseTo(100 / columns);

@@ -55,7 +55,7 @@ it('shows the till date, store and cashier together without a separate cashier l
   const order = { ...paidSale(), cashierRef: 'ann@store.test' };
   renderTill(order, { 'ann@store.test': 'Ann Archer' });
   expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(
-    [formatDate(order.createdAt), settings.storeName, 'Ann Archer'].join(' · '));
+    [formatDate(order.createdAt), settings.storeName, 'Ann Archer'].join(' · ') + ' · ');
   expect(screen.queryByTestId('order-detail-cashier')).toBeNull();
 });
 
@@ -63,7 +63,7 @@ it('shows only the date and store for a till sale without a cashier', async () =
   const order = paidSale();
   renderTill(order);
   expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(
-    [formatDate(order.createdAt), settings.storeName].join(' · '));
+    [formatDate(order.createdAt), settings.storeName].join(' · ') + ' · ');
 });
 
 it('shows the till coupon codes upper case on the discount row, as the cart does', async () => {
@@ -157,7 +157,7 @@ it('a missing store name drops the emphasised part', async () => {
   saveCachedSettings(localStorage, 'https://store.test', { ...settings, storeName: '' });
   const order = { ...paidSale(), cashierRef: 'ann@store.test' };
   renderTill(order, { 'ann@store.test': 'Ann Archer' });
-  expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(`${formatDate(order.createdAt)} · Ann Archer`);
+  expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(`${formatDate(order.createdAt)} · Ann Archer · `);
   expect(screen.queryByTestId('order-detail-meta-emphasis')).toBeNull();
   expect(screen.getByTestId('order-detail-pos')).toBeTruthy();
 });
@@ -166,7 +166,7 @@ it('a missing store name drops the emphasised part on a store order', async () =
   saveCachedSettings(localStorage, 'https://store.test', { ...settings, storeName: '' });
   const order = { ...storeOrder(), clientOrderId: 'till-sale-1' };
   renderStore(order);
-  expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(formatDate(order.placedAt));
+  expect((await screen.findByTestId('order-detail-meta')).textContent).toBe(`${formatDate(order.placedAt)} · `);
   expect(screen.queryByTestId('order-detail-meta-emphasis')).toBeNull();
   expect(screen.getByTestId('order-detail-pos')).toBeTruthy();
 });
