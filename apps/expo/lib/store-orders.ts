@@ -13,6 +13,10 @@ import type { Session } from './session';
 export const STORE_ORDERS_PER_PAGE = 25;
 // As the Customers search: one request once the cashier stops typing.
 export const STORE_ORDERS_SEARCH_DEBOUNCE_MS = 250;
+// Receipt reference search landed in app#1477 (desk ruling 2026-12-19).
+const RECEIPT_REFERENCE_PLUGIN_CONTRACT = 29;
+// Receipts print the last 8 characters of the client order id.
+const EIGHT_DIGIT_RECEIPT_REFERENCE = /^\d{8}$/;
 
 // One row of the Orders table: a sale this till holds (`storeId` when it stands for that store order), or an order only
 // the store has.
@@ -70,7 +74,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
   // Register queries and searches containing a non-digit carry capabilities (TallyUI#2805, plugin contract 26
-  // matches line items). Digit-only searches without a register keep the plain context (desk, 2026-11-24).
+  // matches line items). From contract 29, exactly 8 digits also carry capabilities for receipt references.
+  // Other digit-only searches without a register keep the plain context.
   const registerContext = useMemo<SyncContext>(() => ({ ...context, capabilities: session.capabilities }),
     [context, session.capabilities]);
   const [debounced, setDebounced] = useState(search.trim());
@@ -148,7 +153,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
       setLoading(false);
       return;
     }
-    listOrders(filters.registerId || /\D/.test(debounced) ? registerContext : context, {
+    listOrders(filters.registerId || /\D/.test(debounced) ||
+      (EIGHT_DIGIT_RECEIPT_REFERENCE.test(debounced) &&
+        (registerContext.capabilities?.pluginContract ?? 0) >= RECEIPT_REFERENCE_PLUGIN_CONTRACT)
+      ? registerContext : context, {
       page, perPage: STORE_ORDERS_PER_PAGE, ...(debounced ? { search: debounced } : {}),
       ...orderFiltersQuery(filters, 'device') }).then((answer) => {
       if (current !== request.current) return;
