@@ -2,7 +2,33 @@
 
 ## Unreleased
 
-- **Upgrade step: run `npx medusa db:migrate`.** A new migration script, `refund-checks-orders-index`, adds the partial index `IDX_order_tally_refund_mismatches` on Medusa's `order` table, so `GET /tally/v1/refund-checks` reads only the orders the refund sweep has noted instead of scanning every order (#1438).
+## 0.6.0 — 2026-12-19
+
+### Upgrading from 0.5.0
+
+In this order:
+1. Run `npm install @medusapos/medusa-plugin@0.6.0`.
+2. Run `npx medusa db:migrate`. Medusa's own migrations run first, then the plugin's one new migration script, `refund-checks-orders-index` (#1438). It adds one partial index to Medusa's `order` table. While the index builds, writes to `order` wait, so on a large store run it in a quiet hour.
+3. Restart the backend.
+
+This release has:
+- no new plugin tables or columns;
+- no new or changed options;
+- no peer dependency change (Medusa 2.21.0);
+- nothing new needed on the Stripe key.
+
+To go back, install 0.5.0 and restart. The index can stay: only Postgres's query planner reads it. To remove it, see the first entry below. Refunds made under 0.6.0 stay valid under 0.5.0. After a downgrade, 0.5.0 prices part refunds at each unit's share again. On the refund that returns an order's last unit it refunds what is left of the line money, but refuses with `money_drift` when that differs from the units' shares by more than one minor unit per line (0.6.0 allows one more), so such an order needs Medusa Admin.
+
+The MedusaPOS app still works with 0.5.0. It uses the store's refund quote only when `/info` reports plugin contract 28 or later, and the plugin's sale channel only when `/info` carries `saleChannel`.
+
+### What's in it
+
+- **The store prices till refunds (plugin contract 28, #1459).**
+  - The new route `POST /tally/v1/orders/{id}/refund-quote` answers what the store would refund for a selection: each line's net and tax, the cash rounding and the total. It uses the same pricing the refund command uses.
+  - The route is read-only. It takes no lock, writes nothing and does not record a command, and the refund itself is priced again when it is sent. Only a manager may ask; anyone else gets `forbidden`.
+  - From contract 28 the MedusaPOS app shows the store's figures in its refund form and sends them (refunds to a web order's own payment are still priced by the app). If the store's figure changes before the refund is sent, the till asks the cashier to check the new figure and confirm again.
+  - With an older plugin the app keeps pricing refunds itself.
+- **A faster refund-checks read (#1438).** The migration script `refund-checks-orders-index` adds the partial index `IDX_order_tally_refund_mismatches` on Medusa's `order` table, so `GET /tally/v1/refund-checks` reads only the orders the refund sweep has noted instead of scanning every order.
   - It is the plugin's first change to one of Medusa's own tables.
   - It runs once, after Medusa's own migrations.
   - While the index builds, writes to `order` wait. On a large store, run the migration in a quiet hour.
@@ -11,6 +37,7 @@
   This way Medusa does not record store credit smaller than one minor unit. Units worth less than one minor unit plus the order's rounding drift (up to half a minor per line, shipping and fee item) are the exception: each refund of them is at least one minor unit until the order's line money is used up, and after that they come back as a stock-only return.
   A part refund is now refused (`money_drift`) when the difference between the payment after shipping and fees and the line total exceeds the rounding allowance of one minor unit per line, plus one, plus half a minor per shipping and fee item.
   A till older than contract 27 that sends the old per-unit figure gets `amount_mismatch` with the server's figure and refunds again at that figure.
+  Each `GET /tally/v1/orders` line now carries `grossMajor`, the line's unrounded gross, when the store has it.
 - **`refund-failed` and till credit lines (#1461).** The command no longer refuses an order because of a credit line one of its own till refunds left (Medusa books the part of a refund above what the order owed, such as refunded shipping, as a credit line). It traces each line to a refund recorded by the till, keeps the line and undoes the refund. Any other credit line still refuses.
 - **/info advertises the sale channel (#1345).** `saleChannel: { id, stockLocationId? }` tells the till which sales channel and stock location the plugin sells from; apps use it in place of the store's default channel.
 
