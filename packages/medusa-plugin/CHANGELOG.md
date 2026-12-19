@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Orders search (plugin contract 29).** Find a sale by the eight characters on the receipt, its order number with `#` or the customer's name. Each of the first ten words must match somewhere on the order, in any order.
+
 ## 0.6.0 — 2026-12-19
 
 ### Upgrading from 0.5.0

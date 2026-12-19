@@ -14,9 +14,9 @@ export const ORDERS_MAX_PER_PAGE = 100
 export const ORDERS_MAX_IDS = 100
 // Each id becomes one $in bind; keep the plan manageable and well below Postgres's 65535-bind limit.
 export const MODIFIED_AFTER_MAX_ORDER_IDS = 5000
-// One search unions at most this many item matches and this many Medusa order matches, keeping the newest of each.
+// One search keeps the newest matches up to this limit for each set of ids in the union.
 export const ORDERS_SEARCH_MAX_ORDER_IDS = 5000
-// display_id is a Postgres integer: a longer run of digits matches no order rather than failing the query.
+// display_id is a Postgres integer. Larger numbers can still match other fields.
 const MAX_DISPLAY_ID = 2147483647
 
 export type OrdersQuery = ListOrdersQuery & { page: number; perPage: number; allChannels: boolean; ids?: string[] }
@@ -109,17 +109,33 @@ export async function modifiedAfterMoneyIds(db: Knex, instant: string, before: s
   return error ? { error } : { ids }
 }
 
-export async function itemSearchOrderIds(db: Knex, search: string, scope: { salesChannelId: string } | 'all', cap = ORDERS_SEARCH_MAX_ORDER_IDS): Promise<string[]> {
-  const pattern = search.replace(/[\\%_]/g, '\\$&')
+export function parseOrderSearch(search: string) {
+  const term = search.trim()
+  const digits = term.match(/^#?(\d+)$/)
+  return { words: term.split(/\s+/).filter(Boolean).slice(0, 10), displayId: digits ? Number(digits[1]) : undefined }
+}
+
+export async function wordSearchOrderIds(db: Knex, words: string[], scope: { salesChannelId: string } | 'all', cap = ORDERS_SEARCH_MAX_ORDER_IDS): Promise<string[]> {
+  if (!words.length) return []
   const candidates = db('order as ord').whereNull('ord.deleted_at').where('ord.is_draft_order', false)
   if (scope !== 'all') candidates.where('ord.sales_channel_id', scope.salesChannelId)
-  return candidates.whereRaw(`exists (
-    select 1 from order_item as item
-    join order_line_item as line on line.id = item.item_id and line.deleted_at is null
-    where item.order_id = ord.id and item.version = ord.version and item.deleted_at is null
-      and (line.title ilike '%' || :pattern || '%' or line.product_title ilike '%' || :pattern || '%'
-        or line.variant_sku ilike '%' || :pattern || '%')
-  )`, { pattern }).orderBy('ord.created_at', 'desc').limit(cap).pluck('ord.id')
+  for (const word of words) {
+    const escaped = word.replace(/[\\%_]/g, '\\$&')
+    candidates.whereRaw(`(ord.email ilike :pattern or ord.metadata->>'tally_client_id' ilike :suffix
+      or exists (
+        select 1 from customer as c where c.id = ord.customer_id and c.deleted_at is null
+          and (c.first_name ilike :pattern or c.last_name ilike :pattern or c.company_name ilike :pattern or c.email ilike :pattern)
+      ) or exists (
+        select 1 from order_address as a where a.id in (ord.billing_address_id, ord.shipping_address_id) and a.deleted_at is null
+          and (a.first_name ilike :pattern or a.last_name ilike :pattern or a.company ilike :pattern or a.phone ilike :pattern)
+      ) or exists (
+        select 1 from order_item as item
+        join order_line_item as line on line.id = item.item_id and line.deleted_at is null
+        where item.order_id = ord.id and item.version = ord.version and item.deleted_at is null
+          and (line.title ilike :pattern or line.product_title ilike :pattern or line.variant_sku ilike :pattern)
+      ))`, { pattern: `%${escaped}%`, suffix: [...word].length >= 8 ? `%${escaped}` : null })
+  }
+  return candidates.orderBy('ord.created_at', 'desc').limit(cap).pluck('ord.id')
 }
 
 /** The query.graph filters for the till's sales channel, or null when the query can match no order. */
@@ -138,13 +154,14 @@ export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string
     filters.created_at = { ...(after !== undefined ? { $gte: after } : {}), ...(before !== undefined ? { $lt: before } : {}) }
   }
   const search = query.search?.trim()
+  const { displayId } = parseOrderSearch(search ?? '')
   if (search && searchIds) {
     const ids = query.ids ? query.ids.filter(id => searchIds.includes(id)) : searchIds
-    if (query.ids && !ids.length) return null
+    if (!ids.length) return null
     filters.id = ids
-  } else if (search && /^\d+$/.test(search)) {
-    if (Number(search) > MAX_DISPLAY_ID) return null
-    filters.display_id = Number(search)
+  } else if (displayId !== undefined) {
+    if (displayId > MAX_DISPLAY_ID) return null
+    filters.display_id = displayId
   } else if (search) {
     filters.q = search
   }

@@ -1,9 +1,36 @@
-import { modifiedAfterCapError, orderFilters, orderPage, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, type OrderRow } from '../list'
+import type { Knex } from '@medusajs/framework/mikro-orm/knex'
+import { modifiedAfterCapError, orderFilters, orderPage, parseOrderSearch, parseOrdersQuery, refundLinesById, refundRoundingsById, roundingOnlyByOrder, toStoreOrder, wordSearchOrderIds, type OrderRow } from '../list'
 
 const raw = (value: string | number) => ({ value })
 const vat19 = { rate: 19, code: 'VAT19', description: 'VAT' }
 // The gross of a query.graph row rounded once, to EUR cents.
 const grossCents = (row: { raw_total: { value: string | number } }) => Math.round(Number(row.raw_total.value) * 100)
+
+describe('parseOrderSearch', () => {
+  it('splits on whitespace and drops empty words', () => {
+    expect(parseOrderSearch('  Grace\t  Hopper\nmug  ').words).toEqual(['Grace', 'Hopper', 'mug'])
+    expect(parseOrderSearch('  ').words).toEqual([])
+  })
+
+  it('keeps only the first ten words', () => {
+    expect(parseOrderSearch('a b c d e f g h i j k l').words).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'])
+  })
+
+  it('reads a whole number with or without # and keeps the literal word', () => {
+    expect(parseOrderSearch('  #001  ')).toEqual({ words: ['#001'], displayId: 1 })
+    expect(parseOrderSearch('42')).toEqual({ words: ['42'], displayId: 42 })
+    for (const term of ['#', '# 1', '#1a', '##1', '#1 mug', 'mug #1']) {
+      expect(parseOrderSearch(term).displayId).toBeUndefined()
+    }
+  })
+})
+
+describe('wordSearchOrderIds', () => {
+  it('returns no ids without querying the database when there are no words', async () => {
+    const db = (() => { throw new Error('Unexpected database query') }) as unknown as Knex
+    await expect(wordSearchOrderIds(db, [], 'all')).resolves.toEqual([])
+  })
+})
 
 describe('parseOrdersQuery', () => {
   it('keeps modifiedAfter separate from the creation range', () => {
@@ -124,6 +151,17 @@ describe('orderFilters', () => {
     expect(orderFilters(query({ search: 'ann@example.com' }), { salesChannelId: 'sc_1' })).toMatchObject({ q: 'ann@example.com' })
     expect(orderFilters(query({ search: '99999999999' }), { salesChannelId: 'sc_1' })).toBeNull()
     expect(orderFilters(query({ search: '  ' }), { salesChannelId: 'sc_1' })).toEqual({ sales_channel_id: 'sc_1', is_draft_order: false })
+  })
+
+  it('matches #n by exact display id only in the Postgres integer range', () => {
+    expect(orderFilters(query({ search: '#1' }), 'all')).toEqual({ is_draft_order: false, display_id: 1 })
+    expect(orderFilters(query({ search: '#2147483647' }), 'all')).toMatchObject({ display_id: 2147483647 })
+    expect(orderFilters(query({ search: '#2147483648' }), 'all')).toBeNull()
+    expect(orderFilters(query({ search: '#1 mug' }), 'all')).toMatchObject({ q: '#1 mug' })
+  })
+
+  it('matches nothing when the search union is empty', () => {
+    expect(orderFilters(query({ search: '#1' }), 'all', [], [])).toBeNull()
   })
 
   it('uses search ids in place of the order search or display id', () => {

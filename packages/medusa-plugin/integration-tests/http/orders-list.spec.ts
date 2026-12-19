@@ -19,6 +19,8 @@ medusaIntegrationTestRunner({
     let headers: Record<string, string>
     const sales: Array<{ clientOrderId: string; orderId: string; displayId: string }> = []
     const hidden: string[] = []
+    const digits = '64332447'
+    let channelId: string
     let webOrderId: string
 
     async function loginWithRoles(roleIds: string[]) {
@@ -43,13 +45,19 @@ medusaIntegrationTestRunner({
     beforeAll(async () => {
       container = getContainer()
       const data = await seed(container)
+      channelId = data.channelId
       headers = await loginWithRoles(['role_super_admin'])
+      // Give the draft #1 as both sales have the store's postal code 10178, which matches Medusa q=1.
+      // CreateOrderDTO has no is_draft_order, though the order model stores it, as Medusa's own draft-order workflow does.
+      const draft = { currency_code: 'eur', sales_channel_id: channelId, is_draft_order: true, status: 'draft' } as CreateOrderDTO
+      hidden.push((await container.resolve(Modules.ORDER).createOrders(draft)).id)
       for (const registerId of ['reg_a', 'reg_b']) {
         const createdAt = new Date().toISOString()
+        const clientOrderId = randomUUID().slice(0, -8) + (registerId === 'reg_a' ? 'ab12cd34' : digits)
         const command: CommandEnvelope<OrderCreatePayload> = {
           id: randomUUID(), type: 'order.create', version: 1, createdAt, deviceId: 'test-register', attempt: 1,
           payload: {
-            clientOrderId: randomUUID(), createdAt, currency: 'EUR', pricesIncludeTax: true, registerId,
+            clientOrderId, createdAt, currency: 'EUR', pricesIncludeTax: true, registerId,
             lines: [{ clientLineId: randomUUID(), variantId: data.variantA, quantity: 1, unitPriceMinor: 1000 }],
             subtotalMinor: 840, taxMinor: 160, totalMinor: 1000,
             payments: [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: 1000 }],
@@ -61,15 +69,12 @@ medusaIntegrationTestRunner({
         sales.push({ clientOrderId: command.payload.clientOrderId, orderId, displayId })
       }
       const [web] = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels([{ name: 'Web shop' }])
-      // CreateOrderDTO has no is_draft_order, though the order model stores it, as Medusa's own draft-order workflow does.
-      const draft = { currency_code: 'eur', sales_channel_id: data.channelId, is_draft_order: true, status: 'draft' } as CreateOrderDTO
-      const orders = await container.resolve(Modules.ORDER).createOrders([
-        { currency_code: 'eur', sales_channel_id: web.id, email: 'web-test@example.com',
-          items: [{ title: 'Enamel mug', variant_sku: 'MUG-1', quantity: 1, unit_price: 5 }] }, draft,
-      ])
-      // createOrders re-lists the new rows by id, not in input order, so each is named by what it is.
-      webOrderId = orders.find(order => order.sales_channel_id === web.id)!.id
-      hidden.push(webOrderId, orders.find(order => order.is_draft_order)!.id)
+      const order = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: web.id, email: 'web-test@example.com',
+        items: [{ title: 'Enamel mug', variant_sku: 'MUG-1', quantity: 1, unit_price: 5 }],
+      })
+      webOrderId = order.id
+      hidden.push(webOrderId)
     })
 
     function list(query = '', requestHeaders: Record<string, string> = headers) {
@@ -153,6 +158,54 @@ medusaIntegrationTestRunner({
       // The search matches _ literally, not as a wildcard.
       const underscore = await list('?search=pos_test')
       expect(underscore.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
+    it('finds the receipt reference case-insensitively from eight characters up to the whole client id', async () => {
+      const { clientOrderId, orderId } = sales[0]
+      const reference = clientOrderId.slice(-8)
+      for (const term of [reference, reference.toUpperCase(), clientOrderId]) {
+        const response = await list(`?search=${term}`)
+        expect(response.data.orders.map(order => order.id)).toContain(orderId)
+      }
+      const short = await list(`?search=${reference.slice(1)}`)
+      expect(short.data.orders.map(order => order.id)).not.toContain(orderId)
+    })
+
+    it('finds exactly the display id after #', async () => {
+      const { displayId, orderId } = sales[0]
+      await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId,
+        items: [{ title: `Box #${displayId}9`, quantity: 1, unit_price: 5 }],
+      })
+      const response = await list(`?search=%23${displayId}`)
+      expect(response.data.orders.map(order => [order.id, order.reference])).toEqual([[orderId, displayId]])
+      expect(response.data.total).toBe(1)
+    })
+
+    it('matches every word across the customer name and line items without a billing name', async () => {
+      const customer = await container.resolve(Modules.CUSTOMER).createCustomers({ first_name: 'Grace', last_name: 'Hopper' })
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, customer_id: customer.id,
+        items: [{ title: 'Ceramic bowl', quantity: 1, unit_price: 5 }],
+      })
+      for (const term of ['Hopper', 'grace hopper', 'Hopper Grace', 'bowl grace']) {
+        const response = await list(`?search=${encodeURIComponent(term)}`)
+        expect(response.data.orders.map(order => order.id)).toContain(sale.id)
+      }
+      const missing = await list('?search=grace%20nosuchword')
+      expect(missing.data).toEqual({ orders: [], hasMore: false, total: 0 })
+    })
+
+    it('includes every admin match for eight digits as well as a receipt-only match', async () => {
+      const addressed = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, shipping_address: { postal_code: `0${digits}9` },
+      })
+      const admin = await api.get(`/admin/orders?q=${digits}&fields=id`, { headers })
+      const adminIds = admin.data.orders.map(order => order.id)
+      expect(adminIds).toContain(addressed.id)
+      expect(adminIds).not.toContain(sales[1].orderId)
+      const response = await list(`?allChannels=true&search=${digits}`)
+      expect(response.data.orders.map(order => order.id)).toEqual(expect.arrayContaining([...adminIds, sales[1].orderId]))
     })
 
     it('refuses without auth 401 and without tally_pos:use 403', async () => {
