@@ -29,6 +29,7 @@ export async function untracedCreditLine(db: Knex, orderId: string): Promise<boo
   for (const [version, group] of groups) {
     const changes = await db('order_change').where({ order_id: orderId, version }).whereNull('deleted_at')
       .whereNotIn('status', ['canceled', 'declined']).select('id', 'change_type', 'status')
+    // Fail safe: any second live change at this version (an update_order too) refuses.
     if (changes.length !== 1 || changes[0].change_type !== 'credit_line' || changes[0].status !== 'confirmed') return true
     const actions = await db('order_change_action').where({ order_change_id: changes[0].id }).whereNull('deleted_at')
       .select('action', 'reference', 'reference_id', 'amount')

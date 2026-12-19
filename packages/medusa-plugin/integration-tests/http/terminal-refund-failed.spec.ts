@@ -567,5 +567,32 @@ medusaIntegrationTestRunner({
         .update({ reference_id: 'pay_col_unlinked' })).toBe(1)
       await refused(sale, item.id, creditLineRefusal)
     })
+    it('R36 refuses when another refund is the latest at the version before the credit line', async () => {
+      const sale = await sell(3, 400, 1200), { orderId } = sale, item = await goodwill(sale, 400)
+      await failLatestRefund(sale)
+      await sweep()
+      expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
+      await close(sale)
+      const lines = await liveLines(orderId), [line] = lines
+      const tx = await db()('order_transaction').where({ order_id: orderId, version: line.metadata.created_in_version - 1,
+        reference: 'refund' }).whereNull('deleted_at').first()
+      const id = `ordtrx_${randomUUID()}`
+      expect(await db()('order_transaction').insert({ ...tx, id, reference_id: 'refund_admin_r36',
+        created_at: new Date(new Date(tx.created_at).getTime() + 60_000) }).returning('id')).toEqual([{ id }])
+      await refused(sale, item.id, creditLineRefusal)
+      expect(await liveLines(orderId)).toEqual(lines)
+    })
+    it.each(['credit_line', 'update_order'])("R37 refuses when a second confirmed %s change shares the credit line's version", async changeType => {
+      const sale = await sell(3, 400, 1200), { orderId } = sale, item = await goodwill(sale, 400)
+      await failLatestRefund(sale)
+      await sweep()
+      expect((await row(item.id)).stripe_mismatch_at).not.toBeNull()
+      await close(sale)
+      const [line] = await liveLines(orderId)
+      const change = await db()('order_change').where({ order_id: orderId, version: line.metadata.created_in_version,
+        change_type: 'credit_line', status: 'confirmed' }).whereNull('deleted_at').first()
+      await db()('order_change').insert({ ...change, id: `ordch_${randomUUID()}`, status: 'confirmed', change_type: changeType })
+      await refused(sale, item.id, creditLineRefusal)
+    })
   },
 })
