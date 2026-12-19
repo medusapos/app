@@ -707,6 +707,7 @@ export async function refundInModal(page: Page, { units, reason, adjustment }: {
   }
   if (adjustment !== undefined) await modal.getByTestId('refund-adjustment').fill(adjustment);
   await modal.getByTestId('refund-reason').fill(reason);
+  await expect(modal.getByTestId('refund-estimate-label')).toHaveCount(0, { timeout: 15_000 });
   const messages = async () => [...await modal.getByTestId('refund-error').allTextContents(),
     ...await modal.getByTestId('refund-invalid').allTextContents()].join(' | ');
   await expect.poll(messages).toBe('');
