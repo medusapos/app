@@ -275,6 +275,17 @@ describe('U10 web order refunds to the original payment only', () => {
     const input = refundFormInput(web, card, { ...options, ownPayment: true });
     expect(input).toMatchObject({ offered: true, ownPayment: true, quote: true, remainderShareMinor: 0, originalMethod: { only: true } });
   });
+
+  it('offers units left after a full money refund from contract 28 only, until all units are returned', () => {
+    const refund = { id: 'r1', amountMinor: 1189, lines: [] };
+    const paidBack = { ...web, refunds: [refund] };
+    expect(refundFormInput(paidBack, card, { ...options, ownPayment: true }))
+      .toMatchObject({ offered: true, ownPayment: true, quote: true, refundedMinor: 1189, originalMethod: { only: true } });
+    expect(refundFormInput(paidBack, card, { refundVersion: 2, ownPayment: true, quote: refundQuoteOffered(capabilities(27)) }))
+      .toEqual({ offered: false, reason: 'refunded' });
+    const returned = { ...web, refunds: [{ ...refund, lines: [quotedLine] }] };
+    expect(refundFormInput(returned, card, { ...options, ownPayment: true })).toEqual({ offered: false, reason: 'refunded' });
+  });
 });
 
 it('U11 leaves the store remainder out of the emptying selection and passes through the sale rounding', () => {
