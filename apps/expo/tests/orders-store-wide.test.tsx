@@ -635,6 +635,44 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders.mock.lastCall![0]).not.toHaveProperty('capabilities');
   });
 
+  it('plugin contract 29: an 8-digit receipt reference carries the capabilities', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 29 };
+    sessionState.session = { ...sessionState.session!, capabilities };
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: '12345678' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, search: '12345678' });
+  });
+
+  it('plugin contract 28: an 8-digit search keeps the plain context', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 28 } };
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: '12345678' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search: '12345678' });
+    expect(listOrders.mock.lastCall![0]).not.toHaveProperty('capabilities');
+  });
+
+  it('plugin contract 29: 7-digit and 9-digit searches keep the plain context', async () => {
+    sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 29 } };
+    await mount();
+    for (const search of ['1234567', '123456789']) {
+      fireEvent.change(screen.getByTestId('orders-search'), { target: { value: search } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(listOrders).toHaveBeenLastCalledWith(context, { page: 1, perPage: 25, search });
+      expect(listOrders.mock.lastCall![0]).not.toHaveProperty('capabilities');
+    }
+  });
+
+  it('plugin contract 29: an 8-digit receipt reference with spaces is trimmed and carries the capabilities', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 29 };
+    sessionState.session = { ...sessionState.session!, capabilities };
+    await mount();
+    fireEvent.change(screen.getByTestId('orders-search'), { target: { value: ' 12345678 ' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, search: '12345678' });
+  });
+
   it('a SKU search with digits and letters carries the capabilities', async () => {
     const capabilities = { orderCreate: 1, pluginContract: 26 };
     sessionState.session = { ...sessionState.session!, capabilities };
