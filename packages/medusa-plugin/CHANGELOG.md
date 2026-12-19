@@ -2,7 +2,33 @@
 
 ## Unreleased
 
-- **Upgrade step: run `npx medusa db:migrate`.** A new migration script, `refund-checks-orders-index`, adds the partial index `IDX_order_tally_refund_mismatches` on Medusa's `order` table, so `GET /tally/v1/refund-checks` reads only the orders the refund sweep has noted instead of scanning every order (#1438).
+## 0.6.0 — 2026-12-19
+
+### Upgrading from 0.5.0
+
+In this order:
+1. Run `npm install @medusapos/medusa-plugin@0.6.0`.
+2. Run `npx medusa db:migrate`. Medusa's own migrations run first, then the plugin's one new migration script, `refund-checks-orders-index` (#1438). It adds one partial index to Medusa's `order` table. While the index builds, writes to `order` wait, so on a large store run it in a quiet hour.
+3. Restart the backend.
+
+This release has:
+- no new plugin tables or columns;
+- no new or changed options;
+- no peer dependency change (Medusa 2.21.0);
+- nothing new needed on the Stripe key.
+
+To go back, install 0.5.0 and restart. The index can stay: only Postgres's query planner reads it. To remove it, see the first entry below. Refunds made under 0.6.0 stay valid under 0.5.0. From the refund that returns an order's last unit on, 0.5.0 refunds what is left of the order's line money, as 0.6.0 does.
+
+The MedusaPOS app still works with 0.5.0. It uses the store's refund quote only when `/info` reports plugin contract 28, and the plugin's sale channel only when `/info` carries `saleChannel`.
+
+### What's in it
+
+- **The store prices till refunds (plugin contract 28, #1459).**
+  - The new route `POST /tally/v1/orders/{id}/refund-quote` answers what the store would refund for a selection: each line's net and tax, the cash rounding and the total. It uses the same pricing the refund command uses.
+  - The route is read-only. It takes no lock, writes nothing and does not record a command, and the refund itself is priced again when it is sent. Only a manager may ask; anyone else gets `forbidden`.
+  - From contract 28 the MedusaPOS app shows the store's figures in its refund form and sends them. If the store's figure changes before the refund is sent, the till asks the cashier to check the new figure and confirm again.
+  - With an older plugin the app keeps pricing refunds itself.
+- **A faster refund-checks read (#1438).** The migration script `refund-checks-orders-index` adds the partial index `IDX_order_tally_refund_mismatches` on Medusa's `order` table, so `GET /tally/v1/refund-checks` reads only the orders the refund sweep has noted instead of scanning every order.
   - It is the plugin's first change to one of Medusa's own tables.
   - It runs once, after Medusa's own migrations.
   - While the index builds, writes to `order` wait. On a large store, run the migration in a quiet hour.

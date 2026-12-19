@@ -1,6 +1,6 @@
 {
   "name": "@medusapos/medusa-plugin",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Tally POS commands for Medusa: idempotent order ingestion from offline registers.",
   "license": "MIT",
   "repository": {
