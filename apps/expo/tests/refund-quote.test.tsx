@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { RefundSelection } from '@tallyui/pos';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { authHeaders } from '../lib/pos-connector';
@@ -117,6 +118,7 @@ it('T6 parseRefundQuote rejects missing, error and malformed bodies', () => {
     expect(parseRefundQuote(body, 'A')).toEqual(failed);
   }
   for (const invalid of [null, { ...line, orderLineId: 1 }, { ...line, quantity: 1.5 }, { ...line, netMinor: '100' },
+    { ...line, netMinor: -1 }, { ...line, taxMinor: -1 },
     { ...line, taxMinor: Number.MAX_SAFE_INTEGER + 1 }, { ...line, stockOnly: 0 }]) {
     expect(parseRefundQuote({ ...ready, lines: [line, invalid] }, 'A')).toEqual(failed);
   }
@@ -212,4 +214,113 @@ it('T11 aborts an in-flight request on unmount', async () => {
   expect(signal?.aborted).toBe(false);
   unmount();
   expect(signal?.aborted).toBe(true);
+});
+
+it('T12 clears the quote on token refresh and debounces the same selection with the new token', async () => {
+  post.mockResolvedValueOnce(Response.json(ready)).mockResolvedValueOnce(Response.json(ready));
+  const renderQuote = vi.fn();
+  const { result, rerender } = renderHook((token: string) => {
+    const hook = useRefundQuote({ ...inputs, session: { ...inputs.session, token } });
+    renderQuote(hook.quote);
+    return hook;
+  }, { initialProps: 'jwt' });
+  const first = selection('A');
+  act(() => { result.current.onSelectionChange(first); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(result.current.quote).toEqual(quoteA);
+  renderQuote.mockClear();
+  rerender('refreshed');
+  expect(renderQuote).toHaveBeenNthCalledWith(1, undefined);
+  await advance(REFUND_QUOTE_DEBOUNCE_MS - 1);
+  expect(post).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(post).toHaveBeenCalledTimes(2);
+  const options = post.mock.calls[1][1];
+  expect(options?.headers).toEqual({ ...authHeaders('refreshed'), 'content-type': 'application/json' });
+  expect(JSON.parse(String(options?.body))).toMatchObject({ lines: first.lines, shippingMinor: 20, adjustmentMinor: 5 });
+  expect(result.current.quote).toEqual(quoteA);
+});
+
+it('T13 remembers the latest selection while the register loads', async () => {
+  post.mockResolvedValueOnce(Response.json(ready));
+  const { result, rerender } = renderHook((register: typeof base | null) =>
+    useRefundQuote({ ...inputs, base: register }), { initialProps: null as typeof base | null });
+  act(() => { result.current.onSelectionChange(selection('B', 2)); });
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(post).not.toHaveBeenCalled();
+  expect(result.current.quote).toBeUndefined();
+  rerender(base);
+  await advance(REFUND_QUOTE_DEBOUNCE_MS - 1);
+  expect(post).not.toHaveBeenCalled();
+  await advance(1);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(post.mock.calls[0][1]?.body))).toMatchObject({ ...base, lines: selection('A').lines });
+  expect(result.current.quote).toEqual(quoteA);
+});
+
+it('T14 ignores empty selections and cancels pending and in-flight work even with cash rounding', async () => {
+  let resolveFirst!: (response: Response) => void;
+  post.mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }));
+  const { result } = renderHook(() => useRefundQuote(inputs));
+  const empty = { ...selection('empty'), lines: [], shippingMinor: 0, adjustmentMinor: 0 };
+  act(() => { result.current.onSelectionChange(empty); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(post).not.toHaveBeenCalled();
+  expect(result.current.quote).toBeUndefined();
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  act(() => { result.current.onSelectionChange(empty); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(post).not.toHaveBeenCalled();
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  const signal = post.mock.calls[0][1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  act(() => { result.current.onSelectionChange({ ...empty, selectionKey: 'rounded', cashRoundingMinor: 1 }); });
+  expect(signal?.aborted).toBe(true);
+  expect(result.current.quote).toBeUndefined();
+  await act(async () => { resolveFirst(Response.json(ready)); });
+  act(() => { result.current.onRetry(); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(result.current.quote).toBeUndefined();
+});
+
+it.each([[20, 0], [0, 5]])('T15 posts no lines with shipping %i and adjustment %i', async (shippingMinor, adjustmentMinor) => {
+  post.mockResolvedValueOnce(Response.json({ ...ready, lines: [], totalMinor: shippingMinor + adjustmentMinor }));
+  const { result } = renderHook(() => useRefundQuote(inputs));
+  const only = { ...selection('A'), lines: [], shippingMinor, adjustmentMinor };
+  act(() => { result.current.onSelectionChange(only); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(post.mock.calls[0][1]?.body))).toMatchObject({ lines: [], shippingMinor, adjustmentMinor });
+});
+
+it.each(['answer', 'timeout'])('T16 drops an old %s between reset and passive cleanup', async kind => {
+  let respond!: (response: Response) => void;
+  post.mockReturnValueOnce(new Promise(resolve => { respond = resolve; }));
+  let flushed!: () => void;
+  const effects = new Promise<void>(resolve => { flushed = resolve; });
+  const taxOf = vi.fn(() => undefined);
+  const { result, rerender } = renderHook(() => {
+    const [resetKey, setResetKey] = useState(1);
+    const hook = useRefundQuote({ ...inputs, resetKey, taxOf });
+    useLayoutEffect(() => {
+      if (resetKey !== 2) return;
+      if (kind === 'answer') respond(Response.json(ready));
+      else vi.advanceTimersByTime(REFUND_QUOTE_TIMEOUT_MS);
+    }, [resetKey]);
+    useEffect(() => { if (resetKey === 2) flushed(); }, [resetKey]);
+    return { ...hook, setResetKey };
+  });
+  act(() => { result.current.onSelectionChange(selection('A')); });
+  await advance(REFUND_QUOTE_DEBOUNCE_MS);
+  // RTL's rerender flushes passive effects synchronously. Let React schedule the reset
+  // so the answer's microtasks run after the commit and before the cleanup.
+  result.current.setResetKey(2);
+  await effects;
+  rerender();
+  await advance(REFUND_QUOTE_TIMEOUT_MS);
+  if (kind === 'answer') expect(taxOf).toHaveBeenCalledOnce();
+  expect(result.current.quote).toBeUndefined();
 });
