@@ -1224,6 +1224,10 @@ describe('the Refunds card', () => {
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-where-sold').textContent).toContain('Online'));
     expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00'));
+    expect(screen.getByTestId('card-where-sold-figure').textContent).toBe(ctx.formatMoney('20.00'));
+    expect(screen.getByTestId('card-where-sold-ring-label').textContent).toBe('2 channels');
+    expect(screen.getByTestId('card-where-sold-ring').querySelectorAll('circle')).toHaveLength(2);
+    expect(screen.getByTestId('card-where-sold-ring-figure').textContent).toContain('20');
     expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
     fireEvent.click(screen.getByTestId('card-where-sold-open'));
     const sheet = await screen.findByTestId('report-sheet');
