@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { formatMoney, type ServerCapabilities, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import { mintUuid, type PosOrder, type PosRefund, type PosRefundCollection } from '@tallyui/pos';
 import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
-import { refundFormInput, refundVersion, type RefundFormInput } from '../lib/refund';
+import { refundFormInput, refundQuoteOffered, refundVersion, type RefundFormInput } from '../lib/refund';
 import { useSession } from '../lib/session-context';
 import { OrderRefundDialog, useRefundRecords } from './order-refund-dialog';
 import { OrderRefundModal } from './order-refund-modal';
@@ -70,7 +70,8 @@ export function useOrderRefundFlow({ storeOrder, refunds, tenders, cashRoundings
   const capabilities = session?.capabilities;
   const gate = !!tenders && !!storeOrder && records !== null && refundsOffered(capabilities);
   const input = gate && tenders && storeOrder ? refundFormInput(storeOrder, tenders,
-    { refundVersion: refundVersion(capabilities), cashRoundings, roundingUnknown, ownPayment }) : null;
+    { refundVersion: refundVersion(capabilities), cashRoundings, roundingUnknown, ownPayment,
+      quote: refundQuoteOffered(capabilities) && !ownPayment }) : null;
   // Until the store's copy carries each applied refund, the form would read stale remaining quantities: no new refund starts.
   const unlanded = unlandedRefunds(records ?? [], storeOrder?.refunds ?? []);
   const canRefund = gate && !resume && unlanded.length === 0 && !!input?.offered;

@@ -10,9 +10,9 @@ export const REFUND_QUOTE_DEBOUNCE_MS = 250;
 export const REFUND_QUOTE_TIMEOUT_MS = 10_000;
 
 export type RefundQuoteBase = { clientRefundId: string; clientOrderId?: string; registerId: string; sessionId: string };
-type TaxOf = (lines: RefundQuoteLine[]) => PosRefundTax | undefined;
+type TaxOf = (lines: RefundQuoteLine[], selection: RefundSelection) => PosRefundTax | undefined;
 
-export function parseRefundQuote(body: unknown, selectionKey: string, taxOf?: TaxOf): RefundQuote {
+export function parseRefundQuote(body: unknown, selectionKey: string, taxOf?: (lines: RefundQuoteLine[]) => PosRefundTax | undefined): RefundQuote {
   const failed: RefundQuote = { selectionKey, status: 'failed' };
   if (!body || typeof body !== 'object' || !('ok' in body)) return failed;
   if (body.ok === false && 'message' in body && typeof body.message === 'string') {
@@ -37,6 +37,8 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
   session: Session | null; orderId: string; base: RefundQuoteBase | null; resetKey?: unknown; taxOf?: TaxOf;
 }) {
   const [quote, setQuote] = useState<RefundQuote>();
+  const taxOfRef = useRef(taxOf);
+  taxOfRef.current = taxOf;
   const cache = useRef(new Map<string, RefundQuote>());
   const latest = useRef<RefundSelection | null>(null);
   // Only one phase is active at a time: waiting to send, then waiting for the answer.
@@ -99,7 +101,7 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
         });
         if (response.status === 200 || response.status === 400) {
           const body = await response.json();
-          if (!signal.aborted) answer = parseRefundQuote(body, selectionKey, taxOf);
+          if (!signal.aborted) answer = parseRefundQuote(body, selectionKey, (lines) => taxOfRef.current?.(lines, selection));
         }
       } catch {
         answer = failed;
@@ -116,7 +118,7 @@ export function useRefundQuote({ session, orderId, base, resetKey, taxOf }: {
       const timer = setTimeout(send, REFUND_QUOTE_DEBOUNCE_MS);
       cancel.current = () => clearTimeout(timer);
     }
-  }, [enabled, baseUrl, token, orderId, clientRefundId, clientOrderId, registerId, sessionId, taxOf]);
+  }, [enabled, baseUrl, token, orderId, clientRefundId, clientOrderId, registerId, sessionId]);
 
   const onSelectionChange = useCallback((selection: RefundSelection) => request(selection, false), [request]);
   const onRetry = useCallback(() => {
