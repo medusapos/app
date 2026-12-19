@@ -209,7 +209,9 @@ medusaIntegrationTestRunner({
       const before = at(day)
       expect(ids(await list({ before }))).toEqual([sale.id])
       expect(ids(await list({ before, search: sale.displayId }))).toEqual([sale.id])
-      expect(ids(await list({ before, search: unchanged.displayId }))).toEqual([])
+      // A bare number also matches its digits in other fields (contract 29), so "#n" is the exact display-id search.
+      expect(ids(await list({ before, search: `#${unchanged.displayId}` }))).toEqual([])
+      expect(ids(await list({ before, search: unchanged.displayId }))).not.toContain(unchanged.id)
     })
 
     it('MA10: refuses a modifiedAfter date without a UTC time', async () => {
