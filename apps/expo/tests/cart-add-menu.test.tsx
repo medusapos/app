@@ -264,7 +264,7 @@ it('Add Discount opens v2\'s left sheet: its title and ✕, the value field then
   expect(discountSheet()!.getAttribute('style')).toMatch(/translateX/);
   const sheet = within(discountSheet()!);
   expect(sheet.getByRole('heading', { name: 'Add Discount' })).toBeTruthy();
-  expect(sheet.getByRole('group', { name: 'Add Discount' })).toBeTruthy();
+  expect(sheet.queryByRole('group', { name: 'Add Discount' })).toBeNull();
   const field = sheet.getByLabelText('Discount value');
   expect(field.compareDocumentPosition(sheet.getByTestId('discount-percent-switch')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(sheet.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label')))

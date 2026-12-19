@@ -488,7 +488,8 @@ describe('ProductsScreen catalogue', () => {
       __reactLayoutHandler: (event: { nativeEvent: { layout: { width: number } } }) => void;
     };
     expect(screen.getByTestId('product-tile-Product 0').parentElement!.parentElement!.children).toHaveLength(2);
-    for (const [width, columns] of [[300, 2], [511, 2], [512, 3], [680, 4], [848, 5], [1016, 6], [1600, 6], [400, 2]]) {
+    // TallyUI 6.47.0's grid inset puts column breakpoints at 16 + n * 168.
+    for (const [width, columns] of [[300, 2], [519, 2], [520, 3], [688, 4], [856, 5], [1024, 6], [1600, 6], [400, 2]]) {
       act(() => pane.__reactLayoutHandler({ nativeEvent: { layout: { width } } }));
       const cell = screen.getByTestId('product-tile-Product 0').parentElement!;
       expect(cell.parentElement!.children).toHaveLength(columns);
