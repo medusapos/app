@@ -54,11 +54,13 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
   if (typeof store.name !== 'string') throw new StoreSettingsError('misconfigured', 'No store name configured.');
   const currency = defaultCurrency.currency_code.toUpperCase();
   let channelId = store.default_sales_channel_id;
+  let channelFromPlugin = false;
   let stockLocationId: string | undefined;
   try {
     const { saleChannel } = await request('/tally/v1/info');
     if (isRecord(saleChannel) && typeof saleChannel.id === 'string' && saleChannel.id) {
       channelId = saleChannel.id;
+      channelFromPlugin = true;
       if (typeof saleChannel.stockLocationId === 'string' && saleChannel.stockLocationId) stockLocationId = saleChannel.stockLocationId;
     }
   } catch {}
@@ -71,7 +73,9 @@ export async function fetchStoreSettings(session: Session, fetchImpl = globalThi
     throw new StoreSettingsError('misconfigured', "The plugin's stock location is not on its sales channel.");
   }
   if (!isRecord(location) || typeof location.id !== 'string' || typeof location.name !== 'string') {
-    throw new StoreSettingsError('misconfigured', 'No stock location on the default sales channel.');
+    throw new StoreSettingsError('misconfigured', channelFromPlugin
+      ? "No stock location on the plugin's sales channel."
+      : 'No stock location on the default sales channel.');
   }
   const address = location.address;
   if (!isRecord(address) || typeof address.country_code !== 'string' || !address.country_code) {

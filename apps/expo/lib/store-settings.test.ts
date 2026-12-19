@@ -63,6 +63,16 @@ describe('fetchStoreSettings', () => {
     const fetchImpl = fetcher(resources(), Response.json({ saleChannel: { id: 'sc_1' } }));
     expect((await fetchStoreSettings(session, fetchImpl)).location).toEqual(settings.location);
   });
+  it.each([
+    [undefined, 'No stock location on the default sales channel.'],
+    [Response.json({ saleChannel: { id: 'sc_plugin' } }), "No stock location on the plugin's sales channel."],
+  ] as const)('reports the channel missing a stock location: %s → %s', async (info, message) => {
+    const bodies = resources();
+    bodies[1] = { sales_channel: { stock_locations: [] } };
+    await expect(fetchStoreSettings(session, fetcher(bodies, info))).rejects.toMatchObject({
+      code: 'misconfigured', message,
+    });
+  });
   it('rejects an advertised location outside the channel', async () => {
     const fetchImpl = fetcher(resources(), Response.json({ saleChannel: { id: 'sc_1', stockLocationId: 'loc_9' } }));
     await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({
