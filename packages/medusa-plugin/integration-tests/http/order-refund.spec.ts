@@ -2419,7 +2419,7 @@ medusaIntegrationTestRunner({
         const sale = await webSale()
         const adjustment = refund(sale, { lines: [], adjustmentMinor: 400, totalMinor: 400 })
         expect((await post([adjustment])).data.results).toEqual([{ id: adjustment.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         const full = (await applied([refund(sale)]))[0].refund
         expect(full).toMatchObject({ totalMinor: 1000, ownPaymentMinor: 1000 })
         expect(full.byMethod).toEqual({})
@@ -2699,7 +2699,7 @@ medusaIntegrationTestRunner({
         expect(await knex('payment').where({ id: sale.paymentId }).first('provider_id')).toEqual({ provider_id: 'pp_system_default' })
         const order = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         expect(await knex('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
@@ -2713,7 +2713,7 @@ medusaIntegrationTestRunner({
         expect((await summary.clone()).totals.pending_difference).toBe(-11.9)
         const excess = unit({ lines: [], adjustmentMinor: 1191, totalMinor: 1191 })
         expect((await post([excess])).data.results).toEqual([{ id: excess.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         expect(await knex('tally_refund').where(order)).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
         expect(await returns(sale.orderId)).toEqual([expect.objectContaining({ id: returnId, status: 'received' })])
@@ -3048,7 +3048,7 @@ medusaIntegrationTestRunner({
         await otherChannel(sale.orderId)
         const order = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
@@ -3074,7 +3074,7 @@ medusaIntegrationTestRunner({
         await otherChannel(sale.orderId)
         const order = unit({ adjustmentMinor: 100, totalMinor: 1290 })
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         expect(await knexOf()('tally_refund').where({ order_id: sale.orderId })).toEqual([])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
         expect(await returns(sale.orderId)).toEqual([])
@@ -3088,7 +3088,7 @@ medusaIntegrationTestRunner({
         expect((await post([first])).data).toEqual(parkedRefund(first.id, 'money_unconfirmed'))
         const second = unit({ lines: [], adjustmentMinor: 1190, totalMinor: 1190 })
         expect((await post([second])).data.results).toEqual([{ id: second.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         expect(await medusaRefunds(sale.orderId)).toEqual([])
         expect(await knexOf()('order_credit_line').where({ order_id: sale.orderId })).toEqual([])
       })
@@ -3099,7 +3099,7 @@ medusaIntegrationTestRunner({
         await stripeWebPayment(sale.paymentId)
         const order = unit({ lines: [], adjustmentMinor: 100, totalMinor: 100 })
         expect((await post([order])).data.results).toEqual([{ id: order.id, status: 'rejected', error: { code: 'order_state', data: { reason: 'credit_line' },
-          message: 'Medusa can only record shipping or an extra amount on this web order as store credit. Refund the shipping or extra amount in Medusa Admin; the items alone can be refunded here.' } }])
+          message: 'This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.' } }])
         expect(fakeStripe.refunds()).toEqual([])
       })
 
