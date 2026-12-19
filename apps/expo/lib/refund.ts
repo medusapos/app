@@ -47,7 +47,7 @@ export function refundFormInput(order: StoreOrder, tenders: PosOrder['payments']
   options?: { refundVersion: 1 | 2; cashRoundings?: PosOrder['cashRoundings']; roundingUnknown?: boolean; ownPayment?: boolean; quote?: boolean }): RefundFormInput {
   // A web order on the till's channel (ae13): Medusa's item lines, its own fees, no till rounding, its own payment only.
   const ownPayment = options?.ownPayment === true;
-  const quote = options?.quote === true && !ownPayment;
+  const quote = options?.quote === true;
   if (order.status === 'canceled') return { offered: false, reason: 'canceled' };
   const paidMinor = sum(order.payments.map((payment) => payment.amountMinor));
   if (order.paymentRecordUnreadable || order.needsPayment === true || paidMinor === 0) return { offered: false, reason: 'no_payment' };
