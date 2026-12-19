@@ -217,6 +217,18 @@ describe('Till refund quotes', () => {
     expect(body(3)).toEqual({ ...body(2), createdAt: expect.any(String) });
     expect(form.getByTestId('refund-error').textContent).toBe(REFUND_FIGURE_CHANGED);
   });
+
+  it('U14 records tax by rate when the quoted net and tax match the till', async () => {
+    post.mockResolvedValueOnce(ready(1190));
+    const form = await select();
+    await confirm(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(sent().payload.totalMinor).toBe(1190);
+    expect((await refunds.findOne(sent().payload.clientRefundId).exec())!.toJSON().tax).toStrictEqual({
+      taxMinor: 190,
+      rates: [{ code: 'vat', ratePpm: 190000, netMinor: 1000, taxMinor: 190 }],
+    });
+  });
 });
 
 it('U4 returns tax by rate including shipping only when the quoted line net and tax match', () => {
