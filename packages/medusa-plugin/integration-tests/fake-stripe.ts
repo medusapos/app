@@ -2,6 +2,7 @@
 // so the payment-stripe provider's nested SDK copy gets this class, and the specs point the plugin's fetch client at
 // `fakeStripeFetch`. It rejects what Stripe rejects: a fake that accepts more than Stripe hides real failures.
 
+import { randomUUID } from 'node:crypto'
 import type { StripeRefund } from '../src/modules/tally-terminal/stripe-terminal'
 
 type LastPaymentError = { code: string; decline_code?: string; message: string }
@@ -22,12 +23,17 @@ export type FakeReader = {
 type CaptureFailure = { kind: 'network' } | { kind: 'refused'; intentStatus: string }
 type IntentCreateHook = (paymentIntentId: string) => Promise<void> | void
 type IntentCancelHook = (paymentIntentId: string) => Promise<void> | void
+type RefundEvent = 'missing' | 'duplicate' | 'keyless'
 
 const state = {
   intents: new Map<string, FakePaymentIntent>(),
   nextIntentCreate: undefined as IntentCreateHook | undefined,
   nextIntentCancel: undefined as IntentCancelHook | undefined,
   refunds: new Map<string, StripeRefund & { object: 'refund' }>(),
+  refundKeys: new Map<string, string>(),
+  refundRequests: new Map<string, { id: string; amount?: number }>(),
+  refundEvents: new Map<string, RefundEvent>(),
+  loseRefund: false,
   readers: new Map<string, FakeReader>(),
   // Readers mid-authorization: cancel_action answers terminal_reader_busy.
   authorizing: new Set<string>(),
@@ -73,10 +79,12 @@ function takeFailure(path: string, paymentIntent: string | null): string | undef
   return state.failures.splice(index, 1)[0].code
 }
 
-function storeRefund(paymentIntentId: string, amount: number, options: { status?: string; created?: number; currency?: string } = {}) {
+function storeRefund(paymentIntentId: string, amount: number,
+  options: { status?: string; created?: number; currency?: string; idempotencyKey?: string } = {}) {
   const refund = { id: nextId('re'), object: 'refund' as const, amount, currency: options.currency ?? intent(paymentIntentId).currency,
     status: options.status ?? 'succeeded', payment_intent: paymentIntentId, created: options.created ?? Math.floor(Date.now() / 1000) }
   state.refunds.set(refund.id, refund)
+  state.refundKeys.set(refund.id, options.idempotencyKey ?? randomUUID())
   return copy(refund)
 }
 
@@ -157,11 +165,33 @@ export default class Stripe {
   }
 
   refunds = {
-    create: async (params: { payment_intent: string; amount?: number }) => {
+    create: async (params: { payment_intent: string; amount?: number }, options?: { idempotencyKey?: string }) => {
+      const key = options?.idempotencyKey
+      const prior = key === undefined ? undefined : state.refundRequests.get(key)
+      if (prior) {
+        const refund = state.refunds.get(prior.id)!
+        if (refund.payment_intent !== params.payment_intent || prior.amount !== params.amount) {
+          throw new FakeStripeError('idempotency_error', 'The same idempotency key was used with different parameters')
+        }
+        return copy(refund)
+      }
       const found = intent(params.payment_intent)
       if (found.status !== 'succeeded') throw new FakeStripeError('charge_not_captured', 'This charge has not been captured')
+      let left = found.amount_received
+      for (const refund of state.refunds.values()) {
+        if (refund.payment_intent === found.id && ['succeeded', 'pending', 'requires_action'].includes(refund.status)) left -= refund.amount
+      }
+      if (left <= 0) throw new FakeStripeError('charge_already_refunded', 'This charge has already been refunded')
+      const amount = params.amount ?? left
+      if (amount > left) throw new FakeStripeError(undefined, `Refund amount (${amount}) is greater than unrefunded amount on charge (${left})`)
+      const refund = storeRefund(found.id, amount, { idempotencyKey: key })
+      if (key !== undefined) state.refundRequests.set(key, { id: refund.id, amount: params.amount })
       state.counters.refunds++
-      return storeRefund(found.id, params.amount ?? found.amount_received)
+      if (state.loseRefund) {
+        state.loseRefund = false
+        throw Object.assign(new Error('An error occurred with our connection to Stripe.'), { type: 'StripeConnectionError' })
+      }
+      return refund
     },
   }
 }
@@ -169,6 +199,7 @@ export default class Stripe {
 function setStatus(pi: FakePaymentIntent, status: string) {
   pi.status = status
   pi.amount_capturable = status === 'requires_capture' ? pi.amount : 0
+  if (status === 'succeeded' && !pi.amount_received) pi.amount_received = pi.amount
 }
 
 function present(readerId: string, cardNumber: string) {
@@ -206,6 +237,22 @@ function readerFor(id: string) {
 }
 
 function rest(method: string, path: string, query: URLSearchParams, form: URLSearchParams): unknown {
+  if (method === 'GET' && path === '/v1/events') {
+    const type = query.get('type')
+    if (!type) throw new FakeStripeError('parameter_missing', 'Missing required param: type.')
+    const since = Math.max(Number(query.get('created[gte]')), Math.floor(Date.now() / 1000) - 30 * 86400)
+    const until = Number(query.get('created[lte]') ?? Infinity)
+    const after = query.get('starting_after'), limit = Number(query.get('limit') ?? 10)
+    const events = [...state.refunds.values()].reverse().sort((left, right) => right.created - left.created).flatMap(({ id, created }) => {
+      const mode = state.refundEvents.get(id)
+      if (type !== 'refund.created' || created < since || created > until || mode === 'missing') return []
+      const event = { id: `evt_${id}`, type, created, data: { object: { id } },
+        request: { id: `req_${id}`, idempotency_key: mode === 'keyless' ? null : state.refundKeys.get(id) } }
+      return mode === 'duplicate' ? [event, { ...event, id: `evt_${id}_duplicate` }] : [event]
+    })
+    const start = after === null ? 0 : events.findIndex(event => event.id === after) + 1
+    return { object: 'list', data: events.slice(start, start + limit), has_more: events.length > start + limit, url: path }
+  }
   const refundId = /^\/v1\/refunds\/([^/]+)$/.exec(path)?.[1]
   if (method === 'GET' && refundId) {
     const refund = state.refunds.get(decodeURIComponent(refundId))
@@ -349,6 +396,9 @@ export const fakeStripe = {
   intent(id: string) { return copy(intent(id)) },
   intents() { return [...state.intents.values()].map(copy) },
   addDashboardRefund: storeRefund,
+  refundKey(refundId: string) { return state.refundKeys.get(refundId)! },
+  setRefundEvent(refundId: string, event: RefundEvent) { state.refundEvents.set(refundId, event) },
+  loseNextRefund() { state.loseRefund = true },
   setRefundStatus(id: string, status: string) { state.refunds.get(id)!.status = status },
   setRefundCreated(id: string, created: number) { state.refunds.get(id)!.created = created },
   refunds() { return [...state.refunds.values()].map(copy) },
@@ -359,6 +409,10 @@ export const fakeStripe = {
     state.nextIntentCreate = undefined
     state.nextIntentCancel = undefined
     state.refunds.clear()
+    state.refundKeys.clear()
+    state.refundRequests.clear()
+    state.refundEvents.clear()
+    state.loseRefund = false
     state.readers.clear()
     state.authorizing.clear()
     state.idempotency.clear()
