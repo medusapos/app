@@ -55,6 +55,18 @@ it('shows initials, age and till state for each sale and updates the age after a
   expect(screen.getByTestId('open-orders-row-guest-age').textContent).toBe('6 min');
 });
 
+it('shows the age of a re-parked sale from when it was opened', () => {
+  const reparked = [{ ...sales[0], openedAt: '2026-01-01T09:00:00Z', parkedAt: '2026-01-01T11:59:30Z' }];
+  render(<OpenOrdersList sales={reparked} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByTestId('open-orders-row-guest-age').textContent).toBe('3 h');
+});
+
+it('shows the age of the current sale from when it was opened', () => {
+  const current = [{ ...sales[2], openedAt: '2026-01-01T11:40:00Z' }];
+  render(<OpenOrdersList sales={current} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByTestId('open-orders-row-current-age').textContent).toBe('20 min');
+});
+
 it('clears the minute interval when the list unmounts', () => {
   const { unmount } = mount();
   unmount();

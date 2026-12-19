@@ -51,7 +51,7 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
     </View>
     <ScrollView>
       {sales.map((sale) => {
-        const age = openOrderAge(sale.parkedAt, nowMs);
+        const age = openOrderAge(sale.openedAt ?? sale.parkedAt, nowMs);
         return <ListRow key={sale.id} testID={`open-orders-row-${sale.id}`} selected={sale.current} onPress={() => onSelect(sale.id)}
           leading={<Avatar size="sm" tone="primary" fallback={customerInitials(sale.customerName)} testID={`open-orders-row-${sale.id}-avatar`} />}
           trailing={
