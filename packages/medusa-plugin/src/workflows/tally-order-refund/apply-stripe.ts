@@ -1,10 +1,10 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
-import { BigNumber, ContainerRegistrationKeys, generateEntityId, MathBN, Modules, trimZeros } from '@medusajs/framework/utils'
+import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { REFUND_COUNTED_STATUSES, refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
-import { currencyDecimals, majorToMinor, minorToMajor } from '../tally-order-create/money'
+import { currencyDecimals, majorToMinor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
-import { pendingCreditLineOn } from './credit-line-pending'
 import { medusaSumMinor } from './price'
+import { planStripeRefund, writeStripeRefund } from './record-stripe-refund'
 
 // @medusajs/core-flows registers this workflow but does not export it, so we run it by id.
 // Registration depends on importing core-flows (via terminal-legs); credit-line-workflow.unit.spec.ts
@@ -101,7 +101,7 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     if (unrecorded) return refuse(`Refund ${unrecorded.id} of command ${unrecorded.command_id} has ${amountMinor} on payment ${paymentId} not recorded, and Stripe refund ${re.id} may be its money; settle that refund first, see the operator docs`)
     const stripe = await Promise.resolve().then(() => stripeRefundStatuses(stripeFor(container), pi)).catch(() => null)
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
-    const decimals = currencyDecimals(currencyCode), amount = minorToMajor(amountMinor, decimals)
+    const decimals = currencyDecimals(currencyCode)
     const medusa = medusaSumMinor(decimals, (await refunds.select('raw_amount')).map(row => row.raw_amount.value))
     const captures = await trx('capture').where({ payment_id: paymentId }).whereNull('deleted_at').select('raw_amount')
     const captured = medusaSumMinor(decimals, captures.map(row => row.raw_amount.value))
@@ -118,44 +118,15 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     const liveUntagged = untagged.filter(row => row.deleted_at === null)
     if (unapplied.length <= liveUntagged.length) return refuse(`Stripe shows ${unapplied.length} refunds of ${amountMinor} on PaymentIntent ${pi} not applied by this command, Medusa records ${liveUntagged.length}; Stripe refund ${re.id} may be one Medusa already recorded. It needs a manual correction; see the operator docs`)
     if (!unapplied.some(refund => refund.id === re.id)) return refuse(`Stripe refund ${re.id} is not among the Stripe refunds of ${amountMinor} on PaymentIntent ${pi} that Medusa has not recorded. It needs a manual correction; see the operator docs`)
-    const order = await trx('order').where({ id: orderId }).forUpdate().first('version', 'metadata', 'status')
-    const version = order.version
-    const summary = await trx('order_summary').where({ order_id: orderId, version }).whereNull('deleted_at').forUpdate().first('id', 'totals')
-    if (!summary) return refuse(`Order ${orderId} has no summary for version ${version}`)
-    const totals = summary.totals, pending = totals.raw_pending_difference?.value ?? totals.pending_difference ?? 0
-    const credit = MathBN.lt(pending, 0) ? MathBN.max(0, MathBN.add(amount, pending)) : amount
-    const blocked = await pendingCreditLineOn(trx, orderId)
-    if (blocked) return refuse(`Order ${orderId} has a credit line pending from Stripe refund ${blocked.stripe_refund_id}; run tally-refunds apply-stripe ${blocked.stripe_refund_id} again first`)
-    const needsCredit = MathBN.gt(credit, 0)
-    if (needsCredit && MathBN.gt(pending, 0)) return refuse(`Order ${orderId} is not fully paid (pending difference ${trimZeros(new BigNumber(pending).raw.value)}); apply-stripe adds a credit line only on a fully paid order. It needs a manual correction; see the operator docs`)
-    if (needsCredit && order.status === 'canceled') return refuse(`Order ${orderId} is canceled; apply-stripe cannot add a credit line to it. It needs a manual correction; see the operator docs`)
-    if (needsCredit && await trx('order_change').where({ order_id: orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested']).first('id'))
-      return refuse(`Order ${orderId} has an order change in progress; finish or cancel it, then run tally-refunds apply-stripe ${stripeRefundId} again`)
-
-    const refundId = generateEntityId(undefined, 'ref'), reason = `Stripe refund ${re.id} applied by tally-refunds`
-    const storedAmount = trimZeros(amount)
-    await trx('refund').insert({ id: refundId, payment_id: paymentId, amount: storedAmount, raw_amount: { value: storedAmount, precision: 20 },
-      note: reason, metadata: { stripe_refund_id: re.id, source: 'stripe_dashboard', ...(needsCredit && { tally_credit_line: { status: 'pending', amount: trimZeros(new BigNumber(credit).raw.value) } }) }, created_by: null, refund_reason_id: null })
-    const collectionId = payment.payment_collection_id
-    const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
-      where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
-    const refundedAmount = trimZeros(sum.value)
-    await trx('payment_collection').where({ id: collectionId }).update({ refunded_amount: refundedAmount, raw_refunded_amount: { value: refundedAmount, precision: 20 } })
-    await trx('order_transaction').insert({ id: generateEntityId(undefined, 'ordtrx'), order_id: orderId, version, amount: `-${storedAmount}`,
-      raw_amount: { value: `-${storedAmount}`, precision: 20 }, currency_code: currencyCode, reference: 'refund', reference_id: refundId })
-    for (const key of ['refunded_total', 'transaction_total', 'pending_difference']) {
-      const op = key === 'transaction_total' ? MathBN.sub : MathBN.add
-      const total = new BigNumber(op(totals[`raw_${key}`]?.value ?? totals[key], amount))
-      totals[key] = total.toJSON()
-      totals[`raw_${key}`] = { ...total.raw, value: trimZeros(total.raw.value) }
-    }
-    await trx('order_summary').where({ id: summary.id }).update({ totals })
-    const at = now.toISOString(), metadata = order.metadata ?? {}
-    ;(metadata.tally_refund_baselines ??= []).push({ refundId, amountMinor, at, reason, stripeRefundId })
-    for (const note of metadata.tally_refund_mismatches ?? []) {
-      if (note.paymentId === paymentId && !('resolved' in note)) Object.assign(note, { resolved: 'apply_stripe', resolvedAt: at })
-    }
-    await trx('order').where({ id: orderId }).update({ metadata })
+    const plan = await planStripeRefund(trx, {
+      orderId, amountMinor, currencyCode, refuse,
+      command: { name: 'apply-stripe', rerun: `tally-refunds apply-stripe ${stripeRefundId}` }
+    })
+    const reason = `Stripe refund ${re.id} applied by tally-refunds`
+    const { refundId, needsCredit } = await writeStripeRefund(trx, plan, {
+      paymentId, collectionId: payment.payment_collection_id, stripeRefundId: re.id,
+      note: reason, metadata: { source: 'stripe_dashboard' }, baselineReason: reason, resolved: 'apply_stripe', now
+    })
     return { orderId, paymentId, refundId, amountMinor, currencyCode, needsCredit }
   })
   if (!needsCredit) return outcome
