@@ -577,6 +577,10 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
       [row.session_id, row.session_id])
       const other = await trx('tally_refund').whereRaw('(medusa_refund_id = ? or medusa_refunds @> ?::jsonb)', [medusaRefundId, JSON.stringify([{ refundId: medusaRefundId }])]).whereNot({ id: row.id }).first('id')
       if (other) throw new Error(`Refund ${medusaRefundId} is already recorded by refund ${other.id}; nothing written`)
+      // A baseline already counts this money outside the till, so it cannot settle the parked refund too.
+      const { metadata } = await trx('order').where({ id: order.id }).first('metadata')
+      if ((metadata?.tally_refund_baselines ?? []).some((entry: { refundId: string }) => entry.refundId === medusaRefundId))
+        throw new Error(`Refund ${medusaRefundId} is baselined on order ${order.id}, so it already counts as a refund made outside the till; nothing written`)
       const fresh = await trx('tally_refund').where({ id: row.id, status: 'needs_admin' }).first()
       if (!fresh) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
       const plan = rowPlan(fresh, order), entry = plan.find(part => part.paymentId === refund.payment_id)!

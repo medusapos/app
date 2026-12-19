@@ -139,6 +139,7 @@ medusaIntegrationTestRunner({
         transactions: await db()('order_transaction').where(order).orderBy('id'),
         summaries: await db()('order_summary').where(order).select('version', 'totals').orderBy('id'),
         tally: await db()('tally_refund').where(order).orderBy('id'),
+        commands: await db()('tally_command').whereIn('id', db()('tally_refund').where(order).select('command_id')).orderBy('id'),
         closures: await db()('tally_register_closure').where(session).orderBy('id'),
         corrections: await db()('tally_register_closure_correction').whereIn('closure_id', db()('tally_register_closure').where(session).select('id')).orderBy('sequence'),
         metadata: (await db()('order').where({ id: sale.orderId }).first('metadata')).metadata,
@@ -593,6 +594,30 @@ medusaIntegrationTestRunner({
         change_type: 'credit_line', status: 'confirmed' }).whereNull('deleted_at').first()
       await db()('order_change').insert({ ...change, id: `ordch_${randomUUID()}`, status: 'confirmed', change_type: changeType })
       await refused(sale, item.id, creditLineRefusal)
+    })
+    it('R38 refuses a tagged success near an unrelated failure and undoes the failed till refund', async () => {
+      const sale = await sell(3, 400, 1200), first = await issue(sale, 'succeeded', 1, 3600), second = await issue(sale, 'succeeded')
+      const [a, b] = fakeStripe.refunds(), { refundId } = (await row(second)).medusa_refunds[0]
+      const [{ created_at }] = await db()('refund').where({ id: refundId }).update({ metadata: { stripe_refund_id: b.id } }).returning('created_at')
+      fakeStripe.setRefundCreated(b.id, b.created - 3600)
+      fakeStripe.addDashboardRefund(await intent(sale), 400, { status: 'failed', created: Math.floor(created_at.getTime() / 1000) + 30 })
+      fakeStripe.setRefundStatus(a.id, 'failed')
+      await sweep()
+      await close(sale)
+      await refused(sale, second, `Medusa refund ${refundId} is Stripe refund ${b.id}, which is succeeded, not failed or canceled; nothing written`)
+      expect(await undo(first)).toMatchObject({ refundId: (await row(first)).medusa_refunds[0].refundId })
+      expect(await db()('refund').where({ id: refundId }).first('deleted_at')).toEqual({ deleted_at: null })
+    })
+    it('R39 undoes a tagged till refund whose own Stripe refund failed inside the window', async () => {
+      const { sale, id } = await flagged(), { refundId } = (await row(id)).medusa_refunds[0]
+      expect(await db()('refund').where({ id: refundId }).update({ metadata: { stripe_refund_id: fakeStripe.refunds()[0].id } })).toBe(1)
+      await undone(sale, id, await close(sale))
+    })
+    it('R40 refuses a tagged Stripe refund not listed on the PaymentIntent', async () => {
+      const { sale, id } = await flagged(), { refundId } = (await row(id)).medusa_refunds[0]
+      await db()('refund').where({ id: refundId }).update({ metadata: { stripe_refund_id: 're_missing' } })
+      await close(sale)
+      await refused(sale, id, `Medusa refund ${refundId} is Stripe refund re_missing, which is not listed on PaymentIntent ${await intent(sale)}, not failed or canceled; nothing written`)
     })
   },
 })

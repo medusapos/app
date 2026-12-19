@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+Three operator commands could record or undo the wrong refund. Each now refuses and writes nothing:
+- **`tally-refunds apply-stripe`** refuses while a till refund of the same amount on the same payment is parked or running with its money unrecorded. The Stripe refund may be that refund's own money, which would then be held twice against what is left to refund (#1109).
+- **`tally-ledger-resolve <commandId> apply`** refuses a Medusa refund that is already baselined, because it already counts as a refund made outside the till (#632).
+- **`tally-refunds refund-failed`** refuses a refund that `apply-stripe` recorded, unless Stripe shows that exact refund as failed or canceled.
+
 ## 0.7.0 — 2026-12-19
 
 ### Upgrading from 0.6.0

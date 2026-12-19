@@ -110,6 +110,7 @@ medusaIntegrationTestRunner({
         summaries: await db()('order_summary').where(order).select('version', 'totals').orderBy('id'),
         credits: await db()('order_credit_line').where(order).orderBy('id'),
         tally: await db()('tally_refund').where(order).orderBy('id'),
+        commands: await db()('tally_command').whereIn('id', db()('tally_refund').where(order).select('command_id')).orderBy('id'),
         closures: await db()('tally_register_closure').where(session).orderBy('id'),
         corrections: await db()('tally_register_closure_correction').whereIn('closure_id', db()('tally_register_closure').where(session).select('id')).orderBy('sequence'),
         metadata: (await db()('order').where({ id: sale.orderId }).first('metadata')).metadata,
@@ -639,6 +640,50 @@ medusaIntegrationTestRunner({
         await link.update({ deleted_at: null })
         await pending.update({ payment_id: sale.card })
       }
+    })
+    async function parkLostCard(sale: Sale) {
+      const item = refund(sale, 1, 400), pi = await intent(sale)
+      const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      let id: string
+      jest.spyOn(steps, 'moneyStep').mockImplementationOnce(async () => {
+        id = fakeStripe.addDashboardRefund(pi, 400).id
+        throw new Error('card refund interrupted')
+      })
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      const row = await db()('tally_refund').where({ command_id: item.id }).first()
+      expect(row).toMatchObject({ status: 'needs_admin', medusa_refunds: [{ paymentId: sale.card, totalMinor: 400, startedAt: expect.any(String), refundId: null }] })
+      return { item, id: id!, row }
+    }
+    it('S42 refuses a parked till refund’s lost Stripe refund', async () => {
+      const sale = await sell(), { item, id, row } = await parkLostCard(sale)
+      await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
+    })
+    it.each(['in_progress', 'not started', 'no entries'])('S43 refuses a lost Stripe refund with the till row %s', async state => {
+      const sale = await sell(), { item, id, row } = await parkLostCard(sale)
+      const entries = state === 'no entries' ? [] : [{ ...row.medusa_refunds[0], startedAt: null }]
+      expect(await db()('tally_refund').where({ id: row.id }).update(state === 'in_progress' ? { status: state } : { medusa_refunds: JSON.stringify(entries) })).toBe(1)
+      await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
+    })
+    it.each([100, 400])('S44 applies a Dashboard refund of %i when the parked amount or payment differs', async amountMinor => {
+      const sale = await sell(3, 400, amountMinor === 400 ? 800 : 1200), { row } = await parkLostCard(sale)
+      if (amountMinor === 400) {
+        expect(sale.system).toBeDefined()
+        await db()('tally_refund').where({ id: row.id }).update({ medusa_refunds: JSON.stringify([{ ...row.medusa_refunds[0], paymentId: sale.system }]) })
+      }
+      const before = await snapshot(sale), id = await dashboard(sale, amountMinor)
+      expect(await apply(id)).toEqual({ orderId: sale.orderId, paymentId: sale.card, amountMinor, currencyCode: 'eur', refundId: expect.stringMatching(/^ref_/) })
+      expect((await snapshot(sale)).tally).toEqual(before.tally)
+    })
+    it('S45 apply refuses a Dashboard refund already baselined by apply-stripe', async () => {
+      const sale = await sell()
+      await owe(sale, 1)
+      const { refundId } = await apply(await dashboard(sale)), { item } = await parkLostCard(sale)
+      const { resolveOrderRefund } = require(`${built}/workflows/tally-order-refund/execute`)
+      const before = await snapshot(sale), calls = fakeStripe.counters.refunds
+      expect(before.commands).toMatchObject([{ id: item.id, status: 'needs_admin' }])
+      await expect(resolveOrderRefund(container, item.id, 'apply', refundId)).rejects.toThrow(new Error(`Refund ${refundId} is baselined on order ${sale.orderId}, so it already counts as a refund made outside the till; nothing written`))
+      expect(await snapshot(sale)).toEqual(before)
+      expect(fakeStripe.counters.refunds).toBe(calls)
     })
   },
 })
