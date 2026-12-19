@@ -96,9 +96,15 @@ describe('parseOrdersQuery', () => {
     } })
   })
 
+  it('accepts one cashierId string', () => {
+    expect(parseOrdersQuery({ cashierId: 'user_1' })).toMatchObject({ ok: true, query: { cashierId: 'user_1' } })
+    expect(parseOrdersQuery({ cashierId: '' })).toMatchObject({ ok: true, query: { cashierId: '' } })
+    expect(parseOrdersQuery({ cashierId: ['user_1', 'user_2'] })).toMatchObject({ ok: false, error: { code: 'invalid_query' } })
+  })
+
   it('refuses unsupported core filters by name, in core order', () => {
-    expect(parseOrdersQuery({ createdVia: 'checkout', cashierId: 'user_1' }))
-      .toEqual({ ok: false, error: { code: 'unsupported_order_filter', fields: ['cashierId', 'createdVia'] } })
+    expect(parseOrdersQuery({ createdVia: 'checkout', cashierId: 'user_1', paymentMethod: 'cash' }))
+      .toEqual({ ok: false, error: { code: 'unsupported_order_filter', fields: ['paymentMethod', 'createdVia'] } })
   })
 
   it('refuses a parameter outside the query', () => {
@@ -179,12 +185,27 @@ describe('orderFilters', () => {
     expect(orderFilters(query({ search: 'mug', ids: ['o3'] }), 'all', [], ['o1', 'o2'])).toBeNull()
   })
 
+  it('intersects the cashier’s orders with requested ids and search results', () => {
+    const cashier = { cashierId: 'user_1' }
+    const orders = ['o1', 'o2', 'o3']
+    const requested = { ...cashier, ids: ['o1', 'o2', 'o4'] }
+    const search = { ...cashier, search: 'mug' }
+    expect(orderFilters(query(cashier), 'all', [], undefined, orders)).toMatchObject({ id: orders })
+    expect(orderFilters(query(requested), 'all', [], undefined, orders)).toMatchObject({ id: ['o1', 'o2'] })
+    expect(orderFilters(query(search), 'all', [], ['o2', 'o3', 'o4'], orders)).toMatchObject({ id: ['o2', 'o3'] })
+    expect(orderFilters(query({ ...requested, ...search }), 'all', [], ['o2', 'o3', 'o4'], orders)).toMatchObject({ id: ['o2'] })
+    expect(orderFilters(query(requested), 'all', [], undefined, ['o3'])).toBeNull()
+    expect(orderFilters(query(search), 'all', [], ['o4'], orders)).toBeNull()
+    expect(orderFilters(query(cashier), 'all', [], undefined, [])).toBeNull()
+  })
+
   it('ignores search ids for a blank search', () => {
     expect(orderFilters(query({ search: '  ' }), { salesChannelId: 'sc_1' }, [], ['o1'])).not.toHaveProperty('id')
   })
 
   it('matches nothing for an empty filter value', () => {
     expect(orderFilters(query({ status: '' }), { salesChannelId: 'sc_1' })).toBeNull()
+    expect(orderFilters(query({ cashierId: '' }), { salesChannelId: 'sc_1' })).toBeNull()
     expect(orderFilters(query({ registerId: '' }), { salesChannelId: 'sc_1' })).toBeNull()
   })
 })
@@ -310,6 +331,14 @@ describe('toStoreOrder', () => {
   const firstLine = { orderLineId: 'item_a', quantity: 2, netMinor: 90, taxMinor: 10 }
   const secondLine = { orderLineId: 'item_b', quantity: 1, netMinor: 95, taxMinor: 5 }
   const bare = ['first', 'second', 'admin'].map(id => ({ id, amountMinor: 100, reason: id }))
+
+  it('includes only the matched cashier id and omits it without a match', () => {
+    const row = { ...tillOrder, metadata: { ...tillOrder.metadata, tally_cashier_ref: 'Cashier@example.com' } }
+    const cashierIds = new Map([['cashier@example.com', 'user_1']])
+    expect(toStoreOrder(row, undefined, undefined, undefined, cashierIds)).toEqual({ ...toStoreOrder(tillOrder), cashierId: 'user_1' })
+    expect(toStoreOrder(row, undefined, undefined, undefined, new Map())).not.toHaveProperty('cashierId')
+    expect(toStoreOrder(tillOrder, undefined, undefined, undefined, cashierIds)).not.toHaveProperty('cashierId')
+  })
 
   it('says the order still needs payment when no live payment was captured', () => {
     expect(toStoreOrder(tillOrder)).not.toHaveProperty('needsPayment')

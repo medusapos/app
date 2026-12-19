@@ -24,10 +24,10 @@ export type OrdersQueryError =
   | { code: 'unsupported_order_filter'; fields: OrderFilterField[] }
   | { code: 'invalid_query'; message: string }
 
-const PARAMS = ['page', 'perPage', 'search', 'status', 'customerId', 'registerId', 'after', 'before', 'modifiedAfter', 'allChannels', 'ids']
-// Core's ORDER_FILTER_FIELDS order (the plugin imports core as types only); this route has no cashier, payment-method,
+const PARAMS = ['page', 'perPage', 'search', 'status', 'customerId', 'cashierId', 'registerId', 'after', 'before', 'modifiedAfter', 'allChannels', 'ids']
+// Core's ORDER_FILTER_FIELDS order (the plugin imports core as types only); this route has no payment-method,
 // store or created-via filter.
-const UNSUPPORTED: readonly OrderFilterField[] = ['cashierId', 'paymentMethod', 'storeId', 'createdVia']
+const UNSUPPORTED: readonly OrderFilterField[] = ['paymentMethod', 'storeId', 'createdVia']
 // Core's assertOrderDateRange rule, kept here because the plugin imports core as types only.
 const UTC_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/
 
@@ -64,7 +64,7 @@ export function parseOrdersQuery(raw: Record<string, unknown>): { ok: true; quer
     query.perPage = Math.min(ORDERS_MAX_PER_PAGE, Math.max(1, perPage))
   }
   if (!Number.isSafeInteger((query.page - 1) * query.perPage)) return invalid('page is too large')
-  for (const key of ['search', 'status', 'customerId', 'registerId'] as const) {
+  for (const key of ['search', 'status', 'customerId', 'cashierId', 'registerId'] as const) {
     if (raw[key] !== undefined) query[key] = raw[key] as string
   }
   const ends: Array<['after' | 'before', number]> = []
@@ -139,9 +139,10 @@ export async function wordSearchOrderIds(db: Knex, words: string[], scope: { sal
 }
 
 /** The query.graph filters for the till's sales channel, or null when the query can match no order. */
-export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string } | 'all', moneyIds: string[] = [], searchIds?: string[]): Record<string, unknown> | null {
-  // An empty filter value is set, and no order has an empty status, customer or register.
-  if (query.status === '' || query.customerId === '' || query.registerId === '') return null
+export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string } | 'all', moneyIds: string[] = [],
+  searchIds?: string[], cashierOrderIds?: string[]): Record<string, unknown> | null {
+  // An empty filter value is set, and no order has an empty status, customer, cashier or register.
+  if (query.status === '' || query.customerId === '' || query.cashierId === '' || query.registerId === '') return null
   const filters: Record<string, unknown> = { is_draft_order: false }
   if (query.ids) filters.id = query.ids
   if (query.modifiedAfter) filters.$or = [{ updated_at: { $gte: query.modifiedAfter } }, ...(moneyIds.length ? [{ id: moneyIds }] : [])]
@@ -164,6 +165,12 @@ export function orderFilters(query: OrdersQuery, scope: { salesChannelId: string
     filters.display_id = displayId
   } else if (search) {
     filters.q = search
+  }
+  if (cashierOrderIds) {
+    const matches = new Set(cashierOrderIds)
+    const ids = Array.isArray(filters.id) ? filters.id.filter(id => matches.has(id)) : cashierOrderIds
+    if (!ids.length) return null
+    filters.id = ids
   }
   return filters
 }
@@ -285,9 +292,12 @@ export function roundingOnlyByOrder(rows: Array<{ id: string; order_id: string; 
 }
 
 export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map(),
-  refundRoundings: ReadonlyMap<string, number> = new Map(), roundingOnly: ReadonlyMap<string, PluginStoreOrderRefund[]> = new Map()): PluginStoreOrder {
+  refundRoundings: ReadonlyMap<string, number> = new Map(), roundingOnly: ReadonlyMap<string, PluginStoreOrderRefund[]> = new Map(),
+  cashierIds?: ReadonlyMap<string, string>): PluginStoreOrder {
   const decimals = currencyDecimals(row.currency_code)
   const metadata = row.metadata ?? {}
+  const cashierRef = nonEmpty(metadata.tally_cashier_ref)
+  const cashierId = cashierRef && cashierIds?.get(cashierRef.toLowerCase())
   const cashRoundingMinor = storedCashRoundings(metadata).reduce((sum, entry) => sum + entry.minor, 0)
   const items = present(row.items)
   const shippingMethods = present(row.shipping_methods)
@@ -348,6 +358,7 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
   return {
     id: row.id,
     reference: String(row.display_id),
+    ...(cashierId ? { cashierId } : {}),
     ...(typeof metadata.tally_client_id === 'string' ? { clientOrderId: metadata.tally_client_id } : {}),
     status: row.status,
     placedAt: new Date(tillCreatedAt ?? row.created_at).toISOString(),
@@ -397,7 +408,8 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
 }
 
 export function orderPage(rows: OrderRow[], count: number, query: OrdersQuery, refundLines: ReadonlyMap<string, StoreOrderRefundLine[]> = new Map(),
-  refundRoundings: ReadonlyMap<string, number> = new Map(), roundingOnly: ReadonlyMap<string, PluginStoreOrderRefund[]> = new Map()): StoreOrderPage {
-  const orders = rows.map(row => toStoreOrder(row, refundLines, refundRoundings, roundingOnly))
+  refundRoundings: ReadonlyMap<string, number> = new Map(), roundingOnly: ReadonlyMap<string, PluginStoreOrderRefund[]> = new Map(),
+  cashierIds?: ReadonlyMap<string, string>): StoreOrderPage {
+  const orders = rows.map(row => toStoreOrder(row, refundLines, refundRoundings, roundingOnly, cashierIds))
   return { orders, hasMore: (query.page - 1) * query.perPage + orders.length < count, total: count }
 }

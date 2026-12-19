@@ -19,6 +19,16 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     if (!channelId) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
     scope = { salesChannelId: channelId }
   }
+  const db = req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  let cashierOrderIds: string[] | undefined
+  if (parsed.query.cashierId !== undefined) {
+    const user = parsed.query.cashierId && await db('user').where('id', parsed.query.cashierId).whereNull('deleted_at').first('email')
+    if (!user) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
+    const candidates = db('order').whereNull('deleted_at').where('is_draft_order', false)
+    if (scope !== 'all') candidates.where('sales_channel_id', scope.salesChannelId)
+    cashierOrderIds = await candidates.whereRaw("lower(metadata->>'tally_cashier_ref') = lower(?)", [user.email])
+      .orderBy('created_at', 'desc').limit(ORDERS_SEARCH_MAX_ORDER_IDS).pluck('id')
+  }
   const { modifiedAfter, dateRange } = parsed.query
   let moneyIds: string[] = []
   if (modifiedAfter) {
@@ -50,7 +60,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       union = [...new Set(ids)]
     }
   }
-  const filters = orderFilters(parsed.query, scope, moneyIds, union)
+  const filters = orderFilters(parsed.query, scope, moneyIds, union, cashierOrderIds)
   if (!filters) return res.json({ orders: [], hasMore: false, total: 0 } satisfies StoreOrderPage)
   const { page, perPage } = parsed.query
   const { data, metadata } = await query.graph({
@@ -58,6 +68,13 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     pagination: { skip: (page - 1) * perPage, take: perPage, order: { created_at: 'DESC', id: 'DESC' } },
   })
   const orders = data as unknown as OrderRow[]
+  const refs = [...new Set(orders.flatMap(order => {
+    const ref = order.metadata?.tally_cashier_ref
+    return typeof ref === 'string' && ref ? [ref.toLowerCase()] : []
+  }))]
+  const users = refs.length ? await db('user').whereNull('deleted_at').whereRaw('lower(email) = any(?)', [refs])
+    .groupByRaw('lower(email)').havingRaw('count(*) = 1').select(db.raw('lower(email) as ref, min(id) as id')) : []
+  const cashierIds = new Map<string, string>(users.map(user => [user.ref, user.id]))
   const ids = orders.flatMap(order => order.payment_collections?.flatMap(collection => collection?.payments?.flatMap(payment =>
     payment?.refunds?.flatMap(refund => refund ? [refund.id] : []) ?? []) ?? []) ?? [])
   const rows = ids.length ? await req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_refund')
@@ -66,5 +83,5 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     .whereIn('order_id', orders.map(order => order.id)).whereNull('medusa_refund_id').whereNull('deleted_at')
     .select('id', 'order_id', 'status', 'lines', 'cash_rounding_minor', 'created_at', 'medusa_refund_id') : []
   return res.json(orderPage(orders, metadata?.count ?? 0, parsed.query,
-    refundLinesById(rows), refundRoundingsById(rows), roundingOnlyByOrder(unlinked)) satisfies StoreOrderPage)
+    refundLinesById(rows), refundRoundingsById(rows), roundingOnlyByOrder(unlinked), cashierIds) satisfies StoreOrderPage)
 }
