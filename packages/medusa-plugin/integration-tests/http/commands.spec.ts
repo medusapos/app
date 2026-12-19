@@ -426,26 +426,31 @@ medusaIntegrationTestRunner({
             await createInventoryLevelsWorkflow(container).run({ input: { inventory_levels: [{ ...spare, stocked_quantity: 5 }] } })
           }
 
+          async function snapshot() {
+            const [level] = await inventory.listInventoryLevels(spare)
+            return {
+              [data.berlinId]: await levelA(),
+              [data.spareId]: [Number(level.stocked_quantity), Number(level.reserved_quantity)],
+            }
+          }
+
           for (const locationId of [data.spareId, data.berlinId]) {
             spy.mockReturnValue({ ...options, locationId })
-            const [berlinBefore] = await levelA()
-            const [spareBefore] = await inventory.listInventoryLevels(spare)
-            const before = { [data.berlinId]: berlinBefore, [data.spareId]: Number(spareBefore.stocked_quantity) }
+            const before = await snapshot()
+            const [stocked, reserved] = before[locationId]
 
             const info = await api.get('/tally/v1/info', { headers })
             expect(info.data.saleChannel).toEqual({ id: data.channelId, stockLocationId: locationId })
             const stock = await api.get('/tally/v1/stock-levels', { headers, params: { variantId: data.variantA } })
             expect(stock.data.location.id).toBe(locationId)
-            expect(stock.data.stockedQuantity).toBe(before[locationId])
+            expect(stock.data.stockedQuantity).toBe(stocked)
 
             const sale = command()
             const response = await post([sale])
             expect(response.data.results).toEqual([expect.objectContaining({ id: sale.id, status: 'applied' })])
             expect(await saleAt(response.data.results[0].serverRefs.orderId)).toEqual([locationId])
-            const [berlinAfter] = await levelA()
-            const [spareAfter] = await inventory.listInventoryLevels(spare)
-            expect({ [data.berlinId]: berlinAfter, [data.spareId]: Number(spareAfter.stocked_quantity) }).toEqual({
-              ...before, [locationId]: before[locationId] - sale.payload.lines[0].quantity,
+            expect(await snapshot()).toEqual({
+              ...before, [locationId]: [stocked - sale.payload.lines[0].quantity, reserved],
             })
           }
         } finally {
