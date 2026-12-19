@@ -259,6 +259,7 @@ medusaIntegrationTestRunner({
         contracts: { 'order.create': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], register: [1, 2, 3, 4, 5], 'order.refund': [1, 2], sync: [1] },
         taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' },
         registerApproval: { thresholdMinor: 500 },
+        saleChannel: { id: expect.stringMatching(/^sc_/) },
         lineTax: { none: false, classes: false },
         coupons: true,
         cashRounding: true,

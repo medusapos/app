@@ -29,10 +29,16 @@ function resources(): Record<string, unknown>[] {
     { regions: [{ id: 'reg_de', name: 'Germany', currency_code: 'eur' }, { id: 'reg_eu', name: 'Europe', currency_code: 'eur' }] },
   ];
 }
-function fetcher(bodies = resources()) {
-  const fetchImpl = vi.fn<() => Promise<Response>>();
+function fetcher(bodies = resources(), info?: Response) {
+  const fetchImpl = vi.fn<typeof fetch>();
   for (const body of bodies) fetchImpl.mockResolvedValueOnce(new Response(JSON.stringify(body)));
-  return fetchImpl;
+  // Keep the response queue and call history specific to the admin requests.
+  return new Proxy(fetchImpl, {
+    apply(target, thisArg, args) {
+      if (String(args[0]).includes('/tally/v1/info')) return Promise.resolve(info ?? new Response('', { status: 404 }));
+      return Reflect.apply(target, thisArg, args);
+    },
+  });
 }
 function memoryStorage(): SessionStorage {
   const data = new Map<string, string>();
@@ -44,6 +50,30 @@ function memoryStorage(): SessionStorage {
 }
 
 describe('fetchStoreSettings', () => {
+  it('reads the advertised channel and uses its advertised stock location', async () => {
+    const bodies = resources();
+    bodies[1] = { sales_channel: { ...(bodies[1].sales_channel as Record<string, unknown>), id: 'sc_2' } };
+    const fetchImpl = fetcher(bodies, Response.json({ saleChannel: { id: 'sc_2', stockLocationId: 'loc_2' } }));
+    const result = await fetchStoreSettings(session, fetchImpl);
+    expect(fetchImpl.mock.calls[1][0]).toContain('/admin/sales-channels/sc_2?');
+    expect(result.salesChannel).toEqual({ id: 'sc_2', name: 'Shop floor' });
+    expect(result.location).toMatchObject({ id: 'loc_2', countryCode: 'de' });
+  });
+  it('uses the first location when only the channel is advertised', async () => {
+    const fetchImpl = fetcher(resources(), Response.json({ saleChannel: { id: 'sc_1' } }));
+    expect((await fetchStoreSettings(session, fetchImpl)).location).toEqual(settings.location);
+  });
+  it('rejects an advertised location outside the channel', async () => {
+    const fetchImpl = fetcher(resources(), Response.json({ saleChannel: { id: 'sc_1', stockLocationId: 'loc_9' } }));
+    await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({
+      code: 'misconfigured', message: "The plugin's stock location is not on its sales channel.",
+    });
+  });
+  it('uses the default channel and first location when /info answers 500', async () => {
+    const fetchImpl = fetcher(resources(), new Response('', { status: 500 }));
+    expect(await fetchStoreSettings(session, fetchImpl)).toEqual(settings);
+    expect(fetchImpl.mock.calls[1][0]).toContain('/admin/sales-channels/sc_1?');
+  });
   it('maps a 403 on admin/stores to forbidden', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 }));
     await expect(fetchStoreSettings(session, fetchImpl)).rejects.toMatchObject({ code: 'forbidden', message: NO_POS_ACCESS_MESSAGE });

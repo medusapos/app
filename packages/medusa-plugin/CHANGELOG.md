@@ -12,6 +12,7 @@
   A part refund is now refused (`money_drift`) when the difference between the payment after shipping and fees and the line total exceeds the rounding allowance of one minor unit per line, plus one, plus half a minor per shipping and fee item.
   A till older than contract 27 that sends the old per-unit figure gets `amount_mismatch` with the server's figure and refunds again at that figure.
 - **`refund-failed` and till credit lines (#1461).** The command no longer refuses an order because of a credit line one of its own till refunds left (Medusa books the part of a refund above what the order owed, such as refunded shipping, as a credit line). It traces each line to a refund recorded by the till, keeps the line and undoes the refund. Any other credit line still refuses.
+- **/info advertises the sale channel (#1345).** `saleChannel: { id, stockLocationId? }` tells the till which sales channel and stock location the plugin sells from; apps use it in place of the store's default channel.
 
 ## 0.5.0 — 2026-12-18
 
