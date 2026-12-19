@@ -266,7 +266,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     const heldMinor = pending.reduce((sum, entry) => sum + (entry.paymentId === current.payment?.id ? entry.totalMinor : 0), 0)
     const owed = MathBN.max(0, MathBN.sub(MathBN.sub(0, pendingDifference), minorToMajor(heldMinor, current.decimals)))
     const credit = MathBN.sub(minorToMajor(extraMinor, current.decimals), owed)
-    if (MathBN.gt(credit, 0)) return { ok: false, code: 'order_state', message: "This refund is more than the order owes, so Medusa would record it as store credit. Refund it in Medusa Admin.", data: { reason: 'credit_line' } }
+    if (MathBN.gt(credit, 0)) return { ok: false, code: 'order_state', message: "This refund is more than the order owes, so Medusa would record the difference as store credit. Refund shipping or an extra amount on this order in Medusa Admin.", data: { reason: 'credit_line' } }
   }
   let refunds: SplitEntry[], byMethod: Record<string, number>, medusa_refunds: MoneyEntry[]
   if (current.tillId) {

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Orders by cashier (plugin contract 30).** See who rang up a sale and filter orders by cashier with `cashierId`, the Medusa user id. Orders rung up under an email that matches no Medusa user have no cashier.
+- **Web order refunds.** The credit-line refusal now tells cashiers to refund shipping or an extra amount in Medusa Admin. The code `order_state` and reason `credit_line` are unchanged.
 - **Orders search (plugin contract 29).** Find a sale by the eight characters on the receipt, its order number with `#` or the customer's name. Each of the first ten words must match somewhere on the order, in any order.
 
 ## 0.6.0 — 2026-12-19
