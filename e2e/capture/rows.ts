@@ -293,7 +293,8 @@ export const rows: CaptureRow[] = [
     await browseByCategories(page, '01.2');
     await page.getByTestId('product-settings-close').click();
     await expect(page.getByTestId('category-tile-all')).toBeVisible();
-    await expect(page.getByTestId('category-browse-footer')).toBeVisible();
+    // The app's status line carries TallyUI's category tally (19b B3), so TU draws no category-browse-footer of its own.
+    await expect(page.getByTestId('catalogue-status-row')).toHaveText(/^\d+ categor(y|ies) · /);
   } },
   // The e2e catalogue has no shirt; "product 4" filters the grid to one tile.
   { id: '02a', title: 'Product tiles, search', state: 'Search box holding "product 4", grid filtered', reach: async (page) => {

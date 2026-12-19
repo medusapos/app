@@ -750,9 +750,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // Product settings end the search row; the sync arrow follows the footer text.
   const statusAccessory = <CatalogueSyncButton onSync={syncNow} onClearAndRefresh={clearCatalogue} syncing={pullState === 'syncing' || pullState === 'connecting'} />;
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
-  const footer = <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
+  const footer = (prefix: string | undefined) => <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
     <Text className="shrink text-right text-xs text-muted-foreground" numberOfLines={1}>
-      {statusText + (catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
+      {(prefix ? `${prefix} · ` : '') + statusText + (catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
     </Text>
     {statusAccessory}
   </View>;
