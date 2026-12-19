@@ -208,6 +208,88 @@ medusaIntegrationTestRunner({
       expect(response.data.orders.map(order => order.id)).toEqual(expect.arrayContaining([...adminIds, sales[1].orderId]))
     })
 
+    it('resolves and filters cashiers case-insensitively without exposing their emails', async () => {
+      const users = container.resolve(Modules.USER)
+      const a = await users.createUsers({ email: `cashier-a-${randomUUID()}@example.com` })
+      const b = await users.createUsers({ email: `cashier-b-${randomUUID()}@example.com` })
+      const unmatched = `unknown-${randomUUID()}@example.com`
+      const orders = container.resolve(Modules.ORDER)
+      const sale = { currency_code: 'eur', sales_channel_id: channelId }
+      const items = [{ title: 'Saffron', quantity: 1, unit_price: 5 }]
+      const first = await orders.createOrders({
+        ...sale, items, metadata: { tally_cashier_ref: a.email, tally_register_id: 'reg_a' },
+      })
+      const second = await orders.createOrders({
+        ...sale, metadata: { tally_cashier_ref: a.email.toUpperCase(), tally_register_id: 'reg_b' },
+      })
+      const other = await orders.createOrders({
+        ...sale, items, metadata: { tally_cashier_ref: b.email, tally_register_id: 'reg_b' },
+      })
+      const unknown = await orders.createOrders({ ...sale, metadata: { tally_cashier_ref: unmatched } })
+
+      const page = await list()
+      expect(page.status).toBe(200)
+      expect(page.data.orders).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: first.id, cashierId: a.id }),
+        expect.objectContaining({ id: second.id, cashierId: a.id }),
+        expect.objectContaining({ id: other.id, cashierId: b.id }),
+      ]))
+      const missing = page.data.orders.find(order => order.id === unknown.id)
+      expect(missing).toBeDefined()
+      expect(missing).not.toHaveProperty('cashierId')
+
+      const filter = `?cashierId=${a.id}`
+      const responses = [page]
+      for (const [query, expected] of [
+        [filter, [first.id, second.id]],
+        [`${filter}&search=saffron`, [first.id]],
+        [`${filter}&registerId=reg_b`, [second.id]],
+        ['?cashierId=user_unknown', []],
+        ['?cashierId=', []],
+      ] as const) {
+        const response = await list(query)
+        responses.push(response)
+        expect(response.status).toBe(200)
+        expect(response.data).toMatchObject({ total: expected.length, hasMore: false })
+        expect(response.data.orders.map(order => order.id).sort()).toEqual([...expected].sort())
+      }
+      for (const { data } of responses) {
+        const body = JSON.stringify(data).toLowerCase()
+        expect(body).not.toContain(a.email)
+        expect(body).not.toContain(b.email)
+        expect(body).not.toContain(unmatched)
+        expect(body).not.toContain('tally_cashier_ref')
+      }
+    })
+
+    it('omits cashierId and filters nothing for an email two users share case-insensitively', async () => {
+      const users = container.resolve(Modules.USER)
+      const uuid = randomUUID()
+      const a = await users.createUsers({ email: `ann-${uuid}@example.com` })
+      const b = await users.createUsers({ email: `Ann-${uuid}@example.com` })
+      const sale = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: 'eur', sales_channel_id: channelId, metadata: { tally_cashier_ref: a.email },
+      })
+
+      const page = await list()
+      expect(page.status).toBe(200)
+      const row = page.data.orders.find(order => order.id === sale.id)
+      expect(row).toBeDefined()
+      expect(row).not.toHaveProperty('cashierId')
+      const responses = [page]
+      for (const user of [a, b]) {
+        const response = await list(`?cashierId=${user.id}`)
+        responses.push(response)
+        expect(response.status).toBe(200)
+        expect(response.data).toEqual({ orders: [], hasMore: false, total: 0 })
+      }
+      for (const { data } of responses) {
+        const body = JSON.stringify(data)
+        expect(body).not.toContain(a.email)
+        expect(body).not.toContain(b.email)
+      }
+    })
+
     it('refuses without auth 401 and without tally_pos:use 403', async () => {
       expect((await list('', { 'X-Tally-Protocol': '1' })).status).toBe(401)
       const response = await list('', await loginWithRoles([]))
