@@ -41,15 +41,16 @@ Four operator commands could record, undo or pay the wrong refund. Each now refu
 
 ### Check after upgrading
 
-Do this if anyone ran `apply-stripe` or `resume money-not-sent` on 0.4.0 to 0.7.0. It finds customers who may have been paid twice, and parked refunds to leave alone. `tally-refunds list` doesn't print the times you need, so use a database client, and compare all times in UTC. Until the check is done, don't run `resume money-not-sent`, or make a refund in Medusa Admin, for a refund that is parked on one of these orders.
+Do this if anyone ran `apply-stripe` or `resume money-not-sent` on 0.4.0 to 0.7.0. It finds customers who may have been paid twice, and parked refunds to leave alone. `tally-refunds list` doesn't print the times you need, so use a database client, and compare all times in UTC. Until the check is done, don't run `resume`, `resume money-not-sent` or `move` for any parked refund, and don't pay one in Medusa Admin.
 
 **A. Refunds that `resume money-not-sent` paid**
 
-1. In `tally_refund`, find the `applied` rows whose money step started well after the refund was made: a `startedAt` in `medusa_refunds` more than a few minutes after the row's `created_at`. A plain `resume` leaves the same trace, so not every row you find was paid this way.
+1. In `tally_refund`, find the rows, whatever their status, where money was sent well after the refund was made: an item in `medusa_refunds` with a `refundId` and a `startedAt` more than a few minutes after the row's `created_at`. A plain `resume` leaves the same trace, so not every row you find was paid this way.
 2. For each one, look for another refund that gave money on the same order before that `startedAt`, and after the row's `created_at` less one minute. If a card refund on the order had already failed at Stripe by then, look from that failure instead. It can be:
    - a refund made in Medusa Admin;
    - a refund made in the Stripe Dashboard and recorded with `apply-stripe`;
-   - a till refund that gave money without taking goods back, or that also refunded shipping or an extra amount.
+   - a till refund that gave money without taking goods back, or that also refunded shipping or an extra amount;
+   - money given with no refund of its own to find: cash from the drawer with nothing rung up, a bank transfer, a voucher, or a till refund rung up as a return of goods that didn't come back. Only the store's own records show these.
 3. If that other refund was meant to pay the customer back for this one, the customer was paid twice. No command takes it back.
 
 **B. Refunds that `apply-stripe` recorded**
@@ -61,13 +62,21 @@ On those versions `apply-stripe` could record a till refund's own money as if it
 3. Decide whose money the Stripe refund is. Open the entry's `stripeRefundId` in the Stripe Dashboard and find its `refund.created` event. Stripe keeps events for 30 days.
    - The event's idempotency key starts with `ref_`: Medusa made it, so it is the till refund's own money.
    - It has no key, or another one: it is a separate Dashboard refund.
-   - The event is gone: if the Stripe refund was created between 60 seconds before and 5 minutes after the till refund's money step started, treat it as the till refund's own money. If `startedAt` is later than the entry's `at`, the original start is lost, so compare with the row's `created_at` and allow a few minutes more. If the times don't settle it, pay nothing until the store's own records do.
+   - The event is gone: if the Stripe refund was created between 60 seconds before and 5 minutes after the till refund's money step started, treat it as the till refund's own money. If `startedAt` is missing or later than the entry's `at`, the original start is lost, so compare with the row's `created_at` and allow a few minutes more. If the times don't settle it, pay nothing until the store's own records do.
 4. Then, by the till refund's status:
    - **`applied`, with the entry's `refundId` in its `medusa_refunds`:** `apply` settled it with that same refund, so the customer was paid once. Leave it.
    - **`applied` any other way, and the Stripe refund is its own money:** the customer was probably paid twice. Check the payment in Stripe for a second refund of that amount, and the till for one in cash. No command takes it back.
    - **`applied`, and it is a separate Dashboard refund:** list A covers it. If that Dashboard refund wasn't a repayment of this one, there is nothing to do.
    - **Parked (`needs_admin`), and the Stripe refund is its own money:** the customer has the money, so don't pay it again. `apply` and `resume money-not-sent` both refuse this refund, and no command removes the entry yet (#1497), so it needs a manual correction. While no refund is running on that order, remove just that entry from `tally_refund_baselines` in the order's `metadata`. Then run `tally-ledger-resolve <commandId> apply <refundId>` with the `refundId` the entry had.
-   - **Parked, and it is a separate Dashboard refund:** leave the entry in place, because removing it would count that refund as the till's. `resume money-not-sent` will almost always refuse, because the Dashboard refund was recorded after the till refund was made. If the till refund is still owed in full, refund it in Medusa Admin and use `apply` with that new refund. If only part of it is owed, or nothing, see "Paying a parked refund again" in the README.
+   - **Parked, and it is a separate Dashboard refund:** leave the entry in place, because removing it would count that refund as the till's. `resume money-not-sent` will almost always refuse, because the Dashboard refund was recorded after the till refund was made. If the till refund is still owed in full, refund each unpaid part in Medusa Admin, on its own payment and for exactly that part's `totalMinor`, and use `apply` with each new refund. If only part of it is owed, or nothing, see "Paying a parked refund again" in the README.
+
+**C. Refunds still parked after `resume money-not-sent`**
+
+On those versions the command forgot that the money step had started before it tried to pay. If it then parked the refund again (for example because the register session had closed, or the order was busy), 0.8.0 can't tell that refund from one that never started: `resume` and `move` pay it without looking for a repayment.
+
+1. In `tally_refund`, find the `needs_admin` rows with an item in `medusa_refunds` that has neither a `refundId` nor a `startedAt` or, if `medusa_refunds` is empty, with no `money_started_at`. Some never started at all; check them the same way.
+2. For each one, look for another refund or repayment on the order as in list A, step 2, up to now.
+3. If there is none, `resume` or `move` may pay it. If there is one, run neither: work out what the customer is still owed and follow "After that refusal" under "Paying a parked refund again" in the README.
 
 ## 0.7.0 — 2026-12-19
 
