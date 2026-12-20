@@ -854,15 +854,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tillKeys = pathname === '/' && sale.stage.kind === 'cart' && !counting;
   // Stopgap until TallyUI's Catalogue exposes a search focus: its testID wraps the search box's input.
   const focusSearch = () => document.querySelector<HTMLInputElement>('[data-testid="catalogue-search"] input')?.focus();
-  const pendingSearchFocus = useRef(false);
-  useEffect(() => {
-    if (cartOpen || !pendingSearchFocus.current) return;
-    pendingSearchFocus.current = false;
-    focusSearch();
-  }, [cartOpen]);
   useShortcut('search.focus', pathname === '/' && sale.stage.kind === 'cart' ? () => {
     if (phone && cartOpen) {
-      pendingSearchFocus.current = true;
       setCartOpen(false);
     } else focusSearch();
   } : null);

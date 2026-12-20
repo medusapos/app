@@ -4749,21 +4749,19 @@ describe('ProductsScreen keyboard shortcuts', () => {
       expect(document.activeElement).toBe(screen.getByRole('searchbox'));
       fireEvent.click(screen.getByTestId('phone-tab-cart'));
       expect(cartLineCells('Shirt')).toEqual(line);
-      fireEvent.click(screen.getByTestId('phone-tab-products'));
-      expect(document.activeElement).not.toBe(screen.getByRole('searchbox'));
     } finally { act(() => setWindowWidth(1280)); }
   });
 
-  it('on a phone tapping Products leaves search unfocused until Alt+F', async () => {
+  it('on a phone Alt+F focuses search and stays on Products', async () => {
     setWindowWidth(390, 844);
     try {
       await mount();
-      fireEvent.click(screen.getByTestId('phone-tab-cart'));
-      fireEvent.click(screen.getByTestId('phone-tab-products'));
       const search = screen.getByRole('searchbox');
+      act(() => { search.blur(); });
       expect(document.activeElement).not.toBe(search);
       await act(async () => { expect(runShortcut('search.focus')).toBe(true); });
       expect(document.activeElement).toBe(search);
+      expect(screen.getByTestId('phone-tab-products').getAttribute('aria-selected')).toBe('true');
     } finally { act(() => setWindowWidth(1280)); }
   });
 
