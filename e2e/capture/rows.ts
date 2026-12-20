@@ -1061,6 +1061,13 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
   } },
+  { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await expect(page.getByTestId('order-detail-line-sku-1')).toBeVisible();
+    await expect(page.getByTestId('order-detail-line-price-1')).toBeVisible();
+  } },
   // A4: a sale another till rang (a second browser context, so another device with no pos_orders of its own) is a store
   // order on this till, with the till's client id: its payment reads Paid, then Paid in full, as the till sale's sheet.
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
