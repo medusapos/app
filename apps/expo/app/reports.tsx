@@ -15,6 +15,7 @@ import { canPrintHtml, closureContext, printClosure } from '../components/regist
 import { RegisterStrip } from '../components/register-strip';
 import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
+import { useAreaState } from '../lib/area-state';
 import { loadCashierNames, loadCashierSignIns, reportCashierOptions } from '../lib/cashiers';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { PRINT_FAILED, printHtml, printSalesSummary, printXReport, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
@@ -48,14 +49,15 @@ export default function ReportsScreen() {
   const { orders } = useOutboxContext();
   const { boundRegisterId, registers, register, registerName } = useRegister();
   const [today] = useState(() => localDay(new Date()));
-  const [filters, setFilters] = useState<SalesFilters>(() => ({
+  const [filters, setFilters] = useAreaState<SalesFilters>(session, 'reports.filters', {
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     status: 'all', cashierId: null, registerId: null,
-  }));
+  }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
   const [sales, setSales] = useState<PosOrder[]>([]);
   const { closureId: routeId } = useLocalSearchParams();
   const [closureId, setClosureId] = useState(typeof routeId === 'string' && routeId ? routeId : undefined);
-  const [view, setView] = useState<'sales' | 'closures'>(closureId ? 'closures' : 'sales');
+  const [view, setView] = useAreaState<'sales' | 'closures'>(session, 'reports.view', closureId ? 'closures' : 'sales',
+    saved => closureId ? 'closures' : saved);
   const [xBusy, setXBusy] = useState(false);
   const [xError, setXError] = useState<string | null>(null);
   const [zBusy, setZBusy] = useState(false);
