@@ -1596,11 +1596,14 @@ describe('ProductsScreen cart settings', () => {
       expect(handle().getAttribute('aria-valuenow')).toBe('70');
     });
 
-    it('stacks the panes in a column with no handle below the row breakpoint', async () => {
-      setWindowWidth(768);
+    it('shows the divider and honours the cart side at 768 × 1024', async () => {
+      setWindowWidth(768, 1024);
       await mount();
-      expect(screen.queryByTestId('till-panels-handle')).toBeNull();
-      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('column');
+      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row');
+      expect(handle()).toBeTruthy();
+      fireEvent.click(screen.getByTestId('cart-settings-button'));
+      fireEvent.click(screen.getByTestId('cart-settings-side-left'));
+      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row-reverse');
     });
 
     it.each([
@@ -1615,10 +1618,11 @@ describe('ProductsScreen cart settings', () => {
       expect(screen.queryByTestId('till-panels')).toBeNull();
     });
 
-    it('L3: stacks the panes without tabs at 768 × 480', async () => {
+    it('L3: shows a row with a divider and no tabs at 768 × 480', async () => {
       setWindowWidth(768, 480);
       await mount();
-      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('column');
+      expect(screen.getByTestId('till-panels').style.flexDirection).toBe('row');
+      expect(handle()).toBeTruthy();
       expect(screen.queryByTestId('phone-tab-bar')).toBeNull();
     });
   });

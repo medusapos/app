@@ -135,12 +135,10 @@ const OFFLINE_TAKE_DESCRIPTION = 'The sale is held on this device and sent when 
 // TallyUI's CustomerDropdown requests pages of 50 and stops at a shorter page, so the limit must match.
 const CUSTOMER_DROPDOWN_PAGE_SIZE = 50;
 
-// ADR 0009 (amended 2026-12-15): v2's device.ts uses phone mode when narrower than 768 or shorter than 480.
+// ADR 0009: v2's device.ts has no layout in between phone mode and two columns.
 const PHONE_MAX_WIDTH = 768;
 const PHONE_MAX_HEIGHT = 480;
-// ADR 0009: from 768 px, non-phone layouts stack in a column below 900 px and sit in a row from 900 px.
-const ROW_BREAKPOINT = 900;
-// Smallest width of each wide pane: both keep their search row and totals readable at the 900 px breakpoint.
+// Both panes fit beside the rail at 768 px.
 const MIN_PANE_WIDTH = 320;
 
 // The rate arrives in parts per million (10 000 ppm = 1%).
@@ -928,7 +926,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </>}>{cartContents}</RegisterGate>;
 
   usePaidPrintStyle(sale.stage.kind === 'receipt' && pathname === '/');
-  const wide = width >= ROW_BREAKPOINT;
   // v2's divider: the products' (or tender's) share of a wide till, kept per store on this device (au3).
   const [splitRatio, setSplitRatio] = useState(() => loadSplitRatio(defaultStorage(), session.baseUrl) ?? DEFAULT_SPLIT_RATIO);
   const changeSplitRatio = (next: number) => { setSplitRatio(next); saveSplitRatio(defaultStorage(), session.baseUrl, next); };
@@ -1040,7 +1037,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
   const headerTitle = phoneTender ? `Checkout Order ${orderReference(sale.order)}` : storeRegisterTitle(storeName, boundRegisterId, registerName);
-  const paidColumnHeader = wide && sale.stage.kind === 'receipt';
+  const paidColumnHeader = !phone && sale.stage.kind === 'receipt';
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
   const headerControls = (<View dataSet={{ print: 'hide' }} className={paidColumnHeader ? 'ml-auto flex-row items-center gap-4 pr-4' : phone ? 'flex-row items-center gap-4 pr-4' : 'flex-1 flex-row items-center gap-4 pr-4'}>
     {!phone && <WideHeaderRegister currency={pricing.currency} online={online} awaitingStore={awaitingStore} onOpenPanel={openRegister} onGate={openGate} />}
@@ -1132,7 +1129,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         registerName={registerName ?? undefined}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
       <EarlierSaleNote saving={sale.saving} receipt={sale.stage.kind === 'receipt'} />
-      {sale.stage.kind === 'receipt' ? wide ? <View testID="paid-layout" className="flex-1 flex-row">
+      {sale.stage.kind === 'receipt' ? !phone ? <View testID="paid-layout" className="flex-1 flex-row">
         {paidReceipt}
         {paidSummaryColumn}
       </View> : paidReceipt :
@@ -1142,10 +1139,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             <View className="text-foreground"><WarningIcon size={16} /></View>
             <Text className="min-w-0 flex-1 font-semibold">{settingsStatus}</Text>
           </View> : null}
-          {/* v2's Panel position; the column and phone layouts ignore it. */}
-          {!phone ? wide ? <ResizableSplit testID="till-panels" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
+          {/* v2's Panel position applies only to the split. */}
+          {!phone ? <ResizableSplit testID="till-panels" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
             start={tillStart} end={tillEnd} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />
-            : <View testID="till-panels" className="flex-1" style={{ flexDirection: 'column' }}>{tillStart}{tillEnd}</View>
           : sale.stage.kind === 'tender' ? <View className="flex-1 bg-card">
             {/* Phone: Pay by item is TallyUI's Pick items toggle in the pane (pickList), with no bill beside it. */}
             {tenderPane}</View>
