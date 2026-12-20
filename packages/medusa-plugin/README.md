@@ -261,7 +261,7 @@ A run that has lost its order lock stops at its next step and leaves its row for
 `tally-ledger-resolve.js <commandId> apply
 <medusaRefundId>` records a refund the admin made by hand on the order's payment and applies the command. It refuses a refund that is
 already baselined (by `tally-refunds baseline` or `apply-stripe`), because that money already counts as refunded outside the till. If the entry is wrong
-and the refund is this command's own money, no command removes it yet (#1497): it needs a manual correction. There is no
+and the refund is this command's own money, remove the entry first ([Removing a wrong baseline](#removing-a-wrong-baseline)). There is no
 `reject` for a refund: once a return exists, stock has moved.
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-ledger-resolve.js <commandId> move [<sessionId>]` moves a refund whose session stopped taking money to an open session (by default its register's live session), appends a `tally_refund_moves` audit entry without replacing other metadata, then resumes it (a refund with a card part that was parked `money_unconfirmed` parks that way again and needs `resume money-not-sent`; see "Paying a parked refund again"); a named session on another register logs which drawer pays.
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js baseline <orderId> <medusaRefundId> [hand-made] <reason words...>` (`hand-made` is a plain word because `medusa exec` refuses dashed arguments) records a hand-made refund's id, amount, time and required reason in `tally_refund_baselines` for the never-twice check, preserving other metadata; an equal-amount pending till refund requires `apply` if it is its own money, or `hand-made` if an admin made it, then the admin runs `resume`.
@@ -461,6 +461,23 @@ Till refunds that only take goods back don't count as a repayment: each one pays
 **It also refuses some refunds that are still owed.** For example, a customer is given a separate Dashboard refund for a late delivery while another refund is parked. The command can't tell that refund from a repayment, so it leaves the decision to you.
 
 **A repayment it can't see.** If a failed refund was paid back by ringing up a plain return of other goods at the till, the command counts those goods as returned and owed, and pays the parked refund as well. Repay a failed refund in Medusa Admin, or at the till as an amount without goods, never as a return of goods that didn't come back.
+
+### Removing a wrong baseline
+
+A baseline says that a Medusa refund was made outside the till. It is wrong when the refund is really a parked till refund's own money: for example, `baseline … hand-made` was run where `apply` was right, or `apply-stripe` on 0.7.0 recorded the till's own Stripe refund. The parked refund then can't be settled, because `apply` refuses a baselined refund.
+
+```sh
+npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js unbaseline <commandId> <medusaRefundId> <who> <reason words...>
+```
+
+`<commandId>` is the parked refund and `<who>` is your name, in quotes if it has a space. The command removes that one entry, keeps a copy with your name, the time and your reason in the order's `tally_refund_baselines_removed` metadata, and prints the `apply` command to run next. It sends no money and doesn't settle the parked refund: until you run `apply`, the refund stays parked.
+
+**Check this yourself first.** For a refund made by hand in Medusa Admin, only you can know whether it was this parked refund's money. If it paid for something else, leave the entry in place.
+
+**When it refuses.** It writes nothing unless the Medusa refund fits an unpaid part of the parked refund: same payment, same amount, not recorded by another till refund, and made no more than 60 seconds before the parked refund. It also refuses:
+- an entry the till made itself, for refunds that were there before the order's first till refund;
+- a Stripe refund made separately in the Dashboard: that entry is right;
+- a Stripe refund that could belong to more than one parked refund, or that Stripe can't confirm. Those need a manual correction.
 
 ## Registers
 
