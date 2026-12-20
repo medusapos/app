@@ -43,6 +43,18 @@ export function storePaymentLabel(payment: Pick<StoreOrderPayment, 'method' | 't
 export const storeOrderPaymentLabel = (order: StoreOrder, payment: StoreOrderPayment, tillKinds?: readonly PaymentMethodKind[] | null): string =>
   order.clientOrderId && !payment.kind && tillKinds !== null ? (tillKinds?.map(paymentLabel).join(', ') ?? '') : storePaymentLabel(payment);
 
+export function storeOrderSoldTotalMinor(order: StoreOrder): number | undefined {
+  if (!order.lines.length) return undefined;
+  let total = order.totalMinor;
+  for (const line of order.lines) {
+    if (line.soldTotalMinor === undefined || line.soldTaxMinor === undefined) return undefined;
+    if ((line.returnedQuantity ?? 0) > 0) {
+      total += line.soldTotalMinor + line.soldTaxMinor - line.totalMinor - line.taxMinor;
+    }
+  }
+  return total;
+}
+
 // `cashierRef` is the store order's tally_cashier_ref from the row read: undefined (unanswered) and null show "—".
 export function storeOrderTableCells(order: StoreOrder, tillKinds?: readonly PaymentMethodKind[] | null, cashierRef?: string | null,
   cashierNames: Readonly<Record<string, string>> = {}): {
@@ -55,15 +67,15 @@ export function storeOrderTableCells(order: StoreOrder, tillKinds?: readonly Pay
     date: order.placedAt,
     cashier: cashierCell(cashierRef ?? '', cashierNames),
     payment: order.payments.length ? [...new Set(order.payments.map(payment => storeOrderPaymentLabel(order, payment, tillKinds)))].join(', ') : '—',
-    total: formatMoney({ amount: order.totalMinor, currency: order.currency }) ?? '',
+    total: formatMoney({ amount: storeOrderSoldTotalMinor(order) ?? order.totalMinor, currency: order.currency }) ?? '',
   };
 }
 
-// Medusa's live total already drops returned goods. A refund line would count them twice
-// until store orders carry an as-sold total.
+// Medusa's live total excludes returned goods, so show store refunds only alongside a known as-sold total.
 export function orderRefundedCell(row: OrdersRow): string {
-  if (row.kind === 'store') return '';
-  const refunded = row.refunds?.reduce((sum, refund) => sum + refund.amountMinor, 0) ?? 0;
+  if (row.kind === 'store' && storeOrderSoldTotalMinor(row.order) === undefined) return '';
+  const refunds = row.kind === 'store' ? row.order.refunds : row.refunds;
+  const refunded = refunds?.reduce((sum, refund) => sum + refund.amountMinor, 0) ?? 0;
   return refunded > 0 ? `−${formatMoney({ amount: refunded, currency: row.order.currency })}` : '';
 }
 

@@ -52,6 +52,16 @@ it('sorts Total by minor units after unsent rows, without day headings; switchin
   expect(onSortChange).toHaveBeenLastCalledWith(DEFAULT_ORDER_SORT);
 });
 
+it('sorts a fully refunded store sale by the total it shows, not the live total of zero', () => {
+  const refunded = store('7', '2026-11-24T12:00:00', 0);
+  if (refunded.kind !== 'store') throw new Error('expected a store row');
+  refunded.order.lines = [{ id: 'line', name: 'Hat', quantity: 1, subtotalMinor: 1000, subtotalTaxMinor: 0,
+    soldTotalMinor: 1000, soldTaxMinor: 0, totalMinor: 0, taxMinor: 0, returnedQuantity: 1 }];
+  render(<OrdersTable testID="orders" rows={[...rows, refunded]} days formatDate={String} onOpen={vi.fn()}
+    columns={DEFAULT_ORDER_COLUMNS} sort={{ field: 'total', dir: 'asc' }} onSortChange={onSortChange} />);
+  expect(displayed()).toEqual(['till', '9', '7', '8', '10']);
+});
+
 it('sorts order numbers numerically', () => {
   render(table({ field: 'number', dir: 'asc' }));
   expect(displayed()).toEqual(['till', '8', '9', '10']);
