@@ -6,6 +6,7 @@ import {
 import type { PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
+import { isPrintCancelled } from '../lib/print-failure';
 import { usePrinterProfiles } from '../lib/printers';
 import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
 import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, useReceiptPrinter } from '../lib/receipt-templates';
@@ -71,7 +72,7 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
     if (!page) return;
     const settle = (next: PrintStatus) => setRowStatus((current) => ({ ...current, [template.id]: next }));
     settle('printing');
-    printReceiptPage(page).then(() => settle('sent'), () => settle('failed'));
+    printReceiptPage(page).then(() => settle('sent'), (error: unknown) => settle(isPrintCancelled(error) ? 'idle' : 'failed'));
   };
   const close = () => {
     opening.current += 1;
