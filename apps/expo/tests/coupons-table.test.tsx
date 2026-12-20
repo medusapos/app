@@ -68,6 +68,56 @@ it('shows Inactive in the phone badge, not in the detail line', () => {
 });
 
 describe('CouponsTable', () => {
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  function classes(node: Element) {
+    const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+    const host = (node as unknown as Record<string, Fiber>)[key];
+    for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+      if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+    }
+    return [];
+  }
+
+  it.each([
+    { test: 'T1 portrait', width: 768, compact: true, type: true },
+    { test: 'T2 compact', width: 1023, compact: true, type: true },
+    { test: 'T2 wide', width: 1024, compact: false, type: true },
+    { test: 'T3 hidden Type', width: 768, compact: true, type: false },
+  ])('$test at $width keeps header and body sizes aligned through the open arrow', ({ width, compact, type }) => {
+    setWindowWidth(width, 1024);
+    const rows = listings.slice(1);
+    render(<CouponsTable coupons={rows} columns={{ ...DEFAULT_COUPON_COLUMNS, type }} onOpen={vi.fn()} />);
+    const table = classes(screen.getByTestId('coupons-table'));
+    expect(table.filter(token => token.startsWith('min-w-'))).toEqual([compact ? 'min-w-[640px]' : 'min-w-[840px]']);
+    const columns = [
+      ['Active', 'w-[92px] flex-none px-2', 'w-28 flex-none px-4'],
+      ['Code', 'flex-[3] px-2', 'flex-1 px-4'],
+      ['Amount', 'w-[76px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
+      ['Type', 'w-[120px] flex-none px-2', 'flex-1 px-4'],
+      ['Description', 'flex-[4] px-2', 'flex-[2] px-4'],
+      ['Usage', 'w-16 flex-none px-2 items-end', 'flex-1 px-4 items-end'],
+      ['Expires', 'w-[100px] flex-none px-2', 'flex-1 px-4'],
+      ['', 'w-11 flex-none px-0', 'w-11 flex-none px-4'],
+    ].filter(([label]) => type || label !== 'Type');
+    const heads = screen.getAllByRole('columnheader');
+    expect(heads.map(head => head.textContent)).toEqual(columns.map(([label]) => label));
+    const sizes = (node: Element) => classes(node).filter(token => /^(w-|flex-|px-|items-end)/.test(token)).sort();
+    const expected = columns.map(([, small, wide]) => (compact ? small : wide).split(' ').sort());
+    expect(heads.map(sizes)).toEqual(expected);
+    for (const { code } of rows) {
+      const cells = within(screen.getByTestId(`coupon-row-${code}`)).getAllByRole('cell');
+      expect(cells.map(sizes)).toEqual(expected);
+      expect(within(cells[cells.length - 1]).getByTestId(`coupon-open-${code}`)).toBeTruthy();
+    }
+  });
+
+  it('T4 shows only the phone list at 599', () => {
+    setWindowWidth(599, 1024);
+    render(<CouponsTable coupons={coupons} />);
+    expect(screen.getByTestId('coupons-phone-list')).toBeTruthy();
+    expect(screen.queryByTestId('coupons-table')).toBeNull();
+  });
+
   it('pressing the fixed type chip requests the fixed filter once', () => {
     setWindowWidth(1024, 768);
     const onFilterType = vi.fn();

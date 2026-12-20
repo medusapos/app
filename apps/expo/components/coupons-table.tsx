@@ -9,7 +9,17 @@ import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
 import { AppText as Text } from './app-text';
 import { PHONE_BREAKPOINT } from './orders-table';
 
-const HEAD_CLASS: Partial<Record<keyof CouponColumnSettings, string>> = { active: 'w-28 flex-none', description: 'flex-[2]' };
+// Compact columns keep the open arrow in view on portrait tablets.
+const WIDE_TABLE_MIN_WIDTH = 1024;
+const WIDE = {
+  table: 'min-w-[840px] w-full', active: 'w-28 flex-none', code: undefined, amount: 'items-end', type: undefined,
+  description: 'flex-[2]', usage: 'items-end', expires: undefined, open: 'w-11 flex-none',
+};
+const COMPACT = {
+  table: 'min-w-[640px] w-full', active: 'w-[92px] flex-none px-2', code: 'flex-[3] px-2',
+  amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[120px] flex-none px-2', description: 'flex-[4] px-2',
+  usage: 'w-16 flex-none px-2 items-end', expires: 'w-[100px] flex-none px-2', open: 'w-11 flex-none px-0',
+};
 
 const couponTypeLabel = (coupon: StoreCoupon) => coupon.type === 'percentage' ? 'Percentage' : 'Fixed amount';
 
@@ -32,7 +42,8 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
   onFilterType?: (type: StoreCoupon['type']) => void;
   coupons: CouponListing[]; columns?: CouponColumnSettings; onOpen?: (coupon: CouponListing) => void;
 }) {
-  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const { width } = useWindowDimensions();
+  const phone = width < PHONE_BREAKPOINT;
   if (coupons.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const openLink = (coupon: CouponListing) => onOpen && coupon.id !== null && <Pressable testID={`coupon-open-${coupon.code}`}
     accessibilityRole="link" accessibilityLabel={`Open ${coupon.code} in Medusa Admin`} onPress={() => onOpen(coupon)}
@@ -55,25 +66,26 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
       {openLink(coupon)}
     </View>;
   })}</View>;
+  const sizes = width < WIDE_TABLE_MIN_WIDTH ? COMPACT : WIDE;
   return <ScrollView horizontal contentContainerClassName="grow">
-    <Table testID="coupons-table" className="min-w-[840px] w-full">
+    <Table testID="coupons-table" className={sizes.table}>
       <TableHeader><TableRow>
-        {COUPON_COLUMNS.filter(({ id }) => id === 'code' || columns[id]).map(({ id, label }) => <TableHead key={id} className={HEAD_CLASS[id] ?? (id === 'amount' || id === 'usage' ? 'items-end' : undefined)}>
+        {COUPON_COLUMNS.filter(({ id }) => id === 'code' || columns[id]).map(({ id, label }) => <TableHead key={id} className={sizes[id]}>
           <TableText className={id === 'amount' || id === 'usage' ? 'text-right' : undefined}>{label}</TableText>
         </TableHead>)}
-        {onOpen && coupons.some(coupon => coupon.id !== null) && <TableHead className="w-11 flex-none" />}
+        {onOpen && coupons.some(coupon => coupon.id !== null) && <TableHead className={sizes.open} />}
       </TableRow></TableHeader>
       <TableBody>{coupons.length === 0 ? <View testID="coupons-table-empty" className="items-center py-10">{emptyState}</View> : coupons.map((coupon) => {
         const cell = `coupon-cell-${coupon.code}`;
         const typeLabel = couponTypeLabel(coupon);
         const link = openLink(coupon);
         return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`}>
-          {columns.active && <TableCell testID={`${cell}-active`} className={HEAD_CLASS.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>}
-          <TableCell testID={`${cell}-code`}><Text className="text-foreground">{coupon.code}</Text></TableCell>
-          {columns.amount && <TableCell testID={`${cell}-amount`} className="items-end">
+          {columns.active && <TableCell testID={`${cell}-active`} className={sizes.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>}
+          <TableCell testID={`${cell}-code`} className={sizes.code}><Text className="text-foreground">{coupon.code}</Text></TableCell>
+          {columns.amount && <TableCell testID={`${cell}-amount`} className={sizes.amount}>
             <Text className="text-right tabular-nums text-foreground">{couponAmount(coupon)}</Text>
           </TableCell>}
-          {columns.type && <TableCell testID={`${cell}-type`}>
+          {columns.type && <TableCell testID={`${cell}-type`} className={sizes.type}>
             {onFilterType ? <Pressable testID={`${cell}-type-chip`}
               accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
               accessibilityLabel={`Filter coupons by ${typeLabel}`} className="max-w-full self-start rounded-full border border-border px-2"
@@ -81,16 +93,16 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
               <Text numberOfLines={1} className="text-foreground">{typeLabel}</Text>
             </Pressable> : <Text className="text-foreground">{typeLabel}</Text>}
           </TableCell>}
-          {columns.description && <TableCell testID={`${cell}-description`} className={HEAD_CLASS.description}>
+          {columns.description && <TableCell testID={`${cell}-description`} className={sizes.description}>
             <Text className="text-foreground">{coupon.label ?? ''}</Text>
           </TableCell>}
-          {columns.usage && <TableCell testID={`${cell}-usage`} className="items-end">
+          {columns.usage && <TableCell testID={`${cell}-usage`} className={sizes.usage}>
             <Text className="text-right tabular-nums text-foreground">{couponUsage(coupon)}</Text>
           </TableCell>}
-          {columns.expires && <TableCell testID={`${cell}-expires`}>
+          {columns.expires && <TableCell testID={`${cell}-expires`} className={sizes.expires}>
             <Text className="text-foreground">{coupon.endsAt === null ? '' : formatShortDay(coupon.endsAt)}</Text>
           </TableCell>}
-          {link && <TableCell className="w-11 flex-none items-center">{link}</TableCell>}
+          {link && <TableCell className={`${sizes.open} items-center`}>{link}</TableCell>}
         </TableRow>;
       })}</TableBody>
     </Table>
