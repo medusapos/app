@@ -9,7 +9,7 @@
 ### Fixed
 
 Four operator commands could record, undo or pay the wrong refund. Each now refuses and writes nothing:
-- **`tally-refunds apply-stripe`** refuses while a till refund of the same amount on the same payment is parked or running with its money unrecorded. The Stripe refund may be that refund's own money, which would then be held twice against what is left to refund (#1109). The one exception is a Dashboard refund that Stripe proves isn't Medusa's, beside the till's own lost refund: record it first, then run `adopt-stripe`.
+- **`tally-refunds apply-stripe`** refuses while a till refund of the same amount on the same payment is parked or running with its money unrecorded. The Stripe refund may be that refund's own money, which would then be held twice against what is left to refund (#1109). The one exception is a Dashboard refund that Stripe proves isn't Medusa's, beside the till's own lost refund, created within 60 seconds before or 5 minutes after the till started it: record it first, then run `adopt-stripe`.
 - **`tally-ledger-resolve <commandId> apply`** refuses a Medusa refund that is already baselined, because it already counts as a refund made outside the till (#632).
 - **`tally-refunds refund-failed`** refuses a refund that `apply-stripe` recorded while Stripe doesn't show that exact refund as failed or canceled. Its other checks still apply.
 - **`tally-ledger-resolve <commandId> resume money-not-sent`** refuses when `apply-stripe` recorded a refund of the same amount on the same payment after this refund's money step started. It may be this refund's own money, and resuming would pay it a second time.

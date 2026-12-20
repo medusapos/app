@@ -3,7 +3,7 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, MathBN } from '@medusajs/framework/utils'
 import { parseCommandResult } from '../../modules/tally-ledger/command-result'
 import { sessionTakesMoney } from '../../modules/tally-register/session-open'
-import { REFUND_COUNTED_STATUSES, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { REFUND_COUNTED_STATUSES, refundWithinWindowOfStart, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
 import { refundIdempotencyKey } from '../../modules/tally-terminal/refund-event'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
@@ -12,9 +12,6 @@ import { settleCreditLine } from './apply-stripe'
 import { loadRefundOrder, refundResult, rowPlan, type RefundRow } from './execute'
 import { medusaSumMinor } from './price'
 import { planStripeRefund, writeStripeRefund } from './record-stripe-refund'
-
-// Medusa's provider allows 80 s per call and one retry. This window is an extra guard; the event key is the proof.
-const BEFORE_MS = 60_000, AFTER_MS = 5 * 60_000
 
 export async function adoptStripeRefund(container: MedusaContainer, input: {
   commandId: string; stripeRefundId: string; who: string; now?: Date
@@ -61,17 +58,13 @@ export async function adoptStripeRefund(container: MedusaContainer, input: {
   if (recorded.length !== 1 || recorded[0].order_id !== orderId)
     return refuse(`PaymentIntent ${pi} must have exactly one recorded till payment on order ${orderId}; check the PaymentIntent`)
   const { id: paymentId, currency_code: currencyCode } = recorded[0]
-  const inWindow = (startedAt: string) => {
-    const delta = re.created * 1000 - Date.parse(startedAt)
-    return delta >= -BEFORE_MS && delta <= AFTER_MS
-  }
   const match = ({ row, cards }: typeof initial) => {
     const entry = cards.find(part => part.paymentId === paymentId)
     if (!entry) return refuse(`Payment ${paymentId} of ${pi} does not match refund ${row.id}; check the Stripe refund id`)
     if (entry.totalMinor !== amountMinor) return refuse(`Stripe shows ${amountMinor}, refund ${row.id} has ${entry.totalMinor} on payment ${paymentId}; check the Stripe refund id`)
     if (re.currency.toLowerCase() !== currencyCode.toLowerCase())
       return refuse(`Stripe shows ${re.currency}, payment ${paymentId} is in ${currencyCode}; check the Stripe refund id`)
-    if (!inWindow(entry.startedAt!)) return refuse(`Created outside -60 s/+5 min of refund ${row.id} starting at ${entry.startedAt}; check the Stripe refund id`)
+    if (!refundWithinWindowOfStart(re.created, entry.startedAt!)) return refuse(`Created outside -60 s/+5 min of refund ${row.id} starting at ${entry.startedAt}; check the Stripe refund id`)
     return entry
   }
   match(initial)
@@ -116,7 +109,7 @@ export async function adoptStripeRefund(container: MedusaContainer, input: {
     if (existing) return refuse(`Medusa records ${idempotencyKey} or its first call is still running; use tally-ledger-resolve ${commandId} apply ${idempotencyKey}`)
     const others: RefundRow[] = await trx('tally_refund').where({ order_id: orderId }).whereIn('status', ['in_progress', 'needs_admin']).whereNot({ id: row.id })
     const other = others.find(candidate => rowPlan(candidate, order).some(part => part.paymentId === paymentId && !part.refundId &&
-      part.totalMinor === amountMinor && part.startedAt && inWindow(part.startedAt)))
+      part.totalMinor === amountMinor && part.startedAt && refundWithinWindowOfStart(re.created, part.startedAt)))
     if (other) return refuse(`Refund ${other.id} of command ${other.command_id} could also have sent ${amountMinor} on payment ${paymentId}; check both refunds manually`)
 
     // Once a charge is fully refunded Stripe answers "already refunded". Medusa's provider takes that for success,

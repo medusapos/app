@@ -15,6 +15,13 @@ export function refundWithinWindowOfRow(createdSec: number, createdAt: Date): bo
   return delta >= -REFUND_BEFORE_MS && delta <= REFUND_AFTER_MS
 }
 
+// Medusa's provider allows 80 s per call and one retry. This window is an extra guard; the event key is the proof.
+const BEFORE_MS = 60_000, AFTER_MS = 5 * 60_000
+export function refundWithinWindowOfStart(createdSec: number, startedAt: string): boolean {
+  const delta = createdSec * 1000 - Date.parse(startedAt)
+  return delta >= -BEFORE_MS && delta <= AFTER_MS
+}
+
 async function readStatuses(stripe: Pick<StripeTerminal, 'listRefunds'>, paymentIntentId: string, settledBeforeMs: number) {
   try {
     const { data, has_more } = await stripe.listRefunds({ payment_intent: paymentIntentId })

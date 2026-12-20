@@ -365,7 +365,7 @@ So the command refuses and names the parked refund and its command. Settle that 
 - If Medusa also shows the refund, use `tally-ledger-resolve.js <commandId> apply <medusaRefundId>`.
 - If only Stripe shows it, use `tally-ledger-resolve.js <commandId> adopt-stripe <stripeRefundId> <your name>` ([Recording a till refund that Medusa lost](#recording-a-till-refund-that-medusa-lost)).
 
-One case is let through: the same payment has both the till's lost refund and a Dashboard refund of the same amount. `adopt-stripe` then refuses until the Dashboard refund is recorded, so `apply-stripe` records it when Stripe proves that it isn't Medusa's and that the till's own refund is there too.
+One case is let through: the same payment has both the till's lost refund and a Dashboard refund of the same amount. `adopt-stripe` then refuses until the Dashboard refund is recorded, so `apply-stripe` records it when Stripe proves that it isn't Medusa's and that the till's own refund is there too. The till's refund must be the only lost refund of that amount on the payment, created between 60 seconds before and 5 minutes after the till started it. An older lost refund, such as one made in Medusa Admin, doesn't count as the till's.
 
 The command also refuses when the parked refund never sent any money, because `resume` would still pay it.
 A refund parked by an old plugin version doesn't record which payment it is on, so the command refuses on its amount alone.
