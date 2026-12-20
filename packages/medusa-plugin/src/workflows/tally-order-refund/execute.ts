@@ -29,7 +29,7 @@ import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-gua
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 
 type Raw = { value: string }
-type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
+export type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
   status: 'in_progress' | 'applied' | 'needs_admin'; lines: PricedLine[]; shipping_minor: string | number
   cash_rounding_minor: string | number; medusa_refunds: MoneyEntry[]
   total_minor: string | number; reason: string; by_method: Record<string, number>; refunds: SplitEntry[]
@@ -49,8 +49,8 @@ const probe = async (trx: Knex.Transaction, orderId: string) => { if (!await tak
 const moneyUnconfirmedMessage = "An earlier attempt at this refund may still be running: wait a few minutes, then look at the order's refunds in Medusa. A till sale is paid through Medusa's manual payment, so Medusa only records a refund and sends no money; the till hands the money back. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If it does not, use tally-ledger-resolve resume money-not-sent to record it. Do this before the register session closes: until then the session's expected figures leave this refund out, so the count will not match (cash shows short by the refund's cash part)."
 const providerResumeMessage = (providerId: string) =>
   `This sale's payment uses provider ${providerId}, not Medusa's manual payment, so a refund through Medusa would go to that provider and could pay twice. Refund it in Medusa Admin, then use tally-ledger-resolve apply <medusaRefundId>. See medusapos/app#576.`
-const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin or use money-not-sent; leave the refund parked and see medusapos/app#1109. Do this before the register session closes."
-const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1109."
+const cardMoneyUnconfirmedMessage = "The card part goes back to the card through Stripe; the till hands nothing back for it. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. Use resume money-not-sent only when neither Stripe nor Medusa shows it. If Stripe shows the refund but Medusa does not, use tally-ledger-resolve adopt-stripe <re_id> <your name> to record that refund without sending money. Do not refund it again in Medusa Admin or use money-not-sent. Do this before the register session closes."
+const webCardMoneyUnconfirmedMessage = "This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491."
 // A web order's units the customer has not received. Medusa's own guard is quantity <= fulfilled - return requested, so once
 // one unit is received (or dismissed) it accepts a return beyond the fulfilled units: the plugin's not_fulfilled check is the guard.
 const NOT_FULFILLED_MESSAGE = "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin."
@@ -375,7 +375,7 @@ async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: st
   return { outcome: { kind: 'in_progress', id }, keepClaim: true }
 }
 
-const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row.medusa_refunds.length || !Number(row.total_minor) ? row.medusa_refunds :
+export const rowPlan = (row: RefundRow, order: RefundOrder): MoneyEntry[] => row.medusa_refunds.length || !Number(row.total_minor) ? row.medusa_refunds :
   [{ paymentId: order.payment!.id, totalMinor: Number(row.total_minor), startedAt: row.money_started_at?.toISOString() ?? null, refundId: row.medusa_refund_id }]
 const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.providerId !== SYSTEM_PROVIDER_ID && !part.terminalClientPaymentId &&
   (order.tillId || !isStripeFamilyProvider(part.providerId)))

@@ -198,6 +198,69 @@ medusaIntegrationTestRunner({
       expect(await amounts(sold)).toEqual([[sold.cardPaymentId, 10]])
     })
 
+    it('L24 a refund Stripe paid and Medusa lost is adopted once, proven by the real event key', async () => {
+      const leg = await tap('4242424242424242'), sold = await sale(leg)
+      const item = command('order.refund', { clientRefundId: randomUUID(), orderId: sold.orderId, sessionId, registerId,
+        lines: [{ orderLineId: sold.lineId, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: 0, totalMinor: 1000,
+        destination: 'original_method', reason: 'Wrong size', createdAt: openedAt })
+      const provider = container.resolve<any>(Modules.PAYMENT).paymentProviderService_
+      const real = provider.refundPayment.bind(provider)
+      let medusaRefundId: string | undefined
+      const spy = jest.spyOn(provider, 'refundPayment').mockImplementationOnce(async (providerId, input: any) => {
+        await real(providerId, input)
+        medusaRefundId = input.context.idempotency_key
+        throw new Error('Lost Stripe refund response')
+      })
+      try {
+        const answer = await api.post('/tally/v1/commands', { commands: [item] }, { headers, validateStatus: () => true })
+        expect(spy.mock.calls.length).toBe(1)
+        expect(answer.data).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      } finally {
+        spy.mockRestore()
+      }
+
+      const payment = { payment_id: sold.cardPaymentId }
+      expect((await db()('refund').where(payment)).length).toBe(0)
+      const paid = await until('one succeeded Stripe refund', async () => {
+        const rows = await refunds(leg.pi)
+        return rows.length === 1 && rows[0].status === 'succeeded' ? rows[0] : undefined
+      }, 60_000)
+      expect(paid.amount).toBe(1000)
+      const event = await until('Stripe refund.created', async () => {
+        const { status, body } = await stripe('GET', '/v1/events', { type: 'refund.created', limit: '50' })
+        expect(status).toBe(200)
+        return body.data.find((item: any) => item.data.object.id === paid.id)
+      }, 60_000)
+      const eventKey = event.request?.idempotency_key
+      expect(eventKey?.startsWith('ref_')).toBe(true)
+      expect(eventKey === medusaRefundId).toBe(true)
+      expect((await db()('refund').where({ id: eventKey })).length).toBe(0)
+
+      const { adoptStripeRefund } = require('../../.medusa/server/src/workflows/tally-order-refund/adopt-stripe')
+      const input = { commandId: item.id, stripeRefundId: paid.id, who: 'Live suite' }
+      const log = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info').mockImplementation(() => undefined)
+      try {
+        expect(await adoptStripeRefund(container, input)).toMatchObject({ partial: false, amountMinor: 1000 })
+        expect(await db()('tally_command').where({ id: item.id }).first('status')).toEqual({ status: 'applied' })
+        expect(await db()('tally_refund').where({ command_id: item.id }).first('status')).toEqual({ status: 'applied' })
+        const rows = await db()('refund').where(payment)
+        expect(rows.length).toBe(1)
+        expect(rows[0].deleted_at).toBeNull()
+        expect(Number(rows[0].amount)).toBe(10)
+        expect(rows[0].metadata.stripe_refund_id).toBe(paid.id)
+        expect(rows[0].metadata.tally_adopted.idempotencyKey === eventKey).toBe(true)
+        expect((await refunds(leg.pi)).map((row: any) => row.id)).toEqual([paid.id])
+        await expect(adoptStripeRefund(container, input)).rejects.toThrow()
+        const remaining = await db()('refund').where(payment).select('id', 'deleted_at')
+        expect(remaining.length).toBe(1)
+        expect(remaining[0].id === rows[0].id).toBe(true)
+        expect(remaining[0].deleted_at).toBeNull()
+        expect((await refunds(leg.pi)).map((row: any) => row.id)).toEqual([paid.id])
+      } finally {
+        log.mockRestore()
+      }
+    })
+
     it('R3 Stripe refuses automatic_payment_methods with payment_method_types; the fake matches', async () => {
       const { status, body } = await stripe('POST', '/v1/payment_intents', { amount: '1000', currency: 'usd', 'payment_method_types[]': 'card_present',
         capture_method: 'manual', 'automatic_payment_methods[enabled]': 'true' })

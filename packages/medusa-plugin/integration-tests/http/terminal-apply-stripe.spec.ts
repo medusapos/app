@@ -646,7 +646,7 @@ medusaIntegrationTestRunner({
       const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       let id: string
       jest.spyOn(steps, 'moneyStep').mockImplementationOnce(async () => {
-        id = fakeStripe.addDashboardRefund(pi, 400).id
+        id = fakeStripe.addDashboardRefund(pi, 400, { idempotencyKey: `ref_${randomUUID()}` }).id
         throw new Error('card refund interrupted')
       })
       expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
@@ -684,6 +684,72 @@ medusaIntegrationTestRunner({
       await expect(resolveOrderRefund(container, item.id, 'apply', refundId)).rejects.toThrow(new Error(`Refund ${refundId} is baselined on order ${sale.orderId}, so it already counts as a refund made outside the till; nothing written`))
       expect(await snapshot(sale)).toEqual(before)
       expect(fakeStripe.counters.refunds).toBe(calls)
+    })
+    it('S46 refuses a Dashboard refund when the parked entry started but never reached Stripe', async () => {
+      const sale = await sell(), item = refund(sale, 1, 400)
+      const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      jest.spyOn(steps, 'moneyStep').mockRejectedValueOnce(new Error('card refund interrupted'))
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      const row = await db()('tally_refund').where({ command_id: item.id }).first()
+      expect(row.medusa_refunds).toMatchObject([{ paymentId: sale.card, totalMinor: 400, startedAt: expect.any(String), refundId: null }])
+      expect(fakeStripe.refunds()).toEqual([])
+      const id = await dashboard(sale)
+      await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
+    })
+    it.each([
+      ['S47', 'missing Dashboard event'], ['S48', 'missing till event'], ['S49', 'second parked entry'],
+    ])('%s refuses the Dashboard refund with a %s', async (_tag, scenario) => {
+      const sale = await sell(), item = refund(sale, 1, 400)
+      fakeStripe.loseNextRefund()
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      const row = await db()('tally_refund').where({ command_id: item.id }).first()
+      const [lost] = fakeStripe.refunds(), id = await dashboard(sale)
+      expect(fakeStripe.refundKey(lost.id)).toMatch(/^ref_/)
+      let pair = `${row.id} of command ${item.id}`
+      if (scenario === 'second parked entry') {
+        const commandId = randomUUID(), rowId = randomUUID()
+        await db()('tally_command').insert({ id: commandId, type: 'order.refund', status: 'needs_admin', fingerprint: randomUUID(), claim_token: randomUUID() })
+        await db()('tally_refund').insert({ ...row, id: rowId, client_refund_id: randomUUID(), command_id: commandId,
+          lines: '[]', adjustment_minor: 400, return_id: null, received_at: null, refunds: JSON.stringify(row.refunds),
+          medusa_refunds: JSON.stringify(row.medusa_refunds) })
+        pair = `(?:${pair}|${rowId} of command ${commandId})`
+      } else {
+        fakeStripe.setRefundEvent(scenario === 'missing Dashboard event' ? id : lost.id, 'missing')
+      }
+      await refused(sale, id, new RegExp(`^Refund ${pair} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs; nothing written$`))
+    })
+    it('S53 refuses a Dashboard refund when only an older Admin refund was lost and the parked refund never reached Stripe', async () => {
+      const sale = await sell(), item = refund(sale, 1, 400)
+      const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      jest.spyOn(steps, 'moneyStep').mockRejectedValueOnce(new Error('card refund interrupted'))
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      const row = await db()('tally_refund').where({ command_id: item.id }).first()
+      expect(fakeStripe.refunds()).toEqual([])
+      const created = Math.floor(Date.parse(row.medusa_refunds[0].startedAt) / 1000) - 3 * 3600
+      fakeStripe.addDashboardRefund(await intent(sale), 400, { idempotencyKey: `ref_${randomUUID()}`, created })
+      const id = await dashboard(sale)
+      await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
+    })
+    it('S54 refuses a Dashboard refund with one lost refund in the start window and one three hours earlier', async () => {
+      const sale = await sell(), { item, row } = await parkLostCard(sale)
+      const created = Math.floor(Date.parse(row.medusa_refunds[0].startedAt) / 1000) - 3 * 3600
+      fakeStripe.addDashboardRefund(await intent(sale), 400, { idempotencyKey: `ref_${randomUUID()}`, created })
+      const id = await dashboard(sale)
+      await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
+    })
+    it.each([
+      { seconds: -61, refuses: true }, { seconds: -60, refuses: false },
+      { seconds: 300, refuses: false }, { seconds: 301, refuses: true },
+    ])('S55 Dashboard refund with a lost refund created $seconds seconds from the start', async ({ seconds, refuses }) => {
+      const sale = await sell(), { item, id: lost, row } = await parkLostCard(sale)
+      const entry = row.medusa_refunds[0], start = Math.floor(Date.parse(entry.startedAt) / 1000)
+      expect(await db()('tally_refund').where({ id: row.id }).update({
+        medusa_refunds: JSON.stringify([{ ...entry, startedAt: new Date(start * 1000).toISOString() }])
+      })).toBe(1)
+      fakeStripe.setRefundCreated(lost, start + seconds)
+      const id = await dashboard(sale)
+      if (refuses) await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
+      else expect(await apply(id)).toEqual({ orderId: sale.orderId, paymentId: sale.card, amountMinor: 400, currencyCode: 'eur', refundId: expect.stringMatching(/^ref_/) })
     })
     it.each([
       { test: 'S50', amount: 400, timing: 'after', refuses: true },

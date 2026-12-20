@@ -1,5 +1,5 @@
 // The plugin's narrow Stripe Terminal client (ADR 0027 section 1): the reader calls the payment provider interface has
-// no place for, plus PaymentIntent retrieval and GET /v1/refunds. It never creates, captures, cancels or refunds a PaymentIntent;
+// no place for, plus PaymentIntent retrieval, GET /v1/refunds and GET /v1/events. It never creates, captures, cancels or refunds a PaymentIntent;
 // that all goes through Medusa's payment module. `fetch` rather than the `stripe` SDK, whose hoisted copy differs
 // between stores (ADR 0027 R5).
 
@@ -38,6 +38,10 @@ export type StripePaymentIntent = {
 }
 export type StripeRefund = {
   id: string; amount: number; currency: string; status: string; payment_intent: string | null; created: number
+}
+export type StripeEvent = {
+  id: string; type: string; created: number; data: { object: { id: string } }
+  request: { idempotency_key: string | null } | null
 }
 
 /** The PaymentIntent id a reader action is processing, if any. */
@@ -99,6 +103,12 @@ export function stripeTerminal(apiKey: string) {
       if (filters['created[gte]'] !== undefined) params['created[gte]'] = String(filters['created[gte]'])
       if (filters.starting_after !== undefined) params.starting_after = filters.starting_after
       return call<{ data: StripeRefund[]; has_more: boolean }>('GET', '/v1/refunds', params)
+    },
+    listRefundEvents(filters: { 'created[gte]': number; 'created[lte]': number; starting_after?: string }) {
+      const params: Record<string, string> = { type: 'refund.created', limit: '100',
+        'created[gte]': String(filters['created[gte]']), 'created[lte]': String(filters['created[lte]']) }
+      if (filters.starting_after !== undefined) params.starting_after = filters.starting_after
+      return call<{ data: StripeEvent[]; has_more: boolean }>('GET', '/v1/events', params)
     },
     /** Stripe's test helper that taps a card on a simulated reader; refused outside test mode. */
     presentPaymentMethod(readerId: string, cardNumber: string) {

@@ -241,7 +241,7 @@ medusaIntegrationTestRunner({
       await parkCard(sale, item, false)
       expect(await amounts(sale)).toEqual([])
       expect(fakeStripe.counters.refunds).toBe(0)
-      expect((await ledger(item.id)).needs_admin_reason.message).toContain('If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin or use money-not-sent; leave the refund parked and see medusapos/app#1109.')
+      expect((await ledger(item.id)).needs_admin_reason.message).toContain('If Stripe shows the refund but Medusa does not, use tally-ledger-resolve adopt-stripe <re_id> <your name> to record that refund without sending money. Do not refund it again in Medusa Admin or use money-not-sent.')
       await resolve(item.id, 'resume', 'money-not-sent')
       expect(await ledger(item.id)).toMatchObject({ status: 'applied' })
       expect(await amounts(sale)).toEqual([[sale.card, 4]])
