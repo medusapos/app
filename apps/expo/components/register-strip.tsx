@@ -9,19 +9,13 @@ import { closureDayLabel, closureVarianceMinor, varianceLabel } from '../lib/rep
 import { RegisterPanelSheet } from './register';
 
 
-/** The strip's Register and Last closure lines: a button to the register panel when it has one, else plain. */
-function LeftBlock({ onPress, children }: { onPress?: () => void; children: ReactNode }) {
-  return onPress ? <Pressable testID="register-strip-open-panel" accessibilityRole="button"
-    accessibilityHint="Opens the register panel" className="flex-1 gap-1" onPress={onPress}>{children}</Pressable>
-    : <View className="flex-1 gap-1">{children}</View>;
-}
-
-export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: {
+export function RegisterStrip({ register, ctx, action, panel, onOpenClosures, onOpenLastClosure }: {
   register: RegisterContextValue['register']; ctx: ClosureContext; action?: ReactNode;
   /** The strip's Register block opens the till's register panel, while there is a session or a last closure. */
   panel?: { currency: string; store: { name: string; address?: string } };
   /** v2's chevron at the strip's right edge opens Closures (reports/index.mdx#closures). */
   onOpenClosures?: () => void;
+  onOpenLastClosure?: () => void;
 }): JSX.Element {
   const [panelOpen, setPanelOpen] = useState(false);
   const { session, terms, lastClosure, blind } = register;
@@ -42,25 +36,32 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures }: 
     : closedAt ? `Closed ${closedAt.time} · ${typeof closedBy === 'string' && closedBy ? closedBy : 'Cashier'}` : null;
   const variance = lastClosure ? closureVarianceMinor(lastClosure) : 0;
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
+  const status = <View className="flex-row flex-wrap items-center gap-2">
+    <Text className="font-semibold text-foreground">Register</Text>
+    <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted'}`} />
+    <Text testID="register-strip-status" className="text-foreground">{open ? 'Open' : active ? 'Counting' : 'Closed'}</Text>
+    {statusDetail ? <Text testID="register-strip-since" className="text-muted-foreground">{statusDetail}</Text> : null}
+  </View>;
+  const last = lastClosure && closedAt ? <Text testID="register-strip-last-closure" className="text-sm text-muted-foreground">
+    {`Last closure #${lastClosure.number} · ${closureDayLabel(closedAt.date_ymd, today, ctx.locale)} ${closedAt.time} · `}
+    <Text className={variance === 0 ? 'text-muted-foreground' : variance < 0 ? 'text-destructive' : 'text-success'}>
+      {varianceLabel(variance, ctx)}
+    </Text>
+  </Text> : null;
 
   // v2's three rows: Register and Last closure on the left with the action and › at the top right, the chips below.
   return <><View testID="register-strip" className="gap-3 rounded-lg border border-border bg-card p-4">
     <View testID="register-strip-header" className="flex-row items-center gap-4">
       {/* A phone has no other way to the last closure's panel and its re-approval card while the register is closed. */}
-      <LeftBlock onPress={showPanel ? () => setPanelOpen(true) : undefined}>
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Text className="font-semibold text-foreground">Register</Text>
-          <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted'}`} />
-          <Text testID="register-strip-status" className="text-foreground">{open ? 'Open' : active ? 'Counting' : 'Closed'}</Text>
-          {statusDetail ? <Text testID="register-strip-since" className="text-muted-foreground">{statusDetail}</Text> : null}
-        </View>
-        {lastClosure && closedAt ? <Text testID="register-strip-last-closure" className="text-sm text-muted-foreground">
-          {`Last closure #${lastClosure.number} · ${closureDayLabel(closedAt.date_ymd, today, ctx.locale)} ${closedAt.time} · `}
-          <Text className={variance === 0 ? 'text-muted-foreground' : variance < 0 ? 'text-destructive' : 'text-success'}>
-            {varianceLabel(variance, ctx)}
-          </Text>
-        </Text> : null}
-      </LeftBlock>
+      <View className="flex-1 gap-1">
+        {showPanel ? <Pressable testID="register-strip-open-panel" accessibilityRole="button"
+          accessibilityHint="Opens the register panel" className={last ? 'min-h-11 -mt-6 pt-6' : undefined}
+          onPress={() => setPanelOpen(true)}>
+          {status}
+        </Pressable> : status}
+        {lastClosure && onOpenLastClosure ? <Pressable accessibilityRole="button" accessibilityLabel={`Open closure #${lastClosure.number}`}
+          className="min-h-11 -mb-6 pb-6" onPress={onOpenLastClosure}>{last}</Pressable> : last}
+      </View>
       {action || onOpenClosures ? <View className="shrink-0 flex-row items-center gap-2">
         {action}
         {onOpenClosures ? <IconButton testID="register-strip-open-closures" accessibilityRole="button" accessibilityLabel="Open closures"

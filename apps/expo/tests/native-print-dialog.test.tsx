@@ -28,7 +28,8 @@ import { setWindowWidth } from './window-width';
 const native = vi.hoisted(() => ({ print: vi.fn<(html: string) => Promise<void>>() }));
 vi.mock('../lib/native-print', () => ({ nativePrintHtml: native.print }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
-vi.mock('expo-router', () => ({ Redirect: () => null, router: { replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: () => false },
+vi.mock('expo-router', () => ({ Redirect: () => null, router: { setParams: vi.fn(), replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: () => false },
+  useLocalSearchParams: () => ({}),
   usePathname: () => '/reports', Stack: { Screen: () => null } }));
 vi.mock('../lib/outbox-context', async (io) => ({ ...await io<typeof import('../lib/outbox-context')>(),
   useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
