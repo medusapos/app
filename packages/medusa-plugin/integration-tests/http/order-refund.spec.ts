@@ -2689,6 +2689,27 @@ medusaIntegrationTestRunner({
         expect(await medusaRefunds(sale.orderId)).toEqual([])
       })
 
+      it('SC14 (#1501): a parked web refund repaid in Admin is received and parks on resume, then settles once', async () => {
+        const sale = await webSale(), knex = knexOf(), stock = await stockA()
+        const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+        jest.spyOn(workflow, 'receiveStep').mockRejectedValueOnce(new Error('receive probe'))
+        const order = refund(sale)
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'admin_check'))
+        expect((await api.post(`/admin/payments/${sale.paymentId}/refund`, { amount: 10 }, { headers })).status).toBe(200)
+        const hand = await knex('refund').where({ payment_id: sale.paymentId }).whereNull('deleted_at').first('id')
+        await refundsScript('baseline', sale.orderId, hand.id, 'hand-made', 'test reason')
+        await resolve(order.id, 'resume')
+        expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund', message: expect.stringContaining(hand.id) } })
+        expect(await knex('tally_refund').where({ command_id: order.id }).first()).toMatchObject({ received_at: expect.any(Date), money_started_at: null })
+        expect(await stockA()).toBe(stock + 1)
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
+        await refundsScript('unbaseline', order.id, hand.id, 'Pat Lee', 'paid by hand')
+        await resolve(order.id, 'apply', hand.id)
+        expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+        expect(await stockA()).toBe(stock + 1)
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 10 }])
+      })
+
       it('SC13: a web order on the till channel with no payment at all is refused nothing_to_refund without a row, a return or stock', async () => {
         const sale = await webSale(), knex = knexOf(), stock = await stockA()
         const graph = async () => (await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
