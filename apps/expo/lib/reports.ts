@@ -70,7 +70,7 @@ export function storeOrderIdsUnread(local: readonly PosOrder[], store: readonly 
  */
 export function webStoreOrders(local: readonly PosOrder[], store: readonly StoreOrder[]): StoreOrder[] {
   const held = new Set(local.map((sale) => sale.storeOrderId).filter(Boolean));
-  return store.filter((order) => !order.clientOrderId && !held.has(order.id));
+  return store.filter((order) => order.status !== 'canceled' && !order.clientOrderId && !held.has(order.id));
 }
 
 /** The store records refunds (the Orders sheet's own gate), so its orders' refunds can be read for Reports. */

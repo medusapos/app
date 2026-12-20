@@ -3,6 +3,7 @@ import {
   handoverSlip, type HandoverSlipData, type HandoverSlipInput,
 } from '@tallyui/pos';
 import { nativePrintHtml } from './native-print';
+import { isPrintCancelled } from './print-failure';
 
 export type ClosureDocument = ReturnType<typeof buildClosureDocument>;
 export type XReportDocument = ReturnType<typeof buildXReportDocument>;
@@ -201,6 +202,7 @@ export async function printHtml(html: string, options: { title?: string; failed?
     try {
       await nativePrintHtml(html);
     } catch (error) {
+      if (isPrintCancelled(error)) return;
       console.warn(`Could not print the ${title}:`, error);
       throw new Error(failed);
     }

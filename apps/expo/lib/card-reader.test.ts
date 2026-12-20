@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createPaymentDriverRegistry, createServerTerminalDriver } from '@tallyui/pos';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectReader, loadCardReader, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useStoreTerminal } from './card-reader';
+import { connectReader, loadCardReader, resetCardReaderStoreForTests, resolveReader, restartLookupFor, saveCardReader, terminalDriversFor, useCardReaderChoice, useStoreTerminal } from './card-reader';
 import { createTerminalClient, type TerminalReaders } from './terminal-client';
 
 vi.mock('./pos-connector', () => ({ authHeaders: (token: string) => ({ authorization: `Bearer ${token}` }) }));
@@ -73,6 +73,34 @@ describe('resolveReader (ADR 0027 §3)', () => {
 });
 
 describe('the saved choice', () => {
+  afterEach(cleanup);
+
+  it('only notifies another mounted caller when the choice is stored', () => {
+    const baseUrl = 'https://store.example';
+    let stored = front.id;
+    const storage = {
+      getItem: vi.fn(() => stored),
+      setItem: vi.fn((_key: string, value: string) => { stored = value; }),
+      removeItem: vi.fn(),
+    };
+    const settings = renderHook((available: boolean) => useCardReaderChoice(available ? storage : null, baseUrl), { initialProps: false });
+    const till = renderHook(() => useCardReaderChoice(storage, baseUrl));
+    storage.getItem.mockClear();
+    act(() => { expect(settings.result.current.save(back.id)).toBe(false); });
+    expect(storage.getItem).not.toHaveBeenCalled();
+    expect(till.result.current.choice).toBe(front.id);
+
+    settings.rerender(true);
+    storage.getItem.mockClear();
+    storage.setItem.mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+    act(() => { expect(settings.result.current.save(back.id)).toBe(false); });
+    expect(storage.getItem).not.toHaveBeenCalled();
+    expect(till.result.current.choice).toBe(front.id);
+
+    act(() => { expect(settings.result.current.save(back.id)).toBe(true); });
+    expect(till.result.current.choice).toBe(back.id);
+  });
+
   it('is kept per store under medusapos.card-reader.<baseUrl>, and null clears it', () => {
     const map = new Map<string, string>();
     const storage = { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); },

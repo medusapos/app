@@ -26,9 +26,12 @@ import { setWindowWidth } from './window-width';
 
 // The OS print dialog, faked.
 const native = vi.hoisted(() => ({ print: vi.fn<(html: string) => Promise<void>>() }));
+const cancelled = Object.assign(new Error('Dialog closed'), { code: 'ERR_PRINT_INCOMPLETE' });
+const failed = Object.assign(new Error('Printer unavailable'), { code: 'ERR_PRINT_FAILED' });
 vi.mock('../lib/native-print', () => ({ nativePrintHtml: native.print }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
-vi.mock('expo-router', () => ({ Redirect: () => null, router: { replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: () => false },
+vi.mock('expo-router', () => ({ Redirect: () => null, router: { setParams: vi.fn(), replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: () => false },
+  useLocalSearchParams: () => ({}),
   usePathname: () => '/reports', Stack: { Screen: () => null } }));
 vi.mock('../lib/outbox-context', async (io) => ({ ...await io<typeof import('../lib/outbox-context')>(),
   useOutboxContext: vi.fn(), useOutboxOrders: vi.fn(() => null) }));
@@ -85,6 +88,16 @@ describe('closure-print on a native till', () => {
     await printHtml('<p>Z</p>', { title: 'Z report', failed: PRINT_FAILED });
     expect(native.print).toHaveBeenCalledExactlyOnceWith('<p>Z</p>');
     expect(document.getElementById(PRINT_FRAME_ID)).toBeNull();
+  });
+  it('printHtml resolves silently only for a cancelled dialog', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      native.print.mockRejectedValueOnce(cancelled).mockRejectedValueOnce(failed);
+      await expect(printHtml('<p>Z</p>')).resolves.toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+      await expect(printHtml('<p>Z</p>', { failed: 'Print failed' })).rejects.toThrow('Print failed');
+      expect(warn).toHaveBeenCalledWith('Could not print the Z report:', failed);
+    } finally { warn.mockRestore(); }
   });
   it('a refused print rejects with the failed text', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -239,6 +252,16 @@ describe('Reports on a native till', () => {
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(printed()[0].querySelector('h2')?.textContent).toBe('X-report');
   });
+  it('closing the X-report dialog leaves Print enabled with no error', async () => {
+    registerWith({ session: { ...OPEN_SESSION, store_key: baseUrl, expected_float_minor: 1000, opening_variance_minor: 0 },
+      expected: { cash: 2500 }, salesCount: 2, movements: [] });
+    await mount();
+    native.print.mockRejectedValueOnce(cancelled);
+    await act(async () => { fireEvent.click(screen.getByTestId('reports-x-print')); });
+    expect(native.print).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('reports-x-print-error')).toBeNull();
+    expect(screen.getByTestId('reports-x-print').getAttribute('aria-disabled')).not.toBe('true');
+  });
   it("the closed strip's Print closure prints the Z report through the OS dialog", async () => {
     registerWith({ lastClosure: closure() });
     await mount();
@@ -251,6 +274,28 @@ describe('Reports on a native till', () => {
 describe('Settings › Printing on a native till', () => {
   const session = () => ({ baseUrl, email: 'admin@store.test', token: 'token' }) as Session;
   const wrap = (children: ReactNode) => <>{children}<PortalHost /></>;
+  it.each([
+    { id: 'settings-printer-system', Group: PrintersGroup },
+    { id: 'settings-receipt-template-thermal-80mm', Group: ReceiptTemplatesGroup },
+  ])('$id clears the previous status on cancel and reports a failed retry', async ({ id, Group }) => {
+    setWindowWidth(390, 844);
+    render(wrap(<Group session={session()} />));
+    const button = `${id}-test-print`;
+    const status = `${id}-print-status`;
+    await act(async () => { fireEvent.click(screen.getByTestId(button)); });
+    expect((await screen.findByTestId(status)).textContent).toBe('Sent to Print dialog');
+
+    native.print.mockRejectedValueOnce(cancelled);
+    await act(async () => { fireEvent.click(screen.getByTestId(button)); });
+    expect(native.print).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId(status)).toBeNull();
+    expect(screen.getByTestId(button).getAttribute('aria-disabled')).not.toBe('true');
+
+    native.print.mockRejectedValueOnce(failed);
+    await act(async () => { fireEvent.click(screen.getByTestId(button)); });
+    expect(native.print).toHaveBeenCalledTimes(3);
+    expect((await screen.findByTestId(status)).textContent).toContain("Couldn't print. Try again.");
+  });
   it('the built-in printer has Test print, and it prints through the OS dialog', async () => {
     setWindowWidth(390, 844);
     render(wrap(<PrintersGroup session={session()} />));

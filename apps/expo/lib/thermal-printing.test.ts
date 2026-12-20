@@ -6,9 +6,10 @@ import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import {
-  addPrinterProfileCollection, escpos, openDrawerJob, type PosOrder, type PosOrderPayment, type PrinterProfile, type SaleStage,
+  addPrinterProfileCollection, escpos, openDrawerJob, PrintError, type PosOrder, type PosOrderPayment, type PrinterProfile, type SaleStage,
 } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NetworkPrintError } from './print-failure';
 import { useAutoPrintReceipt } from './printing-settings';
 import { BUILT_IN_PRINTER } from './printers';
 import { sampleReceipt } from './receipt-templates';
@@ -57,6 +58,23 @@ async function bytesSent(profile: PrinterProfile): Promise<number[]> {
     { write: async (bytes) => { writes.push(bytes); } });
   return writes.flatMap((bytes) => [...bytes]);
 }
+
+describe('network receipt failures', () => {
+  const receipt = sampleReceipt({ name: 'Shop', currency: 'EUR' });
+
+  it('marks a rejected write as a network failure and keeps the original error', async () => {
+    const cause = new PrintError('failed', 'offline');
+    const job = printReceiptToNetwork(epson, receipt, '80mm', { write: () => Promise.reject(cause) });
+    await expect(job).rejects.toBeInstanceOf(NetworkPrintError);
+    await expect(job).rejects.toMatchObject({ code: 'failed', message: 'offline', cause });
+  });
+
+  it('marks a refused printer as an unsupported network destination', async () => {
+    const job = printReceiptToNetwork({ ...epson, vendor: 'generic' }, receipt, '80mm');
+    await expect(job).rejects.toBeInstanceOf(NetworkPrintError);
+    await expect(job).rejects.toMatchObject({ code: 'unsupported', message: 'Counter is not an Epson or Star network printer' });
+  });
+});
 
 describe('network receipt width', () => {
   const receipt = sampleReceipt({ name: 'Shop', currency: 'EUR' });

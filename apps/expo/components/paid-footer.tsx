@@ -3,9 +3,10 @@ import { View } from 'react-native';
 import { Button, Loader, Text } from '@tallyui/components';
 import type { PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
+import { isPrintCancelled, printFailureText } from '../lib/print-failure';
 import { printerLabel } from './receipt-pickers';
 
-type PrintStatus = 'idle' | 'printing' | 'failed' | 'done';
+type PrintStatus = 'idle' | 'printing' | 'done' | { failure: string };
 type PrintJob = { status: PrintStatus; printed: boolean; sequence: number; notify?: () => void };
 const autoPrintJobs = new WeakMap<Promise<void>, PrintJob>();
 
@@ -61,7 +62,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     };
     if (!(result instanceof Promise)) { report('done'); return; }
     report('printing');
-    result.then(() => report('done'), () => report('failed'));
+    result.then(() => report('done'), (error: unknown) => report(isPrintCancelled(error) ? 'idle' : { failure: printFailureText(error) }));
   };
   useEffect(() => {
     const previous = autoPrint && autoPrintJobs.get(autoPrint);
@@ -98,7 +99,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     {notice}
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
     {pdf === 'done' ? <Text testID="paid-pdf-done" className="w-full text-sm text-muted-foreground">PDF downloaded</Text> : null}
-    {status === 'failed' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">Couldn't print. Try again.</Text> : null}
+    {typeof status === 'object' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">{status.failure}</Text> : null}
     {printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
   </View>;
 }

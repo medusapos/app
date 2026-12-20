@@ -13,6 +13,7 @@ import { OpenSessionRow } from './closures-open-session';
 import { ClosuresTabs, type ClosuresTab } from './closures-tabs';
 import { EarlierClosures } from './earlier-closures';
 import { canPrintHtml, printClosure } from './register-close';
+import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -32,10 +33,11 @@ const DownloadIcon = createSvgIcon('DownloadIcon', () => <><Path d="M12 15V3" />
   <Path d="m7 10 5 5 5-5" /></>);
 
 /** v2's Closures view, opened from the Reports strip's ›: back arrow and store · register, the filter row, the list. */
-export function ClosuresView({ session, registers, boundRegisterId, register, ctx, currency, storeName, storeAddress, today, onBack }: {
+export function ClosuresView({ session, registers, boundRegisterId, register, ctx, currency, storeName, storeAddress, today, onBack, closureId, onClearClosure }: {
   session: Session; registers: { id: string; name: string }[]; boundRegisterId: string | null | undefined;
   register: RegisterContextValue['register']; ctx: ClosureContext; currency: string; storeName: string;
   storeAddress?: string; today: string; onBack: () => void;
+  closureId?: string; onClearClosure?: () => void;
 }) {
   const { orders } = useOutboxContext();
   const connector = useMemo(() => withClosureReads(createPosConnector(), session.capabilities?.pluginContract), [session.capabilities?.pluginContract]);
@@ -59,15 +61,16 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     const count = closure?.correctionsCount ?? closure?.corrections?.length;
     if (closure && count !== undefined) mergeCorrections({ [closure.id]: count });
   }, [state.closure, mergeCorrections]);
-  const [closures, setClosures] = useState<Closure[]>([]);
-  const [appliedIds, setAppliedIds] = useState<Set<string>>(() => new Set());
+  const [localRows, setClosures] = useState<Closure[] | null>(null);
+  const closures = localRows ?? [];
+  const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
   const [exportError, setExportError] = useState(false);
   const [opened, setOpened] = useState<{ closure: Closure; frozen: boolean } | null>(null);
-  const [closureFilters, setClosureFilters] = useState<ClosureFilters>(() => ({
+  const [closureFilters, setClosureFilters] = useAreaState<ClosureFilters>(session, 'closures.filters', {
     preset: 'today', range: presetRange('today', new Date(), 'device'), registerId: null, cashierId: null,
-  }));
+  }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
   const [historyCashiers, setHistoryCashiers] = useState<string[]>([]);
-  const [tab, setTab] = useState<ClosuresTab>('all');
+  const [tab, setTab] = useAreaState<ClosuresTab>(session, 'closures.tab', 'all');
   const [earlierRows, setEarlierRows] = useState<ClosureHistoryEntry[]>([]);
   // A phone keeps the avatar in the stack header; a wide window has no header, so this row carries it.
   const openMenu = useFrameMenu();
@@ -93,7 +96,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   }, [orders]);
 
   function storeIdOf(row: Closure): string | null {
-    return row.server_closure_id || (appliedIds.has(row.id) ? row.id : null);
+    return row.server_closure_id || (appliedIds?.has(row.id) ? row.id : null);
   }
   const scope = closureScopeFor({ today, boundRegisterId, storeKey: session.baseUrl });
   const rows = selectClosureRows(closures, scope, 'device');
@@ -101,6 +104,19 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   function openStorePanel(row: Closure, id: string) {
     setPanelTarget({ id, closure: row, scope: `Closure ${row.number} · ${closureTableRow(row, registerNames).registerName}` });
   }
+  function openClosure(closure: Closure) {
+    const storeId = storeIdOf(closure);
+    // The store's panel includes corrections.
+    if (recount && online && storeId !== null) openStorePanel(closure, storeId);
+    else setOpened({ closure, frozen: true });
+  }
+  useEffect(() => {
+    if (!closureId || !localRows || opened || panelTarget) return;
+    const closure = localRows.find((row) => row.id === closureId);
+    if (!closure) return onClearClosure?.();
+    // An applied command can be the only evidence the store has this closure.
+    if (appliedIds) openClosure(closure);
+  }, [closureId, localRows, appliedIds, opened, panelTarget, onClearClosure, openClosure]);
   const { range, cashierId } = closureFilters;
   const chosenRegister = closureFilters.registerId ?? boundRegisterId ?? registers[0]?.id ?? null;
   const ownRegister = !!boundRegisterId && chosenRegister === boundRegisterId;
@@ -122,7 +138,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
     closures: tab === 'open' || !showsToday ? [] : shownRows, earlier: showsEarlier ? earlierRows : [], local: closures });
-  const exports = tab !== 'open' && showsToday && Platform.OS === 'web' && rows.length > 0;
+  const exports = tab !== 'open' && showsToday && Platform.OS === 'web' && shownRows.length > 0;
 
   const header = <>
     <View testID="closures-header" className="flex-row items-center gap-2">
@@ -140,7 +156,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           className={`min-h-11 items-center justify-center rounded-md px-4 border border-border${openMenu ? '' : ' flex-row gap-2'}`}
           onPress={() => {
             try {
-              downloadCsv(closuresCsvFilename(scope), exportCsv(rows, ctx.exponent, csvLabel,
+              downloadCsv(closuresCsvFilename(scope), exportCsv(shownRows, ctx.exponent, csvLabel,
                 registerNames, storeName));
               setExportError(false);
             } catch { setExportError(true); }
@@ -172,11 +188,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           return tableRow;
         })} onOpen={(id) => {
           const closure = rows.find((row) => row.id === id);
-          if (!closure) return;
-          const storeId = storeIdOf(closure);
-          // Open the store's panel for store-held closures so the detail includes corrections.
-          if (recount && online && storeId !== null) openStorePanel(closure, storeId);
-          else setOpened({ closure, frozen: true });
+          if (closure) openClosure(closure);
         }} todayLead={tab === 'all' && openRow ? openRow : undefined} />}
     {showsEarlier ? <EarlierClosures session={session} registerId={chosenRegister} today={today} ctx={ctx} from={range.from} to={range.to}
       online={online}
@@ -200,11 +212,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
       onPrint={canPrintHtml() && panelTarget.closure
         ? () => printClosure(panelTarget.closure!, currency, { name: storeName, address: storeAddress }) : undefined}
-      onRecount={recount ? () => setSheetOpen(true) : undefined} onClose={() => { setPanelTarget(null); setSheetOpen(false); }} /> : null}
+      onRecount={recount ? () => setSheetOpen(true) : undefined}
+      onClose={() => { setPanelTarget(null); setSheetOpen(false); onClearClosure?.(); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
       cashier={undefined} onRecount={(input) => recount!(state.closure!.id, input)} onSaved={() => state.refetch()}
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
-    {opened ? <ClosureSheet currency={currency} onDone={() => setOpened(null)}
+    {opened ? <ClosureSheet currency={currency} onDone={() => { setOpened(null); onClearClosure?.(); }}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
       onPrint={canPrintHtml() && opened.frozen
         ? () => printClosure(opened.closure, currency, { name: storeName, address: storeAddress }) : undefined} /> : null}

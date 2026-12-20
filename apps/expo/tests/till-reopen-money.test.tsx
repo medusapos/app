@@ -23,7 +23,8 @@ import { pickMethod, take, takeLeg } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
-vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { dismissTo: vi.fn(), push: vi.fn(), replace: vi.fn() },
+vi.mock('expo-router', () => ({ usePathname: () => '/', Redirect: () => null, router: { dismissTo: vi.fn(), push: vi.fn(), replace: vi.fn(), setParams: vi.fn() },
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => options.headerRight?.() } }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));

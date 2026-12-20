@@ -10,12 +10,13 @@ import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
+import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
 import { deletePrinter, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 
-type PrintStatus = 'printing' | 'sent' | 'failed';
+type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
@@ -25,7 +26,6 @@ const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
   <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
 </>);
 const VENDORS: Record<string, string> = { epson: 'Epson', star: 'Star', generic: 'Generic' };
-const NETWORK_FAILED = "Couldn't print. Check the printer's address and that it is on.";
 const DRAWER_FAILED = "Couldn't open the drawer. Check the printer's address and that it is on.";
 
 // MedusaPOS's receipt printer page, which v2's "Having trouble?" link opens (pinned by medusapos/web#308).
@@ -78,7 +78,8 @@ export function PrintersGroup({ session }: { session: Session }) {
     const printed = profile.connectionType === 'system'
       ? printTestPage(profile, printerTestPage({ printerName: profile.name, storeName: store().name }))
       : printTestReceipt(profile, store());
-    printed.then(() => settle('sent'), () => settle('failed'));
+    printed.then(() => settle('sent'), (error: unknown) =>
+      settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
   const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
   const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
@@ -104,7 +105,7 @@ export function PrintersGroup({ session }: { session: Session }) {
       : draft.connectionType === 'system' ? PRINTER_REFUSALS.system : PRINTER_REFUSALS.vendor;
     send({ ...draft, id: 'draft' }).then(() => settle('sent', success), (error: unknown) => settle('failed', failure(error)));
   };
-  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_FAILED);
+  const formTestPrint = (draft: PrinterFormDraft) => runFormAction('test', draft, (profile) => printTestReceipt(profile, store()), `Sent to ${draft.name}`, NETWORK_PRINT_FAILED);
   const formOpenDrawer = (draft: PrinterFormDraft) => runFormAction('drawer', draft, openDrawerOn, 'Cash drawer opened', DRAWER_FAILED);
   const remove = (profile: PrinterProfile) => {
     setDeleting(null);
@@ -167,7 +168,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           <Text testID={`${id}-print-status`} className="text-sm text-muted-foreground">{`Sent to ${profile.name}`}</Text>
         </View> : status[profile.id] === 'failed' ? <View className="px-4 pb-4">
           <Notice tone="bad" testID={`${id}-print-status`}
-            title={profile.connectionType === 'system' ? "Couldn't print. Try again." : NETWORK_FAILED}
+            title={profile.connectionType === 'system' ? PRINT_FAILED : NETWORK_PRINT_FAILED}
             actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: `${id}-print-status-help` }]} />
         </View> : null}
       </Fragment>;
