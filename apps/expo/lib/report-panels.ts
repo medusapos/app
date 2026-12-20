@@ -166,7 +166,9 @@ export function reportPanelCsv(panel: ReportPanel): string {
   // An empty panel with a note carries the note, so the file never reads as "none in this period".
   if (table.rows.length === 0 && panel.empty) return csvFromCells([table.head, [panel.empty]]);
   const rows = includedRows({ ...panel, rows: table.rows });
-  return csvFromCells([table.head, ...rows.map((row) => row.cells), table.total]);
+  const cells = [table.head, ...rows.map((row) => row.cells)];
+  if (table.total.some((cell) => cell !== '')) cells.push(table.total);
+  return csvFromCells(cells);
 }
 
 function escapeHtml(value: unknown): string {

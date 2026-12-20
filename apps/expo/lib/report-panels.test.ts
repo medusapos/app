@@ -315,13 +315,17 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(reportPanelCsv(reading).split('\r\n')).toEqual(['"Refunds","Orders","Amount"', '"Refunds are still being read from the store."']);
   });
-  it('an empty panel without a note exports the header and total', () => {
+  it('exports the Refunds header and row without a blank total', () => {
+    const refunds = panel('refunds', figures({ refunds: { count: 1, amountMinor: 300, orders: 1 } }));
+    expect(reportPanelCsv(refunds)).toBe('"Refunds","Orders","Amount"\r\n"Refunds","1","€3.00"');
+  });
+  it('an empty Refunds panel without a note exports only the header', () => {
     const none = panel('refunds', figures());
     expect(none.empty).toBeUndefined();
     const html = reportPanelHtml(none, htmlInput);
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(page(html).querySelector('p[role="alert"]')).toBeNull();
-    expect(reportPanelCsv(none)).toBe('"Refunds","Orders","Amount"\r\n"","",""');
+    expect(reportPanelCsv(none)).toBe('"Refunds","Orders","Amount"');
     // A note never replaces rows that are there.
     const listed = { ...products, empty: 'None read' };
     expect(reportPanelHtml(listed, htmlInput)).toBe(reportPanelHtml(products, htmlInput));
