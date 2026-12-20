@@ -10,13 +10,13 @@ import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
+import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
 import { deletePrinter, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 
-type PrintStatus = 'printing' | 'sent' | 'failed';
+type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
@@ -78,7 +78,8 @@ export function PrintersGroup({ session }: { session: Session }) {
     const printed = profile.connectionType === 'system'
       ? printTestPage(profile, printerTestPage({ printerName: profile.name, storeName: store().name }))
       : printTestReceipt(profile, store());
-    printed.then(() => settle('sent'), () => settle('failed'));
+    printed.then(() => settle('sent'), (error: unknown) =>
+      settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
   const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
   const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
