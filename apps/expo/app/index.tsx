@@ -33,6 +33,7 @@ import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../componen
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
 import { SaleDoneToast, useSaleDoneToast } from '../components/sale-done-toast';
+import { PrintFailedToast, useFailedPrint } from '../components/print-failed-toast';
 import { NativeViewfinder, useNativeCameraPermission } from '../components/native-camera';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
 import { OfflineToast, RestoredToast, useOfflineToast } from '../components/offline-toast';
@@ -495,6 +496,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's "<name> saved" after the cart's Add Customer, the Customers screen's own message; it too belongs to the cart stage.
   const customerSaved = useCustomerSavedToast();
   const saleDone = useSaleDoneToast(recent);
+  const failedPrint = useFailedPrint();
   const clearCustomerSaved = customerSaved.clear;
   useEffect(() => { if (sale.stage.kind !== 'cart') clearCustomerSaved(); }, [sale.stage.kind, clearCustomerSaved]);
   const pathname = usePathname();
@@ -1002,7 +1004,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     printPaidReceipt, cartSettings.settings.autoShowReceipt ? undefined : () => {
       if (paid) saleDone.watch(paid.id);
       sale.newSale();
-    }, footerKey);
+    }, footerKey, cartSettings.settings.autoShowReceipt ? undefined : failedPrint.report);
   useHardwareBack(pathname === '/' && (sale.stage.kind === 'tender' || sale.stage.kind === 'receipt'), () => {
     if (sale.stage.kind === 'tender') tenderBack();
     else if (sale.stage.kind === 'receipt' && !autoPrintPending) sale.newSale();
@@ -1075,6 +1077,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const removedShown = removedToast.toast !== null && sale.stage.kind === 'cart';
   const customerSavedShown = customerSaved.name !== null && sale.stage.kind === 'cart';
   const saleDoneShown = saleDone.text !== null && sale.stage.kind === 'cart';
+  const printFailedShown = failedPrint.text !== null && sale.stage.kind === 'cart';
   // v2: tender takes the products' side, the order summary stays beside it; phone unchanged.
   const tillStart = sale.stage.kind === 'tender' ? <View testID="tender-slot" className="flex-1 bg-card">{tenderPane}</View> : catalogue;
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
@@ -1159,7 +1162,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* The till's one toast host, floating over the top of the screen in every layout; the empty sides stay tappable.
               v2's "Device went offline" and "Connection restored" toasts show over the products only, the register-open and scan toasts
               and v2's "removed from cart", "<name> saved" and "Payment completed for order #n" in the whole cart stage. */}
-          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+          {(registerOpenShown || offlineShown || restoredShown || scanToastShown || removedShown || customerSavedShown || saleDoneShown || printFailedShown) && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
             {registerOpenShown && <RegisterOpenToast float={registerOpenToast.float!} />}
             {offlineShown && <OfflineToast kind={offline.kind!} onClose={offline.close} />}
             {restoredShown && <RestoredToast />}
@@ -1167,6 +1170,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
             {removedShown && <RemovedToast toast={removedToast.toast!} onUndo={removedToast.undo} onClose={removedToast.close} />}
             {customerSavedShown && <CustomerSavedToast name={customerSaved.name!} />}
             {saleDoneShown && <SaleDoneToast text={saleDone.text!} />}
+            {printFailedShown && <PrintFailedToast text={failedPrint.text!} retry={failedPrint.retry} close={failedPrint.close} />}
           </View>}
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
