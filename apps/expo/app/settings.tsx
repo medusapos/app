@@ -414,7 +414,8 @@ function DisplayPageAddress({ url }: { url: string }) {
 
 // ADR 0027 §6, as v2's Card readers: the store's readers, and the one this till takes card on. The row reading Selected is
 // the reader the shared read resolves for this till.
-function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void; methodName?: string }) {
+function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => boolean; methodName?: string }) {
+  const [saveFailed, setSaveFailed] = useState(false);
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
   return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="The store drives these over the network. This till pays with the selected one.">
@@ -429,17 +430,20 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
         <View className="flex-row items-center gap-3">
           {methodName !== undefined ? <Text testID={`settings-card-reader-${reader.id}-method`} className="text-sm text-muted-foreground">{methodName}</Text> : null}
           <Text testID={`settings-card-reader-${reader.id}-status`} className="text-sm text-muted-foreground">{reader.status === 'online' ? 'Online' : 'Offline'}</Text>
-          {state === undefined
-            ? <Button variant="outline" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => onChoose(reader.id)}>
+          {state === undefined && reader.status === 'online'
+            ? <Button variant="outline" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => setSaveFailed(!onChoose(reader.id))}>
               <TallyText>Use this reader</TallyText>
             </Button>
-            : state === null ? null
+            : state == null ? null
               : <Text testID={`settings-card-reader-${reader.id}-state`} className="text-sm text-foreground">{state}</Text>}
         </View>
       } />;
     }) : <View className="px-4 pb-4">
       <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
     </View>}
+    {saveFailed ? <View className="px-4 pb-4">
+      <Text testID="settings-card-readers-save-failed" role="alert" className="text-sm text-destructive">Couldn't save the card reader on this device. Nothing changed.</Text>
+    </View> : null}
   </SettingsGroup>;
 }
 

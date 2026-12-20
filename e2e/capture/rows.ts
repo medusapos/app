@@ -213,12 +213,18 @@ async function undoHandOpenCarts(page: Page) {
 // The till reads /info once at load, so the stubs only count after a reload.
 async function storeReaders(page: Page, list: { id: string; label: string; status: string; default: boolean }[] = [
   { id: 'tmr_front', label: 'Front counter', status: 'online', default: true },
-  { id: 'tmr_back', label: 'Back counter', status: 'offline', default: false }]): Promise<() => Promise<void>> {
+  { id: 'tmr_back', label: 'Back counter', status: 'online', default: false },
+  { id: 'tmr_patio', label: 'Patio', status: 'offline', default: false }]): Promise<() => Promise<void>> {
   const info = (url: URL) => url.pathname.endsWith('/tally/v1/info');
   const terminal = (url: URL) => url.pathname.includes('/tally/v1/terminal/');
   await page.route(info, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
+    // The reload below can cancel a first-load /info read still in flight; that request is gone, and the reload's own read is stubbed.
+    try {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
+    } catch (error) {
+      if (!String(error).includes('already handled') && !String(error).includes('Target page, context or browser has been closed')) throw error;
+    }
   });
   await page.route(terminal, (route) => route.fulfill(new URL(route.request().url()).pathname.endsWith('/readers')
     ? { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
@@ -1697,12 +1703,14 @@ export const rows: CaptureRow[] = [
   } },
   // ADR 0027: the store's Stripe readers (/info `terminal` and the readers route answered as in e2e/card-reader.spec.ts).
   // 15d.1, not 15e: 15e is the customer display row, and rows.find takes the first id.
-  { id: '15d.1', title: 'Settings, card readers (store reader)', state: 'Settings › Card readers, one store reader Selected and one Use this reader', reach: async (page, size) => {
+  { id: '15d.1', title: 'Settings, card readers (store reader)', state: 'Settings › Card readers, one store reader Selected, one Use this reader, and an offline one with no button (v2 offers it only online)', reach: async (page, size) => {
     const undo = await storeReaders(page);
     try {
       await settings(page, size, 'card-readers');
       await expect(page.getByTestId('settings-card-reader-tmr_front-state')).toHaveText('Selected');
       await expect(page.getByTestId('settings-card-reader-tmr_back-use')).toBeVisible();
+      await expect(page.getByTestId('settings-card-reader-tmr_patio-status')).toHaveText('Offline');
+      await expect(page.getByTestId('settings-card-reader-tmr_patio-use')).toHaveCount(0);
     } finally {
       await undo();
     }
