@@ -218,8 +218,13 @@ async function storeReaders(page: Page, list: { id: string; label: string; statu
   const info = (url: URL) => url.pathname.endsWith('/tally/v1/info');
   const terminal = (url: URL) => url.pathname.includes('/tally/v1/terminal/');
   await page.route(info, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
+    // The reload below can cancel a first-load /info read still in flight; that request is gone, and the reload's own read is stubbed.
+    try {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), pluginContract: 22, terminal: { provider: 'stripe', currency: ['eur'] } } });
+    } catch (error) {
+      if (!String(error).includes('already handled') && !String(error).includes('Target page, context or browser has been closed')) throw error;
+    }
   });
   await page.route(terminal, (route) => route.fulfill(new URL(route.request().url()).pathname.endsWith('/readers')
     ? { json: { readers: list, defaultReader: list[0]?.id ?? null, lockToDefault: false } }
