@@ -85,7 +85,7 @@ export async function baselineOrderRefund(container: MedusaContainer, orderId: s
 
 export async function listParkedRefunds(container: MedusaContainer) {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const interrupted = await knex('tally_command as c').leftJoin('tally_refund as r', 'r.command_id', 'c.id')
+  const interrupted = await knex('tally_command as c').innerJoin('tally_refund as r', 'r.command_id', 'c.id')
     .leftJoin('order as o', 'o.id', 'r.order_id').where({ 'c.type': 'order.refund', 'c.status': 'in_progress' })
     .whereRaw('c.updated_at < now() - make_interval(secs => ?)', [CLAIM_LEASE_SECONDS]).orderBy('c.updated_at', 'asc')
     .select('c.id as command_id', 'r.id', 'r.order_id', 'o.display_id', 'c.updated_at')

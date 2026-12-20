@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ContainerRegistrationKeys, FeatureFlag, MedusaError } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -194,6 +195,59 @@ medusaIntegrationTestRunner({
       await list()
       expect(logger).toHaveBeenCalledWith('interrupted refunds')
       expect(logger).toHaveBeenCalledWith(`command ${item.id}, order ${sale.orderId} (#${display_id}), refund ${id}; run tally-ledger-resolve ${item.id} resume`)
+    })
+
+    it('I14 completes an applied refund even when the order now has a refused provider', async () => {
+      // The card takes the refund. The cash payment has no terminal link, so its changed provider is refused.
+      const sale = await sell(3, 400, 800), item = refund(sale), original = await result(item)
+      expect(original.status).toBe('applied')
+      await interrupt(item, 'applied')
+      expect(sale.system).toBeDefined()
+      expect(await db()('payment').whereIn('id', sale.ids).update({ provider_id: 'pp_stripe_stripe' })).toBe(sale.ids.length)
+      const paid = await paidOut(sale), refunds = await medusa(sale)
+      await resolve(item.id, 'resume')
+      const entry = await ledger(item.id)
+      expect(entry.result).toEqual(original)
+      expect(entry.needs_admin_reason).toBeNull()
+      expect(await paidOut(sale)).toBe(paid)
+      expect(await medusa(sale)).toEqual(refunds)
+      await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it('I15 parks a started card refund as unconfirmed even with a refused provider', async () => {
+      const sale = await sell(3, 400, 800), item = await interrupt(await never(sale))
+      expect(await row(item.id)).toMatchObject({ money_started_at: expect.any(Date), medusa_refund_id: null,
+        medusa_refunds: [{ paymentId: sale.cards[0].id, startedAt: expect.any(String), refundId: null }] })
+      expect(sale.system).toBeDefined()
+      expect(await db()('payment').whereIn('id', sale.ids).update({ provider_id: 'pp_stripe_stripe' })).toBe(sale.ids.length)
+      await resolve(item.id, 'resume')
+      expect((await ledger(item.id)).needs_admin_reason).toMatchObject({ step: 'refund', reason: 'money_unconfirmed' })
+      await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+    })
+
+    it('I16 re-parks a busy refund and pays once when the order lock is free', async () => {
+      const sale = await sell(), item = refund(sale)
+      jest.spyOn(steps(), 'findOwnOpenReturn').mockRejectedValueOnce(new Error('lookup interrupted'))
+      expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'admin_check' })
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', return_id: null, money_started_at: null })
+      await db().transaction(async trx => {
+        const { rows } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [sale.orderId])
+        expect(rows[0].locked).toBe(true)
+        await expect(resolve(item.id, 'resume')).rejects.toThrow(`A refund of order ${sale.orderId} is in progress; try again`)
+        expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin',
+          needs_admin_reason: { step: 'resume', message: 'The order was busy; resume again' } })
+        expect((await row(item.id)).status).toBe('needs_admin')
+      })
+      await resolve(item.id, 'resume')
+      await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it('I17 lists only interrupted commands with a refund row after the lease', async () => {
+      const sale = await sell(), item = await interrupt(await failedReceive(sale))
+      const { listParkedRefunds } = require(`${built}/workflows/tally-order-refund/admin`) as typeof import('../../src/workflows/tally-order-refund/admin')
+      await db()('tally_command').insert({ id: randomUUID(), type: 'order.refund', status: 'in_progress',
+        fingerprint: randomUUID(), claim_token: randomUUID(), updated_at: db().raw("now() - interval '1 hour'") })
+      expect((await listParkedRefunds(getContainer())).interrupted).toMatchObject([{ command_id: item.id }])
     })
   },
 })

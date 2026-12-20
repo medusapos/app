@@ -601,7 +601,8 @@ export async function resumeInterruptedRefund(container: MedusaContainer, comman
     const order = await loadRefundOrder(container, row.order_id)
     if (!order) throw new Error(`Order ${row.order_id} of refund ${row.id} is missing`)
     const refused = refusedPayment(order)
-    if (refused) {
+    // Never tell an operator to pay again in Admin if the refund was paid or its money step started.
+    if (refused && row.status !== 'applied' && !rowPlan(row, order).some(entry => entry.startedAt && !entry.refundId)) {
       const message = providerResumeMessage(refused.providerId)
       await probe(trx, order.id)
       await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })
