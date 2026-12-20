@@ -28,7 +28,7 @@ export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os:
  * button while its file is made and says so when that fails; it never holds Print or New sale.
  * A finished Download PDF says "PDF downloaded" (v2's receipt.pdf_downloaded).
  */
-export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, newSale, doneLabel = 'New sale', primaryFirst, downloadPdf }: {
+export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, onPrintDone, newSale, doneLabel = 'New sale', primaryFirst, downloadPdf }: {
   emailReceipt?: ReactNode;
   notice?: ReactNode;
   print: () => void | Promise<void>;
@@ -36,12 +36,15 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
   autoPrintPending?: boolean;
   primaryFirst?: boolean;
   printedLabel?: string;
+  onPrintDone?: (done: boolean) => void;
   newSale: () => void;
   doneLabel?: string;
   downloadPdf?: () => Promise<void>;
 }) {
   const existing = autoPrint ? autoPrintJobs.get(autoPrint) : undefined;
   const [status, setStatus] = useState<PrintStatus>(existing?.status ?? 'idle');
+  const onPrintDoneRef = useRef(onPrintDone);
+  onPrintDoneRef.current = onPrintDone;
   const [printed, setPrinted] = useState(existing?.printed ?? false);
   const ownJob = useRef<PrintJob>({ status: 'idle', printed: false, sequence: 0 });
   const job = useRef(existing ?? ownJob.current);
@@ -68,7 +71,11 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     const previous = autoPrint && autoPrintJobs.get(autoPrint);
     const current: PrintJob = previous || (autoPrint ? { status: 'idle', printed: false, sequence: 0 } : ownJob.current);
     job.current = current;
-    const notify = () => { setStatus(current.status); setPrinted(current.printed); };
+    const notify = () => {
+      setStatus(current.status);
+      setPrinted(current.printed);
+      onPrintDoneRef.current?.(current.status === 'done');
+    };
     current.notify = notify;
     if (autoPrint && !previous) {
       autoPrintJobs.set(autoPrint, current);
@@ -100,6 +107,6 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
     {pdf === 'done' ? <Text testID="paid-pdf-done" className="w-full text-sm text-muted-foreground">PDF downloaded</Text> : null}
     {typeof status === 'object' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">{status.failure}</Text> : null}
-    {printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
+    {!onPrintDone && printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
   </View>;
 }
