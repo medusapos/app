@@ -404,6 +404,19 @@ medusaIntegrationTestRunner({
       expect(await db()('order_transaction').where({ reference: 'refund', reference_id: key }).update({ deleted_at: db().fn.now() })).toBe(1)
       await refused(sale, () => adopt(id, re.id), `Medusa refund ${key} needs exactly one negative transaction of its amount on order ${sale.orderId}`)
     })
+    it.each([31, 29])('R19 refuses a paid Admin refund with a missing Stripe event at %i days old', async days => {
+      const sale = await sell(), { id, re } = await lose(sale), key = await admin(sale)
+      const stripe = fakeStripe.refunds()
+      expect(stripe).toMatchObject([{ id: re.id, amount: 400 }, { amount: 400, payment_intent: sale.pi }])
+      const paid = stripe[1]
+      expect(fakeStripe.refundKey(paid.id)).toBe(key)
+      fakeStripe.setRefundCreated(paid.id, Math.floor(Date.now() / 1000) - days * 86400)
+      fakeStripe.setRefundEvent(paid.id, 'missing')
+      const reason = days === 31
+        ? `On ${sale.card}, this payment has an older refund that Stripe no longer proves (more than 30 days); check ${key} manually`
+        : `Medusa refund ${key} may be this refund's own record; use tally-ledger-resolve ${id} apply ${key}`
+      await refused(sale, () => adopt(id, re.id), `Command ${id}, Stripe refund ${re.id}: ${reason}; nothing written`)
+    })
 
     it('I1 refuses the second adoption and leaves one Medusa refund', async () => {
       const sale = await sell(), { id, re } = await lose(sale)
