@@ -105,7 +105,7 @@ it('lists earlier closures newest first and leaves out today', async () => {
   expect(row.getByTestId('earlier-closure-c12-detail').textContent).toBe(`${time(first.openedAt)} → ${time(first.closedAt)} · Ana`);
   expect(row.getByTestId('earlier-closure-c12-cashier').textContent).toBe('Ana');
   expect(row.getByTestId('earlier-closure-c12-counted').textContent).toBe(ctx.formatMoney('44.00'));
-  expect(row.getByTestId('earlier-closure-c12-variance').textContent).toBe(`${ctx.formatMoney('1.00')} short`);
+  expect(row.getByTestId('earlier-closure-c12-variance').textContent).toBe(`−${ctx.formatMoney('1.00')}`);
   expect(screen.getByTestId('earlier-closure-c11-counted').textContent).toBe('—');
   expect(screen.getByTestId('earlier-closure-c11-variance').textContent).toBe('—');
   expect(screen.getByTestId('earlier-closure-c11-cashier').textContent).toBe('—');
