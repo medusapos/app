@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { useAreaState } from './area-state';
 import { Text } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POS_CONNECTOR_ID } from './pos-connector';
@@ -46,6 +47,22 @@ afterEach(() => {
 });
 
 describe('SessionProvider', () => {
+  it.each(['signOut', 'reportUnauthorized'] as const)('keeps area choices through refresh and clears them on %s', async end => {
+    fetchImpl.mockResolvedValue(new Response(JSON.stringify({ token: stored.token })));
+    await mount({ ...stored, token: token(now + REFRESH_WINDOW_MS + 60_000) });
+    const area = () => renderHook(() => useAreaState(context.session, 'orders.search', ''));
+    const first = area();
+    act(() => first.result.current[1]('Smith'));
+    first.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    expect(context.session).toEqual(stored);
+    const back = area();
+    expect(back.result.current[0]).toBe('Smith');
+    back.unmount();
+    act(() => context[end]());
+    expect(context.session).toBeNull();
+    expect(renderHook(() => useAreaState(stored, 'orders.search', '')).result.current[0]).toBe('');
+  });
   it('records expiry and the ended identity on a 401, then clears both on sign-in and manual sign-out', async () => {
     await mount();
     act(() => context.reportUnauthorized());

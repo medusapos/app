@@ -24,6 +24,7 @@ import { saveCustomerEdits } from '../lib/save-customer-edits';
 import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
+import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 
@@ -59,7 +60,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useAreaState(session, 'customers.query', '');
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
   const [message, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
   const [page, setPage] = useState(1);

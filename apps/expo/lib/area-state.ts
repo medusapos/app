@@ -1,0 +1,27 @@
+import { useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import type { Session } from './session';
+
+type Owner = Pick<Session, 'baseUrl' | 'email'>;
+let kept: (Owner & { fields: Map<string, unknown> }) | undefined;
+
+export function clearAreaState() {
+  kept = undefined;
+}
+
+export function useAreaState<T>(session: Owner | null, key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
+  // Replace the map so an old screen can't write into the next cashier's choices.
+  if (session && (kept?.baseUrl !== session.baseUrl || kept.email !== session.email)) {
+    kept = { baseUrl: session.baseUrl, email: session.email, fields: new Map() };
+  }
+  const fields = session ? kept?.fields : undefined;
+  const read = () => fields?.has(key) ? fields.get(key) as T : initial;
+  const [source, setSource] = useState({ fields, key });
+  const [value, setValue] = useState<T>(read);
+  if (source.fields !== fields || source.key !== key) {
+    setSource({ fields, key });
+    setValue(read);
+  }
+  // Let React apply batched updates before saving the committed value.
+  useLayoutEffect(() => { fields?.set(key, value); }, [fields, key, value]);
+  return [value, setValue];
+}

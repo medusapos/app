@@ -35,7 +35,7 @@ import {
   PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, saveProductsAreaCategory, saveProductsAreaTag, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
-  type ProductAreaItem, type ProductAreaRow,
+  type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
 import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns, type ProductsAreaColumn } from '../lib/products-area-columns';
 import { useProductSettings } from '../lib/product-settings';
@@ -44,6 +44,7 @@ import { useEditProducts } from '../lib/product-edit-permission';
 import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
+import { useAreaState } from '../lib/area-state';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
@@ -218,7 +219,7 @@ const valueOf = (item: ProductAreaItem, field: string) => COLUMNS.find((column) 
 export default function ProductsAreaScreen() {
   const { session, signOut, reportUnauthorized, reportNoPosAccess, mergeCapabilities } = useSession();
   const snapshot = useCatalogueSnapshot();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useAreaState(session, 'products.search', '');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box": a scan typed into the box,
   // or with nothing editable focused, becomes the search text without its prefix and suffix. It never touches a cart.
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session?.baseUrl ?? '');
@@ -236,10 +237,10 @@ export default function ProductsAreaScreen() {
   const [categoryId, setCategoryId] = useState<string | null>(() =>
     session ? loadProductsAreaCategory(defaultStorage(), session.baseUrl) : null);
   const [tagId, setTagId] = useState<string | null>(() => session ? loadProductsAreaTag(defaultStorage(), session.baseUrl) : null);
-  // The collection choice is for this visit only, as In stock and On sale are.
-  const [collectionId, setCollectionId] = useState<string | null>(null);
-  const [stockStatus, setStockStatus] = useState<StockLevel['status'] | null>(null);
-  const [onSaleOnly, setOnSaleOnly] = useState(false);
+  // Collection, In stock and On sale last for this cashier's session.
+  const [collection, setCollection] = useAreaState<ProductTag | null>(session, 'products.collection', null);
+  const [stockStatus, setStockStatus] = useAreaState<StockLevel['status'] | null>(session, 'products.stockStatus', null);
+  const [onSaleOnly, setOnSaleOnly] = useAreaState(session, 'products.onSaleOnly', false);
   const columns = useProductsAreaColumns(defaultStorage(), session?.baseUrl ?? '');
   // Retry remounts the read (a fresh useReplicatedProducts); the gate and its store settings stay.
   const [read, setRead] = useState(0);
@@ -300,12 +301,12 @@ export default function ProductsAreaScreen() {
   // A chosen tag no longer in the catalogue counts as none, as the category does.
   const activeTag = tags.find((tag) => tag.id === tagId) ?? null;
   const activeTagId = activeTag?.id ?? null;
-  // Collection titles come from Medusa's store API (the document carries only `collection_id`); a collection without a
-  // title read yet is not listed, and a chosen collection not in the list counts as none.
+  // Keep the selected title with its id so the first rows are filtered while Medusa supplies the titles.
   const collectionIds = useMemo(() => ready ? productCollectionIds(ready.products) : [], [ready]);
   const collectionTitles = useProductCollections(session?.baseUrl, collectionIds);
-  const collections = useMemo(() => ready ? listProductCollections(ready.products, collectionTitles) : [], [ready, collectionTitles]);
-  const activeCollection = collections.find((collection) => collection.id === collectionId) ?? null;
+  const collections = useMemo(() => ready ? listProductCollections(ready.products, collection && !collectionTitles.has(collection.id)
+    ? new Map(collectionTitles).set(collection.id, collection.value) : collectionTitles) : [], [ready, collectionTitles, collection]);
+  const activeCollection = collections.find((item) => item.id === collection?.id) ?? null;
   const activeCollectionId = activeCollection?.id ?? null;
   const activeFilterCount = [onSaleOnly, stockStatus, activeId, activeTagId, activeCollectionId].filter(Boolean).length;
   const chipRows = useMemo(() => filterProductAreaRowsOnSale(filterProductAreaRowsByStockStatus(
@@ -356,18 +357,19 @@ export default function ProductsAreaScreen() {
   const resetFilters = () => {
     setOnSaleOnly(false);
     setStockStatus(null);
-    setCollectionId(null);
+    setCollection(null);
     selectTag(null);
     setCategoryId(null);
     saveProductsAreaCategory(defaultStorage(), session.baseUrl, null);
   };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
-  // Clear and Refresh empties the search and the In stock and On sale chips too, as the Sale's does; the kept category and tag stay.
+  // Category and tag stay because they're saved per store.
   const clearAndRefresh = () => {
     ready?.clearAndRefresh?.();
     scanToast.clear();
     setSearch('');
+    setCollection(null);
     setStockStatus(null);
     setOnSaleOnly(false);
   };
@@ -430,7 +432,8 @@ export default function ProductsAreaScreen() {
       </View>
       {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2">
         {tags.length ? <ProductsTagsChip tags={tags} selectedId={activeTagId} onSelect={selectTag} /> : null}
-        {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId} onSelect={setCollectionId}
+        {collections.length ? <ProductsTagsChip tags={collections} selectedId={activeCollectionId}
+          onSelect={(id) => setCollection(collections.find((item) => item.id === id) ?? null)}
           copy={PRODUCTS_COLLECTIONS_COPY} /> : null}
       </View> : null}
       {activeFilterCount >= 2 && <Button size="sm" variant="ghost" testID="products-filter-clear-all" onPress={resetFilters}>

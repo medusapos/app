@@ -19,6 +19,7 @@ import { medusaAdminPromotionUrl, medusaAdminUrl, openMedusaAdmin } from '../lib
 import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { matchesWords } from '../lib/search-words';
 import { useSession } from '../lib/session-context';
+import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
 import { readCouponListing, type CouponListing } from '../lib/store-coupons';
 
@@ -55,8 +56,8 @@ function CouponsList({ session }: { session: Session }) {
   const [list, setList] = useState<List>({ state: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
   const [reads, setReads] = useState(0);
-  const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<CouponFilters>({});
+  const [query, setQuery] = useAreaState(session, 'coupons.query', '');
+  const [filters, setFilters] = useAreaState<CouponFilters>(session, 'coupons.filters', {});
   const request = useRef(0);
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);

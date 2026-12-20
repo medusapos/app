@@ -20,13 +20,14 @@ import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useSession } from '../lib/session-context';
+import { useAreaState } from '../lib/area-state';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
 import { formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
-import { customerPillOptions, useOrderCustomerSearch } from '../lib/order-customer-search';
+import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
 import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
@@ -84,7 +85,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useAreaState(session, 'orders.search', '');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box".
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
   const pathname = usePathname();
@@ -94,7 +95,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
   useWedgeScan(pathname === '/orders', scannerSettings, onScan, onTooShort);
   useDeviceScans(pathname === '/orders', onScan);
-  const [filters, setFilters] = useState<OrderFilterValue>({});
+  const [filters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
   const [openId, setOpenId] = useState<string | null>(null);
   const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
   const onOpen = (id: string) => { setInitialView('detail'); setOpenId(id); };
@@ -129,13 +130,18 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
   const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
+  // An empty list on return can't supply the selected customer's name.
+  const [customer, setCustomer] = useAreaState<CustomerOption | undefined>(session, 'orders.customer', undefined);
   const options = useMemo(() => {
     const local = orderFilterOptions(recent, store.orders);
     const id = filters.customerId;
-    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id) ?? id } : undefined;
+    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
+      ?? (customer?.value === id ? customer.label : id) } : undefined;
     return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked),
       register: [{ value: registerId, label: tillName }] };
-  }, [recent, store.orders, filters.customerId, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, tillName]);
+  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, tillName]);
+  const selected = options.customer.find(option => option.value === filters.customerId);
+  if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
   const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
