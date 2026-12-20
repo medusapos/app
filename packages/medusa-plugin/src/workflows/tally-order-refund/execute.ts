@@ -672,6 +672,12 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
         const amount = unpaid.reduce((sum, part) => sum + part.totalMinor, 0)
         throw new Error(`Refund ${row.id}: ${reason}, so the customer may already have this money. Work out what they are still owed. If it is all ${amount} of this refund, refund it in Medusa Admin and use tally-ledger-resolve apply <medusaRefundId>; if it is less, it needs a manual correction, see the operator docs; nothing written`)
       }
+    } else {
+      // Cash-only orders have no repayment check to repeat, so a closed session still proves the money unpaid and move can pay.
+      entry.startedAt = null
+      await knex('tally_refund').where({ id: row.id }).update({
+        medusa_refunds: JSON.stringify(plan), ...(!plan.some(part => part.refundId) && { money_started_at: null }), updated_at: knex.fn.now()
+      })
     }
     return claimAndRun(trx)
   }) : await claimAndRun()
