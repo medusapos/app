@@ -76,6 +76,24 @@ describe('order filters', () => {
     expect(filterOrders(orders, '   ', {}, 'UTC')).toEqual(orders);
   });
 
+  it('matches a customer and an item in either order and requires both', () => {
+    const sale = order({ customer: { id: 'ada', name: 'Ada Lovelace' } });
+    expect(filterOrders([sale], 'lovelace shirt', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], 'shirt lovelace', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], 'lovelace hat', {}, 'UTC')).toEqual([]);
+    expect(filterOrders([sale], 'smith shirt', {}, 'UTC')).toEqual([]);
+  });
+
+  it('drops a leading # from each word and still accepts # alone', () => {
+    const sale = order({
+      serverRefs: { orderId: 'server-order', displayId: '1024', totalMinor: 1000 },
+      lines: [{ ...order().lines[0], name: 'Coffee mug', sku: 'C-1' }],
+    });
+    expect(filterOrders([sale], '#1024 mug', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], 'mug #1024', {}, 'UTC')).toEqual([sale]);
+    expect(filterOrders([sale], '#', {}, 'UTC')).toEqual([sale]);
+  });
+
   it('includes both boundary days of a UTC date range and excludes the next day', () => {
     const first = order({ id: 'first', createdAt: '2026-11-10T00:00:00.000Z' });
     const last = order({ id: 'last', createdAt: '2026-11-11T23:59:59.999Z' });

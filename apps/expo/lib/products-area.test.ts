@@ -142,6 +142,11 @@ describe('filterProductAreaRows', () => {
     expect(filterProductAreaRows(rows, 'product 1').map((r) => r.id)).toEqual(['1']);
   });
 
+  it('ignores accents in product names', () => {
+    const cream = row('2', 'Crème', 'C-2');
+    expect(filterProductAreaRows([...rows, cream], 'creme')).toEqual([cream]);
+  });
+
   it('matches by SKU, ignoring case', () => {
     expect(filterProductAreaRows(rows, 'e2e-4b').map((r) => r.id)).toEqual(['4b']);
   });

@@ -19,6 +19,10 @@ describe('filterLogs', () => {
     expect(filterLogs(entries, 'sync', '')).toEqual([refused, accepted]);
   });
 
+  it('matches words from the sync reason and message in reverse order', () => {
+    expect(filterLogs(entries, 'all', 'unavailable refused')).toEqual([refused]);
+  });
+
   it('searches message, scope, sync code and reason, ignoring case and surrounding whitespace', () => {
     expect(filterLogs(entries, 'all', ' STORE ')).toEqual([accepted]);
     expect(filterLogs(entries, 'all', 'REGISTER')).toEqual([warning]);

@@ -6,6 +6,7 @@ import {
   PRODUCTS_COLLECTIONS_LABEL, PRODUCTS_COLLECTIONS_NONE, PRODUCTS_COLLECTIONS_SEARCH, PRODUCTS_TAGS_LABEL, PRODUCTS_TAGS_NONE,
   PRODUCTS_TAGS_SEARCH, type ProductTag,
 } from '../lib/products-area';
+import { matchesWords } from '../lib/search-words';
 
 // The chip's words and testID stems (`<id>`, `<id>-menu`, `<id>-search`, `<id>-remove`, `<item>-<entry id>`).
 export type ChipCopy = { id: string; item: string; label: string; chosen: string; remove: string; search: string;
@@ -30,8 +31,8 @@ export function ProductsTagsChip({ tags, selectedId, onSelect, copy = TAGS_COPY 
     setOpen(next);
     if (!next) setSearch('');
   };
-  const query = search.trim().toLowerCase();
-  const shown = query ? tags.filter((tag) => tag.value.toLowerCase().includes(query)) : tags;
+  const query = search.trim();
+  const shown = query ? tags.filter((tag) => matchesWords(query, [tag.value])) : tags;
   return <View className={`flex-row items-center rounded-full border ${selected ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
     <Popover open={open} onOpenChange={openChange}>
       <PopoverTrigger asChild>

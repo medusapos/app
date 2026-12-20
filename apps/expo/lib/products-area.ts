@@ -1,5 +1,6 @@
 import { formatMoney, resolvePrice, resolvePriceRange, type Money, type ProductTraits, type StockLevel } from '@tallyui/core';
 import { catalogueEntries, productCategories, sortProducts, type ProductSort, type ProductSortValue } from '@tallyui/pos';
+import { matchesWords } from './search-words';
 import type { SessionStorage } from './session';
 
 export type ProductAreaRow = {
@@ -334,14 +335,8 @@ export function filterProductAreaRowsByCollection(rows: ProductAreaRow[], collec
 /** Rows whose name, SKU or barcode holds every term of the query, ignoring case (v2: "finds products by name, SKU or
  * barcode"); an empty query keeps them all. */
 export function filterProductAreaRows(rows: ProductAreaRow[], query: string): ProductAreaRow[] {
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return rows;
-  return rows.filter((row) => {
-    const name = row.name.toLowerCase();
-    const sku = row.sku.toLowerCase();
-    const barcode = row.barcode.toLowerCase();
-    return terms.every((term) => name.includes(term) || sku.includes(term) || barcode.includes(term));
-  });
+  if (!query.trim()) return rows;
+  return rows.filter((row) => matchesWords(query, [row.name, row.sku, row.barcode]));
 }
 
 /** Only rows with the picked stock status; off returns the same array. */
