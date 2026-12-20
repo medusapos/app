@@ -135,7 +135,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
-  { id: 'name', header: 'Product', flex: 3, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
+  { id: 'name', header: 'Product', flex: 2.5, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
@@ -163,7 +163,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text numberOfLines={1}>{row.categories}</Text> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, render: (row) => <Text className="tabular-nums">{row.price}</Text> },
-  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1.5, render: (row) => <RegularPriceCell row={row} /> },
+  // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
+  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
     <Text className="tabular-nums" testID={`product-sale-price-${row.id}`}>{row.salePrice}</Text> },
   { id: 'dateCreated', header: 'Date Created', flex: 1.5, sortValue: (row) => Date.parse(row.createdAt), render: (row) =>
@@ -172,8 +173,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
 ];
 
-// ADR 0009: phone mode below 600 px.
-const PHONE_BREAKPOINT = 600;
+// v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
+const PHONE_BREAKPOINT = 768;
 // The table's default order, so both layouts list rows alike.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
 const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === field && sortValue !== undefined);
