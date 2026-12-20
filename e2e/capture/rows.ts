@@ -1530,6 +1530,12 @@ export const rows: CaptureRow[] = [
     await expect(card.getByTestId('card-refunds-none')).toHaveCount(0, { timeout: 15_000 });
     await card.scrollIntoViewIfNeeded();
   } },
+  { id: '13.2', title: 'Reports channels', state: 'The Channels sheet with its status line (orders and amount across every channel; this store has till orders only)', only: ['desktop'], reach: async (page) => {
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-where-sold-open').click();
+    await expect(page.getByTestId('report-sheet')).toBeVisible();
+    await expect(page.getByTestId('report-sheet-status')).toBeVisible();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },

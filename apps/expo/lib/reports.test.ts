@@ -781,6 +781,17 @@ describe('salesRoomFigures with the store\'s web orders (ar2)', () => {
     expect(figures.whereSold.channel).toEqual([{ key: 'store', amountMinor: 1700, orders: 2, share: 1 }]);
   });
 
+  it('leaves canceled web orders out of Online and counts completed and pending orders', () => {
+    const orders = webStoreOrders(sales, [
+      storeOrder({ id: 'completed', status: 'completed', totalMinor: 500 }),
+      storeOrder({ id: 'canceled', status: 'canceled', totalMinor: 700 }),
+      storeOrder({ id: 'pending', status: 'pending', totalMinor: 300 }),
+    ]);
+    expect(orders.map(({ id }) => id)).toEqual(['completed', 'pending']);
+    expect(where(orders).figures.whereSold.channel.find(({ key }) => key === 'online'))
+      .toEqual({ key: 'online', amountMinor: 800, orders: 2, share: 0.4 });
+  });
+
   it('d: a register, cashier or not-sent filter leaves web orders out', () => {
     for (const narrowed of [{ registerId: 'reg-1' }, { cashierId: 'ana@store.test' }, { status: 'pending' }]) {
       const summary = where([web], narrowed);

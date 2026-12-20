@@ -1293,6 +1293,7 @@ describe('the Refunds card', () => {
     expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
     fireEvent.click(screen.getByTestId('card-where-sold-open'));
     const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getByTestId('report-sheet-status').textContent).toBe(`2 orders · ${ctx.formatMoney('20.00')}`);
     expect(within(sheet).getAllByTestId('report-sheet-row').map((row) => row.textContent))
       .toEqual([`In store1${ctx.formatMoney('12.00')}60.0%`, `Online1${ctx.formatMoney('8.00')}40.0%`]);
   });

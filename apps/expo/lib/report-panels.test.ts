@@ -45,7 +45,26 @@ describe('reportPanel', () => {
     expect(result.columns.map((column) => column.label)).toEqual(['Channel', 'Orders', 'Amount', 'Share']);
     expect(result.columns.map((column) => column.align)).toEqual(['left', 'right', 'right', 'right']);
     expect(result.rows).toEqual([['In store', '3', '€15.00', '75.0%'], ['Online', '1', '€5.00', '25.0%']]);
+    expect(result.status).toBe('4 orders · €20.00');
     expect(result.filename).toBe(`channels-${today}-${today}.csv`);
+  });
+
+  it('shows a single web order and the full share when the till has no sales', () => {
+    const result = panel('where-sold', figures({
+      totals: { ...figures().totals, grossMinor: 0, orderCount: 0 },
+      whereSold: { channel: [{ key: 'online', amountMinor: 800, orders: 1, share: 1 }] },
+    }));
+    expect(result.status).toBe('1 order · €8.00');
+    expect(result.table.total).toEqual(['Total', '1', '€8.00', '100.0%']);
+  });
+
+  it('blanks the total share when both channels have zero sales', () => {
+    const result = panel('where-sold', figures({ whereSold: { channel: [
+      { key: 'store', amountMinor: 0, orders: 0, share: 0 },
+      { key: 'online', amountMinor: 0, orders: 0, share: 0 },
+    ] } }));
+    expect(result.status).toBe('0 orders · €0.00');
+    expect(result.table.total).toEqual(['Total', '0', '€0.00', '']);
   });
 
   it('lists cashiers in figures order with names, rounded averages and gross amounts', () => {
@@ -133,6 +152,11 @@ describe('reportPanel', () => {
     const result = panel('refunds', figures({ refunds: { count: 2, amountMinor: 700, orders: 2 } }));
     expect(result.rows).toEqual([['Refunds', '2', '€7.00']]);
     expect(result.empty).toBeUndefined();
+  });
+  it('shows one order and the sum of both refunds in the sheet and CSV for two refunds on one order', () => {
+    const result = panel('refunds', figures({ refunds: { count: 2, amountMinor: 500, orders: 1 } }));
+    expect(result.rows).toEqual([['Refunds', '1', '€5.00']]);
+    expect(reportPanelCsv(result)).toBe('"Refunds","Orders","Amount"\r\n"Refunds","1","€5.00"');
   });
   it('the refunds panel says the refunds could not be read when the read failed', () => {
     const unread = reportPanel('refunds', { figures: figures(), orders: [], ctx, today, refundsState: 'failed' });
@@ -233,7 +257,7 @@ describe('reportPanel', () => {
     expect(sold.table.rows[0].raw).toEqual(['In store', 3, 15, 75]);
     const none = figures({ whereSold: { channel } });
     none.totals = { ...none.totals, grossMinor: 0 };
-    expect(panel('where-sold', none).table.total[3]).toBe('');
+    expect(panel('where-sold', none).table.total[3]).toBe('100.0%');
     expect(panel('refunds', figures()).table).toMatchObject({ total: ['', '', ''], totalRaw: ['', '', ''] });
   });
 
