@@ -71,7 +71,7 @@ test.describe('at 1280 × 800', () => {
     await signIn(page);
     await openArea(page, 'Reports');
     const cashier = page.getByTestId('sales-filter-cashier');
-    const options = page.getByTestId(/^sales-filter-cashier-option-/);
+    const options = page.getByTestId(/^sales-filter-cashier-option-(?!.*-check$)/);
     await cashier.click();
     await expect(options).toHaveCount(2);
     await expect(options.first()).toHaveAttribute('data-testid', 'sales-filter-cashier-option-all');

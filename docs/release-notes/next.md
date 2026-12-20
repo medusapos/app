@@ -4,15 +4,15 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 
 ## What's new at the till
 
-- **A sale in progress survives a reload or restart.** Once a sale has a payment on it and the register is open, the till keeps a copy on the device while you finish it. If the tab is reloaded, closed or crashes:
+- **A sale in progress survives a reload or restart.** While the register is open, the till keeps a copy of the sale on the device from its first item until you finish it. If the tab is reloaded, closed or crashes:
   - **If the sale reached the till's Orders:** the copy is removed.
-  - **If not, and the same register session is still open with nothing on screen:** the till brings back the latest such sale, with the message "Sale brought back".
+  - **If not, and the same register session is still open with nothing on screen:** the till brings back the latest such sale, with the message "Sale brought back" if it already had a payment.
   - **Any other leftover sale:** it is kept as a parked sale. The Open orders list, opened from the sale count when the tabs don't all fit, shows it as "Unfinished"; the tabs themselves don't mark it yet. That covers a sale from an earlier register session, older ones, and a sale when another is already on screen.
   - **A card payment the store captures, taken before the restart:** press Check payment before you can complete the sale. The check confirms the payment, or voids it.
   - **A card payment whose result the till doesn't know:** look for it in the store's payments. If there is no charge, release it, after ticking that no charge was found. If the customer was charged, refund it with the card provider first.
 
-  (TallyUI 6.43.0, medusapos/app#1415)
-- **Clear All Local Data names unfinished sales.** A sale still in progress with a payment taken is listed as an "unfinished sale", apart from parked sales; sales already in your parked list, "Unfinished" ones included, count as parked sales. Clearing either needs a manager's approval online, and is refused offline, as before. A sale that has already reached the till's Orders isn't listed again. (#1415)
+  (TallyUI 6.43.0, medusapos/app#1415; a sale with no payment yet since TallyUI 6.50.0)
+- **Clear All Local Data names unfinished sales.** A sale still in progress is listed as an "unfinished sale", apart from parked sales; sales already in your parked list, "Unfinished" ones included, count as parked sales. Clearing either needs a manager's approval online, and is refused offline, as before. A sale that has already reached the till's Orders isn't listed again. (#1415)
 
 ## Register figures
 

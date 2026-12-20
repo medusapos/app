@@ -50,13 +50,15 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const saleTabs = () => within(within(screen.getByTestId('open-sale-tabs')).getByRole('tablist'));
 const add = () => fireEvent.click(screen.getByTestId('product-tile-Shirt'));
 const drafts = () => draftsCollection(store.orders)!;
+// TallyUI 6.50.0 (TU#2890) also keeps the sale on screen here, stamped `live`; these tests count parked sales only.
+const parkedDrafts = async () => (await drafts().find().exec()).filter((doc) => !('live' in JSON.parse(doc.toJSON().data)));
 const newSale = () => act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
 async function parkTwo() {
   await mount();
   add(); await newSale();
   add(); await newSale();
   await waitFor(() => expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(2));
-  return (await drafts().find().exec()).map((draft) => draft.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return (await parkedDrafts()).map((draft) => draft.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
 beforeEach(async () => {
@@ -123,7 +125,7 @@ it('shows only the cashier’s and unstamped drafts in the tabs, Open orders and
   overflowTabs();
   const view = await mount();
   for (let sale = 0; sale < 3; sale++) { add(); await newSale(); }
-  const [admin, ben, unstamped] = await drafts().find().exec();
+  const [admin, ben, unstamped] = await parkedDrafts();
   await act(async () => {
     for (const [draft, parkedBy] of [[ben, 'ben@store.test'], [unstamped, undefined]] as const) {
       const snapshot = JSON.parse(draft.get('data') as string);
@@ -149,7 +151,7 @@ it('shows only the cashier’s and unstamped drafts in the tabs, Open orders and
 
 it('with a parked sale whose tabs fit, no count shows: its tab is the way back', async () => {
   await mount(); add(); await newSale();
-  const [draft] = await drafts().find().exec();
+  const [draft] = await parkedDrafts();
   await waitFor(() => expect(screen.getAllByTestId(/^open-sale-tab-.*-who$/)).toHaveLength(1));
   expect(screen.queryByTestId('open-orders-count')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByTestId(`open-sale-tab-${draft.id}`)); });
@@ -279,7 +281,7 @@ it('parks the current sale with New, keeping its unselected tab', async () => {
   const tabId = saleTabs().getByRole('tab').getAttribute('data-testid')!;
   await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
-  const parked = await drafts().find().exec();
+  const parked = await parkedDrafts();
   expect(parked).toHaveLength(1);
   expect(tabId).toBe(`open-sale-tab-${parked[0].id}`);
   await waitFor(() => expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('false'));
@@ -290,13 +292,13 @@ it('parks the current sale with New, keeping its unselected tab', async () => {
 it('resumes a parked tab without recording an order', async () => {
   await mount(); add();
   await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
-  const [draft] = await drafts().find().exec();
+  const [draft] = await parkedDrafts();
   const tabId = `open-sale-tab-${draft.id}`;
   await screen.findByTestId(tabId);
   await act(async () => { fireEvent.click(screen.getByTestId(tabId)); });
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
   expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
   expect(record).not.toHaveBeenCalled();
 });
 
@@ -310,12 +312,12 @@ it('keeps three tabs in creation order and one draft per non-current sale across
     if (quantity < 3) {
       await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
       expect(screen.getByTestId('cart-empty')).toBeTruthy();
-      await waitFor(async () => expect(await drafts().find().exec()).toHaveLength(quantity));
+      await waitFor(async () => expect(await parkedDrafts()).toHaveLength(quantity));
     }
   }
   await waitFor(() => expect(saleTabs().getAllByRole('tab')
     .map((tab) => tab.getAttribute('data-testid'))).toEqual(tabIds));
-  expect((await drafts().find().exec()).map((draft) => `open-sale-tab-${draft.id}`).sort()).toEqual(tabIds.slice(0, 2).sort());
+  expect((await parkedDrafts()).map((draft) => `open-sale-tab-${draft.id}`).sort()).toEqual(tabIds.slice(0, 2).sort());
   for (const index of [0, 1]) {
     await act(async () => { fireEvent.click(screen.getByTestId(tabIds[index])); });
     await waitFor(() => expect(saleTabs().getAllByRole('tab')
@@ -323,7 +325,7 @@ it('keeps three tabs in creation order and one draft per non-current sale across
     expect(saleTabs().getAllByRole('tab')
       .map((tab) => tab.getAttribute('aria-selected'))).toEqual(tabIds.map((_, i) => String(i === index)));
     expect(cartLineCells('Shirt')).toEqual([String(index + 1), 'Shirt', '€12.00', index === 0 ? '€12.00' : '€24.00']);
-    expect((await drafts().find().exec()).map((draft) => `open-sale-tab-${draft.id}`).sort())
+    expect((await parkedDrafts()).map((draft) => `open-sale-tab-${draft.id}`).sort())
       .toEqual(tabIds.filter((_, i) => i !== index).sort());
   }
   expect(record).not.toHaveBeenCalled();
@@ -366,7 +368,7 @@ it("a reopen request parks the open sale and starts a new tab with the order's l
   const parkedTab = saleTabs().getByRole('tab').getAttribute('data-testid')!;
   await act(async () => { reopen(storeOrder([['Hat', 'red', 3], ['Shirt', 'blue', 1]])); });
   await waitFor(() => expect(saleTabs().getAllByRole('tab')).toHaveLength(2));
-  expect(await drafts().find().exec()).toHaveLength(1);
+  expect(await parkedDrafts()).toHaveLength(1);
   expect(screen.getByTestId(parkedTab).getAttribute('aria-selected')).toBe('false');
   expect(cartLineCells('Hat')).toEqual(['3', 'Hat', '€5.00', '€15.00']);
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
@@ -389,7 +391,7 @@ it.each([
   await mount();
   await act(async () => { reopen({ ...order, customer: { ...order.customer, taxIds } }); });
   await newSale();
-  const [reopened] = await drafts().find().exec();
+  const [reopened] = await parkedDrafts();
   expect(JSON.parse(reopened.data).customer).toStrictEqual(keepsIds ? { ...order.customer, taxIds } : order.customer);
 });
 
@@ -404,7 +406,7 @@ it('keeps refreshed default addresses off a reopened order for the same customer
   expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
   await act(async () => { resolve({ billing: { city: 'London' }, shipping: { city: 'York' } }); });
   await newSale();
-  const [reopened] = await drafts().find().exec();
+  const [reopened] = await parkedDrafts();
   expect(JSON.parse(reopened.data).customer).toStrictEqual({
     ...order.customer, billing: order.billingAddress, shipping: order.shippingAddress,
   });
@@ -416,7 +418,7 @@ it('a refused reopen shows why and keeps the open sale', async () => {
   expect(screen.getByTestId('open-sale-refusal').textContent).toBe('Can\'t reopen: "Old scarf" is no longer for sale.');
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00', '€12.00']);
   expect(saleTabs().getAllByRole('tab')).toHaveLength(1);
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
 });
 
 it.each([1280, 390])('a reopen while the register is counting is refused and starts no tab at width %i', async (width) => {
@@ -436,7 +438,7 @@ it.each([1280, 390])('a reopen while the register is counting is refused and sta
   expect(screen.getByTestId('open-sale-refusal').textContent).toBe(REGISTER_CLOSING);
   expect(saleTabs().getAllByRole('tab')).toHaveLength(1);
   expect(cartLineCells('Shirt')).toEqual(width === 390 ? ['1', 'Shirt', '€12.00'] : ['1', 'Shirt', '€12.00', '€12.00']);
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
 });
 
 it.each([1280, 390])('a line the cart refuses stops the reopen and says the tab is partial at width %i', async (width) => {
@@ -483,7 +485,7 @@ it('a reopen on a phone opens the cart; an add during the park is refused and th
   await waitFor(() => expect(saleTabs().getAllByRole('tab')).toHaveLength(2));
   expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
   expect(cartLineCells('Shirt')).toEqual(['1', 'Shirt', '€12.00']);
-  const rows = await drafts().find().exec();
+  const rows = await parkedDrafts();
   expect(rows).toHaveLength(1);
   for (const row of rows) expect(JSON.parse(row.data).lineItems).toMatchObject([{ variantId: 'blue', quantity: 1 }]);
 });
@@ -559,7 +561,7 @@ it.each(['tab strip', 'Orders resume'])('keeps Ada when the Grace refresh settle
     release = () => resolve({ billing: { city: 'Dublin' } });
   }));
   await newSale();
-  const [parked] = await drafts().find().exec();
+  const [parked] = await parkedDrafts();
   expect(JSON.parse(parked.data).customer).toStrictEqual(ada);
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
   const tabId = `open-sale-tab-${parked.id}`;
@@ -605,7 +607,7 @@ it.each(['reopen', 'new sale'].flatMap((next) => ['200', 'reject', 'pending'].ma
   expect(selected().getAttribute('data-testid')).toBe(nextId);
   expect(within(selected()).getByTestId(/-who$/).textContent).toBe(next === 'reopen' ? 'Guest · Shirt' : 'Grace Hopper');
   expect(within(screen.getByTestId(adaId)).getByTestId(/-who$/).textContent).toBe('Ada Lovelace');
-  const [parked] = await drafts().find().exec();
+  const [parked] = await parkedDrafts();
   expect(`open-sale-tab-${parked.id}`).toBe(adaId);
   expect(JSON.parse(parked.data).customer).toStrictEqual(ada.customer);
   if (answer === 'pending') await act(async () => { release(); });
@@ -665,29 +667,29 @@ function openVoidDialog() {
 
 it('Void from the ⋮ menu on a resumed tab removes its tab and leaves no draft', async () => {
   await mount(); add(); await newSale();
-  const [draft] = await drafts().find().exec();
+  const [draft] = await parkedDrafts();
   const tabId = `open-sale-tab-${draft.id}`;
   const tab = await screen.findByTestId(tabId);
   await act(async () => { fireEvent.click(tab); });
   expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
 
   openVoidDialog();
   await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
   await waitFor(() => expect(screen.queryAllByTestId(/^open-sale-tab-/)).toHaveLength(0));
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
   expect(record).not.toHaveBeenCalled();
 });
 
 it('Cancel in the void confirm keeps the resumed tab and its lines', async () => {
   await mount(); add(); await newSale();
-  const [draft] = await drafts().find().exec();
+  const [draft] = await parkedDrafts();
   const tabId = `open-sale-tab-${draft.id}`;
   const tab = await screen.findByTestId(tabId);
   await act(async () => { fireEvent.click(tab); });
   expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
 
   openVoidDialog();
   fireEvent.click(screen.getByTestId('cart-void-keep'));
@@ -698,9 +700,9 @@ it('Cancel in the void confirm keeps the resumed tab and its lines', async () =>
 
 it('voiding one resumed tab keeps the other parked tab', async () => {
   await mount(); add(); await newSale();
-  const [first] = await drafts().find().exec();
+  const [first] = await parkedDrafts();
   add(); await newSale();
-  const second = (await drafts().find().exec()).find((draft) => draft.id !== first.id)!;
+  const second = (await parkedDrafts()).find((draft) => draft.id !== first.id)!;
   const firstTab = await screen.findByTestId(`open-sale-tab-${first.id}`);
   await act(async () => { fireEvent.click(firstTab); });
   expect(screen.getByTestId(`open-sale-tab-${first.id}`).getAttribute('aria-selected')).toBe('true');
@@ -710,6 +712,6 @@ it('voiding one resumed tab keeps the other parked tab', async () => {
   const secondTabId = `open-sale-tab-${second.id}`;
   await waitFor(() => expect(saleTabs().getByRole('tab').getAttribute('data-testid')).toBe(secondTabId));
   expect(screen.getByTestId(secondTabId).getAttribute('aria-selected')).toBe('false');
-  expect((await drafts().find().exec()).map((draft) => draft.id)).toEqual([second.id]);
+  expect((await parkedDrafts()).map((draft) => draft.id)).toEqual([second.id]);
   expect(record).not.toHaveBeenCalled();
 });

@@ -79,3 +79,54 @@ test('a partly paid cash sale comes back after a reload with "Sale brought back"
     await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
   }
 });
+
+test('an unpaid sale comes back after a reload and completes once for exact cash', async ({ page }, testInfo) => {
+  const token = await adminToken();
+  const level = await inventoryLevel(token, 'E2E-1');
+  const commands = captureCommands<Sale>(page);
+  try {
+    await signIn(page);
+    await addE2E1(page);
+    await addE2E1(page);
+    await expect.poll(() => page.evaluate(async (base) => {
+      const { docs } = await (window as unknown as {
+        __medusaposDumpAppStore: (url: string) => Promise<{ docs: { drafts: { data: string }[] } }>;
+      }).__medusaposDumpAppStore(base);
+      return docs.drafts.some(draft => {
+        const { live, payments, lineItems } = JSON.parse(draft.data) as {
+          live?: object; payments: unknown[]; lineItems: { sku: string; quantity: number }[];
+        };
+        return !!live && payments.length === 0 && lineItems.some(line => line.sku === 'E2E-1' && line.quantity === 2);
+      });
+    }, backend), { timeout: 10_000 }).toBe(true);
+    await page.reload();
+
+    const quantity = cartLineQuantity(page, 'E2E product 1');
+    await expect(quantity).toHaveText('2');
+    // TallyUI shows "Sale brought back" only for a sale that already had a payment.
+    await expect(page.getByTestId('cart-restored')).toHaveCount(0);
+    const screenshot = testInfo.outputPath('unpaid-sale-after-reload.png');
+    await page.screenshot({ path: screenshot });
+    await testInfo.attach('unpaid-sale-after-reload.png', { path: screenshot, contentType: 'image/png' });
+
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-method-cash').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    const complete = page.getByTestId('tender-complete');
+    await expect(complete).toBeEnabled();
+    const applied = appliedResponse(page);
+    await complete.click();
+    await applied;
+
+    expect(commands).toHaveLength(1);
+    const [{ payload }] = commands;
+    expect(payload.totalMinor).toBe(500);
+    expect(payload.payments).toEqual([expect.objectContaining({ method: 'cash', amountMinor: 500 })]);
+    const orders = (await ordersByClientId(token)).filter(order => order.metadata.tally_client_id === payload.clientOrderId);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].total).toBe(5);
+  } finally {
+    await setInventoryLevel(token, level.inventoryItemId, level.locationId, level.stockedQuantity);
+  }
+});
