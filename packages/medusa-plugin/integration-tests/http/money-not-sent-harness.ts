@@ -161,6 +161,52 @@ export function moneyNotSentHarness({ api, getContainer }: Pick<MedusaSuiteOptio
     return { ...sale, ...await open() }
   }
 
-  return { db, send, result, row, ledger, resolve, baseline, applyStripe, sell, refund, goodwill, medusa, stripe,
+  async function sequenceSale() {
+    // A rejected return can leave loseNextRefund armed. The fake keeps its id sequence across resets.
+    fakeStripe.reset()
+    fakeStripe.addReader('tmr_A', { location: 'tml_test' })
+    await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryA, data.berlinId, 6)
+    return sell(6, 400, 2000)
+  }
+
+  async function sendInterrupted(item: ReturnType<typeof refund>, lost: boolean) {
+    if (lost) {
+      fakeStripe.loseNextRefund()
+      return send(item)
+    }
+    const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+    const spy = jest.spyOn(steps, 'moneyStep').mockRejectedValueOnce(new Error('card refund interrupted'))
+    try {
+      const response = await send(item)
+      if (response.code === 'needs_admin') expect(spy).toHaveBeenCalledTimes(1)
+      return response
+    } finally { spy.mockRestore() }
+  }
+
+  async function ageOrder(sale: Sale) {
+    const earlier = (iso: string) => new Date(Date.parse(iso) - 120_000).toISOString()
+    const shift = (column: string) => db().raw("?? - interval '2 minutes'", [column])
+    const dates = { created_at: shift('created_at'), updated_at: shift('updated_at') }
+    await db()('refund').whereIn('payment_id', sale.ids).update(dates)
+    for (const part of await db()('tally_refund').where({ order_id: sale.orderId })) {
+      for (const entry of part.medusa_refunds) {
+        if (entry.startedAt) entry.startedAt = earlier(entry.startedAt)
+        if (entry.failedAt) entry.failedAt = earlier(entry.failedAt)
+      }
+      expect(await db()('tally_refund').where({ id: part.id }).update({
+        ...dates, received_at: shift('received_at'), money_started_at: shift('money_started_at'),
+        stripe_mismatch_at: shift('stripe_mismatch_at'), medusa_refunds: JSON.stringify(part.medusa_refunds),
+      })).toBe(1)
+    }
+    const order = db()('order').where({ id: sale.orderId })
+    const { metadata } = await order.clone().first('metadata')
+    if (metadata?.tally_refund_baselines) {
+      for (const entry of metadata.tally_refund_baselines) entry.at = earlier(entry.at)
+      expect(await order.update({ metadata })).toBe(1)
+    }
+    for (const re of stripe(sale)) await age(sale, 'stripe', re.id, 120)
+  }
+
+  return { sequenceSale, sendInterrupted, ageOrder, db, send, result, row, ledger, resolve, baseline, applyStripe, sell, refund, goodwill, medusa, stripe,
     paidOut, snapshot, age, first, adminRefund, dashboard, never, loseThis, undoFailed }
 }
