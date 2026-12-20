@@ -456,7 +456,7 @@ Till refunds that only take goods back don't count as a repayment: each one pays
 
 **After that refusal.** The customer may still be owed some or all of the money. Work out how much, from the order in Medusa, its payments in Stripe and the till's refunds:
 - **All of it:** refund the full amount of the parked refund in Medusa Admin, then run `tally-ledger-resolve.js <commandId> apply <medusaRefundId>` with that refund's id. If the parked refund was split over card and cash, do this for each unpaid part, on its own payment.
-- **Nothing, or only part of it:** no command settles this yet. It needs a manual correction (#1497). Don't make a refund of a different amount and `apply` it.
+- **Nothing, or only part of it:** no command settles this yet. It needs a manual correction. Don't make a refund of a different amount and `apply` it.
 
 **It also refuses some refunds that are still owed.** For example, a customer is given a separate Dashboard refund for a late delivery while another refund is parked. The command can't tell that refund from a repayment, so it leaves the decision to you.
 
