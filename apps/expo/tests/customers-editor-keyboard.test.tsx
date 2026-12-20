@@ -21,7 +21,8 @@ vi.mock('react-native', async (importOriginal) => {
 });
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/customers',
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/customers',
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: () => null },
 }));
 vi.mock('../lib/pos-connector', () => ({

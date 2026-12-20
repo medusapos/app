@@ -8,7 +8,8 @@ import { BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, BillingNo
 import { CustomerEditor } from './customer-editor';
 
 const { createCustomer, updateCustomer } = vi.hoisted(() => ({ createCustomer: vi.fn(), updateCustomer: vi.fn() }));
-vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null } }));
+vi.mock('expo-router', () => ({ Redirect: () => null, Stack: { Screen: () => null },
+  useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
 vi.mock('./app-frame', () => ({ AreaAccountButton: () => null, FrameMenuButton: () => null, useFrameMenu: () => undefined }));
 vi.mock('../lib/pos-connector', () => ({ authHeaders: () => ({ Authorization: 'Bearer t' }),
   createPosConnector: () => ({ id: 'medusa', searchCustomers: vi.fn(), createCustomer, updateCustomer }) }));
