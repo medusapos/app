@@ -122,7 +122,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
   const stats = closureStats({ open: tab !== 'closed' ? openSession : null,
     closures: tab === 'open' || !showsToday ? [] : shownRows, earlier: showsEarlier ? earlierRows : [], local: closures });
-  const exports = tab !== 'open' && showsToday && Platform.OS === 'web' && rows.length > 0;
+  const exports = tab !== 'open' && showsToday && Platform.OS === 'web' && shownRows.length > 0;
 
   const header = <>
     <View testID="closures-header" className="flex-row items-center gap-2">
@@ -140,7 +140,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
           className={`min-h-11 items-center justify-center rounded-md px-4 border border-border${openMenu ? '' : ' flex-row gap-2'}`}
           onPress={() => {
             try {
-              downloadCsv(closuresCsvFilename(scope), exportCsv(rows, ctx.exponent, csvLabel,
+              downloadCsv(closuresCsvFilename(scope), exportCsv(shownRows, ctx.exponent, csvLabel,
                 registerNames, storeName));
               setExportError(false);
             } catch { setExportError(true); }

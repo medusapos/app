@@ -621,13 +621,34 @@ describe('SettingsScreen', () => {
     expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → E2E12345');
   });
 
-  it('applies the suggested threshold to storage and the threshold field', async () => {
-    const press = await mountScannerTest({ avgKeyMs: 24 });
+  it('saves the suggested threshold, updates the field and verdict, and beeps only for the next scan', async () => {
+    const press = await mountScannerTest({ avgKeyMs: 24, playSound: true });
     press([...'12345678', 'Enter'], 30);
     expect(screen.getByTestId('barcode-test-suggestion-raise-threshold').textContent).toMatch(/Raise threshold to 38ms/);
     fireEvent.click(screen.getByTestId('barcode-test-apply-raise-threshold'));
     expect(loadScannerSettings(localStorage, baseUrl).avgKeyMs).toBe(38);
     expect((screen.getByLabelText('Barcode Average Time Input Threshold (ms)') as HTMLInputElement).value).toBe('38');
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → 12345678');
+    expect(screen.queryByTestId('barcode-test-suggestion-raise-threshold')).toBeNull();
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('12345678');
+    expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('scan');
+    expect(playScanTone).not.toHaveBeenCalled();
+    press([...'87654321', 'Enter'], 30);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → 87654321');
+    expect(screen.getByTestId('barcode-test-history-1-code').textContent).toBe('12345678');
+    expect(playScanTone).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks both attempts when the threshold is lowered by hand', async () => {
+    const press = await mountScannerTest({ avgKeyMs: 48 });
+    press(['1']); press(['2'], 40); press([...'345678', 'Enter']);
+    press([...'87654321', 'Enter'], 30);
+    expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('scan');
+    expect(screen.getByTestId('barcode-test-history-1-result').textContent).toBe('scan');
+    fireEvent.change(screen.getByLabelText('Barcode Average Time Input Threshold (ms)'), { target: { value: '24' } });
+    expect(screen.getByTestId('barcode-test-history-0-result').textContent).toBe('typing');
+    expect(screen.getByTestId('barcode-test-history-1-result').textContent).toBe('typing');
+    expect((screen.getByLabelText('Detected Barcode') as HTMLInputElement).value).toBe('');
   });
 
   it('keeps the five latest attempts, newest first', async () => {

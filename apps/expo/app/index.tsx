@@ -853,8 +853,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's Alt+F / Alt+N / Alt+P (lib/shortcuts.ts), on the Sale's cart stage only; Checkout runs the cart's own Checkout.
   const tillKeys = pathname === '/' && sale.stage.kind === 'cart' && !counting;
   // Stopgap until TallyUI's Catalogue exposes a search focus: its testID wraps the search box's input.
-  useShortcut('search.focus', pathname === '/' && sale.stage.kind === 'cart'
-    ? () => document.querySelector<HTMLInputElement>('[data-testid="catalogue-search"] input')?.focus() : null);
+  const focusSearch = () => document.querySelector<HTMLInputElement>('[data-testid="catalogue-search"] input')?.focus();
+  useShortcut('search.focus', pathname === '/' && sale.stage.kind === 'cart' ? () => {
+    if (phone && cartOpen) {
+      setCartOpen(false);
+    } else focusSearch();
+  } : null);
   useShortcut('sale.new', tillKeys && !sale.saving && !cartEmpty ? () => { setOrdersListOpen(false); switchTo(null); } : null);
   useShortcut('checkout.open', tillKeys && hasLines ? checkout.onCheckout : null);
   const ids = tillSales.map(({ id }) => id);
