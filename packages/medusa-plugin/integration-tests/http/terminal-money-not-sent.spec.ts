@@ -318,5 +318,13 @@ medusaIntegrationTestRunner({
       expect(await paidOut(sale)).toBe(200)
       await refused(sale, b, 400, reasons)
     })
+
+    it('N28 refuses after cash goodwill was handed out that Medusa has not recorded yet', async () => {
+      const sale = await sell(3, 400, 800)
+      await failFirst(sale)
+      const b = await loseThis(sale), cash = await never(sale, false, goodwill(sale, 400, 'cash')), parked = await row(cash.id)
+      expect(parked.medusa_refunds).toMatchObject([{ paymentId: sale.system, refundId: null }])
+      await refused(sale, b, 800, [`till refund ${parked.id} is not a plain goods return and was made after a refund on this order went unpaid`])
+    })
   },
 })
