@@ -546,9 +546,9 @@ describe('the paid screen network receipt', () => {
     expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
     expect(dialog).not.toHaveBeenCalled();
     expect(screen.queryByTestId('print-failed-toast')).toBeNull();
-    // The button is off, its loader in its name, until the automatic print settles; the failure can show first.
+    // The button is off until the automatic print settles; with auto-print on it reads "Print receipt · New sale".
     await vi.waitFor(() => expect(screen.getByTestId('paid-new-sale').getAttribute('aria-disabled')).not.toBe('true'));
-    click('New sale');
+    fireEvent.click(screen.getByTestId('paid-new-sale'));
     expect(screen.getByTestId('cart-empty')).toBeTruthy();
     expect(screen.queryByTestId('print-failed-toast')).toBeNull();
   });
