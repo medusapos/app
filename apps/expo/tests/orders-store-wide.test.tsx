@@ -754,6 +754,25 @@ describe('Reopen a store order (row 10.3)', () => {
     expect(screen.queryByText('Re-open')).toBeNull();
   });
 
+  it.each([['O1', false], ['O2', true]] as const)('%s gates Edit on editOrders=%s and O3 keeps Re-open', async (_case, editOrders) => {
+    sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract: 31 } };
+    const permissions = 'https://store.test/tally/v1/permissions';
+    billingFetch.mockImplementation(async url => url === permissions
+      ? new Response(JSON.stringify({ permissions: { editProducts: true, editOrders } })) : billingAnswer([]));
+    const placed = storeOrder(3);
+    listOrders.mockResolvedValue(page([placed]));
+    await mount();
+    expect(billingFetch).toHaveBeenCalledWith(permissions, expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1003' }));
+    await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(!!sheet.queryByTestId('store-order-tab-edit')).toBe(editOrders);
+    fireEvent.click(sheet.getByRole('button', { name: 'Re-open' }));
+    await settle();
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+    expect(takeReopen(sessionState.session!.baseUrl)).toEqual(placed);
+  });
+
   it('Reopen on a store order closes the sheet and asks the Sale screen to reopen it', async () => {
     const placed = storeOrder(3);
     listOrders.mockResolvedValue(page([placed]));

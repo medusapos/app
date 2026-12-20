@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
-import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
-import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tallyui/pos';
+import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
+import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
+import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
 import type { StoreOrderTenderedChange } from '../lib/order-billing';
 import { storeOrderPaymentLabel } from '../lib/orders-table';
@@ -20,12 +20,49 @@ import { ReceiptReprintView } from './receipt-reprint-view';
 import { RecordJsonView } from './record-json-view';
 import { SummaryPaymentRow } from './summary-payments';
 
+type StoreOrderEdit = {
+  connector: Pick<TallyConnector, 'orderEdit' | 'getOrders'>; context: SyncContext;
+  lock: { online: boolean; storageDegraded: boolean; rows: readonly PosOrder[] };
+  editable: { billing: boolean; shipping: boolean };
+  onSaved: () => void;
+};
+
+function EditView({ order, edit }: { order: StoreOrder; edit: StoreOrderEdit }) {
+  const { connector, context, lock, editable } = edit;
+  const { edit: view } = useOrderEdit({ connector, context, orderId: order.id, order, lock });
+  if (view.kind === 'none') return null;
+  if (view.kind !== 'open') return <Text className="px-4 py-3 text-sm text-muted-foreground">
+    {view.kind === 'reading' ? 'Reading the order…' : view.kind === 'read_failed'
+      ? "The store didn't answer. Try again." : 'The store no longer has this order.'}
+  </Text>;
+  const { billingAddress, shippingAddress, locked } = view.form;
+  type Save = NonNullable<OrderEditFormRows['shippingAddress']>['onSave'];
+  const wrap = (save: Save): Save => save && (async change => {
+    const result = await save(change);
+    if (result.kind === 'saved') edit.onSaved();
+    return result;
+  });
+  return <ScrollView className="flex-1">
+    <OrderEditForm testID="store-order-edit-form" locked={locked}
+      billingAddress={billingAddress && (editable.billing
+        ? { ...billingAddress, showEmail: false, onSave: wrap(billingAddress.onSave) }
+        : { value: billingAddress.value, showEmail: false,
+          reason: "This sale keeps the customer's billing address in the order's metadata. Change it in Medusa Admin." })}
+      shippingAddress={shippingAddress && (editable.shipping
+        ? { ...shippingAddress, onSave: wrap(shippingAddress.onSave) }
+        : { value: shippingAddress.value, reason: order.clientOrderId
+          ? "A till sale keeps the store's address as its shipping address, which Medusa taxes by."
+          : "This sale keeps the customer's shipping address in the order's metadata. Change it in Medusa Admin." })} />
+  </ScrollView>;
+}
+
 // An order only the store has, in the same right-hand sheet as the till's own sales. It has no Sync: the till didn't ring
 // it up. Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, shipping, taxIds, note, cashier, tillKinds, tendered, onReopen, refundOrder, refunds, refundStamps }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, shipping, taxIds, note, cashier, tillKinds, tendered, onReopen, refundOrder, refunds, refundStamps, edit }: {
+  edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
   initialView?: 'detail' | 'receipt';
@@ -43,7 +80,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
 }) {
   const { session } = useSession();
-  const [tab, setTab] = useState<'view' | 'json'>('view');
+  const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
   const [reprint, setReprint] = useState(false);
   useEffect(() => { setTab('view'); setReprint(initialView === 'receipt'); }, [order?.id, initialView]);
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
@@ -69,11 +106,12 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
-      <Tabs value={tab} onValueChange={(value) => setTab(value as 'view' | 'json')}>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
         {!reprint && <TabsList className="flex-1 flex-row">
           <TabsTrigger value="view" testID="store-order-tab-view" className="flex-1"><Text>View</Text></TabsTrigger>
+          {edit && <TabsTrigger value="edit" testID="store-order-tab-edit" className="flex-1"><Text>Edit</Text></TabsTrigger>}
           <TabsTrigger value="json" testID="store-order-tab-json" className="flex-1"><Text>JSON</Text></TabsTrigger>
         </TabsList>}
         <DialogClose asChild>
@@ -121,6 +159,9 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         onClose={onClose}
         onReceipt={() => setReprint(true)} />
       </TabsContent>
+      {edit && <TabsContent value="edit" className="mt-0 flex-1">
+        <EditView order={order} edit={edit} />
+      </TabsContent>}
       <TabsContent value="json" className="flex-1">
         <ScrollView className="flex-1" contentContainerClassName="gap-2 px-4 pb-4">
           <Text className="text-lg font-bold text-foreground">{`Order #${order.reference}`}</Text>

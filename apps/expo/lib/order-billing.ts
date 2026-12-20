@@ -39,13 +39,14 @@ export function storeOrderTenderedChange(order: unknown): StoreOrderTenderedChan
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
 export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const billing = new Map<string, string | null>();
+  const editable = new Map<string, { billing: boolean; shipping: boolean }>();
   const kinds = new Map<string, readonly PaymentMethodKind[] | null>();
   const notes = new Map<string, string | null>();
   const shipping = new Map<string, string | null>();
   const registers = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
-  if (ids.length === 0) return { billing, kinds, notes, shipping, registers, cashiers, tendered };
+  if (ids.length === 0) return { billing, editable, kinds, notes, shipping, registers, cashiers, tendered };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), ...BILLING_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
     'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
@@ -84,10 +85,11 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
       billing.set(order.id, !storeBilling && stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored)) : null);
     }
     const customerShipping = order.metadata?.tally_customer_shipping;
+    editable.set(order.id, { billing: customerBilling == null, shipping: order.metadata?.tally_client_id == null && customerShipping == null });
     shipping.set(order.id, customerShipping && typeof customerShipping === 'object' && !Array.isArray(customerShipping)
       ? formatOrderAddress(customerShipping as OrderAddress)
       : order.metadata?.tally_client_id == null && order.shipping_address && typeof order.shipping_address === 'object'
         ? formatOrderAddress(mapAddress(order.shipping_address)) : null);
   }
-  return { billing, kinds, notes, shipping, registers, cashiers, tendered };
+  return { billing, editable, kinds, notes, shipping, registers, cashiers, tendered };
 }

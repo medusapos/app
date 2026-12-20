@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { OrderEdit, StoreOrder } from '@tallyui/core';
+import { PortalHost } from '@tallyui/primitives';
+import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+
+vi.mock('../lib/session-context', () => ({ useSession: () => ({ session: null }) }));
+vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => null }));
+afterEach(cleanup);
+
+const order: StoreOrder = {
+  id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z', currency: 'EUR',
+  pricesIncludeTax: false, customer: null, fees: [], taxLines: [], taxMinor: 0, refunds: [],
+  lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
+  discountMinor: 0, discountTaxMinor: 0, coupons: [], shipping: [], totalMinor: 1200,
+  payments: [{ method: 'cash', amountMinor: 1200 }],
+};
+const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+const snapshot = {
+  billingAddress: { city: 'Paris', email: 'ada@example.com' }, shippingAddress: { city: 'Lyon' },
+  readOnly: { status: { value: { value: 'completed', label: 'Completed', options: [] }, reason: 'Read only' } },
+};
+const form = 'store-order-edit-form';
+const tab = 'store-order-tab-edit';
+
+function options(placed = order, editable = { billing: true, shipping: true }, online = true) {
+  const orderEdit = {
+    fields: ['billingAddress', 'shippingAddress', 'status'] as const,
+    read: vi.fn<OrderEdit['read']>().mockResolvedValue(snapshot),
+    update: vi.fn<OrderEdit['update']>().mockResolvedValue({ status: 'saved',
+      snapshot: { ...snapshot, billingAddress: { ...snapshot.billingAddress, city: 'Nice' } } }),
+  };
+  return { connector: { orderEdit, getOrders: vi.fn().mockResolvedValue([placed]) }, context,
+    lock: { online, storageDegraded: false, rows: [] }, editable, onSaved: vi.fn() };
+}
+
+function sheet(placed: StoreOrder, edit?: ReturnType<typeof options>) {
+  return <><StoreOrderDetailSheet order={placed} edit={edit} onClose={vi.fn()} formatDate={iso => iso.slice(0, 10)} />
+    <PortalHost /></>;
+}
+
+async function openEdit(edit = options(), placed = order) {
+  const view = render(sheet(placed, edit));
+  fireEvent.click(await screen.findByTestId(tab));
+  await screen.findByTestId(form);
+  return view;
+}
+
+function saveBilling() {
+  fireEvent.change(screen.getByTestId(`${form}-billing-fields-city`), { target: { value: 'Nice' } });
+  fireEvent.click(screen.getByTestId(`${form}-billing-save`));
+}
+
+it('S1 omits Edit without the edit prop', async () => {
+  render(sheet(order));
+  await screen.findByTestId('store-order-tab-view');
+  expect(screen.queryByTestId(tab)).toBeNull();
+});
+
+it('S2 choosing Edit reads the selected order and shows the form', async () => {
+  const edit = options();
+  await openEdit(edit);
+  expect(screen.getByTestId(tab).textContent).toBe('Edit');
+  expect(edit.connector.orderEdit.read).toHaveBeenCalledWith(context, order.id);
+  expect(screen.getByTestId(form)).toBeTruthy();
+});
+
+it('S3 edits both web addresses without email and reports a saved billing change once', async () => {
+  const edit = options();
+  await openEdit(edit);
+  expect(screen.queryByTestId(`${form}-billing-fields-email`)).toBeNull();
+  expect((screen.getByTestId(`${form}-shipping-fields-city`) as HTMLInputElement).readOnly).toBe(false);
+  expect(screen.getByTestId(`${form}-shipping-save`)).toBeTruthy();
+  saveBilling();
+  await waitFor(() => expect(edit.onSaved).toHaveBeenCalledTimes(1));
+  expect(edit.connector.orderEdit.update).toHaveBeenCalledExactlyOnceWith(context, order.id,
+    { field: 'billingAddress', from: snapshot.billingAddress, to: { ...snapshot.billingAddress, city: 'Nice' } });
+  expect(edit.connector.orderEdit.update).toHaveBeenCalledBefore(edit.onSaved);
+});
+
+it('S4 protects the store shipping address on a till sale and leaves billing editable', async () => {
+  const till = { ...order, clientOrderId: 'sale_1' };
+  await openEdit(options(till, { billing: true, shipping: false }), till);
+  expect(screen.getByTestId(`${form}-shipping-reason`).textContent).toBe(
+    "A till sale keeps the store's address as its shipping address, which Medusa taxes by.");
+  expect(screen.queryByTestId(`${form}-shipping-save`)).toBeNull();
+  expect(screen.queryByTestId(`${form}-shipping-fields-city`)).toBeNull();
+  expect((screen.getByTestId(`${form}-billing-fields-city`) as HTMLInputElement).readOnly).toBe(false);
+  expect(screen.getByTestId(`${form}-billing-save`)).toBeTruthy();
+});
+
+it('S5 shows metadata addresses read-only with the reason for each', async () => {
+  await openEdit(options(order, { billing: false, shipping: false }));
+  for (const field of ['billing', 'shipping']) {
+    expect(screen.getByTestId(`${form}-${field}-reason`).textContent).toBe(
+      `This sale keeps the customer's ${field} address in the order's metadata. Change it in Medusa Admin.`);
+    expect(screen.queryByTestId(`${form}-${field}-save`)).toBeNull();
+    expect(screen.queryByTestId(`${form}-${field}-fields-city`)).toBeNull();
+  }
+});
+
+it('S6 drops the status row supplied by the connector', async () => {
+  await openEdit();
+  expect(screen.queryByTestId(`${form}-status`)).toBeNull();
+});
+
+it('S7 shows the offline lock and disables saving', async () => {
+  const edit = options(order, undefined, false);
+  await openEdit(edit);
+  expect(screen.getByTestId(`${form}-locked`).textContent).toContain('Editing needs a connection to the store.');
+  for (const field of ['billing', 'shipping']) {
+    expect((screen.getByTestId(`${form}-${field}-fields-city`) as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.getByTestId(`${form}-${field}-save`).getAttribute('aria-disabled')).toBe('true');
+  }
+  saveBilling();
+  expect(edit.connector.orderEdit.update).not.toHaveBeenCalled();
+});
+
+it('S8 returns the refusal without reporting a save', async () => {
+  const edit = options();
+  edit.connector.orderEdit.update.mockResolvedValue({ status: 'refused', code: 'order_state', message: 'Order canceled' });
+  await openEdit(edit);
+  saveBilling();
+  expect((await screen.findByTestId(`${form}-billing-error`)).textContent).toBe('Order canceled');
+  expect(edit.onSaved).not.toHaveBeenCalled();
+});
+
+it('S9 resets Edit to View for a new order and hides Edit during receipt reprint', async () => {
+  const { rerender } = await openEdit();
+  const next = { ...order, id: 'order_2', reference: '1002' };
+  rerender(sheet(next, options(next)));
+  const receipt = await screen.findByTestId('order-detail-receipt');
+  expect(screen.queryByTestId(form)).toBeNull();
+  expect(screen.getByTestId(tab)).toBeTruthy();
+  fireEvent.click(receipt);
+  await screen.findByTestId('store-order-receipt-view');
+  expect(screen.queryByTestId(tab)).toBeNull();
+});
