@@ -96,7 +96,7 @@ export type SummaryGroupRow = { key: string; orderCount: number; grossMinor: num
 
 export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilters, currency: string, refunds?: StoreRefunds, join?: LineJoin,
   productCategoryId?: string | null, leftOut?: ReadonlySet<string>, web?: readonly StoreOrder[] | null): {
-  figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; leftOutCount: number; periodOrders: PosOrder[];
+  figures: SalesFigures; categoryFigures?: SalesFigures; notSentCount: number; periodOrders: PosOrder[];
   byRegister: SummaryGroupRow[]; byCashier: SummaryGroupRow[]; onlineUnread: boolean;
 } {
   const matching = orders.filter((order) => order.currency.toUpperCase() === currency.toUpperCase()
@@ -142,11 +142,19 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
       ...order, lines: order.lines.filter((line) => line.category?.id === productCategoryId),
     })).filter((order) => order.lines.length > 0) }) } : {}),
     notSentCount: matching.filter((order) => order.syncStatus === 'pending' && inRange(order.createdAt, filters.range, 'device')).length,
-    leftOutCount: orders.filter((order) => order.currency.toUpperCase() !== currency.toUpperCase()
-      && inRange(order.createdAt, filters.range, 'device')).length,
     periodOrders: matching.filter((order) => inRange(order.createdAt, filters.range, 'device'))
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
   };
+}
+
+export function otherCurrencyFigures(orders: readonly PosOrder[], filters: SalesFilters, storeCurrency: string, join?: LineJoin) {
+  const currencies = new Set(orders.map((order) => order.currency.toUpperCase()));
+  currencies.delete(storeCurrency.toUpperCase());
+  return Array.from(currencies, (currency) => {
+    const { grossMinor, orderCount, averageMinor } = salesRoomFigures(orders, filters, currency, undefined, join).figures.totals;
+    return { currency, grossMinor, orderCount, averageMinor };
+  }).filter((row) => row.orderCount > 0)
+    .sort((a, b) => b.orderCount - a.orderCount || a.currency.localeCompare(b.currency));
 }
 
 /**

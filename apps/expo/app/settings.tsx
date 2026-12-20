@@ -189,7 +189,7 @@ function StoreSection({ session }: { session: Session }) {
   return <>
   <SettingsGroup title="Store" description="Read-only. Set in Medusa Admin." testID="settings-store">
     <SettingsRow label="Store name" action={
-      <Text testID="settings-store-name" className="max-w-40 text-right text-sm text-foreground">{held.settings?.storeName || UNKNOWN}</Text>
+      <Text testID="settings-store-name" className={`max-w-40 ${flat ? '' : 'text-right '}text-sm text-foreground`}>{held.settings?.storeName || UNKNOWN}</Text>
     } aside={<AdminLink session={session} label="Store name" page="store" testID="settings-store-name-admin" />} />
     {/* The till's currency follows its region. */}
     <SettingsRow label="Currency" divider action={
@@ -205,7 +205,7 @@ function StoreSection({ session }: { session: Session }) {
       </View>
     } aside={<AdminLink session={session} label="Stock location" page="locations" testID="settings-store-location-admin" />} />
     <SettingsRow label="Sales channel" divider action={
-      <Text testID="settings-store-sales-channel" className="max-w-40 text-right text-sm text-foreground">{held.settings?.salesChannel?.name || UNKNOWN}</Text>
+      <Text testID="settings-store-sales-channel" className={`max-w-40 ${flat ? '' : 'text-right '}text-sm text-foreground`}>{held.settings?.salesChannel?.name || UNKNOWN}</Text>
     } aside={<AdminLink session={session} label="Sales channel" page="salesChannels" testID="settings-store-sales-channel-admin" />} />
   </SettingsGroup>
   {/* v2's General holds the default customer between Store and Currency & numbers. */}
@@ -324,7 +324,7 @@ function DefaultCustomerSection({ session }: { session: Session }) {
     <SettingsRow label="Default customer" description="Pre-selected on every new cart." action={
       <Pressable testID="settings-default-customer-field" accessibilityRole="button" accessibilityLabel={`Default customer: ${name}`}
         disabled={locked} accessibilityState={{ disabled: locked }} onPress={() => setOpen(true)}
-        className={`min-h-11 ${wide ? 'w-72' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
+        className={`min-h-11 ${wide ? 'w-full max-w-72' : 'w-44'} flex-row items-center justify-between gap-2 rounded-md border border-border bg-background px-3${locked ? ' opacity-50' : ''}`}>
         <Text testID="settings-default-customer-current" numberOfLines={1} className="shrink text-sm text-foreground">{name}</Text>
         <View className="text-muted-foreground"><ChevronDownIcon size={18} /></View>
       </Pressable>
