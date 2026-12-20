@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
   createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -7,6 +7,8 @@ import {
   TableRow, Text, XIcon,
 } from '@tallyui/components';
 import type { ReportPanel } from '../lib/report-panels';
+
+const PHONE_BREAKPOINT = 600;
 
 const FolderIcon = createSvgIcon('FolderIcon', () => <Path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />);
 
@@ -18,13 +20,16 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
   onToggleRow?: (id: string) => void; onToggleAll?: () => void;
   categories?: { id: string; name: string }[]; categoryId?: string | null; onCategoryChange?: (id: string | null) => void;
 }) {
+  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const labels = panel?.columns.map(({ label }) => label) ?? [];
+  const main = ['Total', 'Amount', 'Tax'].map((label) => labels.indexOf(label)).find((i) => i >= 0) ?? labels.length - 1;
   const tickIds = onToggleRow && onToggleAll ? panel?.rowIds : undefined;
   const leftOutCount = panel?.leftOutCount ?? 0;
   const categoryName = categories?.find(({ id }) => id === categoryId)?.name ?? 'All categories';
   const cellClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'items-end' : undefined;
   const textClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'text-right tabular-nums' : undefined;
   return <Dialog open={panel !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-    {panel ? <DialogContent side="right" testID="report-sheet" className="flex-col p-0">
+    {panel ? <DialogContent side="right" testID="report-sheet" className={phone ? 'flex-col p-0 max-w-full' : 'flex-col p-0'}>
       <View className="flex-row items-start justify-between gap-3 p-4">
         <View className="flex-1 gap-1">
           <DialogTitle testID="report-sheet-title" className="text-lg font-semibold">{panel.title}</DialogTitle>
@@ -55,6 +60,28 @@ export function ReportSheet({ panel, covers, onClose, onExport, onPrint, printin
           {leftOutCount > 0 && <Text testID="report-sheet-left-out" className="text-muted-foreground">{leftOutCount} left out</Text>}
         </View>}
         {panel.rows.length === 0 ? <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
+          : phone ? panel.rows.map((row, r) => {
+            const leftOut = tickIds && panel.leftOut?.has(tickIds[r]);
+            const tone = leftOut ? 'text-muted-foreground' : 'text-foreground';
+            const detail = panel.columns.flatMap(({ label, align }, i) => {
+              if (i === 0 || i === main) return [];
+              return [align === 'right' ? `${label} ${row[i]}` : row[i]];
+            }).join(' · ');
+            return <View key={r} testID="report-sheet-row" className="min-h-12 flex-row items-center border-b border-border">
+              {tickIds && <View className="size-12 items-center justify-center">
+                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${row[0]}`}
+                  checked={!leftOut} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
+              </View>}
+              <View className="min-w-0 flex-1 gap-1 py-2">
+                <View className="flex-row items-baseline gap-2">
+                  <Text numberOfLines={1} ellipsizeMode="tail" className={`min-w-0 flex-1 font-semibold ${tone}`}>{row[0]}</Text>
+                  <Text className="sr-only">{labels[main]}</Text>
+                  <Text numberOfLines={1} className={`shrink-0 tabular-nums ${tone}`}>{row[main]}</Text>
+                </View>
+                <Text className="text-sm text-muted-foreground">{detail}</Text>
+              </View>
+            </View>;
+          })
           : <Table>
             <TableHeader><TableRow>
               {tickIds && <TableHead className="w-12 flex-none" />}

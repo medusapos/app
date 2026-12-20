@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
+import { ConnectorUnauthorizedError, type Customer } from '@tallyui/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import CustomersScreen from '../app/customers';
+import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
+import { setWindowWidth } from './window-width';
+
+const { params, setParams, getCustomer, searchCustomersPage, updateCustomer, reportUnauthorized } = vi.hoisted(() => ({
+  params: { customerId: undefined as string | string[] | undefined },
+  setParams: vi.fn(), getCustomer: vi.fn(), searchCustomersPage: vi.fn(), updateCustomer: vi.fn(), reportUnauthorized: vi.fn(),
+}));
+vi.mock('expo-router', () => ({
+  Redirect: () => null, Stack: { Screen: () => null }, usePathname: () => '/customers',
+  useLocalSearchParams: () => params, router: { setParams, replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() },
+}));
+vi.mock('../lib/pos-connector', () => ({
+  createPosConnector: () => ({ id: 'medusa', searchCustomers: vi.fn(), searchCustomersPage, getCustomer, updateCustomer, createCustomer: vi.fn() }),
+  authHeaders: () => ({ Authorization: 'Bearer t' }),
+}));
+vi.mock('../lib/session-context', () => ({ useSession: () => ({
+  session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' }, reportUnauthorized,
+}) }));
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => true }));
+
+const ada = { id: 'ada', name: 'Ada Lovelace', firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' };
+const nia = { id: 'c9', name: 'Nia', firstName: 'Nia', email: 'nia@example.com' };
+const context = { connectorId: 'medusa', baseUrl: 'https://store.test', headers: { Authorization: 'Bearer t' } };
+beforeEach(() => {
+  setWindowWidth(1024, 768);
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ customer: { addresses: [] } }) })));
+  setParams.mockImplementation((next) => Object.assign(params, next));
+  searchCustomersPage.mockResolvedValue({ customers: [ada], total: 1 });
+  getCustomer.mockResolvedValue(nia);
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+function mount(customerId?: string | string[]) {
+  params.customerId = customerId;
+  return render(<><CustomersScreen /><PortalHost /></>);
+}
+const loadList = () => act(async () => { await vi.advanceTimersByTimeAsync(250); });
+const close = () => fireEvent.click(screen.getByTestId('customer-editor-x'));
+
+describe('Customers reload', () => {
+  it('puts a pressed row in the address without reloading it and clears it on ✕', async () => {
+    mount();
+    await loadList();
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-row-ada')); });
+    expect(setParams).toHaveBeenCalledExactlyOnceWith({ customerId: 'ada' });
+    expect(getCustomer).not.toHaveBeenCalled();
+    close();
+    expect(setParams.mock.calls).toStrictEqual([[{ customerId: 'ada' }], [{ customerId: undefined }]]);
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+  });
+
+  it('clears the address after saving a restored customer and updates the row and toast', async () => {
+    getCustomer.mockResolvedValue(ada);
+    updateCustomer.mockResolvedValue({ ...ada, phone: '+44 2' });
+    mount('ada');
+    await loadList();
+    fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value: '+44 2' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
+    expect(updateCustomer).toHaveBeenCalledExactlyOnceWith(context, 'ada', { phone: '+44 2' });
+    expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(screen.getByLabelText('Ada Lovelace, ada@example.com, +44 2')).toBeTruthy();
+    expect(screen.getByTestId('customer-saved-toast').textContent).toContain('Ada Lovelace saved');
+  });
+
+  it('leaves the address alone when opening and closing Add Customer', () => {
+    mount();
+    fireEvent.click(screen.getByTestId('customers-add'));
+    close();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(setParams).not.toHaveBeenCalled();
+  });
+
+  it('loads the initial customer independently of the list, then shows the editor and loads addresses', async () => {
+    let resolve!: (customer: Customer) => void;
+    getCustomer.mockReturnValue(new Promise<Customer>((done) => { resolve = done; }));
+    mount('c9');
+    const sheet = within(screen.getByTestId('customer-editor'));
+    expect(sheet.getByRole('heading', { name: 'Edit Customer' })).toBeTruthy();
+    expect(sheet.getByText(CUSTOMER_LOADING)).toBeTruthy();
+    expect(sheet.queryByTestId('customer-editor-tab-view')).toBeNull();
+    expect(sheet.queryByTestId('customer-editor-tab-json')).toBeNull();
+    expect(sheet.queryByTestId('customer-save')).toBeNull();
+    await loadList();
+    expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+    expect(getCustomer).toHaveBeenCalledExactlyOnceWith(context, 'c9');
+    await act(async () => { resolve(nia); });
+    expect(sheet.getByRole('heading', { name: 'Edit Nia' })).toBeTruthy();
+    expect(sheet.getByDisplayValue(nia.email)).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/admin/customers/c9?'), expect.anything());
+    expect(getCustomer).toHaveBeenCalledOnce();
+  });
+
+  it('shows a missing customer until ✕ closes the sheet and clears the address', async () => {
+    getCustomer.mockResolvedValue(null);
+    mount('c9');
+    await act(async () => {});
+    expect(screen.getByText(CUSTOMER_GONE)).toBeTruthy();
+    expect(screen.queryByTestId('customer-save')).toBeNull();
+    close();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
+  });
+
+  it.each([false, true])('shows a load alert and reports only unauthorized errors (unauthorized: %s)', async (unauthorized) => {
+    getCustomer.mockRejectedValue(unauthorized ? new ConnectorUnauthorizedError('expired', 401) : new Error('offline'));
+    mount('c9');
+    await act(async () => {});
+    expect(within(screen.getByTestId('customer-editor')).getByRole('alert').textContent).toBe(CUSTOMER_LOAD_FAILED);
+    expect(screen.queryByTestId('customer-save')).toBeNull();
+    expect(reportUnauthorized).toHaveBeenCalledTimes(unauthorized ? 1 : 0);
+    close();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
+  });
+
+  it('ignores a customer returned after closing the loading sheet', async () => {
+    mount('c9');
+    close();
+    await act(async () => {});
+    expect(setParams.mock.calls).toStrictEqual([[{ customerId: undefined }]]);
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+  });
+
+  it('does not replace another open customer with a late answer', async () => {
+    let resolve!: (customer: Customer) => void;
+    getCustomer.mockReturnValue(new Promise<Customer>((done) => { resolve = done; }));
+    mount('c9');
+    await loadList();
+    close();
+    fireEvent.click(screen.getByTestId('customer-row-ada'));
+    await act(async () => { resolve(nia); });
+    expect(screen.getByDisplayValue(ada.email)).toBeTruthy();
+    expect(setParams).toHaveBeenLastCalledWith({ customerId: 'ada' });
+  });
+
+  it.each([{ id: '' }, { id: ['c9'] }])('ignores customerId $id', async ({ id }) => {
+    mount(id);
+    await act(async () => {});
+    expect(getCustomer).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+  });
+});

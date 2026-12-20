@@ -15,6 +15,7 @@ import { SettingsFlatContext, SettingsRow } from '../lib/settings-layout';
 import { usePhonePageHeaderTitle } from '../lib/strip-header';
 
 const HEALTH_SPLIT_MIN_WIDTH = 768; // Matches Settings' split width.
+const LOGS_FILL_MIN_HEIGHT = 600; // Below this height the controls would leave no room for rows.
 
 // v2 keeps the read-only health pages in their own rail area.
 export default function HealthScreen() {
@@ -39,7 +40,8 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
   const { section } = useLocalSearchParams<{ section?: string }>();
   const opened = HEALTH_PAGES.find(({ id }) => id === section);
   const [chosen, setChosen] = useState(opened ?? HEALTH_PAGES[0]);
-  const split = useWindowDimensions().width >= HEALTH_SPLIT_MIN_WIDTH;
+  const { width, height } = useWindowDimensions();
+  const split = width >= HEALTH_SPLIT_MIN_WIDTH;
   const page = split ? chosen : opened;
   // No title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
@@ -56,13 +58,16 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
       <SettingsRow label={label} action={<View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>} />
     </Pressable>)}
   </ScrollView>;
-  const body = <HealthPage id={page.id} session={session} overview={overview} onUnauthorized={onUnauthorized} />;
-  const card = <Card testID="health-section-card" className="w-full">
+  const fill = split && page.id === 'logs' && height >= LOGS_FILL_MIN_HEIGHT;
+  const body = <HealthPage id={page.id} session={session} overview={overview} onUnauthorized={onUnauthorized} fill={fill} />;
+  const card = <Card testID="health-section-card" className={fill ? 'w-full flex-1 min-h-0' : 'w-full'}>
     <View className="border-b border-border px-4 py-3">
       <Text testID="health-section-title" accessibilityRole="header" className="text-lg font-semibold text-card-foreground">{page.label}</Text>
       <Text testID="health-section-description" className="text-sm text-muted-foreground">{page.description}</Text>
     </View>
-    <View className="gap-6 p-4">{split ? <SettingsFlatContext.Provider value={true}>{body}</SettingsFlatContext.Provider> : body}</View>
+    <View className={fill ? 'flex-1 min-h-0 gap-6 p-4' : 'gap-6 p-4'}>
+      {split ? <SettingsFlatContext.Provider value={true}>{body}</SettingsFlatContext.Provider> : body}
+    </View>
   </Card>;
   if (split) return <>
     {header}
@@ -75,8 +80,10 @@ function HealthArea({ session, onUnauthorized }: { session: Session; onUnauthori
           <Text className="text-foreground">{entry.label}</Text>
         </Pressable>)}
       </View>
-    } contentSlot={<ScrollView className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
-      contentContainerStyle={{ paddingTop: 24 + topInset }}>{card}</ScrollView>} />
+    } contentSlot={fill
+      ? <View className="flex-1 min-h-0 bg-background px-6 pb-6" style={{ paddingTop: 24 + topInset }}>{card}</View>
+      : <ScrollView className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
+        contentContainerStyle={{ paddingTop: 24 + topInset }}>{card}</ScrollView>} />
   </>;
   return <ScrollView testID="health-area" className="flex-1 bg-background" role="main" aria-label={HEALTH_AREA_LABEL}
     contentContainerClassName="px-6 pb-6" contentContainerStyle={{ paddingTop: 24 + topInset }}>

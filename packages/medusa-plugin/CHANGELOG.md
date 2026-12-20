@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`tally-refunds unbaseline <commandId> <medusaRefundId> <who> <reason words...>`** removes one wrong entry from an order's refund baselines (#1497). Use it when a parked till refund's own money was recorded as a refund made outside the till, so that `apply` refuses it. It sends no money, keeps a copy of the removed entry with your name and reason, and prints the `apply` command to run next. If you followed "Check after upgrading" in 0.8.0 and left a refund parked because no command could remove its entry, this is that command. See "Removing a wrong baseline" in the README.
+
 ## 0.8.0 — 2026-12-20
 
 **Upgrade if you run 0.4.0 to 0.7.0.** In those versions an operator command, `tally-ledger-resolve <commandId> resume money-not-sent`, could pay a customer twice. It takes two commands run by hand, or a repayment made in Stripe, in Medusa Admin or at the till and then that command, so a till on its own can't cause it. See "Fixed" and "Check after upgrading" below.

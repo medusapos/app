@@ -3,17 +3,16 @@ import { Pressable, useWindowDimensions, View } from 'react-native';
 import { PrinterIcon, TableCell, TableRow } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
 import { AppText as Text } from './app-text';
+import { PHONE_BREAKPOINT } from './closure-table';
 import { X_PRINT_FAILED } from '../lib/closure-print';
 import type { OpenSessionSummary } from '../lib/open-session';
-
-// The same breakpoint as closure-table.tsx (ADR 0009): below it the expected block and the button stack in one cell.
-const PHONE_BREAKPOINT = 600;
 
 /** v2's open session at the head of Today in Closures: "● Open · Register 1", since · cashier · sales, Expected, Print X-report. */
 export function OpenSessionRow({ summary, registerName, cashierName, ctx, print }: {
   summary: OpenSessionSummary; registerName: string; cashierName: string | null; ctx: ClosureContext;
   print?: () => Promise<void>;
 }): JSX.Element {
+  // Stack Expected and Print below the closure table's 768 px boundary.
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

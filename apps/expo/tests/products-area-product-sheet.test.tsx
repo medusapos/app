@@ -10,7 +10,8 @@ import { useEditProducts } from '../lib/product-edit-permission';
 import { setWindowWidth } from './window-width';
 
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
-vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products' }));
+vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products',
+  useLocalSearchParams: () => ({}), router: { setParams: vi.fn() } }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: () => ({ savesInFlight: 0 }) }));

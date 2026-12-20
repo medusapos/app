@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ReportSheet } from '../components/report-sheet';
+import type { ReportPanel } from '../lib/report-panels';
+
+const viewport = vi.hoisted(() => ({ width: 390 }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
+  useWindowDimensions: () => ({ width: viewport.width, height: 844, scale: 1, fontScale: 1 }),
+}));
+
+const base = {
+  more: 0, status: '3 orders', filename: 'report.csv', range: { from: '2026-12-01', to: '2026-12-01' },
+  table: { head: [], keys: [], types: [], align: [], rows: [], total: [], totalRaw: [] },
+};
+const products: ReportPanel = {
+  ...base, card: 'products', title: 'Top products',
+  columns: [
+    { label: 'Product', align: 'left' }, { label: 'Qty', align: 'right' }, { label: 'Amount', align: 'right' },
+    { label: 'Cost', align: 'right' }, { label: 'Profit', align: 'right' }, { label: 'Margin %', align: 'right' },
+  ],
+  rows: [['Tea', '3', '€12.00', '€3.00', '€9.00', '75.0%']],
+};
+const productDetail = 'Qty 3 · Cost €3.00 · Profit €9.00 · Margin % 75.0%';
+const props = { covers: 'Today', onClose: vi.fn(), printing: false, printError: null };
+
+afterEach(() => { cleanup(); viewport.width = 390; });
+
+it('at 390 px leads with the product and Amount, then labels the remaining figures in column order', () => {
+  render(<><ReportSheet {...props} panel={products} /><PortalHost /></>);
+  expect(screen.queryByRole('columnheader')).toBeNull();
+  expect(screen.queryByRole('table')).toBeNull();
+  const row = within(screen.getByTestId('report-sheet-row'));
+  expect(row.getAllByText(/.+/).map((cell) => cell.textContent)).toEqual(['Tea', 'Amount', '€12.00', productDetail]);
+});
+
+it('at 390 px leads with Tax and puts Net and Gross on the second line', () => {
+  const taxes: ReportPanel = {
+    ...base, card: 'taxes', title: 'Taxes collected',
+    columns: [
+      { label: 'Rate', align: 'left' }, { label: 'Net', align: 'right' },
+      { label: 'Tax', align: 'right' }, { label: 'Gross', align: 'right' },
+    ],
+    rows: [['VAT 20%', '€10.00', '€2.00', '€12.00']],
+  };
+  render(<><ReportSheet {...props} panel={taxes} /><PortalHost /></>);
+  const row = within(screen.getByTestId('report-sheet-row'));
+  expect(row.getAllByText(/.+/).map((cell) => cell.textContent))
+    .toEqual(['VAT 20%', 'Tax', '€2.00', 'Net €10.00 · Gross €12.00']);
+});
+
+it('at 390 px leads with Total, joins time and payment unlabelled and keeps the order ticks', () => {
+  const orders: ReportPanel = {
+    ...base, card: 'orders', title: 'Orders',
+    columns: [
+      { label: 'Order', align: 'left' }, { label: 'Time', align: 'left' },
+      { label: 'Payment', align: 'left' }, { label: 'Total', align: 'right' },
+    ],
+    rows: [['#21', '14:10', 'Cash', '€6.00'], ['#20', '14:05', 'Card', '€12.00']],
+    rowIds: ['order-a', 'order-b'], leftOut: new Set(['order-b']), leftOutCount: 1,
+  };
+  const onToggleRow = vi.fn(), onToggleAll = vi.fn();
+  render(<><ReportSheet {...props} panel={orders} onToggleRow={onToggleRow} onToggleAll={onToggleAll} /><PortalHost /></>);
+  const [first, second] = screen.getAllByTestId('report-sheet-row');
+  expect(within(second).getAllByText(/.+/).map((cell) => cell.textContent))
+    .toEqual(['#20', 'Total', '€12.00', '14:05 · Card']);
+  expect(within(first).getByRole('checkbox', { name: 'Include #21', checked: true })).toBeTruthy();
+  const tick = within(second).getByTestId('report-sheet-tick');
+  expect(tick).toBe(within(second).getByRole('checkbox', { name: 'Include #20', checked: false }));
+  fireEvent.click(tick);
+  expect(onToggleRow).toHaveBeenCalledExactlyOnceWith('order-b');
+  fireEvent.click(screen.getByTestId('report-sheet-tick-all'));
+  expect(onToggleAll).toHaveBeenCalledOnce();
+});
+
+it('at 390 px shows the empty panel note without rows', () => {
+  render(<><ReportSheet {...props} panel={{ ...products, rows: [], empty: 'No products sold' }} /><PortalHost /></>);
+  expect(screen.getByTestId('report-sheet-empty').textContent).toBe('No products sold');
+  expect(screen.queryByTestId('report-sheet-row')).toBeNull();
+});
+
+it('at 600 px keeps the table with every column header and individual cell', () => {
+  viewport.width = 600;
+  render(<><ReportSheet {...props} panel={products} /><PortalHost /></>);
+  const table = within(screen.getByRole('table'));
+  expect(table.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(products.columns.map(({ label }) => label));
+  expect(table.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(products.rows[0]);
+  expect(screen.queryByText(productDetail)).toBeNull();
+});
+
+it('at 599 px still shows phone rows without a table', () => {
+  viewport.width = 599;
+  render(<><ReportSheet {...props} panel={products} /><PortalHost /></>);
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('columnheader')).toBeNull();
+  expect(within(screen.getByTestId('report-sheet-row')).getByText(productDetail)).toBeTruthy();
+});
