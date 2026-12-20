@@ -79,7 +79,8 @@ export function reportPanel(card: PanelCardId, input: {
     [label, n(sum(rows, (row) => row.quantity)), m(sum(rows, (row) => row.netMinor)), ...costCells(totals.margin)];
   const category = card === 'products' ? input.category : undefined;
   const amount = category ? figures.products.reduce((sum, row) => sum + row.netMinor, 0) : totals.grossMinor;
-  let status = `${totals.orderCount} ${totals.orderCount === 1 ? 'order' : 'orders'} · ${money(amount)}`;
+  const orderStatus = (count: number, minor: number) => `${count} ${count === 1 ? 'order' : 'orders'} · ${money(minor)}`;
+  let status = orderStatus(totals.orderCount, amount);
   const costStatus = () => {
     if (costed && totals.margin.missingQuantity > 0) status += ` · cost missing on ${totals.margin.missingQuantity} of ${totals.items} items`;
   };
@@ -129,10 +130,13 @@ export function reportPanel(card: PanelCardId, input: {
         figures.categories.map((row) => group(row, row.key === '' ? 'Uncategorised' : row.name)), groupTotal('Total', figures.categories));
     case 'where-sold': {
       const channels = figures.whereSold.channel;
+      const orderCount = sum(channels, (row) => row.orders);
+      const grossMinor = sum(channels, (row) => row.amountMinor);
+      status = orderStatus(orderCount, grossMinor);
       return panel('Channels', 'channels', [left('Channel'), right('Orders'), right('Amount'), right('Share')],
         channels.map((row) => [row.key === 'store' ? 'In store' : 'Online', n(row.orders),
-          m(row.amountMinor), pct(row.share)]), ['Total', n(sum(channels, (row) => row.orders)), m(sum(channels, (row) => row.amountMinor)),
-          totals.grossMinor === 0 ? '' : pct(sum(channels, (row) => row.share))]);
+          m(row.amountMinor), pct(row.share)]), ['Total', n(orderCount), m(grossMinor),
+          grossMinor === 0 ? '' : pct(sum(channels, (row) => row.share))]);
     }
     case 'cashiers':
       return panel('Sales by cashier', 'cashiers', [left('Cashier'), right('Orders'), right('Avg order'), right('Amount')],
@@ -150,7 +154,7 @@ export function reportPanel(card: PanelCardId, input: {
     }
     case 'refunds': {
       const refunds = panel('Refunds', 'refunds', [left('Refunds'), right('Orders'), right('Amount')],
-        figures.refunds.count > 0 ? [['Refunds', n(figures.refunds.count), m(figures.refunds.amountMinor)]] : []);
+        figures.refunds.count > 0 ? [['Refunds', n(figures.refunds.orders), m(figures.refunds.amountMinor)]] : []);
       if (refunds.rows.length > 0 || !input.refundsState) return refunds;
       return { ...refunds, empty: input.refundsState === 'failed' ? REFUNDS_PANEL_FAILED : REFUNDS_PANEL_READING };
     }
