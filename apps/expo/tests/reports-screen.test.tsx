@@ -1114,7 +1114,8 @@ describe('the header', () => {
     unmount();
     setWindowWidth(390, 844);
     mountFramed();
-    await openClosures();
+    // The area keeps the cashier's view (#1542), so the remount is already on Closures.
+    await screen.findByTestId('closures-header');
     expect(screen.getByTestId('closures-header').contains(screen.queryByTestId('area-user-menu'))).toBe(false);
   });
 
