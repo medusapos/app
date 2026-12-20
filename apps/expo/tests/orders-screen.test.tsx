@@ -24,7 +24,8 @@ import { setWindowWidth } from './window-width';
 vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/orders',
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/orders',
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
       {options.headerLeft?.()}</div>

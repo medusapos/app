@@ -100,7 +100,8 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
 });
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: vi.fn(() => '/'),
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: vi.fn(() => '/'),
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerRight?: () => ReactNode } }) => <>
     <span data-testid="screen-title" data-title={options.title} />{options.headerRight?.()}
   </> },
