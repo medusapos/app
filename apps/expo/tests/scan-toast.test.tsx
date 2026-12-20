@@ -58,6 +58,12 @@ describe('ScanToast', () => {
     expect(toast.textContent).toContain('No products match');
   });
 
+  it('warns with the scanned code and the minimum length', () => {
+    render(<ScanToast toast={{ kind: 'too-short', code: 'AB', minChars: 5 }} />);
+    const toast = screen.getByRole('alert');
+    expect(toast.textContent).toBe('Barcode scanned: ABBarcode must be at least 5 characters long');
+  });
+
   it('reads Added to cart with the description', () => {
     render(<ScanToast toast={{ kind: 'added', description: 'Jacket · XS, Gray' }} />);
     const toast = screen.getByTestId('scan-toast');
@@ -111,6 +117,7 @@ describe('useScanToast', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it.each([
+    [{ kind: 'too-short', code: 'AB', minChars: 5 }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'not-found', code: 'AB9' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'out-of-stock', name: 'Zebra', code: 'ZEB-1' }, SCAN_ALERT_TOAST_MS, 6_000],
     [{ kind: 'added', description: 'Shirt' }, SCAN_ADDED_TOAST_MS, 2_500],

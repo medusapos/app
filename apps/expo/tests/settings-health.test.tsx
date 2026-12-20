@@ -288,7 +288,7 @@ describe('Store health pages', () => {
     expect(events()).toEqual(['Register opened']);
     press('errors');
     expect(events()).toEqual(['Sale refused']);
-    expect(text('settings-health-log-status')).toBe('failed');
+    expect(text('settings-health-log-status')).toBe('out_of_stock');
     press('sync');
     expect(events()).toEqual(['Sale refused', 'Order accepted by the store']);
     expect(text('settings-health-logs-showing')).toBe('Showing 2 of 3');
@@ -300,6 +300,52 @@ describe('Store health pages', () => {
     expect(events()).toEqual([]);
     expect(text('settings-health-logs-no-match')).toBe('No log entries match.');
     expect(text('settings-health-logs-showing')).toBe('Showing 0 of 3');
+  });
+
+  it.each([768, 390])('logs: a level button or chip clears the level filter at width %i', async width => {
+    setWindowWidth(width);
+    saleLogger.info('Sale accepted', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o1', outcome: 'ok' } });
+    saleLogger.warn('Sync delayed', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o2', outcome: 'pending', code: 'http_401' } });
+    saleLogger.error('Sale refused', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o3', outcome: 'failed', code: 'out_of_stock' } });
+    await mount();
+    expect(!!screen.queryByTestId('settings-health-logs-header')).toBe(width === 768);
+    const statuses = screen.getAllByTestId('settings-health-log-status');
+    expect(statuses.map(status => status.textContent)).toEqual(['out_of_stock', 'http_401', '✓ ok']);
+    expect(statuses[0]!.dataset.class?.split(' ')).toContain('border');
+    expect(statuses[1]!.dataset.class?.split(' ')).toContain('border');
+    expect(statuses[2]!.dataset.class?.split(' ')).toContain('text-success');
+
+    for (const clear of ['Show every level', 'Remove error filter']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show only error', pressed: false }));
+      expect(text('settings-health-log-event')).toBe('Sale refused');
+      expect(text('settings-health-log-level')).toBe('error');
+      expect(text('settings-health-logs-level-chip')).toBe('error ✕');
+      expect(text('settings-health-logs-showing')).toBe('Showing 1 of 3');
+      expect(screen.getByRole('button', { name: 'Show every level', pressed: true })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: clear }));
+      expect(screen.queryByTestId('settings-health-logs-level-chip')).toBeNull();
+      expect(screen.getAllByTestId('settings-health-log-event').map(row => row.textContent))
+        .toEqual(['Sale refused', 'Sync delayed', 'Sale accepted']);
+      expect(text('settings-health-logs-showing')).toBe('Showing 3 of 3');
+    }
+  });
+
+  it('logs: the Errors preset keeps an active warn filter and debug info still includes every row', async () => {
+    saleLogger.warn('Sync delayed');
+    saleLogger.error('Sale refused');
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Show only warn' }));
+    expect(text('settings-health-log-event')).toBe('Sync delayed');
+    fireEvent.click(screen.getByTestId('settings-health-logs-pill-errors'));
+    expect(screen.queryByTestId('settings-health-log-line')).toBeNull();
+    expect(text('settings-health-logs-no-match')).toBe('No log entries match.');
+    expect(text('settings-health-logs-showing')).toBe('Showing 0 of 2');
+    expect(text('settings-health-logs-level-chip')).toBe('warn ✕');
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
+    expect(writeText.mock.calls[0]![0]).toContain('Sync delayed');
+    expect(writeText.mock.calls[0]![0]).toContain('Sale refused');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove warn filter' }));
+    expect(text('settings-health-log-event')).toBe('Sale refused');
   });
 
   it('logs: figures select their pills and keep stuck warnings visible under Sync', async () => {

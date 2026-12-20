@@ -490,6 +490,11 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
     await expect(search(page)).toHaveValue('4006381333931');
   } },
+  { id: '02f.6', title: 'Scan below the minimum length', state: 'Warning toast after a wedge scan of 12 with a minimum of 3', only: ['tablet'], reach: async (page) => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await wedgeScan(page, '12', { enter: true });
+    await expect(page.getByTestId('scan-toast')).toContainText('Barcode must be at least 3 characters long');
+  } },
   { id: '02.20', title: 'Camera scanner open', state: 'The Sale with the camera scanner open (stubbed camera)', only: ['desktop'], reach: async (page, size) => {
     await cameraOn(page, size);
     await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
@@ -1760,6 +1765,24 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests/);
     await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
     await expect(page.getByTestId('pos-requests-not-enough').or(page.getByTestId('pos-requests-peak'))).toBeVisible();
+  } },
+  { id: '15h.9', title: 'Health area: logs, one level', state: 'Health › Logs with a refused sale and a retried one; on a phone, tapped down to error', reach: async (page, size) => {
+    await page.evaluate(() => {
+      const entries = JSON.parse(localStorage.getItem('medusapos.logs') ?? '[]');
+      const add = (level: string, message: string, syncRecord: object) =>
+        entries.push({ level, scope: 'sync', message, timestamp: Date.now(), syncRecord: { collection: 'pos_orders', recordId: message, ...syncRecord } });
+      add('info', 'Sale sent', { outcome: 'ok' });
+      add('warn', 'Sale not sent, trying again', { outcome: 'pending', code: 'store_unavailable' });
+      add('error', 'Sale refused by the store', { outcome: 'failed', code: 'insufficient_inventory' });
+      localStorage.setItem('medusapos.logs', JSON.stringify(entries));
+    });
+    await page.reload();
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-status').filter({ hasText: 'insufficient_inventory' })).toBeVisible();
+    if (size === 'phone') {
+      await page.getByRole('button', { name: 'Show only error' }).first().click();
+      await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('error ✕');
+    }
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
