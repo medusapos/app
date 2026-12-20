@@ -5,7 +5,6 @@ import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/frame
 import { refundPaymentWorkflow } from '@medusajs/medusa/core-flows'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
 import { Migration20261210140000 } from '../../src/modules/tally-ledger/migrations/Migration20261210140000'
-import { stripeTerminal, StripeUnavailableError } from '../../src/modules/tally-terminal/stripe-terminal'
 import { fakeStripe, installFakeStripeFetch } from '../fake-stripe'
 import { seed } from './seed'
 
@@ -281,14 +280,19 @@ medusaIntegrationTestRunner({
         expect(fakeStripe.counters.refunds).toBe(1)
       }
     })
-    it('resumes a cash-only remainder without reading Stripe', async () => {
-      const { sale, item } = await interruptCash(false)
+    it('refuses a cash-only remainder until Stripe can be read, then pays the cash part once', async () => {
+      const { sale, item } = await interruptCash(false), before = await row(item.id), commandBefore = await ledger(item.id)
       fakeStripe.failNext('/v1/refunds', 'network')
+      await expect(resolve(item.id, 'resume', 'money-not-sent')).rejects.toThrow(new Error(
+        `Refund ${before.id}: Stripe could not be read for payment ${sale.card}; it stays parked; nothing written`))
+      expect(await row(item.id)).toEqual(before)
+      expect(await ledger(item.id)).toEqual(commandBefore)
+      expect(await amounts(sale)).toEqual([[sale.card, 6]])
+      expect(fakeStripe.counters.refunds).toBe(1)
       await resolve(item.id, 'resume', 'money-not-sent')
       expect(await ledger(item.id)).toMatchObject({ status: 'applied' })
       expect(await amounts(sale)).toEqual([[sale.card, 6], [sale.system, 2]])
       expect(fakeStripe.counters.refunds).toBe(1)
-      await expect(stripeTerminal('sk_test_x').listRefunds()).rejects.toBeInstanceOf(StripeUnavailableError)
     })
     it('move refuses a refund whose card entry is recorded', async () => {
       const { sale, item } = await interruptCash(false), before = await row(item.id), commandBefore = await ledger(item.id)
