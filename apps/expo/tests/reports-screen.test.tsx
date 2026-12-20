@@ -106,7 +106,7 @@ afterEach(async () => { cleanup(); withdrawCatalogue('sale'); await closeOrderSt
 
 function mount(signedIn = true) {
   if (signedIn) saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-  return render(<SessionProvider><ReportsScreen /></SessionProvider>);
+  return render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
 }
 async function settlePresses(view: ReturnType<typeof render>, ui: ReactNode) {
   // react-native-web's Pressable reads onPress in a passive effect. Store-driven renders commit
@@ -1064,7 +1064,7 @@ describe('the header', () => {
 });
 
 describe('the Sales cashier menu', () => {
-  const menuOptions = () => screen.getAllByTestId(/^sales-filter-cashier-option-/);
+  const menuOptions = () => screen.getAllByTestId(/^sales-filter-cashier-option-(?!.*-check$)/);
   const seedTwoCashiers = async () => {
     await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
@@ -1224,6 +1224,10 @@ describe('the Refunds card', () => {
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-where-sold').textContent).toContain('Online'));
     expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00'));
+    expect(screen.getByTestId('card-where-sold-figure').textContent).toBe(ctx.formatMoney('20.00'));
+    expect(screen.getByTestId('card-where-sold-ring-label').textContent).toBe('2 channels');
+    expect(screen.getByTestId('card-where-sold-ring').querySelectorAll('circle')).toHaveLength(2);
+    expect(screen.getByTestId('card-where-sold-ring-figure').textContent).toContain('20');
     expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
     fireEvent.click(screen.getByTestId('card-where-sold-open'));
     const sheet = await screen.findByTestId('report-sheet');

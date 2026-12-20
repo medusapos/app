@@ -94,6 +94,11 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     const refunds = trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at')
     const prior = await refunds.clone().whereRaw("metadata->>'stripe_refund_id' = ?", [re.id]).first('id')
     if (prior) return refuse(`Stripe refund ${re.id} is already applied as ${prior.id}`)
+    // The till may have sent this money without recording it. Older rows have no payment breakdown.
+    const unrecorded = await trx('tally_refund').where({ order_id: orderId }).whereIn('status', ['in_progress', 'needs_admin'])
+      .whereRaw("(medusa_refunds @> ?::jsonb or (medusa_refunds = '[]' and total_minor = ?))", [JSON.stringify([{ paymentId, refundId: null, totalMinor: amountMinor }]), amountMinor])
+      .first('id', 'command_id')
+    if (unrecorded) return refuse(`Refund ${unrecorded.id} of command ${unrecorded.command_id} has ${amountMinor} on payment ${paymentId} not recorded, and Stripe refund ${re.id} may be its money; settle that refund first, see the operator docs`)
     const stripe = await Promise.resolve().then(() => stripeRefundStatuses(stripeFor(container), pi)).catch(() => null)
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
     const decimals = currencyDecimals(currencyCode), amount = minorToMajor(amountMinor, decimals)

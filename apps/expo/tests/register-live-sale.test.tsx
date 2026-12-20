@@ -377,13 +377,13 @@ describe('the app\'s own guards', () => {
     await waitFor(() => expect(ctx.register.closing).toBe(true));
     await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
     expect((await screen.findByTestId('open-sale-refusal')).textContent).toBe(REGISTER_CLOSING);
-    expect(await draftCount()).toBe(0);
+    expect(await parkedCount()).toBe(0);
     expect(button('Edit quantity of Shirt')).toBeTruthy();
     await act(async () => { release(); await closed; });
     await act(async () => { fireEvent.click(within(await screen.findByTestId('closure-sheet')).getByTestId('closure-done')); });
     expect(await closures()).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
-    await waitFor(async () => expect(await draftCount()).toBe(1));
+    await waitFor(async () => expect(await parkedCount()).toBe(1));
     expect(screen.queryByTestId('open-sale-refusal')).toBeNull();
   });
 

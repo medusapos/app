@@ -2,8 +2,54 @@
 
 ## Unreleased
 
-- **Web order refunds.** The credit-line refusal now tells cashiers to refund shipping or an extra amount in Medusa Admin. The code `order_state` and reason `credit_line` are unchanged.
-- **Orders search (plugin contract 29).** Find a sale by the eight characters on the receipt, its order number with `#` or the customer's name. Each of the first ten words must match somewhere on the order, in any order.
+### Fixed
+
+Four operator commands could record, undo or pay the wrong refund. Each now refuses and writes nothing:
+- **`tally-refunds apply-stripe`** refuses while a till refund of the same amount on the same payment is parked or running with its money unrecorded. The Stripe refund may be that refund's own money, which would then be held twice against what is left to refund (#1109).
+- **`tally-ledger-resolve <commandId> apply`** refuses a Medusa refund that is already baselined, because it already counts as a refund made outside the till (#632).
+- **`tally-refunds refund-failed`** refuses a refund that `apply-stripe` recorded while Stripe doesn't show that exact refund as failed or canceled. Its other checks still apply.
+- **`tally-ledger-resolve <commandId> resume money-not-sent`** refuses when `apply-stripe` recorded a refund of the same amount on the same payment after this refund's money step started. It may be this refund's own money, and resuming would pay it a second time.
+
+**Check after upgrading.** On 0.7.0, `apply-stripe` could record a till refund's own money as a Dashboard refund, and `resume money-not-sent` could then pay the customer a second time. If you ran `apply-stripe` on 0.7.0:
+1. Find the orders whose `metadata.tally_refund_baselines` has an entry with a `stripeRefundId`. Those are the refunds `apply-stripe` recorded.
+2. For each entry, look in the `tally_refund` table for a till refund on the same order with the same amount on the same payment, whose money step started before the entry's `at`. The money step's start is `startedAt` in `medusa_refunds`, or `money_started_at` on older rows. `tally-refunds list` doesn't print it, and the `updated_at` it does print can be later, so don't use that. If there is no such refund, the entry is fine.
+3. Open the entry's `stripeRefundId` in Stripe. If it was created between one minute before and two minutes after the money step started, treat it as the till refund's own money. Otherwise it is a separate Dashboard refund.
+4. Then, by the till refund's status:
+   - **`applied`, and the Stripe refund is its own money:** the customer was probably paid twice. Check the payment in Stripe for a second refund of that amount. No command takes it back.
+   - **Parked (`needs_admin`), and the Stripe refund is its own money:** don't pay the customer again. `apply` and `resume money-not-sent` both refuse this refund, and no command removes the entry yet (#1497), so it needs a manual correction: remove the entry, then run `apply` with its `refundId`.
+   - **Parked, and it is a separate Dashboard refund:** leave the entry in place, because removing it would count that refund as the till's. The till refund may still be owed, but `resume money-not-sent` refuses it, and no command settles it yet (#1497).
+
+## 0.7.0 — 2026-12-19
+
+### Upgrading from 0.6.0
+
+In this order:
+1. Run `npm install @medusapos/medusa-plugin@0.7.0`.
+2. Restart the backend.
+
+There is no migration this time: `npx medusa db:migrate` finds nothing new from the plugin. This release has:
+- no new plugin tables or columns, and no change to Medusa's tables;
+- no new or changed options;
+- no peer dependency change (Medusa 2.21.0);
+- nothing new needed on the Stripe key.
+
+To go back, install 0.6.0 and restart. 0.7.0 stores nothing new: cashiers are read from the `tally_cashier_ref` the till already writes on each order. So a downgrade leaves nothing behind, and searches simply go back to 0.6.0's matching.
+
+The MedusaPOS app still works with 0.6.0. It sends an eight-digit receipt search to the plugin only when `/info` reports plugin contract 29 or later; with an older plugin it searches as before.
+
+### What's in it
+
+- **Orders search (plugin contract 29, #1477).** `GET /tally/v1/orders?search=` now finds a sale the way a cashier asks for it:
+  - The plugin finds orders where each of the first ten words matches somewhere on the order, in any order. A word can match the order's email, the customer's name, company or email, a billing or shipping name, company or phone, or a line's title, product title or SKU. A word of eight or more characters also matches the receipt reference (the end of the till's client order id, the eight characters printed on the receipt); a shorter part of a reference does not match it.
+  - Every search except `#n` also includes the orders Medusa's own search (`q`) finds, so it is never narrower than Medusa Admin's. Those orders need not match every word. An all-digit search also matches the order number.
+  - `#` followed by digits finds that order number exactly, and nothing else.
+  - Each part of a search (the word match, Medusa's `q`, the order number) reads at most the 5,000 newest matching orders.
+  - The matching uses `ilike` with no new index. How long it takes on a store with tens of thousands of orders is not measured yet (#1483).
+- **Orders by cashier (plugin contract 30, #1480).** Each `GET /tally/v1/orders` row carries `cashierId`: the id of the Medusa user whose email matches the order's `tally_cashier_ref`, ignoring case. The route also accepts a `cashierId` filter.
+  - An order has no cashier when its `tally_cashier_ref` matches no Medusa user, only a deleted user, or more than one user that is not deleted.
+  - Filtering by an unknown or deleted user, or by one whose email (ignoring case) another user that is not deleted also has, returns no orders.
+  - The filter reads at most the 5,000 newest orders by that cashier.
+- **Web order refunds (#1484).** When a refund would leave Medusa recording store credit, the refusal now tells the cashier to refund shipping or an extra amount in Medusa Admin. The code `order_state` and reason `credit_line` are unchanged.
 
 ## 0.6.0 — 2026-12-19
 

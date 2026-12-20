@@ -734,7 +734,7 @@ export const rows: CaptureRow[] = [
     await cart(page, size);
     await expect(tabs).toHaveCount(3);
   } },
-  { id: '08.3', title: 'Open orders list', state: 'Three or more parked sales, the strip overflowing, the Open orders list open', reach: async (page, size) => {
+  { id: '08.3', title: 'Open orders list', state: 'Three or more open sales, the strip overflowing, the oldest one on the till, the Open orders list open', reach: async (page, size) => {
     const empty = page.getByTestId('cart-empty');
     const again = page.getByText(/park it again/);
     const tablist = page.getByTestId('open-sale-tabs').getByRole('tablist');
@@ -756,6 +756,12 @@ export const rows: CaptureRow[] = [
     const list = page.getByTestId('open-orders-list');
     await expect(list).toBeVisible();
     await expect(list.getByTestId(/^open-orders-row-.*-state$/).nth(2)).toBeVisible();
+    // Put the oldest sale back on the till: its age still counts from its first item, so it reaches a minute.
+    await list.getByTestId(/^open-orders-row-.*-total$/).first().click();
+    await expect(list).toHaveCount(0);
+    await count.click();
+    await expect(list.getByTestId(/^open-orders-row-.*-state$/).first()).toHaveText('On the till');
+    await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/min$/, { timeout: 130_000 });
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {

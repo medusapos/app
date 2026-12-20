@@ -35,6 +35,8 @@ const logged: LogEntry[] = [];
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const add = () => fireEvent.click(screen.getByTestId('product-tile-Shirt'));
 const drafts = () => draftsCollection(store.orders)!;
+// TallyUI 6.50.0 (TU#2890) also keeps the sale on screen here, stamped `live`; these tests count parked sales only.
+const parkedDrafts = async () => (await drafts().find().exec()).filter((doc) => !('live' in JSON.parse(doc.toJSON().data)));
 const row = (label: string) => within(screen.getByTestId('cart-footer')).getByText(label).parentElement!.textContent;
 // TallyUI 4.0.0's cart tax row: the label, its Including/Excluding tax tag, then the amount.
 const taxRow = () => within(screen.getByTestId('cart-footer')).getByTestId('cart-total-tax-0').textContent;
@@ -85,13 +87,13 @@ async function mount() {
 const whoTabs = () => screen.queryAllByTestId(/^open-sale-tab-.*-who$/);
 async function park() {
   // The live sale already has its tab; once parked the cart is blank, so every tab is a parked sale's.
-  const before = (await drafts().find().exec()).length;
+  const before = (await parkedDrafts()).length;
   await act(async () => { fireEvent.click(screen.getByTestId('new-sale-tab')); });
   await waitFor(() => expect(whoTabs()).toHaveLength(before + 1));
 }
 // Resume the one parked sale from its tab.
 async function resume() {
-  const [draft] = await drafts().find().exec();
+  const [draft] = await parkedDrafts();
   await act(async () => { fireEvent.click(screen.getByTestId(`open-sale-tab-${draft.id}`)); });
 }
 function price(value = '10.00') {
@@ -114,7 +116,7 @@ it('parks the cart with New, starts an empty sale, and resumes the parked cart w
   await mount();
   add(); add();
   await park();
-  expect(await drafts().find().exec()).toHaveLength(1);
+  expect(await parkedDrafts()).toHaveLength(1);
   expect(screen.getByTestId('cart-empty')).toBeTruthy();
   expect(screen.queryByTestId('cart-footer')).toBeNull(); // the empty cart draws no foot
   add();
@@ -125,7 +127,7 @@ it('parks the cart with New, starts an empty sale, and resumes the parked cart w
   await resume();
   expect(cartLineCells('Shirt')).toEqual(['2', 'Shirt', '€12.00', '€24.00']);
   expect(screen.getByTestId('cart-checkout').textContent).toBe('Checkout €30.00');
-  expect(await drafts().find().exec()).toHaveLength(0);
+  expect(await parkedDrafts()).toHaveLength(0);
   expect(record).not.toHaveBeenCalled();
 });
 
@@ -202,7 +204,7 @@ it('a sale with an edited price is recorded with that unitPriceMinor', async () 
 it('logs the price change with from and to (the price popover asks no reason)', async () => {
   await mount(); add(); price();
   await park();
-  const [draft] = await drafts().find().exec();
+  const [draft] = await parkedDrafts();
   const lineId = JSON.parse(draft.data).lineItems[0].id;
   expect(logged.filter((entry) => entry.message === 'Price changed')).toEqual([expect.objectContaining({ level: 'info',
     data: { lineId, fromMinor: 1200, toMinor: 1000 } })]);

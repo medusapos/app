@@ -2173,6 +2173,37 @@ medusaIntegrationTestRunner({
       expect((metadata?.tally_refund_baselines as { reason: string }[])[0].reason).toBe('ticket 1234')
     })
 
+    it('B8 apply refuses a hand-made baseline and resume still pays the till refund', async () => {
+      const till = await remainderSale()
+      const order = { ...till.full, payload: { ...till.full.payload, lines: [till.full.payload.lines[0]], totalMinor: 117 } }
+      const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+      expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+      const knex = knexOf()
+      const row = await knex('tally_refund').where({ command_id: order.id }).first()
+      expect(row.received_at).toEqual(expect.any(Date))
+      const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
+      await refundPaymentWorkflow(container).run({ input: { payment_id: till.paymentId, amount: 1.17, note: 'by hand' } })
+      const hand = await knex('refund').where({ payment_id: till.paymentId }).whereNull('deleted_at').first('id')
+      await refundsScript('baseline', till.orderId, hand.id, 'hand-made', 'test', 'reason')
+      const snapshot = async () => ({
+        command: await commandRow(order.id),
+        tally: await knex('tally_refund').where({ command_id: order.id }).first(),
+        refunds: await knex('refund').where({ payment_id: till.paymentId }).orderBy('id'),
+        transactions: await knex('order_transaction').where({ order_id: till.orderId }).orderBy('id'),
+        summaries: await knex('order_summary').where({ order_id: till.orderId }).orderBy('id'),
+        metadata: (await knex('order').where({ id: till.orderId }).first('metadata')).metadata,
+      })
+      const before = await snapshot(), calls = fakeStripe.counters.refunds
+      expect(before.command).toMatchObject({ status: 'needs_admin' })
+      await expect(resolve(order.id, 'apply', hand.id)).rejects.toThrow(new Error(`Refund ${hand.id} is baselined on order ${till.orderId}, so it already counts as a refund made outside the till; nothing written`))
+      expect(await snapshot()).toEqual(before)
+      expect(fakeStripe.counters.refunds).toBe(calls)
+      await resolve(order.id, 'resume', 'money-not-sent')
+      expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+      expect((await medusaRefunds(till.orderId)).map(entry => entry.amount)).toEqual([1.17, 1.17])
+    })
+
     it('L1-list: parked refunds with order, session, money and reason, then moved refunds with current status', async () => {
       const logger = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
       await refundsScript('list')
