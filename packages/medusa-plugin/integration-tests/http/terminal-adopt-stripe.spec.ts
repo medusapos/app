@@ -346,6 +346,20 @@ medusaIntegrationTestRunner({
       await apply(other.id)
       expect((await snapshot(sale)).refunds).toMatchObject([{ metadata: { source: 'stripe_dashboard', stripe_refund_id: other.id } }])
     })
+    it('R22 refuses the Dashboard refund when the parked till refund of the same amount never started', async () => {
+      const sale = await sell(), { id, row } = await lose(sale), other = fakeStripe.addDashboardRefund(sale.pi, 400)
+      expect(await db()('tally_refund').where({ id: row.id }).update({ money_started_at: null,
+        medusa_refunds: JSON.stringify([{ ...row.medusa_refunds[0], startedAt: null }]) })).toBe(1)
+      await refused(sale, () => apply(other.id), `Refund ${row.id} of command ${id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${other.id} may be its money; settle that refund first, see the operator docs`)
+      expect((await snapshot(sale)).refunds).toEqual([])
+    })
+    it('R23 refuses the first Dashboard refund when a second refund of the same amount has no event', async () => {
+      const sale = await sell(), { id, row } = await lose(sale), other = fakeStripe.addDashboardRefund(sale.pi, 400)
+      const second = fakeStripe.addDashboardRefund(sale.pi, 400)
+      fakeStripe.setRefundEvent(second.id, 'missing')
+      await refused(sale, () => apply(other.id), `Refund ${row.id} of command ${id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${other.id} may be its money; settle that refund first, see the operator docs`)
+      expect((await snapshot(sale)).refunds).toEqual([])
+    })
     it('R12 directs an Admin refund swallowed on a fully refunded charge to apply', async () => {
       const sale = await sell(), { id, re } = await lose(sale)
       fakeStripe.addDashboardRefund(sale.pi, 800)
