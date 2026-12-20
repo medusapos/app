@@ -10,10 +10,14 @@ Four operator commands could record, undo or pay the wrong refund. Each now refu
 - **`tally-refunds refund-failed`** refuses a refund that `apply-stripe` recorded while Stripe doesn't show that exact refund as failed or canceled. Its other checks still apply.
 - **`tally-ledger-resolve <commandId> resume money-not-sent`** refuses when `apply-stripe` recorded a refund of the same amount on the same payment after this refund's money step started. It may be this refund's own money, and resuming would pay it a second time.
 
-**Check after upgrading.** On 0.7.0, `apply-stripe` could record a parked till refund's own money as a Dashboard refund. If you ran `apply-stripe` on 0.7.0:
-1. Run `tally-refunds list` and look for refunds parked `money_unconfirmed`.
-2. For each one, look in its order's `metadata.tally_refund_baselines` for an entry with a `stripeRefundId` and the same amount, recorded after the refund was parked.
-3. If there is one, don't pay the customer again before you have checked Stripe. `apply` and `resume money-not-sent` both refuse that refund, and no command removes the entry yet (#1497), so it needs a manual correction: remove the entry, then run `apply` with its `refundId`.
+**Check after upgrading.** On 0.7.0, `apply-stripe` could record a till refund's own money as a Dashboard refund, and `resume money-not-sent` could then pay the customer a second time. If you ran `apply-stripe` on 0.7.0:
+1. Find the orders whose `metadata.tally_refund_baselines` has an entry with a `stripeRefundId`. Those are the refunds `apply-stripe` recorded.
+2. For each entry, look in the `tally_refund` table for a till refund on the same order with the same amount on the same payment, whose money step started before the entry's `at`. The money step's start is `startedAt` in `medusa_refunds`, or `money_started_at` on older rows. `tally-refunds list` doesn't print it, and the `updated_at` it does print can be later, so don't use that. If there is no such refund, the entry is fine.
+3. Open the entry's `stripeRefundId` in Stripe. If it was created between one minute before and two minutes after the money step started, treat it as the till refund's own money. Otherwise it is a separate Dashboard refund.
+4. Then, by the till refund's status:
+   - **`applied`, and the Stripe refund is its own money:** the customer was probably paid twice. Check the payment in Stripe for a second refund of that amount. No command takes it back.
+   - **Parked (`needs_admin`), and the Stripe refund is its own money:** don't pay the customer again. `apply` and `resume money-not-sent` both refuse this refund, and no command removes the entry yet (#1497), so it needs a manual correction: remove the entry, then run `apply` with its `refundId`.
+   - **Parked, and it is a separate Dashboard refund:** leave the entry in place, because removing it would count that refund as the till's. The till refund may still be owed, but `resume money-not-sent` refuses it, and no command settles it yet (#1497).
 
 ## 0.7.0 — 2026-12-19
 
