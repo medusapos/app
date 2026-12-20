@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
+import * as paidHaptic from '../lib/paid-haptic';
 import * as printing from '../lib/printing-settings';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
@@ -116,4 +117,14 @@ it('consumes Back without closing the paid screen while auto-print is pending', 
   expect(close.getAttribute('aria-disabled')).toBe('true');
   await act(async () => { expect(back!()).toBe(true); });
   expect(screen.getByTestId('paid-pane')).toBeTruthy();
+});
+
+it('vibrates once when the sale is paid', async () => {
+  const vibrate = vi.spyOn(paidHaptic, 'vibratePaid');
+  await openTender();
+  expect(vibrate).not.toHaveBeenCalled();
+  take();
+  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
+  await screen.findByTestId('paid-close');
+  expect(vibrate).toHaveBeenCalledTimes(1);
 });
