@@ -130,8 +130,8 @@ function DatabasePage({ session, overview, onUnauthorized }: HealthProps) {
   </>;
 }
 
-export function HealthPage({ id, session, overview, onUnauthorized }: HealthProps & { id: HealthPageId }) {
-  if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.plugin}
+export function HealthPage({ id, session, overview, onUnauthorized, fill = false }: HealthProps & { id: HealthPageId; fill?: boolean }) {
+  if (id === 'logs') return <HealthLogs baseUrl={session.baseUrl} email={session.email} plugin={overview.plugin} fill={fill}
     waiting={overview.health.sales.pending + overview.health.tillUpdates.pending} />;
   if (id === 'performance') return <HealthPerformance baseUrl={session.baseUrl} attention={overview.readiness.state === 'warning'} />;
   return <DatabasePage session={session} overview={overview} onUnauthorized={onUnauthorized} />;

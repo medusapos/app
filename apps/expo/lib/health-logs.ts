@@ -1,4 +1,5 @@
 import { deriveStuckRecords, matchesPresetFilters, presetFilters, type LogEntry } from '@tallyui/pos';
+import type { KeptLogEntry } from './logging';
 import { matchesWords } from './search-words';
 
 /** The Health view's presets, including per-record sync outcomes. */
@@ -13,11 +14,12 @@ export function filterLogs(entries: readonly LogEntry[], pill: LogsPill, query: 
 }
 
 /** Count today's events and errors, and records still stuck across the whole kept log. */
-export function logCounts(entries: readonly LogEntry[], now: number) {
+export function logCounts(entries: readonly KeptLogEntry[], now: number) {
   const day = new Date(now).toDateString();
   const today = entries.filter(entry => new Date(entry.timestamp).toDateString() === day);
-  return { eventsToday: today.length, errorsToday: today.filter(entry => entry.level === 'error').length,
-    stuckRecords: deriveStuckRecords(entries).length };
+  const errorsToday = entries.filter(entry => entry.level === 'error' &&
+    new Date(entry.lastSeen ?? entry.timestamp).toDateString() === day).length;
+  return { eventsToday: today.length, errorsToday, stuckRecords: deriveStuckRecords(entries).length };
 }
 
 /** Format the local event time, including the date for earlier days. */
