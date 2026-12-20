@@ -378,6 +378,19 @@ export const rows: CaptureRow[] = [
       });
     }
   } },
+  { id: '02a.6', title: 'Add quick filter, starters', state: 'Product settings › Filter bar › Add quick filter: the four starters and Start from scratch', reach: async (page) => {
+    await page.getByTestId('product-settings-button').click();
+    await page.getByTestId('product-settings-add-quick-filter').click();
+    await expect(page.getByTestId('quick-filter-starter-tag')).toBeVisible();
+  } },
+  { id: '02a.7', title: 'Add quick filter, editor', state: 'New quick filter "Just drinks": In category Drinks, the preview and the matches', reach: async (page) => {
+    await rows.find(row => row.id === '02a.6')!.reach(page, 'tablet');
+    await page.getByTestId('quick-filter-starter-category').click();
+    await page.getByTestId('add-quick-filter-category').click();
+    await page.getByRole('option', { name: 'Drinks', exact: true }).click();
+    await page.getByTestId('add-quick-filter-name').fill('Just drinks');
+    await expect(page.getByTestId('add-quick-filter-matches')).toHaveText('2 products match on this device');
+  } },
   { id: '02b', title: 'Product table', state: "Table view (a phone: v2's row view, j12-5; #1348)", reach: async (page, size) => {
     await page.getByTestId('view-toggle-table').click();
     if (phone(size)) {

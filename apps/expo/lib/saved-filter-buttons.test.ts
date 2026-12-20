@@ -167,3 +167,19 @@ it('lights a button with an Order by only while that sort is in force', () => {
   expect(savedButtonLit(filters, button, filters, { field: 'name', dir: 'asc' })).toBe(true);
   expect(savedButtonLit({ ...filters, tag: null }, sorted, filters, { field: 'price', dir: 'desc' })).toBe(false);
 });
+
+it('stores and reloads a sort-only button and lights it only for its sort with no picks', () => {
+  const storage = memory();
+  const { result } = renderHook(() => useSavedFilterButtons(storage, store));
+  const sort = { field: 'stock', dir: 'asc' } as const;
+  act(() => result.current.add('Low stock', NO_SAVED_FILTERS, undefined, sort));
+  const [low] = result.current.buttons;
+  expect(low).toEqual({ id: expect.any(String), name: 'Low stock', filters: NO_SAVED_FILTERS, sort });
+  expect(loadSavedFilterButtons(storage, store)).toEqual([low]);
+  expect(savedButtonLit(NO_SAVED_FILTERS, low, NO_SAVED_FILTERS, { ...sort })).toBe(true);
+  expect(savedButtonLit(NO_SAVED_FILTERS, low, NO_SAVED_FILTERS, { ...sort, dir: 'desc' })).toBe(false);
+  expect(savedButtonLit(NO_SAVED_FILTERS, low, NO_SAVED_FILTERS)).toBe(false);
+  expect(savedButtonLit(NO_SAVED_FILTERS, low, NO_SAVED_FILTERS, null)).toBe(false);
+  expect(savedButtonLit({ ...NO_SAVED_FILTERS, onSale: true }, low, NO_SAVED_FILTERS, sort)).toBe(false);
+  expect(savedButtonLit(filters, { ...button, sort }, filters)).toBe(true);
+});

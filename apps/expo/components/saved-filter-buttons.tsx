@@ -14,7 +14,7 @@ type Labels = { category: string | null; tag: string | null; collection: string 
 type Patch = { name?: string; filters?: SavedFilters; sort?: ProductSort | null; search?: string | null };
 
 const BookmarkIcon = createSvgIcon('BookmarkIcon', () => <Path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />);
-const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
+export const chip = 'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3';
 
 function SavedButton({ button, index, lit, onApply, onEdit, onCustomise, onRemove }: {
   button: SavedFilterButton; index: number; lit: boolean; onApply: () => void; onEdit: () => void; onCustomise?: () => void; onRemove: () => void;
@@ -76,7 +76,7 @@ function EditQuickFilter({ button, original, originalSearch, labels, matchNames,
       }} /></Input>
     </View>
     <View className="gap-1">
-      <Text className="text-sm font-medium">Show products that are…</Text>
+      {ticked > 0 && <Text className="text-sm font-medium">Show products that are…</Text>}
       {rows.map(([key, label]) => {
         const checked = Boolean(button.filters[key]);
         return <View key={key} className="flex-row items-center gap-3 py-3 border-b border-border">
@@ -105,7 +105,7 @@ function EditQuickFilter({ button, original, originalSearch, labels, matchNames,
       }}>
         <SelectTrigger testID="edit-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" /></SelectTrigger>
         <SelectContent>
-          {QUICK_FILTER_ORDERS.map((entry) => <SelectItem key={entry.id} testID={`edit-quick-filter-order-${entry.id}`} value={entry.id} label={entry.label}>
+          {QUICK_FILTER_ORDERS.filter((entry) => ticked > 0 || entry.sort).map((entry) => <SelectItem key={entry.id} testID={`edit-quick-filter-order-${entry.id}`} value={entry.id} label={entry.label}>
             <Text>{entry.label}</Text>
           </SelectItem>)}
         </SelectContent>

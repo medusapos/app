@@ -316,3 +316,16 @@ it('disables the ticked search when it is the only condition', async () => {
   expect(get('edit-quick-filter-row-search').getAttribute('aria-checked')).toBe('true');
   expect(get('edit-quick-filter-row-search').getAttribute('aria-disabled')).toBe('true');
 });
+
+it('hides the conditions heading and usual order only when the sort is all the button holds', async () => {
+  const view = await openEditor({ ...sorted, filters: NO_SAVED_FILTERS });
+  expect(screen.queryByText('Show products that are…')).toBeNull();
+  click('edit-quick-filter-order');
+  expect(get('edit-quick-filter-order-stock-asc')).toBeTruthy();
+  expect(screen.queryByText("The grid's usual order")).toBeNull();
+  view.unmount();
+  await openEditor(sorted);
+  expect(screen.getByText('Show products that are…')).toBeTruthy();
+  click('edit-quick-filter-order');
+  expect(get('edit-quick-filter-order-default').textContent).toBe("The grid's usual order");
+});

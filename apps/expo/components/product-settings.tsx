@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
 import { Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
@@ -31,7 +31,7 @@ export const SlidersIcon = createSvgIcon('SlidersIcon', () => <>
 </>);
 
 export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfStock, onShowOutOfStockChange,
-  settings, save, reset, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder }: ReturnType<typeof useProductSettings> & {
+  settings, save, reset, categoryCount, open: openProp, onOpenChange, hideFilter, filterBarOrder, saveFilterBarOrder, addQuickFilter }: ReturnType<typeof useProductSettings> & {
   viewState: CatalogueViewState; onViewStateChange: (state: CatalogueViewState) => void;
   showOutOfStock: boolean; onShowOutOfStockChange: (show: boolean) => void; categoryCount: number;
   // open/onOpenChange: the Sale's Customise filter bar opens this sheet. hideFilter: the Sale's Hide from bar, so a filter
@@ -39,6 +39,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
   open?: boolean; onOpenChange?: (open: boolean) => void; hideFilter?: (id: FilterBarId) => void;
   // filterBarOrder/saveFilterBarOrder: v2's drag handles on the Filter bar rows; without them the rows keep the bar's default order.
   filterBarOrder?: FilterBarId[]; saveFilterBarOrder?: (next: FilterBarId[]) => void;
+  addQuickFilter?: ReactNode;
 }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
@@ -120,6 +121,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               <Label nativeID={`product-settings-filter-bar-${id}-label`}>{FILTER_BAR_LABELS[id]}</Label>
             </View>;
             })}
+            {addQuickFilter}
           </View>
           {/* v2 puts Sort Direction beside Sort By; on a narrow sheet it wraps under it. */}
           <View testID="product-settings-sort-row" className="flex-row flex-wrap gap-4">
