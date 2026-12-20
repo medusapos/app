@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { refundPaymentWorkflow } from '@medusajs/core-flows'
+import { beginOrderEditOrderWorkflow, confirmOrderEditRequestWorkflow, orderEditAddNewItemWorkflow, refundPaymentWorkflow } from '@medusajs/core-flows'
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, FeatureFlag, Modules } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
@@ -40,21 +40,23 @@ medusaIntegrationTestRunner({
     const send = async (item: ReturnType<typeof command>) => (await api.post('/tally/v1/commands', { commands: [item] }, { headers, validateStatus: () => true })).data
     const result = async (item: ReturnType<typeof command>) => (await send(item)).results[0]
 
-    async function sell(cardMinor = 1200) {
+    async function sell(cardMinor = 1200, currency = 'EUR', pricesIncludeTax = true) {
       const sessionId = randomUUID(), registerId = randomUUID(), clientLineId = randomUUID(), cardId = randomUUID()
       expect(await result(command('register.session.open', { sessionId, registerId, openedAt, countedFloatMinor: 100 }))).toMatchObject({ status: 'applied' })
-      const totalMinor = 1200, subtotalMinor = Math.round(totalMinor / 1.19), taxMinor = totalMinor - subtotalMinor
-      const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: 'eur', readerId: 'tmr_A' }, { headers })
+      const unitPriceMinor = pricesIncludeTax ? 400 : 99, lineMinor = 3 * unitPriceMinor
+      const totalMinor = pricesIncludeTax ? lineMinor : Math.round(lineMinor * 1.19)
+      const subtotalMinor = pricesIncludeTax ? Math.round(totalMinor / 1.19) : lineMinor, taxMinor = totalMinor - subtotalMinor
+      const { data: collect } = await api.post('/tally/v1/terminal/collect', { clientPaymentId: cardId, amountMinor: cardMinor, currency: currency.toLowerCase(), readerId: 'tmr_A' }, { headers })
       expect(collect).toMatchObject({ ok: true, state: 'pending' })
       fakeStripe.present('tmr_A', '4242424242424242')
       const query = new URLSearchParams({ clientPaymentId: cardId, paymentIntentId: collect.paymentIntentId })
       expect((await api.get(`/tally/v1/terminal/status?${query}`, { headers })).data).toMatchObject({ ok: true, state: 'authorized' })
-      const sale = await result(command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency: 'EUR', pricesIncludeTax: true, sessionId,
-        lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor: 400 }], subtotalMinor, taxMinor, totalMinor,
+      const sale = await result(command('order.create', { clientOrderId: randomUUID(), createdAt: openedAt, currency, pricesIncludeTax, sessionId,
+        lines: [{ clientLineId, variantId: data.variantA, quantity: 3, unitPriceMinor }], subtotalMinor, taxMinor, totalMinor,
         payments: [{ clientPaymentId: cardId, method: 'external', amountMinor: cardMinor, reference: collect.paymentIntentId },
           ...(cardMinor < totalMinor ? [{ clientPaymentId: randomUUID(), method: 'cash', amountMinor: totalMinor - cardMinor }] : [])],
-        display: { currency: 'EUR', exponent: 2, taxInclusive: true, subtotalMinor: totalMinor, discountMinor: 0, taxMinor, totalMinor,
-          orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: totalMinor, discounts: [] }] },
+        display: { currency, exponent: currency === 'JPY' ? 0 : 2, taxInclusive: pricesIncludeTax, subtotalMinor: lineMinor, discountMinor: 0, taxMinor, totalMinor,
+          orderDiscountMinor: 0, lines: [{ clientLineId, amountMinor: lineMinor, discounts: [] }] },
         taxByRate: [{ ratePpm: 190000, code: 'VAT', netMinor: subtotalMinor, taxMinor, grossMinor: totalMinor }] }, 3))
       expect(sale).toMatchObject({ status: 'applied', serverRefs: { totalMinor } })
       const orderId: string = sale.serverRefs.orderId
@@ -66,13 +68,14 @@ medusaIntegrationTestRunner({
         ids: live.map(part => part!.id), cash: live.find(part => part?.provider_id === 'pp_system_default')?.id }
     }
     type Sale = Awaited<ReturnType<typeof sell>>
-    function refund(sale: Sale, adjustment = false) {
+    function refund(sale: Sale, adjustment = false, totalMinor = 400, quantity = 1) {
       return command('order.refund', { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId,
-        lines: adjustment ? [] : [{ orderLineId: sale.lineId, quantity: 1, restock: true }], shippingMinor: 0, adjustmentMinor: adjustment ? 400 : 0, totalMinor: 400,
+        lines: adjustment ? [] : [{ orderLineId: sale.lineId, quantity, restock: true }], shippingMinor: 0, adjustmentMinor: adjustment ? totalMinor : 0, totalMinor,
         destination: 'original_method', reason: 'Wrong size', createdAt: openedAt })
     }
 
     const resolve = (id: string, ...args: string[]) => require(`${built}/scripts/tally-ledger-resolve`).default({ container, args: [id, ...args] })
+    const apply = (id: string) => require(`${built}/scripts/tally-refunds`).default({ container, args: ['apply-stripe', id] })
     const adopt = (commandId: string, stripeRefundId: string, who = 'Alex Smith', now?: Date) =>
       require(`${built}/workflows/tally-order-refund/adopt-stripe`).adoptStripeRefund(container, { commandId, stripeRefundId, who, now })
     const summary = async (sale: Sale) => JSON.parse(JSON.stringify((await container.resolve(Modules.ORDER).retrieveOrder(sale.orderId, { relations: ['summary'] })).summary))
@@ -89,8 +92,8 @@ medusaIntegrationTestRunner({
         metadata: (await db()('order').where({ id: sale.orderId }).first('metadata')).metadata,
       }
     }
-    async function lose(sale: Sale, adjustment = false) {
-      const item = refund(sale, adjustment), before = fakeStripe.refunds()
+    async function lose(sale: Sale, adjustment = false, totalMinor = 400, quantity = 1) {
+      const item = refund(sale, adjustment, totalMinor, quantity), before = fakeStripe.refunds()
       fakeStripe.loseNextRefund()
       expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
       const refunds = fakeStripe.refunds()
@@ -208,6 +211,62 @@ medusaIntegrationTestRunner({
       expect(fakeStripe.refunds()).toEqual(stripe)
     })
 
+    it('C5 keeps a move out of a closed session when resume stops, then adopts in the new session', async () => {
+      const sale = await sell(), { id, row, re } = await lose(sale), stripe = fakeStripe.refunds()
+      const at = '2026-01-01T10:00:00.000Z', sessionId = randomUUID()
+      expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'closed', at,
+        counted: { cash: 100, external: 1200 } }))).toMatchObject({ status: 'applied' })
+      await refused(sale, () => adopt(id, re.id), `Session ${sale.sessionId} cannot take money. Run tally-ledger-resolve ${id} move`)
+      expect(await result(command('register.session.open', { sessionId, registerId: sale.registerId, openedAt: at, countedFloatMinor: 100 })))
+        .toMatchObject({ status: 'applied' })
+      const before = await snapshot(sale)
+      await expect(resolve(id, 'move', sessionId)).rejects.toThrow(`Refund ${row.id}: Stripe shows 400 refunded on payment ${sale.card}, Medusa 0`)
+      const moved = await snapshot(sale)
+      expect(moved).toEqual({ ...before, tally: [{ ...row, session_id: sessionId, updated_at: expect.any(Date) }],
+        metadata: { ...before.metadata, tally_refund_moves: [{ commandId: id, refundId: row.id, fromSessionId: sale.sessionId, toSessionId: sessionId, at: expect.any(String) }] } })
+      expect(fakeStripe.refunds()).toEqual(stripe)
+      const outcome = await adopt(id, re.id)
+      expect((await snapshot(sale)).tally).toMatchObject([{ id: row.id, status: 'applied', session_id: sessionId, medusa_refund_id: outcome.refundId }])
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it.each([
+      ['C6', 'EUR', false, 353, 3, 353, '3.53'],
+      ['C7', 'JPY', true, 1200, 1, 400, '400'],
+    ] as const)('%s adopts the exact %s amount from Stripe through the order transaction', async (_tag, currency, inclusive, paid, quantity, minor, major) => {
+      if (currency === 'JPY') await container.resolve(Modules.REGION).updateRegions(data.regionId, { currency_code: 'jpy' })
+      const sale = await sell(paid, currency, inclusive), { id, re } = await lose(sale, false, minor, quantity)
+      const stripe = fakeStripe.refunds(), currencyCode = currency.toLowerCase()
+      expect(fakeStripe.intent(sale.pi)).toMatchObject({ amount: paid, currency: currencyCode })
+      expect(re).toMatchObject({ amount: minor, currency: currencyCode })
+      const outcome = await adopt(id, re.id), after = await snapshot(sale)
+      expect(outcome).toMatchObject({ amountMinor: minor, currencyCode, partial: false })
+      expect(after.refunds).toMatchObject([{ id: outcome.refundId, amount: major, raw_amount: { value: major } }])
+      expect(after.collections).toMatchObject([{ refunded_amount: major }])
+      expect(after.transactions.filter(t => t.reference === 'refund')).toMatchObject([{ reference_id: outcome.refundId, amount: `-${major}`, currency_code: currencyCode }])
+      expect(after.commands).toMatchObject([{ status: 'applied', result: { refund: { totalMinor: minor, byMethod: { external: minor } } } }])
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it('C8 adopts while counting without a filed closure', async () => {
+      const sale = await sell(), { id, re } = await lose(sale), stripe = fakeStripe.refunds()
+      expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'counting', at: '2026-01-01T10:00:00.000Z' })))
+        .toMatchObject({ status: 'applied' })
+      expect(await db()('tally_register_closure').where({ session_id: sale.sessionId })).toEqual([])
+      const outcome = await adopt(id, re.id)
+      expect((await snapshot(sale)).tally).toMatchObject([{ status: 'applied', session_id: sale.sessionId, medusa_refund_id: outcome.refundId }])
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it.each(['another sale', 'two recorded payments'])('R1 refuses a PaymentIntent with %s', async scenario => {
+      const sale = await sell(), other = await sell(), { id, re } = await lose(sale)
+      if (scenario === 'two recorded payments')
+        expect(await db()('tally_terminal_payment').where({ payment_intent_id: other.pi, state: 'recorded' }).update({ payment_intent_id: sale.pi })).toBe(1)
+      const target = scenario === 'another sale' ? (await lose(other)).re : re
+      const before = await snapshot(other)
+      await refused(sale, () => adopt(id, target.id), `PaymentIntent ${target.payment_intent} must have exactly one recorded till payment on order ${sale.orderId}`)
+      expect(await snapshot(other)).toEqual(before)
+    })
     it('R2 refuses one minor unit more', async () => {
       const sale = await sell(), { id, row } = await lose(sale)
       const other = fakeStripe.addDashboardRefund(sale.pi, 401)
@@ -281,6 +340,27 @@ medusaIntegrationTestRunner({
       expect(after.tally).toMatchObject([{ status: 'applied', medusa_refund_id: outcome.refundId }])
       expect(fakeStripe.refunds()).toEqual(stripe)
     })
+    it.each(['applied command', 'unstarted entry', 'unreceived goods'])('R14 refuses an %s', async scenario => {
+      const sale = await sell(), { id, re, row } = await lose(sale)
+      if (scenario === 'applied command') {
+        expect(await db()('tally_command').where({ id }).update({ status: 'applied' })).toBe(1)
+        await refused(sale, () => adopt(id, re.id), 'This is not a parked order.refund; check the command with tally-refunds list')
+      } else if (scenario === 'unstarted entry') {
+        expect(await db()('tally_refund').where({ id: row.id }).update({ money_started_at: null,
+          medusa_refunds: JSON.stringify([{ ...row.medusa_refunds[0], startedAt: null }]) })).toBe(1)
+        await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has no started, unrecorded till card entry`)
+      } else {
+        expect(await db()('tally_refund').where({ id: row.id }).update({ received_at: null })).toBe(1)
+        await refused(sale, () => adopt(id, re.id), `Refund ${row.id} has not been received; use resume`)
+      }
+    })
+    it('R15 directs a web Stripe refund to medusapos/app#1491', async () => {
+      const sale = await sell()
+      expect(await db()('order').where({ id: sale.orderId }).update({ metadata: {} })).toBe(1)
+      expect(await db()('tally_terminal_payment').where({ order_id: sale.orderId }).update({ deleted_at: db().fn.now() })).toBe(1)
+      const { id, re } = await lose(sale)
+      await refused(sale, () => adopt(id, re.id), `The till cannot settle a web order's card refund yet (payment ${sale.card}); see medusapos/app#1491`)
+    })
     it('R16 refuses either command when an earlier parked entry also started but only the second reached Stripe', async () => {
       const sale = await sell(), { id, re, row } = await lose(sale)
       const first = randomUUID(), firstRow = randomUUID(), started = new Date(Date.parse(row.medusa_refunds[0].startedAt) - 1000)
@@ -316,12 +396,168 @@ medusaIntegrationTestRunner({
       await refused(sale, () => adopt(id, re.id), 'This is not a parked order.refund')
       expect((await snapshot(sale)).refunds).toHaveLength(1)
     })
+    it('I2 concurrent adopts record one refund and refuse the other call', async () => {
+      const sale = await sell(), { id, re, row } = await lose(sale), stripe = fakeStripe.refunds()
+      const before = await snapshot(sale)
+      const attempts = await Promise.allSettled([adopt(id, re.id), adopt(id, re.id)])
+      expect(attempts.map(a => a.status).sort()).toEqual(['fulfilled', 'rejected'])
+      const winner = attempts.find(a => a.status === 'fulfilled') as PromiseFulfilledResult<{ refundId: string }>
+      const loser = attempts.find(a => a.status === 'rejected') as PromiseRejectedResult
+      expect(loser.reason).toBeInstanceOf(Error)
+      expect([
+        `Command ${id}, Stripe refund ${re.id}: Order ${sale.orderId} is busy with another refund; try again; nothing written`,
+        `Command ${id}, Stripe refund ${re.id}: This is not a parked order.refund; check the command with tally-refunds list; nothing written`,
+      ]).toContain(loser.reason.message)
+      const after = await snapshot(sale), { refundId } = winner.value
+      expect(before.refunds).toEqual([])
+      expect(after.refunds).toMatchObject([{ id: refundId, amount: '4', metadata: { stripe_refund_id: re.id } }])
+      expect(after.transactions).toHaveLength(before.transactions.length + 1)
+      expect(after.transactions).toEqual(expect.arrayContaining([...before.transactions, expect.objectContaining({ reference_id: refundId, amount: '-4' })]))
+      expect(after.collections).toMatchObject([{ refunded_amount: '4' }])
+      expect(after.credits).toEqual(before.credits)
+      expect(after.metadata).toEqual(before.metadata)
+      expect(after.tally).toMatchObject([{ id: row.id, status: 'applied', medusa_refund_id: refundId }])
+      expect(after.commands).toMatchObject([{ id, status: 'applied' }])
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+    it('I3 refuses apply-stripe after adoption', async () => {
+      const sale = await sell(), { id, re } = await lose(sale)
+      const { refundId } = await adopt(id, re.id)
+      await refused(sale, () => apply(re.id), `Stripe refund ${re.id} is already applied as ${refundId}`)
+    })
+    it.each(['live', 'soft-deleted'])('I5 refuses a Stripe refund tagged on a %s Medusa refund', async state => {
+      const sale = await sell(), { id, re } = await lose(sale), key = await admin(sale)
+      expect(await db()('refund').where({ id: key }).update({ metadata: { stripe_refund_id: re.id },
+        deleted_at: state === 'live' ? null : db().fn.now() })).toBe(1)
+      await refused(sale, () => adopt(id, re.id), `Already recorded as Medusa refund ${key}; check Medusa Admin`)
+    })
     it('I6 refuses a busy order while another transaction holds the refund lock', async () => {
       const sale = await sell(), { id, re } = await lose(sale)
       await db().transaction(async trx => {
         await trx.raw("select pg_advisory_xact_lock(hashtext('tally_refund'), hashtext(?))", [sale.orderId])
         await refused(sale, () => adopt(id, re.id), `Order ${sale.orderId} is busy with another refund; try again`)
       })
+    })
+
+    it.each([['W1', 'refund.created'], ['W2', 'charge.refunded']])('%s accepts %s before and after adoption without recording another refund', async (_tag, type) => {
+      const sale = await sell(), { id, re } = await lose(sale), stripe = fakeStripe.refunds()
+      const object = type === 'refund.created' ? re : { object: 'charge', id: 'ch_test', payment_intent: sale.pi,
+        amount_refunded: re.amount, refunds: { object: 'list', data: [re] } }
+      const post = () => api.post('/hooks/payment/stripe_terminal', { id: `evt_${randomUUID()}`, type, data: { object } })
+      expect((await post()).status).toBe(200)
+      expect((await snapshot(sale)).refunds).toEqual([])
+      const { refundId } = await adopt(id, re.id)
+      const recorded = await snapshot(sale)
+      expect(recorded.refunds).toMatchObject([{ id: refundId, metadata: { stripe_refund_id: re.id } }])
+      expect((await post()).status).toBe(200)
+      expect(await snapshot(sale)).toEqual(recorded)
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it.each([['B1', 'adjustment'], ['B4', 'remaining items']])('%s preserves baselines and allows exactly the balance for %s', async (_tag, kind) => {
+      const sale = await sell(), { id, re } = await lose(sale), stripe = fakeStripe.refunds()
+      const before = await snapshot(sale)
+      expect(before.collections).toMatchObject([{ captured_amount: '12' }])
+      expect(re.amount).toBe(400)
+      await adopt(id, re.id)
+      expect((await snapshot(sale)).metadata.tally_refund_baselines).toEqual(before.metadata.tally_refund_baselines)
+      expect(fakeStripe.refunds()).toEqual(stripe)
+      expect(await result(refund(sale, kind === 'adjustment', 800, 2))).toMatchObject({ status: 'applied',
+        refund: { totalMinor: 800, byMethod: { external: 800 } } })
+      const full = await snapshot(sale), paid = fakeStripe.refunds()
+      expect(paid.map(r => r.amount)).toEqual([400, 800])
+      expect(full.collections).toMatchObject([{ refunded_amount: '12' }])
+      expect(await result(refund(sale, true, 1))).toMatchObject({ status: 'rejected', error: { code: 'amount_mismatch',
+        message: 'The refund is more than the money the order has left to refund.', data: { expectedMinor: 1, serverMinor: 0 } } })
+      expect(await snapshot(sale)).toEqual(full)
+      expect(fakeStripe.refunds()).toEqual(paid)
+    })
+    it.each([false, true])('B2 refuses a baseline for an adopted refund with hand-made set to %s', async handMade => {
+      const sale = await sell(), { id, re, row } = await lose(sale)
+      const { refundId } = await adopt(id, re.id)
+      const { baselineOrderRefund } = require(`${built}/workflows/tally-order-refund/admin`)
+      await refused(sale, () => baselineOrderRefund(container, sale.orderId, refundId, handMade, 'Admin refund'),
+        `Refund ${refundId} is till refund ${row.id}'s own money`)
+    })
+    it('B5 the sweep finds stripe_more before adoption and no open check afterwards', async () => {
+      const sale = await sell(), { id, re } = await lose(sale), stripe = fakeStripe.refunds()
+      const { reconcileTerminalRefunds } = require(`${built}/modules/tally-terminal/refund-reconcile`)
+      const checks = async () => (await api.get('/tally/v1/refund-checks', { headers })).data.checks
+      await reconcileTerminalRefunds(container, new Date(Date.now() + 15 * 60_000))
+      expect(await checks()).toMatchObject([{ orderId: sale.orderId, paymentId: sale.card, kind: 'stripe_more', stripeMinor: 400, medusaMinor: 0 }])
+      await adopt(id, re.id)
+      await reconcileTerminalRefunds(container, new Date(Date.now() + 30 * 60_000))
+      expect((await snapshot(sale)).metadata.tally_refund_mismatches).toMatchObject([
+        { paymentId: sale.card, kind: 'stripe_more', resolved: 'adopt_stripe' },
+        { paymentId: sale.card, kind: 'match', stripeMinor: 400, medusaMinor: 400 },
+      ])
+      expect(await checks()).toEqual([])
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it.each([
+      ['T1', 'insert', 'refund'],
+      ['T2', 'update', 'payment_collection'],
+      ['T3', 'insert', 'order_transaction'],
+      ['T4', 'update', 'order_summary'],
+      ['T5', 'update', 'tally_refund'],
+      ['T6', 'update', 'tally_command'],
+      ['T7', 'insert', 'order_change'],
+    ])('%s recovers after a failed %s on %s', async (tag, event, table) => {
+      const afterCommit = tag === 'T7', sale = await sell(), { id, re } = await lose(sale, afterCommit)
+      const before = await snapshot(sale), stripe = fakeStripe.refunds(), failure = `test rejected ${event} on ${table}`
+      try {
+        await db().raw(`create function reject_adopt() returns trigger language plpgsql as $$ begin raise exception '${failure}'; end; $$`)
+        await db().raw(`create trigger reject_adopt before ${event} on ${table} for each row execute function reject_adopt()`)
+        const attempt = adopt(id, re.id)
+        await expect(attempt).rejects.toThrow(failure)
+        if (afterCommit) {
+          const pending = await snapshot(sale)
+          expect(pending.refunds).toMatchObject([{ metadata: { stripe_refund_id: re.id, tally_credit_line: { status: 'pending', amount: '4' } } }])
+          const refundId = pending.refunds[0].id
+          await expect(attempt).rejects.toThrow(`Medusa refund ${refundId} is recorded; credit line pending, run tally-refunds apply-stripe ${re.id}`)
+          expect(pending.credits).toEqual([])
+          expect(pending.tally).toMatchObject([{ status: 'applied', medusa_refund_id: refundId }])
+          expect(pending.commands).toMatchObject([{ id, status: 'applied' }])
+        } else {
+          expect(await snapshot(sale)).toEqual(before)
+        }
+        expect(fakeStripe.refunds()).toEqual(stripe)
+      } finally {
+        await db().raw(`drop trigger if exists reject_adopt on ${table}`)
+        await db().raw('drop function if exists reject_adopt()')
+      }
+      if (afterCommit) await apply(re.id)
+      else expect(await adopt(id, re.id)).toMatchObject({ partial: false, amountMinor: 400 })
+      const after = await snapshot(sale)
+      expect(after.refunds).toMatchObject([{ amount: '4', metadata: { stripe_refund_id: re.id } }])
+      const refundId = after.refunds[0].id
+      expect(after.tally).toMatchObject([{ status: 'applied', medusa_refund_id: refundId }])
+      expect(after.commands).toMatchObject([{ id, status: 'applied' }])
+      if (afterCommit) {
+        expect(after.credits).toMatchObject([{ reference: 'refund', reference_id: refundId, amount: '4' }])
+        expect(after.refunds[0].metadata.tally_credit_line).toEqual({ status: 'done', amount: '4', creditLineId: after.credits[0].id })
+      }
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
+
+    it.each(['not fully paid', 'canceled', 'being edited'])('T8 refuses credit when the order is %s', async state => {
+      const sale = await sell(), { id, re } = await lose(sale, true), input = { order_id: sale.orderId }
+      if (state === 'canceled') {
+        expect(await db()('order').where({ id: sale.orderId }).update({ status: 'canceled' })).toBe(1)
+        await refused(sale, () => adopt(id, re.id), `Order ${sale.orderId} is canceled; adopt-stripe cannot add a credit line to it`)
+        return
+      }
+      await beginOrderEditOrderWorkflow(container).run({ input })
+      if (state === 'being edited') {
+        await refused(sale, () => adopt(id, re.id), `Order ${sale.orderId} has an order change in progress; finish or cancel it, then run tally-ledger-resolve ${id} adopt-stripe ${re.id} Alex Smith again`)
+        return
+      }
+      await orderEditAddNewItemWorkflow(container).run({ input: { ...input, items: [{ variant_id: data.variantA, quantity: 1 }] } })
+      await confirmOrderEditRequestWorkflow(container).run({ input })
+      const pending = Number((await summary(sale)).pending_difference)
+      expect(pending).toBeGreaterThan(0)
+      await refused(sale, () => adopt(id, re.id), `Order ${sale.orderId} is not fully paid (pending difference ${pending}); adopt-stripe adds a credit line only on a fully paid order`)
     })
 
     it('A1 records the trimmed operator, cashier reason, event key and date without a baseline', async () => {
