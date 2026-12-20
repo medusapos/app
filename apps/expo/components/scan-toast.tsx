@@ -23,6 +23,7 @@ export type ScanToastState = { kind: 'added'; description: string } | { kind: 'n
   | { kind: 'counting' } | { kind: 'paid' }
   | { kind: 'out-of-stock'; name: string; code: string }
   | { kind: 'tapped'; name: string; count: number }
+  | { kind: 'too-short'; code: string; minChars: number }
   | { kind: 'scanned'; code: string; count: number };
 
 /**
@@ -48,6 +49,7 @@ export function useScanToast() {
     setToast(next);
     const wait = { tapped: ADDED_TO_CART_TOAST_MS, added: SCAN_ADDED_TOAST_MS, scanned: SCAN_TOAST_MS,
       counting: SCAN_ALERT_TOAST_MS, paid: SCAN_ALERT_TOAST_MS,
+      'too-short': SCAN_ALERT_TOAST_MS,
       'not-found': SCAN_ALERT_TOAST_MS, 'out-of-stock': SCAN_ALERT_TOAST_MS }[next.kind];
     timer.current = setTimeout(clear, wait);
   }, [clear]);
@@ -75,8 +77,10 @@ export function ScanToast({ toast }: { toast: ScanToastState }) {
     <View pointerEvents={pointerEvents} className="flex-1">
       <ToastTitle pointerEvents={pointerEvents} className="text-foreground">{toast.kind === 'tapped' ? (toast.count <= 1 ? `${toast.name} added to cart` : `${toast.count} items added to cart`)
         : info ? COUNTING_DRAWER : toast.kind === 'paid' ? SCAN_PAID_REFUSED
-        : toast.kind === 'out-of-stock' ? `${toast.name} out of stock` : toast.kind === 'scanned' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
+        : toast.kind === 'out-of-stock' ? `${toast.name} out of stock`
+        : toast.kind === 'scanned' || toast.kind === 'too-short' ? `Barcode scanned: ${toast.code}` : success ? 'Added to cart' : 'Barcode not found'}</ToastTitle>
       {toast.kind !== 'tapped' && !info && toast.kind !== 'paid' && <ToastDescription className="text-foreground">{toast.kind === 'scanned' ? PRODUCTS_SCAN_MATCHES(toast.count)
+        : toast.kind === 'too-short' ? `Barcode must be at least ${toast.minChars} characters long`
         : toast.kind === 'added' ? toast.description : toast.kind === 'out-of-stock' ? toast.code : `${toast.code} — not in this store`}</ToastDescription>}
     </View>
   </Toast>;

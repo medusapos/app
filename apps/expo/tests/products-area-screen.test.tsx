@@ -1486,6 +1486,16 @@ describe('a barcode scan', () => {
     expect(screen.getByTestId('products-footer').textContent).toBe('Showing 1 of 3');
   });
 
+  it('warns on a short wedge scan without replacing the search or beeping', () => {
+    mountWith(scanner);
+    fireEvent.change(box(), { target: { value: 'shirt' } });
+    scanOnBody('#12!');
+    expect(screen.getByText('Barcode scanned: 12')).toBeTruthy();
+    expect(screen.getByText('Barcode must be at least 3 characters long')).toBeTruthy();
+    expect(box().value).toBe('shirt');
+    expect(playScanTone).not.toHaveBeenCalled();
+  });
+
   it('with nothing focused fills the box the same way', () => {
     mountWith(scanner);
     scanOnBody('#E2E-4B!');

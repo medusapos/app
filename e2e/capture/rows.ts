@@ -490,6 +490,11 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
     await expect(search(page)).toHaveValue('4006381333931');
   } },
+  { id: '02f.6', title: 'Scan below the minimum length', state: 'Warning toast after a wedge scan of 12 with a minimum of 3', only: ['tablet'], reach: async (page) => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await wedgeScan(page, '12', { enter: true });
+    await expect(page.getByTestId('scan-toast')).toContainText('Barcode must be at least 3 characters long');
+  } },
   { id: '02.20', title: 'Camera scanner open', state: 'The Sale with the camera scanner open (stubbed camera)', only: ['desktop'], reach: async (page, size) => {
     await cameraOn(page, size);
     await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
