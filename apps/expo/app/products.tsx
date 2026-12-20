@@ -224,8 +224,9 @@ export default function ProductsAreaScreen() {
     setSearch(code);
     scanToast.show({ kind: 'scanned', code, count: filterProductAreaRows(chipRows, code).length });
   };
-  const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan);
-  useWedgeScan(pathname === '/products', scannerSettings, onScan);
+  const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
+  const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
+  useWedgeScan(pathname === '/products', scannerSettings, onScan, onTooShort);
   useDeviceScans(pathname === '/products', onScan);
   const [categoryId, setCategoryId] = useState<string | null>(() =>
     session ? loadProductsAreaCategory(defaultStorage(), session.baseUrl) : null);

@@ -502,9 +502,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings, save: saveScannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const onTooShort = (code: string) => {
+    if (counting) return scanToast.show({ kind: 'counting' });
+    if (sale.stage.kind === 'receipt') return scanToast.show({ kind: 'paid' });
+    scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
+  };
   // v2's camera scan (web and native): decodes go to the scan hub, which useDeviceScans already hands to onScan, so no second
-  // subscription. A code shorter than minChars is dropped, as the wedge drops one.
-  const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars });
+  // subscription. Short camera reads warn on every decode.
+  const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars, onTooShort });
   const cameraPermission = useNativeCameraPermission();
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
@@ -562,7 +567,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
-  useWedgeScan(wedgeActive, scannerSettings, onScan);
+  useWedgeScan(wedgeActive, scannerSettings, onScan, onTooShort);
   // A device scanner reaches the Sale only with the cart or paid screen in front (every layout on `/`), never on an area; Products takes its own scans.
   useDeviceScans(wedgeActive, onScan);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import type { StoreSettings as PricingSettings } from '@tallyui/core';
 import {
   bindRegister, buildClosureDocument, closeSession, formatClosureDate, openSession, readRegister, recordMovement, saleLogger, startCounting, TAX_ROUNDING_MIXED_NOTE, useStoreSettings,
-  voidMovement, type Closure, type LogEntry, type PosOrder,
+  useCameraScan, voidMovement, type Closure, type LogEntry, type PosOrder,
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
@@ -22,6 +22,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities } from './pos-connector-mock';
 import { DEFAULT_REGISTERS, RegisterProvider } from '../lib/register-context';
 import * as scanFeedback from '../lib/scan-feedback';
+import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
 import { SessionProvider, useSession } from '../lib/session-context';
 import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
@@ -40,9 +41,10 @@ vi.mock('expo-router', () => ({
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
-vi.mock('@tallyui/pos', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@tallyui/pos')>(), useStoreSettings: vi.fn(),
-}));
+vi.mock('@tallyui/pos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tallyui/pos')>();
+  return { ...actual, useStoreSettings: vi.fn(), useCameraScan: vi.fn(actual.useCameraScan) };
+});
 vi.mock('../lib/store-settings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/store-settings')>(), fetchStoreSettings: vi.fn(),
 }));
@@ -359,6 +361,36 @@ describe('the register on the sale screen', () => {
         result: { totalMinor: 500, byMethod: { cash: 500 }, refunds: [{ id: 'ref_1', paymentId: 'pay_1', totalMinor: 500, state: 'succeeded' }] } });
     });
     await waitFor(() => expect(panel.getByTestId('register-panel-expected').textContent).toContain('€95.00'));
+  });
+
+  it('warns silently for a short wedge SKU without adding it or clearing search', async () => {
+    saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, minChars: 5 });
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    const search = await screen.findByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'Sh' } });
+    act(() => { search.blur(); });
+    const feedback = vi.spyOn(scanFeedback, 'playScanFeedback');
+    try {
+      for (const key of [...'BLUE', 'Enter']) fireEvent.keyDown(document.body, { key });
+      expect(await screen.findByText('Barcode scanned: BLUE')).toBeTruthy();
+      expect(screen.getByText('Barcode must be at least 5 characters long')).toBeTruthy();
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(search.value).toBe('Sh');
+      expect(feedback).not.toHaveBeenCalled();
+    } finally { feedback.mockRestore(); }
+  });
+
+  it('warns for every short camera decode', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await screen.findByRole('searchbox');
+    const camera = vi.mocked(useCameraScan).mock.results.at(-1)!.value;
+    for (const code of ['12', '34']) {
+      act(() => { camera.offer(code); });
+      expect(screen.getByText(`Barcode scanned: ${code}`)).toBeTruthy();
+      expect(screen.getByText('Barcode must be at least 3 characters long')).toBeTruthy();
+    }
   });
 
   it.each(['BLUE', 'NOPE1'])('while counting, refuses the wedge scan %s with failure feedback and no cart line', async (code) => {
