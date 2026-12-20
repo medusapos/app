@@ -8,6 +8,7 @@ export type ProductAreaRow = {
   stockStatus: StockLevel['status']; categories: string; categoryIds: string[];
   // v2's Regular and Sale price: the price before a Medusa sale price list, and the sale price ('' without a sale).
   regularPrice: string; salePrice: string; onSale: boolean;
+  createdAt: string; updatedAt: string;
   // The product's Medusa tag ids, shared by its variant rows.
   tagIds: string[];
   // The product's Medusa product collection id (null without one), shared by its variant rows.
@@ -167,6 +168,7 @@ export function productAreaStockLine(row: Pick<ProductAreaRow, 'stock' | 'stockS
 export function productAreaRows(products: readonly unknown[], traits: ProductTraits, currency: string,
   types?: ReadonlyMap<string, string>): ProductAreaRow[] {
   return catalogueEntries([...products], traits).map(({ product, variant }) => {
+    const { created_at, updated_at } = product as { created_at?: unknown; updated_at?: unknown };
     const name = traits.getName(product);
     const categories = productCategories(product, traits);
     const resolved = resolvePrice(variant.prices, currency);
@@ -180,6 +182,8 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
       regularPrice: label(resolved?.was ?? resolved?.current),
       salePrice: resolved?.was ? label(resolved.current) : '',
       onSale: Boolean(resolved?.was),
+      createdAt: typeof created_at === 'string' && Number.isFinite(Date.parse(created_at)) ? created_at : '',
+      updatedAt: typeof updated_at === 'string' && Number.isFinite(Date.parse(updated_at)) ? updated_at : '',
       stock: typeof variant.stock.quantity === 'number' ? variant.stock.quantity.toLocaleString() : STOCK_STATUS_LABELS[variant.stock.status],
       stockStatus: variant.stock.status,
       categories: categories.map((category) => category.name).join(', '),
@@ -228,6 +232,7 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
     byProduct.set(entry.product, [...byProduct.get(entry.product) ?? [], entry]);
   }
   return [...byProduct].filter(([, entries]) => entries.length > 1).map(([product, entries]) => {
+    const { created_at, updated_at } = product as { created_at?: unknown; updated_at?: unknown };
     const variants = entries.map(({ variant }) => variant);
     const options = productOptions(product);
     const resolved = variants.map(({ id }) => variantOptionValues(product, id, options));
@@ -250,6 +255,8 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
       options: groups.length ? groups.map((group) => `${group.name}: ${group.values.join(', ')}`) : productOptionLines(product),
       variants: variants.map((variant) => ({ id: variant.id, title: variant.title || variant.id })),
       sku: '', barcode: '', salePrice: '', onSale: false, attributes: '', type: productTypeValue(product, types),
+      createdAt: typeof created_at === 'string' && Number.isFinite(Date.parse(created_at)) ? created_at : '',
+      updatedAt: typeof updated_at === 'string' && Number.isFinite(Date.parse(updated_at)) ? updated_at : '',
       price: rangeLabel(resolvePriceRange(variants, currency)),
       regularPrice: rangeLabel(resolvePriceRange(regular, currency)),
       variantStock, ...stockSummary(variants.map(({ stock }) => stock)),

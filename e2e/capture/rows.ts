@@ -1391,6 +1391,17 @@ export const rows: CaptureRow[] = [
     await expect(sync).toBeEnabled();
     await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
   } },
+  { id: '12.28', title: 'Products, date columns', state: 'Products area with Date Created and Date Modified turned on (Regular price, Sale price and Stock status off to make room)', only: ['desktop'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-12.28-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-12.28-restored', '1');
+    }, `medusapos.products-area-columns.${backend.replace(/\/+$/, '')}`);
+    await page.getByTestId('products-settings-button').click();
+    for (const id of ['stockStatus', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']) await page.getByTestId(`products-settings-column-${id}`).click();
+    await page.getByTestId('products-settings-close').click();
+    await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');

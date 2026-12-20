@@ -23,6 +23,7 @@ import { StripHeightContext } from '../components/store-refused';
 import { StoreSettingsGate, type TillCatalogueLeafProps } from '../components/till-catalogue-gate';
 import { useAreaSort } from '../lib/area-sort';
 import { useCatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { formatShortDay } from '../lib/format-date';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
@@ -157,6 +158,10 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1.5, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
     <Text className="tabular-nums" testID={`product-sale-price-${row.id}`}>{row.salePrice}</Text> },
+  { id: 'dateCreated', header: 'Date Created', flex: 1.5, sortValue: (row) => Date.parse(row.createdAt), render: (row) =>
+    <Text numberOfLines={1} testID={`product-created-${row.id}`}>{formatShortDay(row.createdAt)}</Text> },
+  { id: 'dateModified', header: 'Date Modified', flex: 1.5, render: (row) =>
+    <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
 ];
 
 // ADR 0009: phone mode below 600 px.

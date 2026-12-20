@@ -9,6 +9,7 @@ import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, 
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
 import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
+import { formatShortDay } from '../lib/format-date';
 import {
   PRODUCTS_NONE_WITH_OPTIONS,
   PRODUCTS_ADMIN_NOTE, PRODUCTS_ADMIN_NOTE_EDIT, PRODUCTS_EMPTY, PRODUCTS_LOADING, PRODUCTS_NONE_MATCH,
@@ -145,6 +146,46 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
+  describe('date columns', () => {
+    const newer = '2021-06-02T12:05:00Z';
+    const older = '2021-06-02T13:04:00+01:00';
+    const modified = '2022-10-10T12:00:00Z';
+    const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
+
+    beforeEach(() => {
+      localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ dateCreated: true, dateModified: true }));
+      sessionState.session = session;
+      publishCatalogue(sale({ products: [
+        { id: 'plain', title: 'Blank', variants: [{ ...products[0].variants[0], id: 'blank' }] },
+        { ...products[0], created_at: newer, updated_at: modified },
+        { ...products[1], created_at: older, updated_at: '2021-09-10T12:00:00Z' },
+      ] }));
+      mount();
+    });
+
+    it('D4 shows short day labels and leaves missing dates blank', () => {
+      expect(screen.getByTestId('product-created-v1').textContent).toBe(formatShortDay(newer));
+      expect(screen.getByTestId('product-modified-v1').textContent).toBe(formatShortDay(modified));
+      expect(screen.getByTestId('product-created-blank').textContent).toBe('');
+      expect(screen.getByTestId('product-modified-blank').textContent).toBe('');
+    });
+
+    it('D5 sorts Date Created by instant, oldest then newest first, with blank dates last both ways', () => {
+      press('product-table-sort-dateCreated');
+      expect(order()).toEqual(['product-row-p4', 'product-row-v1', 'product-row-blank']);
+      press('product-table-sort-dateCreated');
+      expect(order()).toEqual(['product-row-v1', 'product-row-p4', 'product-row-blank']);
+    });
+
+    it('D6 has no Date Modified sort button and a header press leaves the order alone', () => {
+      const header = screen.getByRole('columnheader', { name: 'Date Modified' });
+      expect(within(header).queryByRole('button')).toBeNull();
+      const before = order();
+      fireEvent.click(header);
+      expect(order()).toEqual(before);
+    });
+  });
+
   it('saves the chosen SKU sort for this store', () => {
     localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true }));
     sessionState.session = session;
