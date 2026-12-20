@@ -481,7 +481,7 @@ describe('order detail Receipt (row 10.3)', () => {
       await waitFor(() => expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter'));
       vi.mocked(fetch).mockClear();
       fireEvent.click(screen.getByTestId('paid-print'));
-      expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Try again.");
+      expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
       expect(fetch).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/epos/'), expect.anything());
       expect(printSalePage).not.toHaveBeenCalled();
       expect(dialog).not.toHaveBeenCalled();

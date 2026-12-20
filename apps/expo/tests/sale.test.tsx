@@ -541,7 +541,7 @@ describe('the paid screen network receipt', () => {
       return requests(url, init);
     });
     await completeSale('external');
-    expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Try again.");
+    expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
     expect(dialog).not.toHaveBeenCalled();
   });
 
@@ -587,7 +587,7 @@ describe('the paid screen network receipt', () => {
     await completeSale('external');
     requests.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await act(async () => { click('Print receipt'); });
-    expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Try again.");
+    expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
     fireEvent.click(screen.getByTestId('receipt-printer-select'));
     fireEvent.click(await screen.findByTestId('receipt-printer-option-system'));
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
