@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`GET /tally/v1/permissions`** now reports whether Medusa lets this login read and update orders in `permissions.editOrders` (plugin contract 31).
 - **`tally-refunds unbaseline <commandId> <medusaRefundId> <who> <reason words...>`** removes one wrong entry from an order's refund baselines (#1497). Use it when a parked till refund's own money was recorded as a refund made outside the till, so that `apply` refuses it. It sends no money, keeps a copy of the removed entry with your name and reason, and prints the `apply` command to run next. If you followed "Check after upgrading" in 0.8.0 and left a refund parked because no command could remove its entry, this is that command. See "Removing a wrong baseline" in the README.
 
 ## 0.8.0 — 2026-12-20
