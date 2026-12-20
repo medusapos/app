@@ -417,6 +417,13 @@ medusaIntegrationTestRunner({
         : `Medusa refund ${key} may be this refund's own record; use tally-ledger-resolve ${id} apply ${key}`
       await refused(sale, () => adopt(id, re.id), `Command ${id}, Stripe refund ${re.id}: ${reason}; nothing written`)
     })
+    it('R20 refuses a lost refund of 400 when Medusa captured only 399', async () => {
+      const sale = await sell(), { id, re } = await lose(sale)
+      const live = db()('capture').where({ payment_id: sale.card }).whereNull('deleted_at')
+      expect(await live.update({ amount: '3.99', raw_amount: { value: '3.99', precision: 20 } })).toBe(1)
+      await refused(sale, () => adopt(id, re.id),
+        `Command ${id}, Stripe refund ${re.id}: Refund of 400 does not fit payment ${sale.card}: Medusa refunded 0, Stripe counted 400, captured 399; check both records; nothing written`)
+    })
 
     it('I1 refuses the second adoption and leaves one Medusa refund', async () => {
       const sale = await sell(), { id, re } = await lose(sale)
