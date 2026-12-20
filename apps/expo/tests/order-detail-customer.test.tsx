@@ -61,8 +61,17 @@ it('shows till customer details in order, using the editor labels for tax IDs', 
 it('uses the email as the till customer name without repeating it', async () => {
   const sheet = await till({ ...ada, name: '' });
   const block = within(sheet.getByTestId('order-detail-customer'));
+  expect(block.getByTestId('order-detail-customer-avatar').textContent).toBe('GU');
   expect(block.getByText(ada.email)).toBeTruthy();
   expect(block.queryByTestId('order-detail-email')).toBeNull();
+});
+
+it('shows the guest avatar and email for a store customer without a name', async () => {
+  const sheet = await store({ ...ada, name: '' });
+  const block = within(sheet.getByTestId('store-order-detail-customer'));
+  expect(block.getByTestId('store-order-detail-customer-avatar').textContent).toBe('GU');
+  expect(block.getByText(ada.email)).toBeTruthy();
+  expect(block.queryByTestId('store-order-detail-email')).toBeNull();
 });
 
 it.each([address, ` ${address} `, '—'])('omits a matching or absent shipping address: %s', async (value) => {
