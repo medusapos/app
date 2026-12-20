@@ -216,5 +216,16 @@ medusaIntegrationTestRunner({
       await check(sale, b, 400, 1, { step: 'refund', reason: 'refund_unrecorded',
         message: `refund_unrecorded: payment ${card.id} shows 400 refunded, tally_refund records 0` })
     })
+
+    it('R14 an unrecorded Admin refund after the goods were received parks refund_unrecorded, not as a repayment', async () => {
+      const sale = await sell(3, 400, 0), b = await failedReceive(sale), id = await byHand(sale)
+      await resolve(b.id, 'resume')
+      await parked(sale, b, id)
+      await adminRefund(sale, 2, sale.system!)
+      await resolve(b.id, 'resume')
+      expect((await ledger(b.id)).needs_admin_reason).toMatchObject({ step: 'refund', reason: 'refund_unrecorded' })
+      expect(await row(b.id)).toMatchObject({ status: 'needs_admin', money_started_at: null })
+      expect(await paidOut(sale)).toBe(600)
+    })
   },
 })
