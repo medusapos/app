@@ -12,9 +12,10 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
   - **A card payment whose result the till doesn't know:** look for it in the store's payments. If there is no charge, release it, after ticking that no charge was found. If the customer was charged, refund it with the card provider first.
 
   (TallyUI 6.43.0, medusapos/app#1415; a sale with no payment yet since TallyUI 6.50.0)
+- **Open orders shows how long each sale has been open.** The age in the Open orders list counts from the sale's first item. Before, parking a sale again set it back to "now", and the sale on the till always read "now". (TallyUI 6.50.0, medusapos/app#1487)
 - **Clear All Local Data names unfinished sales.** A sale still in progress is listed as an "unfinished sale", apart from parked sales; sales already in your parked list, "Unfinished" ones included, count as parked sales. Clearing either needs a manager's approval online, and is refused offline, as before. A sale that has already reached the till's Orders isn't listed again. (#1415)
-- **The filter bar follows your order.** Drag In Stock, On Sale, Tag and Collection into any order in Product settings, and the Sale's filter bar shows them in that order. Before, In Stock and On Sale always came first. (TallyUI 6.50.0)
-- **Sync on the product sheet.** A product opened from the Products area has a Sync button at the bottom. It brings in the store's latest product changes, as the arrow under the list does, and the open product updates. (TallyUI 6.50.0)
+- **The filter bar follows your order.** Drag In Stock, On Sale, Tag and Collection into any order in Product settings, and the Sale's filter bar shows them in that order. Before, In Stock and On Sale always came first. (TallyUI 6.50.0, medusapos/app#1500)
+- **Sync on the product sheet.** A product opened from the Products area has a Sync button at the bottom. It brings in the store's latest product changes, as the arrow under the list does, and the open product updates. (TallyUI 6.50.0, medusapos/app#1500)
 
 ## Register figures
 

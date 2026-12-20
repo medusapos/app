@@ -7,10 +7,10 @@ export function markUnfinished(sales: OpenSale[], parked: ReadonlyArray<Pick<Par
   return sales.map(sale => unfinishedIds.has(sale.id) ? { ...sale, unfinished: true } : sale);
 }
 
-/** Show time since parking in whole units; the sale on the till has no park time. */
-export function openOrderAge(parkedAt: string | undefined, nowMs: number): string | undefined {
-  if (parkedAt === undefined) return 'now';
-  const minutes = (nowMs - Date.parse(parkedAt)) / 60_000;
+/** Show time since the sale was opened (else since it was parked) in whole units; with neither, 'now'. */
+export function openOrderAge(since: string | undefined, nowMs: number): string | undefined {
+  if (since === undefined) return 'now';
+  const minutes = (nowMs - Date.parse(since)) / 60_000;
   if (Number.isNaN(minutes)) return undefined;
   if (minutes < 1) return 'now';
   if (minutes < 60) return `${Math.floor(minutes)} min`;
