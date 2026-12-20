@@ -216,8 +216,15 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect((await screen.findByTestId('settings-card-reader-tmr_front')).textContent).toContain('Front counter');
     expect(screen.getByTestId('settings-card-readers').textContent)
       .toContain('The store drives these over the network. This till pays with the selected one.');
-    expect(screen.getByTestId('settings-card-reader-tmr_front-status').textContent).toBe('Online');
-    expect(screen.getByTestId('settings-card-reader-tmr_patio-status').textContent).toBe('Offline');
+    expect(screen.getByTestId('settings-card-reader-tmr_back').textContent).toContain('Back counter');
+    expect(screen.getByTestId('settings-card-reader-tmr_patio').textContent).toContain('Patio');
+    const online = screen.getByTestId('settings-card-reader-tmr_front-status');
+    const offline = screen.getByTestId('settings-card-reader-tmr_patio-status');
+    expect(online).not.toBe(offline);
+    expect(online.textContent).toBe('Online');
+    expect(offline.textContent).toBe('Offline');
+    expect(online.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(offline.querySelector('[aria-hidden="true"]')).not.toBeNull();
     expect(screen.queryByTestId('settings-card-reader-tmr_patio-use')).toBeNull();
     expect(screen.getByTestId('settings-card-reader-tmr_front-state').textContent).toBe('Selected');
     expect(screen.queryByTestId('settings-card-reader-tmr_front-use')).toBeNull();
