@@ -4,10 +4,16 @@
 
 ### Fixed
 
-Three operator commands could record or undo the wrong refund. Each now refuses and writes nothing:
+Four operator commands could record, undo or pay the wrong refund. Each now refuses and writes nothing:
 - **`tally-refunds apply-stripe`** refuses while a till refund of the same amount on the same payment is parked or running with its money unrecorded. The Stripe refund may be that refund's own money, which would then be held twice against what is left to refund (#1109).
 - **`tally-ledger-resolve <commandId> apply`** refuses a Medusa refund that is already baselined, because it already counts as a refund made outside the till (#632).
-- **`tally-refunds refund-failed`** refuses a refund that `apply-stripe` recorded, unless Stripe shows that exact refund as failed or canceled.
+- **`tally-refunds refund-failed`** refuses a refund that `apply-stripe` recorded while Stripe doesn't show that exact refund as failed or canceled. Its other checks still apply.
+- **`tally-ledger-resolve <commandId> resume money-not-sent`** refuses when `apply-stripe` recorded a refund of the same amount on the same payment after this refund's money step started. It may be this refund's own money, and resuming would pay it a second time.
+
+**Check after upgrading.** On 0.7.0, `apply-stripe` could record a parked till refund's own money as a Dashboard refund. If you ran `apply-stripe` on 0.7.0:
+1. Run `tally-refunds list` and look for refunds parked `money_unconfirmed`.
+2. For each one, look in its order's `metadata.tally_refund_baselines` for an entry with a `stripeRefundId` and the same amount, recorded after the refund was parked.
+3. If there is one, don't pay the customer again before you have checked Stripe. `apply` and `resume money-not-sent` both refuse that refund, and no command removes the entry yet (#1497), so it needs a manual correction: remove the entry, then run `apply` with its `refundId`.
 
 ## 0.7.0 — 2026-12-19
 

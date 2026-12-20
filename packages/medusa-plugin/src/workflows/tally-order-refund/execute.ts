@@ -629,6 +629,14 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
     if (!entry || !payment || payment.refundedMinor > await recordedRefundsMinor(trx, order, payment.id)) {
       throw new Error(`Refund ${row.id}: Medusa shows a refund this row has not recorded; check it and use tally-ledger-resolve apply <medusaRefundId>; nothing written`)
     }
+    // In 0.7.0 apply-stripe could record the parked refund's own money as a Dashboard refund.
+    const { metadata } = await trx('order').where({ id: order.id }).first('metadata')
+    for (const { refundId, stripeRefundId, amountMinor, at } of metadata?.tally_refund_baselines ?? []) {
+      if (stripeRefundId && amountMinor === entry.totalMinor && Date.parse(at) >= Date.parse(entry.startedAt!) &&
+        await trx('refund').where({ id: refundId, payment_id: entry.paymentId }).whereNull('deleted_at').first('id')) {
+        throw new Error(`Medusa refund ${refundId} from Stripe refund ${stripeRefundId} may be parked refund ${row.id}'s own money. It needs a manual correction; nothing written`)
+      }
+    }
     entry.startedAt = null
     await trx('tally_refund').where({ id: row.id }).update({ medusa_refunds: JSON.stringify(plan), ...(!plan.some(part => part.refundId) && { money_started_at: null }), updated_at: trx.fn.now() })
   })
