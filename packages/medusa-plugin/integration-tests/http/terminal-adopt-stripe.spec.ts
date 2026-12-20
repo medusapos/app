@@ -335,6 +335,17 @@ medusaIntegrationTestRunner({
       expect(after.commands).toMatchObject([{ id, status: 'applied' }])
       expect(fakeStripe.refunds()).toEqual(stripe)
     })
+    it('R21 refuses the Dashboard refund while a lost till refund of the same amount is in progress, then applies it once parked', async () => {
+      const sale = await sell(), { id, row } = await lose(sale), other = fakeStripe.addDashboardRefund(sale.pi, 400)
+      expect(await db()('tally_refund').where({ id: row.id }).update({ status: 'in_progress' })).toBe(1)
+      expect(await db()('tally_command').where({ id }).update({ status: 'in_progress' })).toBe(1)
+      await refused(sale, () => apply(other.id), `Refund ${row.id} of command ${id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${other.id} may be its money; settle that refund first, see the operator docs`)
+      expect((await snapshot(sale)).refunds).toEqual([])
+      expect(await db()('tally_refund').where({ id: row.id }).update({ status: 'needs_admin' })).toBe(1)
+      expect(await db()('tally_command').where({ id }).update({ status: 'needs_admin' })).toBe(1)
+      await apply(other.id)
+      expect((await snapshot(sale)).refunds).toMatchObject([{ metadata: { source: 'stripe_dashboard', stripe_refund_id: other.id } }])
+    })
     it('R12 directs an Admin refund swallowed on a fully refunded charge to apply', async () => {
       const sale = await sell(), { id, re } = await lose(sale)
       fakeStripe.addDashboardRefund(sale.pi, 800)
