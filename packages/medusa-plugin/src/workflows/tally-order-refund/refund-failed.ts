@@ -54,7 +54,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
     const failedRefunds = stripe.failed.filter(refund => refund.amountMinor === amountMinor), failed = failedRefunds.length
     const { rows: [history] } = await trx.raw(`select count(*) as undone, coalesce(array_agg(entry->>'refundId'), '{}') as refund_ids from tally_refund cross join lateral jsonb_array_elements(medusa_refunds) as entry
       where entry @> ?::jsonb and entry->>'failedAt' is not null`, [JSON.stringify({ paymentId, totalMinor: amountMinor })])
-    const refunds = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('id', 'raw_amount', 'created_at').orderBy('created_at').orderBy('id')
+    const refunds = await trx('refund').where({ payment_id: paymentId }).whereNull('deleted_at').select('id', 'raw_amount', 'created_at', 'metadata').orderBy('created_at').orderBy('id')
     const decimals = currencyDecimals(payment.currency_code), medusa = medusaSumMinor(decimals, refunds.map(refund => refund.raw_amount.value))
     const figures = `PaymentIntent ${pi}: ${failed} failed or canceled of ${amountMinor}, ${history.undone} already undone, Stripe counted ${stripe.countedMinor}, Medusa refunded ${medusa}`
     if (!failed) return refuse(`No failed refund of ${amountMinor}; ${figures}`)
@@ -63,6 +63,12 @@ export async function refundFailed(container: MedusaContainer, commandId: string
 
     const target = refunds.find(refund => refund.id === refundId)
     if (!target) return refuse(`Refund ${refundId} is not live on payment ${paymentId}`)
+    // A nearby failure may belong to another refund even when the amount matches.
+    const stripeId = target.metadata?.stripe_refund_id
+    if (stripeId != null) {
+      const status = stripe.refunds.find(refund => refund.id === stripeId)?.status
+      if (status !== 'failed' && status !== 'canceled') return refuse(`Medusa refund ${refundId} is Stripe refund ${stripeId}, which is ${status ?? `not listed on PaymentIntent ${pi}`}, not failed or canceled`)
+    }
     const matches = failedRefunds.filter(refund => refundWithinWindowOfRow(refund.created, target.created_at))
     if (!matches.length) return refuse(`No failed refund of ${amountMinor} within -60 s/+120 s of Medusa refund ${refundId} created ${target.created_at.toISOString()}; ${figures}`)
     const live = [target, ...refunds.filter(refund => refund.id !== refundId && medusaSumMinor(decimals, [refund.raw_amount.value]) === amountMinor)]
