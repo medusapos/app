@@ -38,6 +38,7 @@ export async function isTillWebhook(container: MedusaContainer, body: unknown): 
   return session?.provider_id === providerId
 }
 
+// No webhook records refunds today. Any that does must take the order refund lock and check metadata.stripe_refund_id.
 export const terminalWebhookGuard = async (req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction): Promise<void> => {
   if (!isStripeFamily(req.params.provider)) return next()
   try {

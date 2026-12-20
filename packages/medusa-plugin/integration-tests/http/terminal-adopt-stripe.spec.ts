@@ -320,6 +320,21 @@ medusaIntegrationTestRunner({
       expect((await snapshot(sale)).refunds).toEqual([])
       for (const re of refunds) await refused(sale, () => adopt(id, re.id), `Cannot distinguish the unrecorded refunds of 400 on ${sale.pi}`)
     })
+    it('R11 applies the Dashboard refund first, then adopts the lost till refund of the same amount', async () => {
+      const sale = await sell(), { id, re } = await lose(sale), other = fakeStripe.addDashboardRefund(sale.pi, 400)
+      const stripe = fakeStripe.refunds()
+      await refused(sale, () => adopt(id, re.id), `Another refund of 400 on ${sale.pi} was made outside Medusa; run tally-refunds apply-stripe ${other.id} first`)
+      await apply(other.id)
+      const applied = await snapshot(sale)
+      expect(applied.refunds).toMatchObject([{ metadata: { source: 'stripe_dashboard', stripe_refund_id: other.id } }])
+      expect(applied.commands).toMatchObject([{ id, status: 'needs_admin' }])
+      const { refundId } = await adopt(id, re.id), after = await snapshot(sale)
+      expect(after.refunds).toHaveLength(2)
+      expect(after.refunds).toContainEqual(applied.refunds[0])
+      expect(after.refunds.find(r => r.id === refundId)).toMatchObject({ metadata: { source: 'till_adopted', stripe_refund_id: re.id } })
+      expect(after.commands).toMatchObject([{ id, status: 'applied' }])
+      expect(fakeStripe.refunds()).toEqual(stripe)
+    })
     it('R12 directs an Admin refund swallowed on a fully refunded charge to apply', async () => {
       const sale = await sell(), { id, re } = await lose(sale)
       fakeStripe.addDashboardRefund(sale.pi, 800)
@@ -424,6 +439,10 @@ medusaIntegrationTestRunner({
       const sale = await sell(), { id, re } = await lose(sale)
       const { refundId } = await adopt(id, re.id)
       await refused(sale, () => apply(re.id), `Stripe refund ${re.id} is already applied as ${refundId}`)
+    })
+    it('I4 refuses apply-stripe on the lost till refund while parked', async () => {
+      const sale = await sell(), { id, re, row } = await lose(sale)
+      await refused(sale, () => apply(re.id), `Refund ${row.id} of command ${id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${re.id} may be its money; settle that refund first, see the operator docs`)
     })
     it.each(['live', 'soft-deleted'])('I5 refuses a Stripe refund tagged on a %s Medusa refund', async state => {
       const sale = await sell(), { id, re } = await lose(sale), key = await admin(sale)
@@ -576,6 +595,16 @@ medusaIntegrationTestRunner({
       await refused(sale, () => resolve(id, 'adopt-stripe', re.id), 'adopt-stripe <re_id> <who>')
       for (const who of ['   ', 'x'.repeat(65), 'Alex\nSmith'])
         await refused(sale, () => resolve(id, 'adopt-stripe', re.id, who), 'Give your name in 1 to 64 characters without control characters or line breaks')
+    })
+    it.each(['Wrong size', ''])('A2 lists only the cashier reason "%s" after adoption', async reason => {
+      const sale = await sell(), { id, re, row } = await lose(sale)
+      if (!reason) await db()('tally_refund').where({ id: row.id }).update({ reason })
+      const { refundId } = await adopt(id, re.id)
+      const page = await api.get(`/tally/v1/orders?ids=${sale.orderId}&allChannels=true`, { headers })
+      const refunds = page.data.orders[0].refunds
+      expect(refunds).toMatchObject([{ id: refundId, amountMinor: 400 }])
+      if (reason) expect(refunds[0].reason).toBe(reason)
+      else expect(refunds[0]).not.toHaveProperty('reason')
     })
     it('A3p logs the Stripe refund and parked entry before the first write, then the script reports both ids', async () => {
       const sale = await sell(), { id, row, re } = await lose(sale), events: string[] = []

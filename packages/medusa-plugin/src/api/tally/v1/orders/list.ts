@@ -193,6 +193,7 @@ export const ORDER_FIELDS = [
   'payment_collections.payments.captures.id',
   'payment_collections.payments.canceled_at', 'payment_collections.payments.refunds.id',
   'payment_collections.payments.refunds.raw_amount', 'payment_collections.payments.refunds.note',
+  'payment_collections.payments.refunds.metadata',
   'payment_collections.payments.refunds.refund_reason.label',
 ]
 
@@ -208,7 +209,8 @@ type ItemRow = ChargeRow & Parameters<typeof returnedQuantity>[0] & {
 type PaymentRow = {
   id: string; provider_id: string; raw_amount: Raw; canceled_at?: string | Date | null
   captures?: Array<{ id?: string | null } | null> | null
-  refunds?: Array<{ id: string; raw_amount: Raw; note?: string | null; refund_reason?: { label?: string | null } | null } | null> | null
+  refunds?: Array<{ id: string; raw_amount: Raw; note?: string | null; refund_reason?: { label?: string | null } | null
+    metadata?: { tally_adopted?: { reason: string } } | null } | null> | null
 }
 // TallyUI maps the contract 7 line fields as optional.
 export type PluginStoreOrderLine = StoreOrderLine & { soldTotalMinor: number; soldTaxMinor: number; returnedQuantity: number; grossMajor?: string }
@@ -398,7 +400,8 @@ export function toStoreOrder(row: OrderRow, refundLines: ReadonlyMap<string, Sto
       method: payment.provider_id, ...(kind ? { kind } : {}), amountMinor: majorToMinor(payment.raw_amount.value, decimals),
     })),
     refunds: refunds.map(refund => {
-      const reason = nonEmpty(refund.note) ?? nonEmpty(refund.refund_reason?.label)
+      const adopted = refund.metadata?.tally_adopted
+      const reason = adopted ? nonEmpty(adopted.reason) : nonEmpty(refund.note) ?? nonEmpty(refund.refund_reason?.label)
       const lines = canAttach && refundLines.get(refund.id)
       const rounding = refundRoundings.get(refund.id)
       return { id: refund.id, amountMinor: Math.abs(majorToMinor(refund.raw_amount.value, decimals)), ...(reason ? { reason } : {}),

@@ -1,8 +1,10 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { REFUND_COUNTED_STATUSES, refundWithinWindowOfRow, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { refundIdempotencyKey } from '../../modules/tally-terminal/refund-event'
 import { currencyDecimals, majorToMinor } from '../tally-order-create/money'
 import { stripeFor } from '../tally-order-create/terminal-legs'
+import type { RefundRow } from './execute'
 import { medusaSumMinor } from './price'
 import { planStripeRefund, writeStripeRefund } from './record-stripe-refund'
 
@@ -95,11 +97,30 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
     const prior = await refunds.clone().whereRaw("metadata->>'stripe_refund_id' = ?", [re.id]).first('id')
     if (prior) return refuse(`Stripe refund ${re.id} is already applied as ${prior.id}`)
     // The till may have sent this money without recording it. Older rows have no payment breakdown.
-    const unrecorded = await trx('tally_refund').where({ order_id: orderId }).whereIn('status', ['in_progress', 'needs_admin'])
+    const parked: Pick<RefundRow, 'id' | 'command_id' | 'status' | 'medusa_refunds'>[] = await trx('tally_refund').where({ order_id: orderId }).whereIn('status', ['in_progress', 'needs_admin'])
       .whereRaw("(medusa_refunds @> ?::jsonb or (medusa_refunds = '[]' and total_minor = ?))", [JSON.stringify([{ paymentId, refundId: null, totalMinor: amountMinor }]), amountMinor])
-      .first('id', 'command_id')
-    if (unrecorded) return refuse(`Refund ${unrecorded.id} of command ${unrecorded.command_id} has ${amountMinor} on payment ${paymentId} not recorded, and Stripe refund ${re.id} may be its money; settle that refund first, see the operator docs`)
+      .select('id', 'command_id', 'status', 'medusa_refunds')
+    const [unrecorded] = parked
+    const conflict = unrecorded && `Refund ${unrecorded.id} of command ${unrecorded.command_id} has ${amountMinor} on payment ${paymentId} not recorded, and Stripe refund ${re.id} may be its money; settle that refund first, see the operator docs`
+    if (unrecorded) {
+      const entries = unrecorded.medusa_refunds.filter(part => part.paymentId === paymentId && part.totalMinor === amountMinor && !part.refundId)
+      if (parked.length !== 1 || unrecorded.status !== 'needs_admin' || entries.length !== 1 || !entries[0].startedAt) return refuse(conflict)
+    }
     const stripe = await Promise.resolve().then(() => stripeRefundStatuses(stripeFor(container), pi)).catch(() => null)
+    if (unrecorded) {
+      if (!stripe) return refuse(conflict)
+      const client = stripeFor(container)
+      let outside = false, lost = 0
+      for (const refund of stripe.refunds) {
+        if (refund.amountMinor !== amountMinor || !REFUND_COUNTED_STATUSES.includes(refund.status)) continue
+        const key = await refundIdempotencyKey(client, refund)
+        if (!key) return refuse(conflict)
+        if (refund.id === re.id) outside = !key.startsWith('ref_')
+        if (/^ref_.+/.test(key) && !await trx('refund').where({ id: key }).orWhereRaw("metadata->>'stripe_refund_id' = ?", [refund.id]).first('id')) lost++
+      }
+      // Without a lost refund the Dashboard refund may replace the parked one. Setting it aside would let resume pay again.
+      if (!outside || lost !== 1) return refuse(conflict)
+    }
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
     const decimals = currencyDecimals(currencyCode)
     const medusa = medusaSumMinor(decimals, (await refunds.select('raw_amount')).map(row => row.raw_amount.value))

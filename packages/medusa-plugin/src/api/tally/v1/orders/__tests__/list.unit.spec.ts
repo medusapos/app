@@ -354,6 +354,18 @@ describe('toStoreOrder', () => {
     expect(toStoreOrder({ ...unpaid, raw_total: raw(0) })).not.toHaveProperty('needsPayment')
   })
 
+  it('uses only the cashier reason for adopted refunds, omitting it when empty', () => {
+    const payment = refunded.payment_collections[0].payments[0]
+    const refunds = ['Wrong size', ''].map((reason, index) => ({
+      ...payment.refunds[index], note: `${reason}\nRecorded from Stripe refund re_1`, refund_reason: { label: 'Return' },
+      metadata: { tally_adopted: { reason } },
+    }))
+    const row = { ...refunded, payment_collections: [{ payments: [{ ...payment, refunds }] }] }
+    expect(toStoreOrder(row).refunds).toStrictEqual([
+      { id: 'first', amountMinor: 100, reason: 'Wrong size' }, { id: 'second', amountMinor: 100 },
+    ])
+  })
+
   it("R1: puts each till refund's lines on its refund and none on an Admin refund", () => {
     const lines = new Map([['second', [secondLine]], ['first', [firstLine]]])
     expect(toStoreOrder(refunded, lines).refunds).toStrictEqual([
