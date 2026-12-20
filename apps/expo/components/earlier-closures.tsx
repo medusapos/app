@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
 import { AppText as Text } from './app-text';
 import type { Closure, ClosureContext } from '@tallyui/pos';
@@ -7,6 +7,7 @@ import { historyClosure, historyTableRow } from '../lib/reports';
 import type { Session } from '../lib/session';
 import { ClosureTable } from './closure-table';
 
+const emptyRows: ClosureHistoryEntry[] = [];
 const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((row) => row.closedBy ? [row.closedBy] : []))];
 
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
@@ -27,11 +28,11 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   /** Told the loaded rows whenever they change (Closures' stat cards). */
   onRows?: (rows: ClosureHistoryEntry[]) => void;
 }) {
-  const [fetchedRows, setRows] = useState<ClosureHistoryEntry[]>([]);
-  const rows = hideIds ? fetchedRows.filter((row) => !hideIds.includes(row.closureId)) : fetchedRows;
-  const [more, setMore] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [pageRows, setRows] = useState(emptyRows);
+  const [pageMore, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [pageError, setError] = useState<ClosureHistoryError | null>(null);
   const [failedBefore, setFailedBefore] = useState<number>();
   const request = useRef(0);
   // The cashier picker's list comes from unfiltered pages only: `listedFor` is the inputs whose unfiltered list
@@ -39,12 +40,18 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   const inputs = JSON.stringify([session.baseUrl, session.token, registerId, today, from, to]);
   const listedFor = useRef<string | null>(null);
   const listRequest = useRef(0);
+  const selection = JSON.stringify([inputs, cashierId]);
+  const matches = loadedFor === selection;
+  const fetchedRows = matches ? pageRows : emptyRows;
+  const rows = hideIds ? fetchedRows.filter((row) => !hideIds.includes(row.closureId)) : fetchedRows;
+  const error = matches ? pageError : null;
+  const more = matches && pageMore && error?.code !== 'forbidden';
 
   async function load(before?: number) {
     const id = ++request.current;
     setLoading(true);
     setError(null);
-    if (before === undefined) { setRows([]); setMore(false); }
+    if (before === undefined) { setLoadedFor(selection); setRows(emptyRows); setMore(false); }
     try {
       const page = await fetchClosureHistory(session, registerId, { ...(from === undefined ? {} : { from }), to,
         ...(before === undefined ? {} : { before }), ...(cashierId === null ? {} : { cashier: cashierId }) });
@@ -55,7 +62,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       setMore(page.more);
     } catch (cause) {
       if (id !== request.current) return;
-      setError(cause instanceof ClosureHistoryError ? cause.message : 'Could not load closures');
+      setError(cause instanceof ClosureHistoryError ? cause : new ClosureHistoryError('failed', 'Could not load closures'));
       setFailedBefore(before);
     } finally {
       if (id === request.current) setLoading(false);
@@ -72,8 +79,8 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     void load();
     return () => { request.current++; };
   }, [session.baseUrl, session.token, registerId, today, from, to, cashierId, online]);
-  useEffect(() => {
-    if (cashierId === null) onCashiers?.(closedByOf(fetchedRows));
+  useLayoutEffect(() => {
+    if (cashierId === null && fetchedRows !== emptyRows) onCashiers?.(closedByOf(fetchedRows));
     onCount?.(rows.length);
     onRows?.(rows);
   }, [fetchedRows, JSON.stringify(hideIds)]);
@@ -125,11 +132,11 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
       <Text className="text-foreground">{loading ? 'Loading…' : 'Load more'}</Text>
     </Pressable> : null}
     {error ? <>
-      <Text testID="earlier-closures-error" accessibilityRole="alert" className="text-muted-foreground">{error}</Text>
-      <Pressable testID="earlier-closures-retry" accessibilityRole="button" onPress={() => void load(failedBefore)}
+      <Text testID="earlier-closures-error" accessibilityRole="alert" className="text-muted-foreground">{error.message}</Text>
+      {error.code !== 'forbidden' ? <Pressable testID="earlier-closures-retry" accessibilityRole="button" onPress={() => void load(failedBefore)}
         className="min-h-11 items-center justify-center rounded-md px-4 border border-border">
         <Text className="text-foreground">Retry</Text>
-      </Pressable>
+      </Pressable> : null}
     </> : null}
     </>}
   </>;

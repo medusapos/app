@@ -15,7 +15,7 @@ import type { ClosureStats } from '../lib/closure-stats';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
-import { localDay } from '../lib/reports';
+import { downloadCsv, localDay } from '../lib/reports';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
@@ -224,6 +224,43 @@ describe('Closures stat cards', () => {
     const exportButton = screen.getByTestId('closures-export');
     expect(exportButton.querySelector('svg')).not.toBeNull();
     expect(exportButton.textContent).toBe('Export CSV');
+  });
+
+  it('exports only the chosen cashier’s closure today', async () => {
+    const closures = registerCollections(store.orders).closures;
+    await closures.insert(closure({ closed_by: 'user-1', breakdowns: { closed_by_name: 'Ana' } }));
+    await closures.insert(closure({ id: 'c2', session_id: 'session-2', number: 2, closed_by: 'user-2', breakdowns: { closed_by_name: 'Ben' } }));
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    await screen.findByTestId('closure-row-c2');
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    fireEvent.click(screen.getByTestId('closures-cashier-option-user-2'));
+    fireEvent.click(screen.getByTestId('closures-export'));
+    expect(downloadCsv).toHaveBeenCalledOnce();
+    const lines = vi.mocked(downloadCsv).mock.calls[0][1].split('\r\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('"Ben"');
+    expect(lines[1]).not.toContain('"Ana"');
+  });
+
+  it('hides Export for a cashier who closed yesterday but has no closures today', async () => {
+    const yesterday = dayBefore(localDay(new Date()));
+    const row = { closureId: 'h7', number: 7, businessDay: yesterday, closedBy: 'user-2',
+      openedAt: `${yesterday}T09:00:00Z`, closedAt: `${yesterday}T18:00:00Z`, periodSalesTotalMinor: 900 };
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => new Response(JSON.stringify({
+      closures: String(url).includes(`to=${yesterday}`) ? [row] : [], more: false }))));
+    await registerCollections(store.orders).closures.insert(closure({ closed_by: 'user-1' }));
+    await mountClosures();
+    await screen.findByTestId('closures-export');
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId('closures-period-yesterday'));
+    await screen.findByTestId('earlier-closure-h7');
+    fireEvent.click(screen.getByTestId('closures-cashier'));
+    fireEvent.click(await screen.findByTestId('closures-cashier-option-user-2'));
+    fireEvent.click(screen.getByTestId('closures-period'));
+    fireEvent.click(await screen.findByTestId('closures-period-today'));
+    await screen.findByTestId('closures-empty');
+    expect(screen.queryByTestId('closures-export')).toBeNull();
   });
 
   it('follow the Closed and Open tabs', async () => {
