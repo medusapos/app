@@ -470,7 +470,8 @@ describe('ReportsScreen', () => {
     expect(screen.getByTestId('closure-row-c1-title').textContent).toBe('Closure 1 · Register 1');
     expect(screen.getByTestId('closure-row-c1-counted').textContent).toBe(formatMoney('8.00'));
     expect(screen.getByTestId('closure-row-c1-variance').textContent).toBe(`−${formatMoney('2.00')}`);
-    expect(screen.getByTestId('closure-row-c2-variance').textContent).toBe('Exact');
+    expect(screen.getByTestId('closure-row-c2-variance').textContent).toBe(formatMoney('0.00'));
+    expect(screen.getByTestId('closure-row-c2-result').textContent).toBe('Exact');
     expect(screen.getByTestId('closure-row-c2-cashier').textContent).toBe('Ana');
     for (const label of ['Closed', 'Sales'])
       expect(within(screen.getByTestId('closures-table')).queryByText(label)).toBeNull();
