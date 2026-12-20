@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { LogEntry } from '@tallyui/pos';
-import { recentLogs, subscribeRecentLogs } from './logging';
+import { recentLogs, subscribeRecentLogs, type KeptLogEntry } from './logging';
 import { defaultStorage, type Session } from './session';
 
 // Under medusapos. so Clear local data wipes it; one key per store and cashier, per device, as v2's count is.
@@ -28,8 +27,8 @@ export function subscribeLogsSeen(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-export function newErrorCount(entries: readonly LogEntry[], seenAt: number): number {
-  return entries.filter(({ level, timestamp }) => level === 'error' && timestamp > seenAt).length;
+export function newErrorCount(entries: readonly KeptLogEntry[], seenAt: number): number {
+  return entries.filter(({ level, timestamp, lastSeen }) => level === 'error' && (lastSeen ?? timestamp) > seenAt).length;
 }
 
 export function errorCountBadge(count: number): number | string {

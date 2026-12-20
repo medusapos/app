@@ -20,6 +20,12 @@ it('newErrorCount counts errors after the stamp, never warnings or info', () => 
   expect(newErrorCount([entry('error', 9), entry('error', 10), entry('warn', 11), entry('info', 12), entry('error', 13)], 10)).toBe(1);
 });
 
+it('counts an error repeated after the last look once, until the next look', () => {
+  const error = { level: 'error', scope: 'sale', message: 'retry', timestamp: 9, lastSeen: 11, count: 3 } as const;
+  expect(newErrorCount([error], 10)).toBe(1);
+  expect(newErrorCount([error], 11)).toBe(0);
+});
+
 it('errorCountBadge reads 99+ past 99', () => {
   expect([99, 100, 0].map(errorCountBadge)).toEqual([99, '99+', 0]);
 });

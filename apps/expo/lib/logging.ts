@@ -18,6 +18,8 @@ export const RECENT_SINK_ID = 'medusapos-recent';
 export const RECENT_LOG_LIMIT = 200;
 // Info entries have their own cap so they never push a warning or an error out.
 export const RECENT_INFO_LIMIT = 200;
+export const REPEAT_WINDOW_MS = 60_000; // WCPOS v2's repeat window.
+export type KeptLogEntry = LogEntry & { count?: number; lastSeen?: number };
 // The data part of a log line is cut here, so one large payload cannot swamp a support message.
 const DATA_TEXT_LIMIT = 1000;
 // The kept log: one device-wide key under `medusapos.`, so Settings › General › Clear All Local Data wipes it.
@@ -41,7 +43,7 @@ export function consoleLogSink(): LogSink {
   };
 }
 
-const recent: LogEntry[] = [];
+const recent: KeptLogEntry[] = [];
 const listeners = new Set<() => void>();
 
 // A stored entry's data stays as it is up to 1000 characters of JSON, so the kept log stays small.
@@ -60,6 +62,8 @@ function isStoredEntry(value: unknown): value is LogEntry {
   if (typeof value !== 'object' || value === null) return false;
   const entry = value as Record<string, unknown>;
   return typeof entry.timestamp === 'number' && (entry.level === 'info' || entry.level === 'warn' || entry.level === 'error')
+    && (entry.count === undefined || Number.isFinite(entry.count))
+    && (entry.lastSeen === undefined || Number.isFinite(entry.lastSeen))
     && typeof entry.scope === 'string' && typeof entry.message === 'string';
 }
 
@@ -93,11 +97,29 @@ export function recentLogSink(): LogSink {
     write(entry: LogEntry) {
       // Called unguarded inside the sale save, as above: nothing here may throw out.
       try {
-        recent.push(entry);
+        let folded = false;
+        const record = entry.syncRecord;
+        for (let i = recent.length - 1; i >= 0; i--) {
+          const kept = recent[i]!;
+          const elapsed = entry.timestamp - (kept.lastSeen ?? kept.timestamp);
+          if (elapsed >= 0 && elapsed <= REPEAT_WINDOW_MS && kept.level === entry.level
+            && kept.scope === entry.scope && kept.message === entry.message) {
+            try {
+              const [a, b] = [kept, entry].map(({ data, syncRecord, actor }) =>
+                JSON.stringify({ data: data === undefined ? undefined : JSON.parse(JSON.stringify(data)), syncRecord, actor },
+                  (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+                    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value));
+              folded = a === b;
+              if (folded) recent[i] = { ...kept, count: (kept.count ?? 1) + 1, lastSeen: entry.timestamp };
+            } catch { /* Unserialisable data never folds. */ }
+          }
+          if (folded || (record && kept.syncRecord?.collection === record.collection && kept.syncRecord.recordId === record.recordId)) break;
+        }
+        if (!folded) recent.push(entry);
         const isInfo = entry.level === 'info';
         const limit = isInfo ? RECENT_INFO_LIMIT : RECENT_LOG_LIMIT;
         const sameClass = (kept: LogEntry) => (kept.level === 'info') === isInfo;
-        if (recent.length > limit && recent.filter(sameClass).length > limit) recent.splice(recent.findIndex(sameClass), 1);
+        if (!folded && recent.length > limit && recent.filter(sameClass).length > limit) recent.splice(recent.findIndex(sameClass), 1);
       } catch {
         return;
       }
@@ -110,7 +132,7 @@ export function recentLogSink(): LogSink {
 }
 
 /** The kept info, warnings and errors, oldest first; a copy. */
-export function recentLogs(): readonly LogEntry[] {
+export function recentLogs(): readonly KeptLogEntry[] {
   return recent.slice();
 }
 
@@ -127,16 +149,17 @@ export function clearRecentLogs(): void {
 }
 
 /** `<ISO time> <LEVEL> [<scope>] <message>`, plus ` <data as JSON>` (cut to 1000 characters) when `data` has keys. */
-export function formatLogLine(entry: LogEntry): string {
+export function formatLogLine(entry: KeptLogEntry): string {
   const head = `${new Date(entry.timestamp).toISOString()} ${entry.level.toUpperCase()} [${entry.scope}] ${entry.message}`;
-  if (!entry.data || Object.keys(entry.data).length === 0) return head;
+  const suffix = entry.count && entry.count > 1 ? ` (×${entry.count})` : '';
+  if (!entry.data || Object.keys(entry.data).length === 0) return head + suffix;
   let text: string;
   try {
     text = JSON.stringify(entry.data);
   } catch {
     text = '[unserialisable data]';
   }
-  return `${head} ${text.slice(0, DATA_TEXT_LIMIT)}`;
+  return `${head} ${text.slice(0, DATA_TEXT_LIMIT)}${suffix}`;
 }
 
 /** Restores the kept entries, then adds the console sink to `saleLogger`, `outboxLogger` and `posOrdersLogger`, and the

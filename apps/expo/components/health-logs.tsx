@@ -3,7 +3,7 @@ import { Platform, Pressable, Share, useWindowDimensions, View } from 'react-nat
 import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { debugInfo, filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
-import { formatLogLine, recentLogs, subscribeRecentLogs } from '../lib/logging';
+import { formatLogLine, recentLogs, subscribeRecentLogs, type KeptLogEntry } from '../lib/logging';
 import { markLogsSeen } from '../lib/logs-seen';
 import type { PluginSummary } from '../lib/plugin-summary';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -23,6 +23,15 @@ function LogLevel({ level, active, onPress, table }: {
     <View className={`h-2 w-2 rounded-full ${level === 'error' ? 'bg-destructive' : level === 'warn' ? 'bg-warning' : 'bg-muted-foreground'}`} />
     <Text testID="settings-health-log-level" className="text-sm text-foreground">{level}</Text>
   </Pressable>;
+}
+
+function LogScope({ entry: { scope, count = 1 } }: { entry: KeptLogEntry }) {
+  return <View className="flex-row items-center gap-2">
+    <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{scope}</Text>
+    {count > 1 && <View className="rounded-full bg-muted px-2">
+      <Text testID="settings-health-log-count" className="text-xs text-muted-foreground">×{count.toLocaleString()}</Text>
+    </View>}
+  </View>;
 }
 
 async function copyText(text: string): Promise<void> {
@@ -125,7 +134,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin }: {
           {levelButton}
           <View className="flex-1">
             <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
-            <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{entry.scope}</Text>
+            <LogScope entry={entry} />
           </View>
           <View className={`${STATUS_WIDTH} items-end`}>{status}</View>
         </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
@@ -136,7 +145,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin }: {
             {status}
           </View>
           <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
-          <Text testID="settings-health-log-scope" className="text-xs text-muted-foreground">{entry.scope}</Text>
+          <LogScope entry={entry} />
         </View>;
         })}
       </View>}
