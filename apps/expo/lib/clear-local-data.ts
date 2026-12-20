@@ -105,7 +105,7 @@ export function clearWarnings(risk: ClearRisk): { lines: string[]; atRisk: boole
       : `${listed} on this device ${sales + parked + unfinished + tillEntries === 1 ? 'has' : 'have'} never reached your server and will be permanently lost.`];
   if (sales > 0) lines.push('Unsent sales may be completed sales that exist only on this device.');
   if (parked > 0) lines.push('Parked sales are kept only on this device.');
-  if (unfinished > 0) lines.push('Unfinished sales are sales in progress, with a payment taken, kept only on this device.');
+  if (unfinished > 0) lines.push('Unfinished sales are sales in progress, kept only on this device.');
   if (tillEntries > 0) lines.push('Till entries are till opens, pay ins and outs, and closures, including any your server refused.');
   if (tillOpen) {
     lines.push(registerContract >= 2

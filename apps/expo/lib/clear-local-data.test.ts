@@ -192,7 +192,7 @@ describe('clearAllLocalData', () => {
     expect(clearWarnings({ ...base, parked: 1, unfinished: 2 })).toEqual({ lines: [
       '1 parked sale and 2 unfinished sales on this device have never reached your server and will be permanently lost.',
       'Parked sales are kept only on this device.',
-      'Unfinished sales are sales in progress, with a payment taken, kept only on this device.'], atRisk: true });
+      'Unfinished sales are sales in progress, kept only on this device.'], atRisk: true });
   });
 
   it('treats a count not read yet as lost', () => {

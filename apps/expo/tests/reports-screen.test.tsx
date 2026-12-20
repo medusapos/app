@@ -106,7 +106,7 @@ afterEach(async () => { cleanup(); withdrawCatalogue('sale'); await closeOrderSt
 
 function mount(signedIn = true) {
   if (signedIn) saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-  return render(<SessionProvider><ReportsScreen /></SessionProvider>);
+  return render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
 }
 async function settlePresses(view: ReturnType<typeof render>, ui: ReactNode) {
   // react-native-web's Pressable reads onPress in a passive effect. Store-driven renders commit
@@ -1064,7 +1064,7 @@ describe('the header', () => {
 });
 
 describe('the Sales cashier menu', () => {
-  const menuOptions = () => screen.getAllByTestId(/^sales-filter-cashier-option-/);
+  const menuOptions = () => screen.getAllByTestId(/^sales-filter-cashier-option-(?!.*-check$)/);
   const seedTwoCashiers = async () => {
     await store.orders.insert(order(1200, 'cash', { cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));

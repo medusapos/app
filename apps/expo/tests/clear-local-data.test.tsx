@@ -240,12 +240,12 @@ describe('ClearLocalDataRow', () => {
     await lockedUntilClear();
   });
 
-  it('a live sale with a payment taken is an unfinished sale, not a parked one', async () => {
+  it('a live sale is an unfinished sale, not a parked one', async () => {
     await draftsCollection(store!.orders)!.insert({ id: 'sale-1', data: JSON.stringify({ live: { sessionId: 's1', at } }),
       itemCount: 1, total: 100, parkedAt: at });
     await section();
     expect(warning()).toBe('1 unfinished sale on this device has never reached your server and will be permanently lost.');
-    expect(line(1)).toBe('Unfinished sales are sales in progress, with a payment taken, kept only on this device.');
+    expect(line(1)).toBe('Unfinished sales are sales in progress, kept only on this device.');
     await lockedUntilClear();
   });
 
