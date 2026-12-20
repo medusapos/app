@@ -529,13 +529,25 @@ function ScannerSection({ session }: { session: Session }) {
     if (result.detectedAsScan && !result.tooShort) playScanFeedback(latest.current, 'success');
   }
   function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
+    recordKey(event.nativeEvent.key, keyTimeMs(event.nativeEvent));
+  }
+  function recordKey(key: string, timeMs: number) {
     clearTimeout(timer.current);
-    const key = event.nativeEvent.key, first = trace.current.length === 0;
-    trace.current.push({ key, timeMs: keyTimeMs(event.nativeEvent) });
+    const first = trace.current.length === 0;
+    trace.current.push({ key, timeMs });
     setKeyDisplay(previous => (first ? '' : previous) + (key === 'Enter' ? '↵' : key.length === 1 ? key : ''));
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
+  const isWeb = Platform.OS === 'web';
+  useEffect(() => {
+    if (!isWeb) return;
+    const handler = (event: KeyboardEvent) => {
+      if (!event.repeat) recordKey(event.key, keyTimeMs(event));
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [isWeb]);
   return <View testID="settings-scanner" className="gap-6">
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
       sound={{ values: { enabled: settings.playSound, theme: settings.soundTheme, volume: settings.soundVolume,
@@ -548,8 +560,9 @@ function ScannerSection({ session }: { session: Session }) {
         }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
       onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history,
         onOpenTroubleshooting: () => { void Linking.openURL(`${SCANNER_GUIDE_URL}#if-a-scan-doesnt-come-through`); }, capture: <View className="gap-3 py-3">
-        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" help="Click or tap here, then scan a barcode."
-          value={keyDisplay} onKeyPress={captureKey} blurOnSubmit={false} submitBehavior="submit" />
+        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys"
+          help={isWeb ? 'Scan a barcode with this page open.' : 'Click or tap here, then scan a barcode.'}
+          value={keyDisplay} editable={!isWeb} onKeyPress={isWeb ? undefined : captureKey} blurOnSubmit={false} submitBehavior="submit" />
         <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" editable={false} value={analysis?.code ?? ''} />
       </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}

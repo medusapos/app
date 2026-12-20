@@ -1740,7 +1740,6 @@ export const rows: CaptureRow[] = [
   { id: '15f.2', title: 'Settings, barcode scanning: Use camera', state: 'Settings › Barcode Scanning, Use camera on', only: ['desktop'], reach: (page, size) => cameraOn(page, size) },
   { id: '15f.4', title: 'Settings, barcode scanning: test panel', state: 'Settings › Barcode Scanning, a slow then a fast scan in the test', only: ['desktop'], reach: async (page, size) => {
     await settings(page, size, 'scanner');
-    await page.getByLabel('Keypress Event', { exact: true }).click();
     await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
     await wedgeScan(page, '4006381333931', { enter: true });
     await expect(page.getByTestId('barcode-test-history-1')).toBeVisible();
