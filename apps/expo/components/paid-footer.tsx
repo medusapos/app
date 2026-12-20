@@ -81,7 +81,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
       autoPrintJobs.set(autoPrint, current);
       trackPrint(autoPrint);
     } else current.notify();
-    return () => { if (current.notify === notify) current.notify = undefined; };
+    return () => { if (current.notify === notify) current.notify = undefined; onPrintDoneRef.current?.(false); };
   }, [autoPrint]);
   const doneButton = <Button testID="paid-new-sale" onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : undefined}>
     {autoPrintPending ? <Loader size="sm" testID="paid-new-sale-loading" /> : null}

@@ -720,6 +720,18 @@ export const rows: CaptureRow[] = [
       await expect(page.getByTestId('paid-summary-title')).toBeVisible();
     } finally { await undo(); }
   } },
+  // AUDIT 13: v2 receipt-stage.tsx prints where the receipt went under the paid amounts, not under the buttons.
+  { id: '07.2', title: 'Paid, receipt printed', state: 'Paid screen after a cash sale and Print receipt: "Sent to the print dialog" under the paid amounts (v2 rc-2-printed)', reach: async (page, size) => {
+    await page.evaluate(() => { window.print = () => {}; });
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await page.getByTestId('tender-complete').click();
+    await page.getByTestId('paid-print').click();
+    await expect(page.getByTestId('paid-print-done')).toBeVisible();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);

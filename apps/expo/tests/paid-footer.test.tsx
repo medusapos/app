@@ -62,6 +62,16 @@ describe('PaidFooter', () => {
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
   });
 
+  it('reports false on unmount after a successful print', async () => {
+    const onPrintDone = vi.fn();
+    const { unmount } = render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.resolve()}
+      newSale={vi.fn()} onPrintDone={onPrintDone} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(onPrintDone).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+  });
+
   it('reports false when a network print fails', async () => {
     const onPrintDone = vi.fn();
     const print = () => Promise.reject(new NetworkPrintError(new Error('offline')));
