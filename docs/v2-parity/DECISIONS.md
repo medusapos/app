@@ -1,0 +1,54 @@
+# Front desk decisions on v2-parity rows
+
+Rulings that settle how this app answers a v2-parity row, newest first.
+Row numbers are those of the list each ruling names. The gap maps
+(`AUDIT.md`, `DEMO-PARITY.md`) give a row's status; this file gives the
+reason behind a ruling.
+
+## 2026-12-21: host rows 4, 12, 31 and the barcode inline edit
+
+Rows from TallyUI's host-row list for medusapos (`PARITY.md` at
+1780d1f50, 2026-12-20).
+
+- **Row 4, Tender: the last payment finishes the sale.** Follow v2. The
+  till passes `completeOnPaid` to `TenderPane`, so the payment that
+  covers the balance completes the order and opens the receipt in one
+  press. This withdraws D7 of 2026-12-11 ("do not pass completeOnPaid").
+  It ships as one PR on the money screen, with three conditions:
+  - the change due is as readable on the paid screen as it is today;
+  - a failed completion offers Retry and never takes the money again;
+  - the capture set is redone, with before and after shots beside v2.
+- **Row 12, Featured and Brand pills.** Different. Medusa has no
+  featured flag and no brand on a product. The collection and tag pills
+  cover the same need, and the till already filters on both. No naming
+  convention is added for either, because Medusa Admin would not know
+  about it.
+- **Row 31, Settings: printers.** Build Copy setup report now, as one
+  small app PR. Its test proves the copied text holds no token, address
+  or customer detail. Finding USB and Bluetooth printers stays parked
+  until a printer is on the bench (as ruled on 2026-12-11).
+- **Barcode inline edit in Products (AUDIT 30).** The spec is approved,
+  with these changes:
+  - the edit is gated on a new `editVariants` capability, read from
+    Medusa's `product_variant:update` permission, not on `editProducts`;
+  - offline, the barcode stays read-only and nothing is queued. This is
+    Different from v2, which queues the edit;
+  - a refused duplicate barcode shows Medusa's message in the cell and
+    keeps the old value.
+
+  The TallyUI part is filed through the tallyui worker. The plugin spec
+  rides with `editOrders`.
+
+## 2026-12-20: order edit, pay later, fully paid X
+
+- **Order email and address edit (AUDIT 18).** Build it. Only logins
+  that Medusa lets update orders may use it. The route already enforces
+  that, so the Edit tab is hidden for every other login instead of
+  showing a button that fails. Delete is Different.
+- **Pay now, ship later.** Not a select on the sale. It is a feature
+  that needs its own ADR, and it is on the backlog, not started.
+- **Fully paid sale, X on the tender pane.** Follow v2. On a fully paid
+  sale, X means Done: it fires once, only online, and only when the sale
+  is not already saving. A part-paid sale still asks first. This is a
+  `TenderPane` change in TallyUI for every host; the app adopts it at
+  the bump that ships it.
