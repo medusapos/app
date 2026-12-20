@@ -101,7 +101,7 @@ describe('orderRefundedCell', () => {
     expect(orderRefundedCell({ kind: 'local', key: order.id, order, storeId: 'one', refunds })).toBe(expected);
   });
 
-  it('shows nothing for a store row with refunds', () => {
+  it('shows nothing for a store row with refunds but no lines', () => {
     expect(orderRefundedCell(store({ ...storeOrder('one'), refunds: [{ id: 'r1', amountMinor: 350 }] }))).toBe('');
   });
 
@@ -109,6 +109,54 @@ describe('orderRefundedCell', () => {
     const order = sale();
     expect(orderRefundedCell({ kind: 'local', key: order.id, order, storeId: 'one', refunds: [{ id: 'one', amountMinor: 150 }] })).toBe('−€1.50');
     expect(orderRefundedCell(local(sale(['cash'], { syncStatus: 'pending' })))).toBe('');
+  });
+});
+
+describe('store order total and refund', () => {
+  const pair = {
+    id: 'one', name: 'Shirt', quantity: 2, subtotalMinor: 660, subtotalTaxMinor: 140,
+    soldTotalMinor: 660, soldTaxMinor: 140, totalMinor: 330, taxMinor: 70, returnedQuantity: 1,
+  };
+  const kept = { ...pair, totalMinor: 660, taxMinor: 140, returnedQuantity: 0 };
+  const partial = { ...storeOrder('one'), lines: [pair], totalMinor: 400, refunds: [{ id: 'r1', amountMinor: 400 }] };
+
+  it.each([
+    {
+      name: 'full return including tax',
+      order: { ...partial, totalMinor: 0, refunds: [{ id: 'r1', amountMinor: 531 }],
+        lines: [{ ...pair, quantity: 1, subtotalMinor: 439, subtotalTaxMinor: 92,
+          soldTotalMinor: 439, soldTaxMinor: 92, totalMinor: 0, taxMinor: 0 }] },
+      total: '€5.31', refund: '−€5.31',
+    },
+    { name: 'one of two units returned', order: partial, total: '€8.00', refund: '−€4.00' },
+    {
+      name: 'goodwill refund without a return ignores line rounding',
+      order: { ...partial, lines: [{ ...kept, soldTaxMinor: 141 }], totalMinor: 800, refunds: [{ id: 'r1', amountMinor: 200 }] },
+      total: '€8.00', refund: '−€2.00',
+    },
+    {
+      name: 'partial return with shipping retained',
+      order: { ...partial, totalMinor: 550, shipping: [{ name: 'Post', totalMinor: 125, taxMinor: 25 }] },
+      total: '€9.50', refund: '−€4.00',
+    },
+    {
+      name: 'another line without sold figures keeps the live total and hides refunds',
+      order: { ...partial, totalMinor: 1200, lines: [pair, { ...kept, id: 'two', soldTotalMinor: undefined, soldTaxMinor: undefined }] },
+      total: '€12.00', refund: '',
+    },
+    {
+      name: 'no return or refund',
+      order: { ...partial, lines: [kept], totalMinor: 800, refunds: [] },
+      total: '€8.00', refund: '',
+    },
+    {
+      name: 'two refunds on a partial return',
+      order: { ...partial, refunds: [{ id: 'r1', amountMinor: 400 }, { id: 'r2', amountMinor: 100 }] },
+      total: '€8.00', refund: '−€5.00',
+    },
+  ])('$name', ({ order, total, refund }) => {
+    expect(storeOrderTableCells(order).total).toBe(total);
+    expect(orderRefundedCell(store(order))).toBe(refund);
   });
 });
 
