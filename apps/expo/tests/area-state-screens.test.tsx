@@ -17,7 +17,8 @@ const session = { baseUrl: 'https://store.test', email: 'admin@store.test', toke
 const context = sessionFixture(session);
 const listOrders = vi.fn();
 const searchCustomersPage = vi.fn();
-vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/', router: {} }));
+vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/', router: { setParams: vi.fn() },
+  useLocalSearchParams: () => ({}) }));
 vi.mock('../lib/session-context', () => ({ useSession: () => context }));
 vi.mock('../lib/pos-connector', async original => ({
   ...await original<typeof import('../lib/pos-connector')>(),
