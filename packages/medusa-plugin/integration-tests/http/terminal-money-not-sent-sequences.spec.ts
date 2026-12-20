@@ -8,17 +8,22 @@ import { moneyNotSentHarness } from './money-not-sent-harness'
 // CI runs bound 1. Run bounds 2 and 3 locally.
 const BOUND = Number(process.env.MONEY_NOT_SENT_BOUND ?? 1)
 const PART = process.env.MONEY_NOT_SENT_PART
+const EVENTS = process.env.MONEY_NOT_SENT_EVENTS
+const SAMPLE = process.env.MONEY_NOT_SENT_SAMPLE
+const SEED = process.env.MONEY_NOT_SENT_SEED
 const A = { kind: 7, name: 'A failed', amount: 400, goods: true }
 const lost = { kind: 8, name: 'B return lost', amount: 400, goods: true, lost: true }
 const never = { kind: 8, name: 'B return unsent', amount: 400, goods: true }
 type Event = { kind: number; name: string; amount: number; goods?: boolean; cash?: boolean; lost?: boolean }
-const events: Event[] = [
+const allEvents: Event[] = [
   { kind: 1, name: 'return', amount: 400, goods: true },
   { kind: 2, name: 'adjusted', amount: 500, goods: true },
   { kind: 3, name: 'goodwill 200', amount: 200 },
   { kind: 3, name: 'goodwill 400', amount: 400 },
   { kind: 3, name: 'cash 400', amount: 400, cash: true },
+  { kind: 4, name: 'Dashboard 100', amount: 100 },
   { kind: 4, name: 'Dashboard 200', amount: 200 },
+  { kind: 4, name: 'Dashboard 300', amount: 300 },
   { kind: 4, name: 'Dashboard 400', amount: 400 },
   { kind: 5, name: 'Dashboard N2', amount: 400 },
   { kind: 6, name: 'Admin 200', amount: 200 },
@@ -27,6 +32,8 @@ const events: Event[] = [
   { kind: 8, name: 'B goodwill lost', amount: 400, lost: true },
   { kind: 8, name: 'B goodwill unsent', amount: 400 },
 ]
+const events = EVENTS === 'split' ? allEvents.filter(e =>
+  [A.name, lost.name, never.name, 'Dashboard 200', 'Dashboard 400', 'Admin 200'].includes(e.name)) : allEvents
 const roots: Event[][] = [[], [A], [A, lost], [never]]
 
 // A's goods can be returned again only once on each reading, even if two readings owe the same total.
@@ -78,11 +85,29 @@ medusaIntegrationTestRunner({
     }, {
       name: 'refund-failed', target: 'A', payout: 0, applies: (a: boolean) => a,
       run: finishUndo,
+    }, {
+      name: 'apply-stripe later', target: 'Dashboard', payout: 0,
+      applies: (_a: boolean, _b: Event | undefined, unrecorded: number) => unrecorded > 0,
+      run: (_sale: Sale, id: string) => applyStripe(id),
     }]
     type Step = Event | typeof commands[number]
 
     it('never pays more than the least owed across bounded refund sequences', async () => {
       expect(Number.isSafeInteger(BOUND) && BOUND > 0).toBe(true)
+      if (EVENTS !== undefined) expect(EVENTS).toBe('split')
+      if (SAMPLE !== undefined || SEED !== undefined) {
+        expect(PART).toBeUndefined()
+        for (const value of [SAMPLE, SEED]) {
+          expect(value).toMatch(/^[1-9]\d*$/)
+          expect(Number.isSafeInteger(Number(value))).toBe(true)
+        }
+      }
+      const sample = Number(SAMPLE ?? 0), seed = Number(SEED ?? 0)
+      let state = seed
+      function pick(length: number) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+        return Math.floor(state / 0x100000000 * length)
+      }
       const split = PART ?? '1/1'
       expect(split).toMatch(/^[1-9]\d*\/[1-9]\d*$/)
       const [part, parts] = split.split('/').map(Number)
@@ -95,10 +120,17 @@ medusaIntegrationTestRunner({
       let dealt = 0
       const every = { count: 0, examples: [] as string[] }, some = { count: 0, examples: [] as string[] }
       let sequences = 0, failedCard = 0, recordedAfter = 0
-      const pending = roots.map((steps, root) => ({ root, steps: steps as Step[], depth: 0 }))
+      const pending = sample ? [] : roots.map((steps, root) => ({ root, steps: steps as Step[], depth: 0 }))
+      const walks = new Set<string>()
+      let remaining: Step[] | undefined, attempts = 0, walkSteps = 0
 
-      while (pending.length) {
-        const { root, steps, depth } = pending.pop()!
+      while (pending.length || sequences < sample) {
+        if (!pending.length) {
+          const root = pick(roots.length)
+          pending.push({ root, steps: [...roots[root]], depth: 0 })
+        }
+        let { root, steps, depth } = pending.pop()!
+        const unrecorded = new Map<string, number>()
         let a: Item | undefined, b: Item | undefined, stripeId = '', undone = false
         let owed = balances([0]), paid = 0, cash = 0, reserved = 0
         // All roots have room for any one event. Deal their children without running the roots in other parts.
@@ -107,8 +139,8 @@ medusaIntegrationTestRunner({
           continue
         }
         let sale = await sequenceSale()
-        sequences++
-        perDepth[depth] = (perDepth[depth] ?? 0) + 1
+        if (!remaining) sequences++
+        if (!sample) perDepth[depth] = (perDepth[depth] ?? 0) + 1
         const totals = () => [...owed.unused, ...owed.used]
         const trace = [`root ${'abcd'[root]}`]
         const amounts = () => `${trace.join(' → ')} paid ${paid}, owed [${totals()}]`
@@ -123,7 +155,7 @@ medusaIntegrationTestRunner({
           const { kind, name, amount, goods } = e
           trace.push(`${name} (${amount})`)
           const before = paid, card = stripe(sale)
-          let refused: string | undefined, recorded = true
+          let refused: string | undefined, dashboardId: string | undefined, recorded = true
           if (kind === 4 || kind === 5 || kind === 6) {
             let record: (() => Promise<unknown>) | undefined
             const action = kind === 6 ? 'baseline' : 'apply-stripe'
@@ -144,6 +176,7 @@ medusaIntegrationTestRunner({
                 created: Math.floor(Date.now() / 1000) + 1, idempotencyKey: kind === 5 ? `ref_${randomUUID()}` : undefined,
               })
               if (kind === 5) expect(fakeStripe.refundKey(re.id)).toMatch(/^ref_/)
+              dashboardId = re.id
               record = () => applyStripe(re.id)
             }
             if (record) {
@@ -155,7 +188,10 @@ medusaIntegrationTestRunner({
                 expect(error.message).toMatch(/; nothing written$/)
                 if (fresh) counts[action].refused++
                 trace.push(`${action} refused`)
-                if (kind !== 6) recorded = false
+                if (dashboardId !== undefined) {
+                  unrecorded.set(dashboardId, amount)
+                  recorded = false
+                }
               } finally {
                 if (kind === 5) expect(await parked().update({ status: 'needs_admin' })).toBe(1)
               }
@@ -212,6 +248,36 @@ medusaIntegrationTestRunner({
         }
 
         async function attempt(command: typeof commands[number], fresh: boolean) {
+          if (command.target === 'Dashboard') {
+            trace.push(command.name)
+            const count = unrecorded.size, previous = paid
+            for (const [re, amount] of unrecorded) {
+              const before = await snapshot(sale)
+              try {
+                await command.run(sale, re, stripeId)
+              } catch (error) {
+                expect(error).toBeInstanceOf(Error)
+                expect(error.message).toMatch(/; nothing written$/)
+                expect(await snapshot(sale)).toEqual(before)
+                expect(await paidOut(sale)).toBe(previous)
+                continue
+              }
+              unrecorded.delete(re)
+              reserved += amount
+              paid = await paidOut(sale)
+              if (overpaid()) return false
+              expect(paid).toBe(previous)
+              expect(stripe(sale)).toEqual(before.stripe)
+            }
+            if (count === unrecorded.size) {
+              expect(fresh).toBe(true)
+              counts[command.name].refused++
+              return false
+            }
+            if (fresh) counts[command.name].accepted++
+            await ageOrder(sale)
+            return true
+          }
           const undo = command.target === 'A', id = (undo ? a : b)!.id
           if (undo) await closeFailed(sale)
           else if (b!.payload.sessionId !== sale.sessionId) {
@@ -274,16 +340,20 @@ medusaIntegrationTestRunner({
         }
 
         function extend(prefix: Step[]) {
-          function enqueue(step: Step) {
-            if (!depth && dealt++ % parts !== part - 1) return
+          for (const step of choices(prefix)) {
+            if (!depth && dealt++ % parts !== part - 1) continue
             pending.push({ root, steps: [...prefix, step], depth: depth + 1 })
           }
+        }
+
+        function choices(prefix: Step[]) {
+          const options: Step[] = []
           const history = prefix.filter((s): s is Event => 'kind' in s)
           const parked = prefix.some(s => 'target' in s && s.target === 'B') ? undefined : history.find(e => e.kind === 8)
           for (const command of commands) {
-            if (command.applies(history.includes(A) && !undone, parked)) enqueue(command)
+            if (command.applies(history.includes(A) && !undone, parked, unrecorded.size)) options.push(command)
           }
-          if (history.length - roots[root].length >= BOUND) return
+          if (history.length - roots[root].length >= BOUND) return options
           // Undo frees payment capacity, but the original till tender split still includes A.
           const tillCard = history.reduce((sum, e) => sum + (!e.cash && (e.kind <= 3 || e.kind >= 7) ? e.amount : 0), 0)
           const last = prefix.at(-1)
@@ -297,31 +367,65 @@ medusaIntegrationTestRunner({
             // Canonical order only within uninterrupted runs of Dashboard and Admin events.
             if (last && 'kind' in last && [4, 6].includes(last.kind) && [4, 6].includes(e.kind)
               && events.indexOf(last) > events.indexOf(e)) continue
-            enqueue(e)
+            options.push(e)
           }
+          return options
         }
 
+        const run = (step: Step, fresh: boolean) => 'kind' in step ? event(step, fresh) : attempt(step, fresh)
+        const beforeWalk = overpayments.length
         let proceed = true
         for (const [i, step] of steps.entries()) {
-          const fresh = i === steps.length - 1
-          proceed = 'kind' in step ? await event(step, fresh) : await attempt(step, fresh)
+          proceed = await run(step, !remaining && i === steps.length - 1)
           if (!proceed) break
         }
-        if (!proceed) continue
-        extend(steps)
+        if (!sample) {
+          if (proceed) extend(steps)
+          continue
+        }
+        let options = remaining ?? choices(steps)
+        remaining = undefined
+        while (proceed && options.length) {
+          const [step] = options.splice(pick(options.length), 1)
+          attempts++
+          depth++
+          if (await run(step, true) || overpayments.length > beforeWalk) {
+            steps.push(step)
+            if (overpayments.length > beforeWalk) break
+            options = choices(steps)
+          } else {
+            depth--
+            // A refused undo closes the session and a rejected lost return can leave the fake armed.
+            // Rebuild this point on a fresh sale before trying any remaining choices.
+            if (options.length) {
+              remaining = options
+              pending.push({ root, steps, depth })
+            }
+            break
+          }
+        }
+        if (remaining) continue
+        walks.add([root, ...steps.map(step => step.name)].join(' → '))
+        walkSteps += depth
+        perDepth[depth] = (perDepth[depth] ?? 0) + 1
       }
 
       console.log(JSON.stringify({ bound: BOUND, part: PART, sequences, perDepth, counts, refusals, undoRefusals, failedCard, recordedAfter, overpayments,
+        events: EVENTS ?? 'all', sample: sample || null, seed: seed || null,
+        ...(sample && { differentWalks: walks.size, walkSteps, attempts }),
         safeInEveryReading: every, safeInAtLeastOneReading: some }, null, 2))
       if (overpayments.length) throw new Error(overpayments.join('\n'))
-      if (PART !== undefined) return
+      if (sample) expect(counts['money-not-sent'].accepted).toBeGreaterThan(0)
+      if (PART !== undefined || EVENTS === 'split' || sample) return
       for (const { name } of events) expect(counts[name].accepted).toBeGreaterThan(0)
       expect(counts['refund-failed'].accepted).toBeGreaterThan(0)
       expect(counts['adopt-stripe'].accepted).toBeGreaterThan(0)
       expect(counts['money-not-sent'].accepted).toBeGreaterThan(0)
       expect(counts['money-not-sent'].refused).toBeGreaterThan(0)
+      expect(counts['apply-stripe later'].refused).toBeGreaterThan(0)
       // Only B parks, so the third possibleRepayment reason (another parked till refund) is left to money-not-sent.unit.spec.ts.
       if (BOUND >= 2) {
+        expect(counts['apply-stripe later'].accepted).toBeGreaterThan(0)
         expect(failedCard).toBeGreaterThan(0)
         expect(recordedAfter).toBeGreaterThan(0)
       }
