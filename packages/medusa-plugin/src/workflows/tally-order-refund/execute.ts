@@ -24,7 +24,9 @@ import { beginReturn, cancelOrphanReturn, cancelReturn, findOrphanReturns, findO
   requestedReturnUnits, requestReturn } from './workflow'
 import { moveOrderRefund } from './admin'
 import { TALLY_TERMINAL_MODULE } from '../../modules/tally-terminal'
-import { checkResumeRefunds } from '../../modules/tally-terminal/refund-check'
+import { checkResumeRefunds, compareRefunds, stripeRefundStatuses } from '../../modules/tally-terminal/refund-check'
+import { stripeFor } from '../tally-order-create/terminal-legs'
+import { possibleRepayment } from './money-not-sent'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 
@@ -624,17 +626,36 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   }
   if (moneyNotSent) await knex.transaction(async trx => {
     if (!await takeOrderLock(trx, order.id)) throw new Error(`A refund of order ${order.id} is in progress; try again`)
-    const plan = rowPlan(await trx('tally_refund').where({ id: row.id }).first(), order), entry = plan.find(part => part.startedAt && !part.refundId)
-    const payment = (await loadRefundOrder(container, order.id))?.payments.find(part => part.id === entry?.paymentId)
+    const own = await trx('tally_refund').where({ id: row.id }).first()
+    const plan = rowPlan(own, order), entry = plan.find(part => part.startedAt && !part.refundId)
+    const payments = (await loadRefundOrder(container, order.id))?.payments
+    const payment = payments?.find(part => part.id === entry?.paymentId)
     if (!entry || !payment || payment.refundedMinor > await recordedRefundsMinor(trx, order, payment.id)) {
       throw new Error(`Refund ${row.id}: Medusa shows a refund this row has not recorded; check it and use tally-ledger-resolve apply <medusaRefundId>; nothing written`)
     }
-    // In 0.7.0 apply-stripe could record the parked refund's own money as a Dashboard refund.
-    const { metadata } = await trx('order').where({ id: order.id }).first('metadata')
-    for (const { refundId, stripeRefundId, amountMinor, at } of metadata?.tally_refund_baselines ?? []) {
-      if (stripeRefundId && amountMinor === entry.totalMinor && Date.parse(at) >= Date.parse(entry.startedAt!) &&
-        await trx('refund').where({ id: refundId, payment_id: entry.paymentId }).whereNull('deleted_at').first('id')) {
-        throw new Error(`Medusa refund ${refundId} from Stripe refund ${stripeRefundId} may be parked refund ${row.id}'s own money. It needs a manual correction; nothing written`)
+    const unpaid = plan.filter(part => !part.refundId)
+    const cards = payments!.filter(part => part.terminalClientPaymentId)
+    if (cards.some(card => unpaid.some(part => part.paymentId === card.id))) {
+      // A failure and a repayment can cancel out in the totals, even on another card.
+      const failedAtMs: number[] = []
+      for (const card of cards) {
+        const terminal = await trx('tally_terminal_payment').where({ client_payment_id: card.terminalClientPaymentId })
+          .whereNull('deleted_at').first('payment_intent_id')
+        let stripe
+        try {
+          stripe = terminal?.payment_intent_id ? await stripeRefundStatuses(stripeFor(container), terminal.payment_intent_id) : null
+        } catch { stripe = null }
+        const comparison = compareRefunds(stripe?.countedMinor ?? null, card.refundedMinor)
+        if (!stripe || comparison === 'unknown') throw new Error(`Refund ${row.id}: Stripe could not be read for payment ${card.id}; it stays parked; nothing written`)
+        if (comparison !== 'match') throw new Error(`Refund ${row.id}: Stripe shows ${stripe.countedMinor} refunded on payment ${card.id}, Medusa ${card.refundedMinor}; check both in Medusa Admin and the Stripe dashboard; it stays parked; nothing written`)
+        for (const failure of stripe.failed) failedAtMs.push(failure.created * 1000)
+      }
+      const others = await trx('tally_refund').where({ order_id: order.id }).whereNot({ id: row.id })
+      const refunds = await trx('refund').whereIn('payment_id', payments!.map(part => part.id)).whereNull('deleted_at').select('id', 'created_at')
+      const reason = possibleRepayment({ own, others, refunds, failedAtMs })
+      if (reason) {
+        const amount = unpaid.reduce((sum, part) => sum + part.totalMinor, 0)
+        throw new Error(`Refund ${row.id}: ${reason}, so the customer may already have this money. Work out what they are still owed. If it is all ${amount} of this refund, refund it in Medusa Admin and use tally-ledger-resolve apply <medusaRefundId>; if it is less, it needs a manual correction, see the operator docs; nothing written`)
       }
     }
     entry.startedAt = null

@@ -754,24 +754,25 @@ medusaIntegrationTestRunner({
     it.each([
       { test: 'S50', amount: 400, timing: 'after', refuses: true },
       { test: 'S51', amount: 400, timing: 'before', refuses: false },
-      { test: 'S52', amount: 100, timing: 'after', refuses: false },
-    ])('$test money-not-sent with apply-stripe for $amount $timing the parked refund started', async ({ amount, timing, refuses }) => {
+      { test: 'S52', amount: 100, timing: 'after', refuses: true },
+    ])('$test money-not-sent with apply-stripe for $amount $timing the parked refund started, refuses=$refuses', async ({ amount, timing, refuses }) => {
       const sale = await sell(), item = refund(sale, 1, 400), pi = await intent(sale)
       const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
       if (timing === 'before') {
         await owe(sale, 1)
-        await apply(await dashboard(sale, amount))
+        const recorded = await apply(await dashboard(sale, amount))
+        expect(await db()('refund').where({ id: recorded.refundId }).update({ created_at: db().raw("created_at - interval '120 seconds'") })).toBe(1)
       }
       let id: string, refundId: string
       jest.spyOn(steps, 'moneyStep').mockImplementationOnce(async () => {
-        if (refuses) id = fakeStripe.addDashboardRefund(pi, amount).id
+        if (timing === 'after' && amount === 400) id = fakeStripe.addDashboardRefund(pi, amount).id
         throw new Error('card refund interrupted')
       })
       expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
       const parked = db()('tally_refund').where({ command_id: item.id }), row = await parked.clone().first()
       expect(row).toMatchObject({ status: 'needs_admin', medusa_refunds: [{ paymentId: sale.card, totalMinor: 400, startedAt: expect.any(String), refundId: null }] })
       if (timing === 'after') {
-        if (!refuses) id = await dashboard(sale, amount)
+        if (amount === 100) id = await dashboard(sale, amount)
         // Recreate 0.7.0 by hiding the parked entry from today's apply-stripe check just for that run.
         expect(await parked.clone().update({ status: 'applied' })).toBe(1)
         try {
@@ -784,7 +785,7 @@ medusaIntegrationTestRunner({
       const before = await snapshot(sale), refunds = fakeStripe.refunds()
       const resume = require(`${built}/scripts/tally-ledger-resolve`).default({ container, args: [item.id, 'resume', 'money-not-sent'] })
       if (refuses) {
-        await expect(resume).rejects.toThrow(new Error(`Medusa refund ${refundId!} from Stripe refund ${id!} may be parked refund ${row.id}'s own money. It needs a manual correction; nothing written`))
+        await expect(resume).rejects.toThrow(new Error(`Refund ${row.id}: Medusa refund ${refundId!} was recorded after a refund on this order went unpaid, so the customer may already have this money. Work out what they are still owed. If it is all 400 of this refund, refund it in Medusa Admin and use tally-ledger-resolve apply <medusaRefundId>; if it is less, it needs a manual correction, see the operator docs; nothing written`))
         expect(await snapshot(sale)).toEqual(before)
         expect(fakeStripe.refunds()).toEqual(refunds)
       } else {
