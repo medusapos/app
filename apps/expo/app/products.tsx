@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
-import { Redirect, Stack, usePathname } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
@@ -135,7 +135,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
-  { id: 'name', header: 'Product', flex: 3, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
+  { id: 'name', header: 'Product', flex: 2.5, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
@@ -163,7 +163,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text numberOfLines={1}>{row.categories}</Text> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, render: (row) => <Text className="tabular-nums">{row.price}</Text> },
-  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 1.5, render: (row) => <RegularPriceCell row={row} /> },
+  // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
+  { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
     <Text className="tabular-nums" testID={`product-sale-price-${row.id}`}>{row.salePrice}</Text> },
   { id: 'dateCreated', header: 'Date Created', flex: 1.5, sortValue: (row) => Date.parse(row.createdAt), render: (row) =>
@@ -172,8 +173,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
 ];
 
-// ADR 0009: phone mode below 600 px.
-const PHONE_BREAKPOINT = 600;
+// v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
+const PHONE_BREAKPOINT = 768;
 // The table's default order, so both layouts list rows alike.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
 const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === field && sortValue !== undefined);
@@ -269,18 +270,40 @@ export default function ProductsAreaScreen() {
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
-  const [openProductId, setOpenProductId] = useState<string | null>(null);
+  const { productId } = useLocalSearchParams();
+  const [openProductId, setOpenProductId] = useState(() => typeof productId === 'string' && productId ? productId : null);
+  const [restoring, setRestoring] = useState(openProductId !== null);
+  const openProduct = useCallback((id: string | undefined) => {
+    if (id === undefined) return;
+    setRestoring(false);
+    setOpenProductId(id);
+    router.setParams({ productId: id });
+  }, []);
+  const closeProduct = useCallback(() => {
+    setRestoring(false);
+    setOpenProductId(null);
+    router.setParams({ productId: undefined });
+  }, []);
   const openDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
-  if (openProductId !== null && openDoc === undefined) setOpenProductId(null);
+  useEffect(() => {
+    if (openProductId === null) return;
+    if (openDoc !== undefined) {
+      if (restoring) setRestoring(false);
+      return;
+    }
+    // Only the initial address can be waiting for a product still arriving in the first pull.
+    if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
+    closeProduct();
+  }, [openProductId, openDoc, restoring, ready, closeProduct]);
   // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set; the › Open product column is always last.
   const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
     id === 'name' || columns.settings[id as ProductsAreaColumn]).concat({
     id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
     render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
       testID={`product-open-${row.id}`} accessibilityLabel="Open product"
-      onPress={() => setOpenProductId(row.kind === 'product' ? row.id : owners.get(row.id) ?? null)}><ChevronRightIcon size={16} /></IconButton>,
-  }), [columns.order, columns.settings, owners]);
+      onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id))}><ChevronRightIcon size={16} /></IconButton>,
+  }), [columns.order, columns.settings, owners, openProduct]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
@@ -469,8 +492,8 @@ export default function ProductsAreaScreen() {
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
     {ready && phone ? <ProductList testID="products-list" items={phoneItems} emptyState={emptyState} {...filters}
       renderItem={(item: ProductAreaItem) => item.kind === 'product'
-        ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => setOpenProductId(item.id)} />
-        : <PhoneRow row={item} image={columns.settings.image} onOpen={() => setOpenProductId(owners.get(item.id) ?? null)} />} /> : null}
+        ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />
+        : <PhoneRow row={item} image={columns.settings.image} onOpen={() => openProduct(owners.get(item.id))} />} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
@@ -482,7 +505,7 @@ export default function ProductsAreaScreen() {
         disabled={ready.syncing} onPress={ready.sync}>
         <Text>Sync</Text>
       </Button> : undefined}
-      context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) setOpenProductId(null); }} /> : null}
+      context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
       In place: the product's variants left, of all its variants. */}

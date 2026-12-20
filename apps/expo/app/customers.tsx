@@ -11,11 +11,10 @@ import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../compon
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
-import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField } from '../components/customers-table';
+import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField, PHONE_BREAKPOINT } from '../components/customers-table';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
-import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { RecordJsonView } from '../components/record-json-view';
 import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';

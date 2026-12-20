@@ -14,7 +14,7 @@ import { version as appVersion } from '../package.json';
 const { params } = vi.hoisted(() => ({ params: {} as { section?: string } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn() },
+  router: { replace: vi.fn(), push: vi.fn(), setParams: vi.fn() },
   useLocalSearchParams: () => params,
   usePathname: () => '/orders',
   Stack: { Screen: () => null },

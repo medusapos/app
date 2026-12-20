@@ -3147,6 +3147,51 @@ medusaIntegrationTestRunner({
           { refundId: hand.id, amountMinor: 100, at: expect.any(String), reason: 'test reason' }])
       })
 
+      it('C3 removes a hand-made web Stripe baseline and applies the single refund', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(1, 1)
+        await otherChannel(sale.orderId)
+        const pi = await stripeWebPayment(sale.paymentId), order = unit({ totalMinor: 1190 })
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
+        await refundPaymentWorkflow(container).run({ input: { payment_id: sale.paymentId, amount: 11.9, note: 'by hand' } })
+        const hand = await knexOf()('refund').where({ payment_id: sale.paymentId }).whereNull('deleted_at').first('id')
+        await refundsScript('baseline', sale.orderId, hand.id, 'hand-made', 'test reason')
+        await refundsScript('unbaseline', order.id, hand.id, 'Pat Lee', 'wrong', 'baseline')
+        await resolve(order.id, 'apply', hand.id)
+        expect(await commandRow(order.id)).toMatchObject({ status: 'applied' })
+        expect(fakeStripe.refunds()).toEqual([expect.objectContaining({ payment_intent: pi, amount: 1190 })])
+        expect(await medusaRefunds(sale.orderId)).toEqual([{ paymentId: sale.paymentId, amount: 11.9 }])
+      })
+
+      it('C9 U7 keeps an automatic web Stripe baseline even 15 seconds before the parked row', async () => {
+        fakeStripe.reset()
+        const { sale, workflow, unit } = await fulfilledOrder(2, 2), knex = knexOf()
+        await otherChannel(sale.orderId)
+        await stripeWebPayment(sale.paymentId)
+        const { refundPaymentWorkflow } = require('@medusajs/medusa/core-flows')
+        await refundPaymentWorkflow(container).run({ input: { payment_id: sale.paymentId, amount: 11.9, note: 'before the till' } })
+        const hand = await knex('refund').where({ payment_id: sale.paymentId }).whereNull('deleted_at').first('id')
+        jest.spyOn(workflow, 'moneyStep').mockRejectedValueOnce(new Error('money probe'))
+        const order = unit({ totalMinor: 1190 })
+        expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
+        const tally = () => knex('tally_refund').where({ command_id: order.id }).first()
+        await knex('refund').where({ id: hand.id }).update({ created_at: new Date((await tally()).created_at.getTime() - 15_000) })
+        const snapshot = async () => ({
+          command: await commandRow(order.id), tally: await tally(), stripe: fakeStripe.refunds(),
+          refunds: await knex('refund').where({ payment_id: sale.paymentId }).orderBy('id'),
+          transactions: await knex('order_transaction').where({ order_id: sale.orderId }).orderBy('id'),
+          summaries: await knex('order_summary').where({ order_id: sale.orderId }).orderBy('id'),
+          metadata: (await knex('order').where({ id: sale.orderId }).first('metadata')).metadata,
+        })
+        const before = await snapshot()
+        expect(before.metadata.tally_refund_baselines).toMatchObject([{ refundId: hand.id, amountMinor: 1190 }])
+        await expect(refundsScript('unbaseline', order.id, hand.id, 'Pat', 'wrong baseline'))
+          .rejects.toThrow(new Error(`Command ${order.id}, Medusa refund ${hand.id}: Automatic baseline before the first till refund of order ${sale.orderId}; leave it in place; nothing written`))
+        expect(await snapshot()).toEqual(before)
+      })
+
       it('OC9: an OXXO item refund is left to Medusa Admin without writing a refund or return', async () => {
         const { sale, unit } = await fulfilledOrder(1, 1)
         await otherChannel(sale.orderId)

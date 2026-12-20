@@ -498,14 +498,15 @@ function ScannerSection({ session }: { session: Session }) {
   }
   const trace = useRef<TraceKey[]>([]), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef(settings); latest.current = settings;
-  const [keyDisplay, setKeyDisplay] = useState(''), [keys, setKeys] = useState<string[]>([]);
-  const [history, setHistory] = useState<TraceAnalysis[]>([]);
+  const [keyDisplay, setKeyDisplay] = useState('');
+  const [attempts, setAttempts] = useState<TraceKey[][]>([]);
+  const keys = attempts[0]?.map(entry => entry.key) ?? [];
+  const history = attempts.map(attempt => analyzeAttempt(attempt, settings));
   const analysis = history[0] ?? null;
   useEffect(() => () => clearTimeout(timer.current), []);
-  function finishTrace() {
-    const { avgKeyMs: threshold, minChars, prefix, suffix } = latest.current;
-    let result = analyzeScanTrace(trace.current, { threshold, minChars, prefix, suffix, gapRule: 'every' });
-    const printable = trace.current.filter(entry => entry.key.length === 1);
+  function analyzeAttempt(attempt: TraceKey[], { avgKeyMs: threshold, minChars, prefix, suffix }: typeof settings): TraceAnalysis {
+    let result = analyzeScanTrace(attempt, { threshold, minChars, prefix, suffix, gapRule: 'every' });
+    const printable = attempt.filter(entry => entry.key.length === 1);
     const gaps = printable.map((entry, index) => index === 0 ? 0 : entry.timeMs - printable[index - 1].timeMs);
     const gap = brokenScanGap(gaps, threshold);
     if (gap !== null) {
@@ -514,9 +515,13 @@ function ScannerSection({ session }: { session: Session }) {
       result = { ...result, detectedAsScan: false, code: '', tooShort: false, nearMiss: true, avgGapMs: gap,
         suggestions: [{ kind: 'raise-threshold', value, settings: { threshold: value } }] };
     }
-    setKeys(trace.current.map(entry => entry.key));
-    setHistory(previous => [result, ...previous].slice(0, 5));
+    return result;
+  }
+  function finishTrace() {
+    const attempt = trace.current;
     trace.current = [];
+    setAttempts(previous => [attempt, ...previous].slice(0, 5));
+    const result = analyzeAttempt(attempt, latest.current);
     if (result.detectedAsScan && !result.tooShort) playScanFeedback(latest.current, 'success');
   }
   function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {

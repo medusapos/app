@@ -49,7 +49,8 @@ vi.mock('../lib/order-store', async (importOriginal) => {
 vi.mock('expo-router', () => ({
   usePathname: () => '/',
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn() },
+  router: { replace: vi.fn(), push: vi.fn(), setParams: vi.fn() },
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => options.headerRight?.() ?? null },
 }));
 vi.mock('expo-localization', () => ({ getCalendars: () => [{ uses24hourClock: null }], getLocales: () => [{ languageTag: 'en-GB' }] }));

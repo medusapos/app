@@ -36,7 +36,8 @@ const { sessionState } = vi.hoisted(() => ({ sessionState: {
 } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/products',
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/products',
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
       {options.headerLeft?.()}</div>
@@ -1378,7 +1379,8 @@ describe('on a phone', () => {
   const texts = (id: string) => within(screen.getByTestId(`product-list-row-${id}`)).getAllByText(/./).map((node) => node.textContent);
   const openP4 = () => fireEvent.click(screen.getByTestId('product-variations-p4'));
 
-  it('lists two-line rows instead of the table, by name ascending', () => {
+  it.each([390, 599, 600, 767])('at %i px lists two-line rows instead of the table, by name ascending', (width) => {
+    setWindowWidth(width, 844);
     sessionState.session = session;
     const reversed = [{ ...products[1], variants: [...products[1].variants].reverse() }, products[0]];
     publishCatalogue(sale({ products: reversed }));
@@ -1484,10 +1486,10 @@ describe('on a phone', () => {
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a']);
   });
 
-  it('shows the table from 600 px wide', () => {
+  it('shows the table from 768 px wide', () => {
     sessionState.session = session;
     publishCatalogue(sale());
-    setWindowWidth(600, 800);
+    setWindowWidth(768, 800);
     mount();
     expect(screen.getByTestId('products-table')).toBeTruthy();
     expect(screen.queryByTestId('products-list')).toBeNull();
