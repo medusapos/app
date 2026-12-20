@@ -1,12 +1,12 @@
 import { Fragment, type ReactElement } from 'react';
-import { Pressable, useWindowDimensions } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import { Badge, badgeTextVariants, Table, TableBody, TableRow, TableCell, TableHead, TableHeader, Text as TableText } from '@tallyui/components';
 import { formatClosureDate, minorToDecimal, type ClosureContext } from '@tallyui/pos';
-import { closureDayLabel, closureDays, closureDayTotal, varianceLabel, type ClosureDay, type ClosureTableRow } from '../lib/reports';
+import { closureDayLabel, closureDays, closureDayTotal, type ClosureDay, type ClosureTableRow } from '../lib/reports';
 
-// ADR 0009: below this width the counted total and the result stack in one cell so the title keeps the row.
-const PHONE_BREAKPOINT = 600;
+// Closures follows v2's 768 px boundary because the fixed columns need that room. Other area tables keep 600 px.
+export const PHONE_BREAKPOINT = 768;
 
 const varianceClass = (varianceMinor: number | null) =>
   varianceMinor === null || varianceMinor === 0 ? 'text-muted-foreground' : varianceMinor < 0 ? 'text-destructive' : 'text-success';
@@ -28,8 +28,19 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
   /** A row shown first under the Today header (Closures' open session); the table draws that header when today has no rows. */
   todayLead?: ReactElement;
 }) {
-  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const { width } = useWindowDimensions();
+  const phone = width < PHONE_BREAKPOINT;
   if (rows.length === 0 && !todayLead) return null;
+  const compact = !phone && width < 1024;
+  const columns = {
+    title: compact ? 'px-2' : '',
+    expected: compact ? 'w-[100px] flex-none items-end px-2' : 'w-24 flex-none items-end',
+    counted: compact ? 'w-[100px] flex-none items-end px-2' : 'w-32 flex-none items-end',
+    difference: compact ? 'w-[100px] flex-none items-end px-2' : 'w-28 flex-none items-end',
+    result: compact ? 'w-[80px] flex-none items-end px-2' : 'w-24 flex-none items-end',
+    open: compact ? 'w-[24px] flex-none px-2' : 'w-10 flex-none',
+    recount: compact ? 'w-[88px] flex-none px-2' : 'w-28 flex-none',
+  };
   const recountColumn = !phone && onRecount && rows.some((row) => recountable?.(row.id));
   const openFor = (id: string) => onOpen && (openable ? openable(id) : true) ? onOpen : undefined;
   const pressable = (row: ClosureTableRow, line: ReactElement, className?: string) => {
@@ -55,40 +66,45 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
   const closureRow = (row: ClosureTableRow) => {
     const id = rowTestID(row.id);
     const status = row.unsynced ? 'Unsynced' : (row.correctionsCount ?? 0) >= 1 ? 'Corrected' : null;
+    const statusBadge = status ? <Badge testID={`${id}-${status.toLowerCase()}`} className="self-start bg-warning/15">
+      <TableText className={`${badgeTextVariants()} text-warning-text`}>{status}</TableText></Badge> : null;
+    const expected = <Text testID={`${id}-expected`} className={phone ? 'tabular-nums text-foreground' : 'text-right tabular-nums text-muted-foreground'}>
+      {row.expectedMinor === null ? '—' : ctx.formatMoney(minorToDecimal(row.expectedMinor, ctx.exponent))}
+    </Text>;
     const counted = <Text testID={`${id}-counted`} className="text-right tabular-nums text-foreground">
       {row.countedMinor === null ? '—' : ctx.formatMoney(minorToDecimal(row.countedMinor, ctx.exponent))}
     </Text>;
     const variance = <Text testID={`${id}-variance`} className={`text-right tabular-nums ${varianceClass(row.varianceMinor)}`}>
-      {row.varianceMinor === null ? '—' : phone ? varianceLabel(row.varianceMinor, ctx)
+      {row.varianceMinor === null ? '—'
         : (row.varianceMinor < 0 ? '−' : row.varianceMinor > 0 ? '+' : '') + ctx.formatMoney(minorToDecimal(Math.abs(row.varianceMinor), ctx.exponent))}
     </Text>;
     const result = row.varianceMinor === null ? null : resultBadge(`${id}-result`, row.varianceMinor);
     const cells = <>
-      <TableCell className="min-w-0 gap-0.5">
+      <TableCell className={`min-w-0 gap-0.5 ${columns.title}`}>
         <Text testID={`${id}-title`} numberOfLines={1} className="text-foreground">{`Closure ${row.number} · ${row.registerName}`}</Text>
         <Text testID={`${id}-detail`} className="text-sm text-muted-foreground">
           {`${formatClosureDate(row.openedAt, ctx).time} → ${formatClosureDate(row.closedAt, ctx).time} · `}
           <Text testID={`${id}-cashier`}>{row.cashierName}</Text>
         </Text>
-        {status ? <Badge testID={`${id}-${status.toLowerCase()}`} className="self-start bg-warning/15">
-          <TableText className={`${badgeTextVariants()} text-warning-text`}>{status}</TableText></Badge> : null}
+        {phone ? <>
+          <Text className="text-sm text-muted-foreground">Expected {expected} · Counted {counted} · Difference {variance}</Text>
+          {result || statusBadge ? <View className="flex-row items-center gap-2">{result}{statusBadge}</View> : null}
+        </> : statusBadge}
       </TableCell>
-      {phone ? <TableCell className="flex-none items-end gap-0.5">{counted}{variance}{result}</TableCell> : <>
-        <TableCell className="w-24 flex-none items-end"><Text testID={`${id}-expected`} className="text-right tabular-nums text-muted-foreground">
-          {row.expectedMinor === null ? '—' : ctx.formatMoney(minorToDecimal(row.expectedMinor, ctx.exponent))}
-        </Text></TableCell>
-        <TableCell className="w-32 flex-none items-end">{counted}</TableCell>
-        <TableCell className="w-28 flex-none items-end">{variance}</TableCell>
-        <TableCell className="w-24 flex-none items-end">{result}</TableCell>
+      {!phone && <>
+        <TableCell className={columns.expected}>{expected}</TableCell>
+        <TableCell className={columns.counted}>{counted}</TableCell>
+        <TableCell className={columns.difference}>{variance}</TableCell>
+        <TableCell className={columns.result}>{result}</TableCell>
       </>}
-      {onOpen ? <TableCell className="w-10 flex-none items-end">
+      {onOpen ? <TableCell className={`${columns.open} items-end`}>
         {openFor(row.id) ? <Text className="text-muted-foreground">›</Text> : null}
       </TableCell> : null}
     </>;
     const recount = onRecount && recountable?.(row.id) ? onRecount : undefined;
     if (recountColumn || recount) return <TableRow key={row.id} testID={id} className="items-center">
       {pressable(row, cells, 'min-w-0 flex-1 flex-row items-center')}
-      <TableCell className={phone ? 'flex-none' : 'w-28 flex-none'}>
+      <TableCell className={phone ? 'flex-none' : columns.recount}>
         {recount ? <Pressable testID={`${id}-recount`} accessibilityRole="button" accessibilityLabel={`Recount closure #${row.number}`}
           className="min-h-11 justify-center" onPress={() => recount(row.id)}><Text className="text-foreground">Recount…</Text></Pressable> : null}
       </TableCell>
@@ -101,13 +117,13 @@ export function ClosureTable({ rows, ctx, testID, rowTestID, today, onOpen, open
     ? [{ day: today, rows: [], countedMinor: null, varianceMinor: null }, ...days] : days;
   return <Table testID={testID}>
     {!phone && <TableHeader testID={`${testID}-header`}><TableRow>
-      <TableHead><TableText>Closure</TableText></TableHead>
-      <TableHead className="w-24 flex-none items-end"><TableText>Expected</TableText></TableHead>
-      <TableHead className="w-32 flex-none items-end"><TableText>Counted</TableText></TableHead>
-      <TableHead className="w-28 flex-none items-end"><TableText>Difference</TableText></TableHead>
-      <TableHead className="w-24 flex-none items-end"><TableText>Result</TableText></TableHead>
-      {onOpen && <TableHead className="w-10 flex-none" />}
-      {recountColumn && <TableHead className="w-28 flex-none" />}
+      <TableHead className={columns.title}><TableText>Closure</TableText></TableHead>
+      <TableHead className={columns.expected}><TableText>Expected</TableText></TableHead>
+      <TableHead className={columns.counted}><TableText>Counted</TableText></TableHead>
+      <TableHead className={columns.difference}><TableText>Difference</TableText></TableHead>
+      <TableHead className={columns.result}><TableText>Result</TableText></TableHead>
+      {onOpen && <TableHead className={columns.open} />}
+      {recountColumn && <TableHead className={columns.recount} />}
     </TableRow></TableHeader>}
     <TableBody>{groups.flatMap((group) => [dayHeader(group), ...(todayLead && group.day === today ? [<Fragment key="today-lead">{todayLead}</Fragment>] : []),
       ...group.rows.map(closureRow)])}</TableBody>
