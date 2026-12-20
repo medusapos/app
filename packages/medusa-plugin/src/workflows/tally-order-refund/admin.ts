@@ -54,7 +54,7 @@ export async function moveOrderRefund(container: MedusaContainer, commandId: str
 export async function baselineOrderRefund(container: MedusaContainer, orderId: string, medusaRefundId: string, handMade: boolean, reason: string) {
   if (!reason.trim()) throw new Error('A baseline reason is required; nothing written')
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  await knex.transaction(async trx => {
+  return knex.transaction(async trx => {
     const { rows: [{ locked }] } = await trx.raw("select pg_try_advisory_xact_lock(hashtext('tally_refund'), hashtext(?)) as locked", [orderId])
     if (!locked) throw new Error(`A refund of order ${orderId} is in progress; try again`)
     const order = await loadRefundOrder(container, orderId)
@@ -78,6 +78,7 @@ export async function baselineOrderRefund(container: MedusaContainer, orderId: s
     await trx('order').where({ id: orderId }).update({ metadata: trx.raw(`jsonb_set(coalesce(metadata, '{}'::jsonb),
       '{tally_refund_baselines}', coalesce(metadata->'tally_refund_baselines', '[]'::jsonb) || ?::jsonb)`,
     [JSON.stringify([{ refundId: medusaRefundId, amountMinor: amount, at: new Date().toISOString(), reason }])]) })
+    return pending?.command_id
   })
 }
 

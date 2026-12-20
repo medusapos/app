@@ -1,9 +1,11 @@
 import type { ExecArgs } from '@medusajs/framework/types'
-import { listParkedRefunds } from '../../workflows/tally-order-refund/admin'
+import { baselineOrderRefund, listParkedRefunds } from '../../workflows/tally-order-refund/admin'
 import { applyStripe } from '../../workflows/tally-order-refund/apply-stripe'
+import { unbaselineOrderRefund } from '../../workflows/tally-order-refund/unbaseline'
 import tallyRefunds, { parkedRefundLine } from '../tally-refunds'
 
-jest.mock('../../workflows/tally-order-refund/admin', () => ({ listParkedRefunds: jest.fn() }))
+jest.mock('../../workflows/tally-order-refund/admin', () => ({ baselineOrderRefund: jest.fn(), listParkedRefunds: jest.fn() }))
+jest.mock('../../workflows/tally-order-refund/unbaseline', () => ({ unbaselineOrderRefund: jest.fn() }))
 jest.mock('../../workflows/tally-order-refund/apply-stripe', () => ({ applyStripe: jest.fn() }))
 
 describe('parkedRefundLine', () => {
@@ -67,10 +69,16 @@ it('lists a pending credit line with two live transactions as a manual correctio
     ['order order_1 (#12), Medusa refund ref_1, credit line 6 eur pending; 2 live order transactions, needs a manual correction; see the operator docs']])
 })
 
-it.each([[['refund-failed']], [['apply-stripe']], [['apply-stripe', '-flag']], [['apply-stripe', 're_1', 'extra']]])('prints usage for %j', async argv => {
+it.each([
+  [['refund-failed']], [['apply-stripe']], [['apply-stripe', '-flag']], [['apply-stripe', 're_1', 'extra']],
+  [['unbaseline']], [['unbaseline', 'cmd', 'ref']], [['unbaseline', 'cmd', 'ref', 'Pat']],
+  [['unbaseline', '-cmd', 'ref', 'Pat', 'why']], [['unbaseline', 'cmd', '-ref', 'Pat', 'why']],
+  [['unbaseline', 'cmd', 'ref', '-Pat', 'why']], [['unbaseline', 'cmd', 'ref', 'Pat', 'why', '-flag']],
+])('U10 prints usage for %j', async argv => {
   const args = { args: argv, container: { resolve: () => ({}) } } as unknown as ExecArgs
-  await expect(tallyRefunds(args)).rejects.toThrow('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId> | apply-stripe <stripeRefundId>; nothing written')
+  await expect(tallyRefunds(args)).rejects.toThrow('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId> | apply-stripe <stripeRefundId> | unbaseline <commandId> <medusaRefundId> <who> <reason words...>; nothing written')
   expect(applyStripe).not.toHaveBeenCalled()
+  expect(unbaselineOrderRefund).not.toHaveBeenCalled()
 })
 
 it('dispatches apply-stripe and logs the refund in major units', async () => {
@@ -79,4 +87,19 @@ it('dispatches apply-stripe and logs the refund in major units', async () => {
   await tallyRefunds(args)
   expect(applyStripe).toHaveBeenCalledWith(args.container, 're_1')
   expect(info).toHaveBeenCalledWith('tally refund applied from Stripe: order order_1, Medusa refund ref_1, 6.00 eur, Stripe refund re_1')
+})
+
+it('U10 dispatches numeric arguments and a quoted name, then logs the exact apply command', async () => {
+  const info = jest.fn(), args = { args: ['unbaseline', 12, 34, 'Pat Lee', 'wrong', 56], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(unbaselineOrderRefund).mockResolvedValueOnce({ orderId: 'order_1', refundId: '34' })
+  await tallyRefunds(args)
+  expect(unbaselineOrderRefund).toHaveBeenCalledWith(args.container, { commandId: '12', medusaRefundId: '34', who: 'Pat Lee', reason: 'wrong 56' })
+  expect(info.mock.calls).toEqual([['tally-ledger-resolve.js 12 apply 34']])
+})
+
+it('C1 shows how to undo a hand-made baseline matching a parked refund', async () => {
+  const info = jest.fn(), args = { args: ['baseline', 'order_1', 'ref_1', 'hand-made', 'why'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(baselineOrderRefund).mockResolvedValueOnce('cmd_1')
+  await tallyRefunds(args)
+  expect(info).toHaveBeenCalledWith('tally-refunds.js unbaseline cmd_1 ref_1 <who> <reason words...>')
 })
