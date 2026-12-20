@@ -12,7 +12,7 @@ import {
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
 import {
-  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
+  capturedMinor, catalogueEntries, findEntryByCode, getDeviceId, listCategories, listTermGroups, needsAttention, openCartCounts, openSales, parkedFor, REGISTER_CLOSING, saleLogger, SALE_SAVING, summarizeOutboxHealth, useParkedSales, useSale,
   normalizeCatalogueViewState, searchProducts, useCameraScan, useSaleDisplay, type CatalogueViewState,
   reopenRefusedOrder, ReopenRefusedOrderError, useTax, type Payment, type PosOrder, type ProductSort,
   INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, isInMotion, META_CHANGE_REFUSED, META_INVALID,
@@ -28,6 +28,7 @@ import { CartSettingsButton } from '../components/cart-settings';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
 import { filterChipIcon, filterGroupIcon } from '../components/filter-chip-icons';
 import { SavedFilterBar } from '../components/saved-filter-buttons';
+import { AddQuickFilter } from '../components/add-quick-filter';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
@@ -750,6 +751,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     showOutOfStock={!filters.inStock} onShowOutOfStockChange={(show) => setInStock(!show)}
     settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
     open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}
+    addQuickFilter={<AddQuickFilter matchNames={matchNames} onAdd={savedButtons.add} options={() => {
+      const groups = listTermGroups(sorted, catalogueTraits);
+      return { category: listCategories(sorted, catalogueTraits), tag: groups.find(({ id }) => id === 'tag')?.terms ?? [],
+        collection: groups.find(({ id }) => id === 'collection')?.terms ?? [] };
+    }} />}
     filterBarOrder={filterBarOrder} saveFilterBarOrder={saveFilterBarOrder} />;
   const filterChips = filterBarOrder.filter((id): id is 'inStock' | 'onSale' =>
     (id === 'inStock' || (id === 'onSale' && anyOnSale)) && !hidden.includes(id));

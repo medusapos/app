@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { PortalHost } from '@tallyui/primitives';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AddQuickFilter, type QuickFilterOptions } from '../components/add-quick-filter';
+import { NO_SAVED_FILTERS } from '../lib/saved-filter-buttons';
+
+const lists: QuickFilterOptions = {
+  category: [{ id: 'drinks', name: 'Drinks' }], tag: [{ id: 'local', name: 'Local' }], collection: [{ id: 'any', name: 'Summer' }],
+};
+const onAdd = vi.fn();
+const get = (id: string) => screen.getByTestId(id);
+const click = (id: string) => fireEvent.click(get(id));
+const open = () => click('product-settings-add-quick-filter');
+const typeName = (value: string) => fireEvent.change(get('add-quick-filter-name'), { target: { value } });
+const disabled = () => get('add-quick-filter-add').getAttribute('aria-disabled') === 'true';
+const mount = (options = () => lists) => render(<>
+  <AddQuickFilter options={options} onAdd={onAdd} matchNames={(filters) => filters.collection === 'any'
+    ? ['Wine'] : ['Wine', 'Water', 'Tea', 'Coffee', 'Juice', 'Milk']} /><PortalHost />
+</>);
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+it('reads options only on opening and offers starters for available lists plus scratch', () => {
+  const options = vi.fn(() => ({ ...lists, tag: [] } as QuickFilterOptions));
+  mount(options);
+  expect(options).not.toHaveBeenCalled();
+  open();
+  expect(get('add-quick-filter-sheet').textContent).toContain('New quick filter');
+  expect(get('quick-filter-starter-category').textContent).toContain('A category');
+  expect(get('quick-filter-starter-sale-in-category').textContent).toContain('On sale in a category');
+  expect(screen.queryByTestId('quick-filter-starter-tag')).toBeNull();
+  expect(get('quick-filter-start-scratch').textContent).toBe('Start from scratch');
+  click('add-quick-filter-close');
+  options.mockReturnValue({ ...lists, category: [] });
+  open();
+  expect(screen.queryByTestId('quick-filter-starter-category')).toBeNull();
+  expect(screen.queryByTestId('quick-filter-starter-sale-in-category')).toBeNull();
+  expect(get('quick-filter-starter-tag').textContent).toContain('A tag');
+  expect(get('quick-filter-start-scratch')).toBeTruthy();
+  click('add-quick-filter-close');
+  expect(onAdd).not.toHaveBeenCalled();
+});
+
+it('waits for a category even with On sale set and saves the named conditions once', () => {
+  mount(); open(); click('quick-filter-starter-sale-in-category');
+  expect(get('add-quick-filter-onSale').textContent).toBe('Yes');
+  expect(get('add-quick-filter-category').textContent).toBe('Choose…');
+  typeName('  Sale drinks ');
+  expect(get('add-quick-filter-preview').textContent).toBe('Sale drinks');
+  expect(disabled()).toBe(true);
+  click('add-quick-filter-category'); click('add-quick-filter-category-drinks');
+  expect(disabled()).toBe(false);
+  click('add-quick-filter-add');
+  expect(onAdd).toHaveBeenCalledTimes(1);
+  expect(onAdd).toHaveBeenCalledWith('Sale drinks', { categoryId: 'drinks', onSale: true, tag: null, collection: null }, undefined, undefined);
+  expect(screen.queryByTestId('add-quick-filter-sheet')).toBeNull();
+});
+
+it('adds Low stock with only a stock sort and disables it in the usual order', () => {
+  mount(); open(); click('quick-filter-starter-low-stock');
+  expect((get('add-quick-filter-name') as HTMLInputElement).value).toBe('Low stock');
+  expect(disabled()).toBe(false);
+  click('add-quick-filter-add');
+  expect(onAdd).toHaveBeenCalledWith('Low stock', NO_SAVED_FILTERS, undefined, { field: 'stock', dir: 'asc' });
+  open(); click('quick-filter-starter-low-stock');
+  click('add-quick-filter-order'); click('add-quick-filter-order-default');
+  expect(disabled()).toBe(true);
+});
+
+it('requires more than a name from scratch and disables Add again after clearing the tag', () => {
+  mount(); open(); click('quick-filter-start-scratch'); typeName('Local');
+  expect(disabled()).toBe(true);
+  click('add-quick-filter-tag'); click('add-quick-filter-tag-local');
+  expect(disabled()).toBe(false);
+  click('add-quick-filter-tag'); click('add-quick-filter-tag-any');
+  expect(disabled()).toBe(true);
+});
+
+it('ends the category wait on Any without counting it as a condition', () => {
+  mount(); open(); click('quick-filter-starter-category'); typeName('Drinks');
+  expect(get('add-quick-filter-category').textContent).toBe('Choose…');
+  click('add-quick-filter-category'); click('add-quick-filter-category-any');
+  expect(get('add-quick-filter-category').textContent).toBe('Any');
+  expect(disabled()).toBe(true);
+  click('add-quick-filter-onSale'); click('add-quick-filter-onSale-yes');
+  expect(disabled()).toBe(false);
+});
+
+it('discards the draft on Cancel and reopens at the starters', () => {
+  mount(); open(); click('quick-filter-starter-low-stock');
+  click('add-quick-filter-onSale'); click('add-quick-filter-onSale-yes');
+  click('add-quick-filter-cancel');
+  expect(onAdd).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('add-quick-filter-sheet')).toBeNull();
+  open(); click('quick-filter-start-scratch');
+  expect((get('add-quick-filter-name') as HTMLInputElement).value).toBe('');
+  expect(get('add-quick-filter-onSale').textContent).toBe('Either');
+  expect(get('add-quick-filter-order').textContent).toBe("The grid's usual order");
+});
+
+it('updates the matches for a collection with id any and the separate Any choice', () => {
+  mount(); open(); click('quick-filter-start-scratch');
+  expect(get('add-quick-filter-matches').textContent).toBe('6 products match on this device');
+  expect(screen.getByText('Juice')).toBeTruthy();
+  expect(screen.queryByText('Milk')).toBeNull();
+  click('add-quick-filter-collection'); fireEvent.click(screen.getByRole('option', { name: 'Summer' }));
+  expect(get('add-quick-filter-matches').textContent).toBe('1 product match on this device');
+  expect(screen.getByText('Wine')).toBeTruthy();
+  expect(screen.queryByText('Water')).toBeNull();
+  click('add-quick-filter-collection'); fireEvent.click(screen.getByRole('option', { name: 'Any' }));
+  expect(get('add-quick-filter-matches').textContent).toBe('6 products match on this device');
+});

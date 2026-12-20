@@ -46,6 +46,7 @@ export function dropDeadPicks(filters: SavedFilters, known: KnownPicks | null): 
 }
 
 export function savedButtonLit(picked: SavedFilters, button: SavedFilterButton, live: SavedFilters, sort?: ProductSort | null, query = ''): boolean {
+  if (button.sort && !sort && !anyFilter(button.filters) && !button.search) return false;
   return sameFilters(live, button.filters) && sameFilters(picked, button.filters) && (!button.sort || !sort || sameSort(button.sort, sort))
     && query.trim() === (button.search ?? '');
 }
@@ -99,9 +100,9 @@ export function useSavedFilterButtons(storage: SessionStorage | null, baseUrl: s
     setButtons(next);
     saveSavedFilterButtons(storage, baseUrl, next);
   };
-  return { buttons, add: (name: string, filters: SavedFilters, search?: string) => {
+  return { buttons, add: (name: string, filters: SavedFilters, search?: string, sort?: ProductSort) => {
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    save([...buttons, { id, name, filters, ...(search?.trim() ? { search: search.trim() } : {}) }]);
+    save([...buttons, { id, name, filters, ...(search?.trim() ? { search: search.trim() } : {}), ...(sort ? { sort } : {}) }]);
   }, remove: (id: string) => save(buttons.filter((button) => button.id !== id)),
   update: (id: string, patch: { name?: string; filters?: SavedFilters; sort?: ProductSort | null; search?: string | null }) => save(buttons.map((button) => {
     if (button.id !== id) return button;
