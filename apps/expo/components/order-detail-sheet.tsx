@@ -50,7 +50,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, shipping, tax
   return <View testID={`${testID}-customer`} className="gap-1">
     <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
     <View className="flex-row items-center gap-2">
-      <Avatar size="sm" tone="primary" fallback={customerInitials(name || email)} testID={`${testID}-customer-avatar`} />
+      <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
       <View>
         <Text className="text-sm text-foreground">{name || email || 'Guest'}</Text>
         {name && email ? <Text testID={`${testID}-email`} className="text-xs text-muted-foreground">{email}</Text> : null}

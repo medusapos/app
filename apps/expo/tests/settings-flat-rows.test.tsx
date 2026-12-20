@@ -60,6 +60,27 @@ function expectFlatLabel(node: Element) {
   expect(label).not.toContain('font-medium');
 }
 
+it('S1 lets the wide Default customer field shrink within its value column', async () => {
+  await mount(768);
+  const field = classes(screen.getByTestId('settings-default-customer-field'));
+  expect(field).toEqual(expect.arrayContaining(['w-full', 'max-w-72']));
+  expect(field).not.toContain('w-72');
+});
+
+it('S1 keeps the narrow Default customer field at w-44', async () => {
+  await mount(390, 'store');
+  expect(classes(screen.getByTestId('settings-default-customer-field'))).toContain('w-44');
+});
+
+it('S2 left-aligns Store name and Sales channel in the General section card', async () => {
+  await mount(768);
+  for (const id of ['settings-store-name', 'settings-store-sales-channel']) {
+    const value = classes(screen.getByTestId(id));
+    expect(value).toContain('text-foreground');
+    expect(value).not.toContain('text-right');
+  }
+});
+
 it('aligns the wide General cashier switch at the right edge', async () => {
   await mount(1024);
   expectFlatLabel(screen.getByText('Default customer is cashier'));
