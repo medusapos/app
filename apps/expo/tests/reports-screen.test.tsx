@@ -3,7 +3,7 @@
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
@@ -74,6 +74,13 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
 vi.mock('../lib/reports', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/reports')>(), downloadCsv: vi.fn(),
 }));
+
+// jsdom's window is 0 wide, so a report card's sheet shows its phone rows; these tests read its table.
+function wideWindow() {
+  const { clientWidth, clientHeight } = document.documentElement;
+  setWindowWidth(1024, 768);
+  onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+}
 
 let n = 0;
 let baseUrl: string;
@@ -702,6 +709,7 @@ describe('ReportsScreen', () => {
   });
 
   it('Print summary leaves left-out orders out', async () => {
+    wideWindow();
     await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -839,6 +847,7 @@ describe('ReportsScreen', () => {
   });
 
   it('narrows Top products to the chosen category until the sheet closes', async () => {
+    wideWindow();
     const tea = order(300, 'cash');
     await store.orders.insert({ ...tea, lines: tea.lines.map((line) => ({ ...line, productId: 'tea', name: 'Tea' })) });
     await store.orders.insert(order(1200, 'cash'));
@@ -877,6 +886,7 @@ describe('ReportsScreen', () => {
   });
 
   it('exports only ticked orders and keeps the ticks when the sheet closes', async () => {
+    wideWindow();
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -923,6 +933,7 @@ describe('ReportsScreen', () => {
   });
 
   it('a left-out order leaves the cards and returns with ×', async () => {
+    wideWindow();
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -1230,6 +1241,7 @@ describe('the Refunds card', () => {
   });
 
   it('counts the store\'s refund on the till\'s sale', async () => {
+    wideWindow();
     listOrders.mockResolvedValue({ orders: [storeOrder({ clientOrderId: 'sale-1', refunds: [{ id: 'r1', amountMinor: 500 }] })], hasMore: false });
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
@@ -1241,6 +1253,7 @@ describe('the Refunds card', () => {
   });
 
   it('counts the store\'s web order as Online in Where sold only', async () => {
+    wideWindow();
     listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 }),
       storeOrder({ id: 'web-usd', currency: 'USD', totalMinor: 500 })], hasMore: false });
     await mountRefundable();
