@@ -730,7 +730,7 @@ medusaIntegrationTestRunner({
       const id = await dashboard(sale)
       await refused(sale, id, `Refund ${row.id} of command ${item.id} has 400 on payment ${sale.card} not recorded, and Stripe refund ${id} may be its money; settle that refund first, see the operator docs`)
     })
-    it('S54 refuses a Dashboard refund with one lost refund in the start window and one three hours earlier', async () => {
+    it('S54 refuses a Dashboard refund when more than one refund was lost', async () => {
       const sale = await sell(), { item, row } = await parkLostCard(sale)
       const created = Math.floor(Date.parse(row.medusa_refunds[0].startedAt) / 1000) - 3 * 3600
       fakeStripe.addDashboardRefund(await intent(sale), 400, { idempotencyKey: `ref_${randomUUID()}`, created })

@@ -48,6 +48,17 @@ it('counts local-day events and errors but tracks the latest outcome across days
     .toEqual({ eventsToday: 2, errorsToday: 1, stuckRecords: 1 });
 });
 
+it('counts an error repeated today once without counting a new event', () => {
+  const repeated = { ...refused, timestamp: yesterday, lastSeen: now, count: 5 };
+  expect(logCounts([repeated], now)).toMatchObject({ errorsToday: 1, eventsToday: 0 });
+});
+
+it('counts only errors last seen today, using the original time for a single error', () => {
+  expect(logCounts([{ ...refused, timestamp: yesterday, lastSeen: yesterday }], now).errorsToday).toBe(0);
+  expect(logCounts([refused], now).errorsToday).toBe(1);
+  expect(logCounts([{ ...warning, timestamp: yesterday, lastSeen: now }], now).errorsToday).toBe(0);
+});
+
 it('shows local time today and adds the date on another day', () => {
   expect(logTime(now, now)).toBe(new Date(now).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
   expect(logTime(yesterday, now)).toBe(new Date(yesterday).toLocaleString(undefined,

@@ -489,6 +489,8 @@ it.each(['thermal-80mm', 'thermal-58mm'] as const)('auto-prints the next sale th
   print.mockClear();
   const done = screen.getByTestId('paid-new-sale');
   expect(done.textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
+  // The button is off until the automatic print settles, which is after print() was called; a tap before that does nothing.
+  await waitFor(() => expect(screen.getByTestId('paid-new-sale').getAttribute('aria-disabled')).not.toBe('true'));
   await act(async () => { fireEvent.click(done); });
   add();
   add();

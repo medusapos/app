@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, Share, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { debugInfo, filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
@@ -43,8 +43,8 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function HealthLogs({ baseUrl, email, waiting, plugin }: {
-  baseUrl: string; email: string; waiting: number; plugin: PluginSummary | null;
+export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
+  baseUrl: string; email: string; waiting: number; plugin: PluginSummary | null; fill: boolean;
 }) {
   const online = useNetworkOnline();
   const showTable = useWindowDimensions().width >= LOGS_TABLE_MIN_WIDTH;
@@ -81,7 +81,37 @@ export function HealthLogs({ baseUrl, email, waiting, plugin }: {
     ['stuck', 'stuck records', stuckRecords, stuckRecords > 0 ? 'text-destructive' : 'text-success', 'sync'],
     ['waiting', 'changes waiting to send', waiting, waiting > 0 ? 'text-destructive' : 'text-success', null],
   ] as const;
-  return <View className="gap-3 px-4 py-3">
+  const empty = !logs.length ? <Text testID="settings-health-logs-empty" className="text-sm text-muted-foreground">Nothing logged on this device yet.</Text>
+    : !filtered.length ? <Text testID="settings-health-logs-no-match" className="text-sm text-muted-foreground">No log entries match.</Text>
+    : null;
+  const rows = filtered.map((entry, index) => {
+    const active = entry.level === level;
+    const levelButton = <LogLevel level={entry.level} active={active} table={showTable} onPress={() => setLevel(active ? null : entry.level)} />;
+    const ok = entry.syncRecord?.outcome === 'ok';
+    const chip = !ok && entry.syncRecord?.code && (entry.level === 'error' || entry.level === 'warn');
+    const tone = ok ? 'text-success' : 'text-foreground';
+    const status = <Text testID="settings-health-log-status" numberOfLines={1}
+      className={`shrink max-w-full ${tone} ${chip ? 'rounded border border-border px-1 text-xs' : 'text-sm'}`}>{logStatus(entry)}</Text>;
+    return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
+      <Text testID="settings-health-log-time" className="w-24 text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+      {levelButton}
+      <View className="flex-1">
+        <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
+        <LogScope entry={entry} />
+      </View>
+      <View className={`${STATUS_WIDTH} items-end`}>{status}</View>
+    </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
+      <View className="flex-row items-center gap-2">
+        <Text testID="settings-health-log-time" className="text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
+        {levelButton}
+        <View className="flex-1" />
+        {status}
+      </View>
+      <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
+      <LogScope entry={entry} />
+    </View>;
+  });
+  return <View className={fill ? 'flex-1 min-h-0 gap-3 px-4 py-3' : 'gap-3 px-4 py-3'}>
     <View className="flex-row flex-wrap items-center gap-3">
       {figures.map(([id, label, count, color, filter]) => {
         const content = <>
@@ -114,41 +144,13 @@ export function HealthLogs({ baseUrl, email, waiting, plugin }: {
         <Text className="text-primary">{level} ✕</Text>
       </Pressable>}
     </View>
-    {!logs.length ? <Text testID="settings-health-logs-empty" className="text-sm text-muted-foreground">Nothing logged on this device yet.</Text>
-      : !filtered.length ? <Text testID="settings-health-logs-no-match" className="text-sm text-muted-foreground">No log entries match.</Text>
-      : <View>
-        {showTable && <View testID="settings-health-logs-header" className="flex-row gap-2 pb-2">
-          {Object.entries({ TIME: 'w-24', LEVEL: 'w-20', EVENT: 'flex-1', STATUS: `${STATUS_WIDTH} text-right` }).map(([label, width]) =>
-            <Text key={label} className={`${width} text-xs text-muted-foreground`}>{label}</Text>)}
-        </View>}
-        {filtered.map((entry, index) => {
-          const active = entry.level === level;
-          const levelButton = <LogLevel level={entry.level} active={active} table={showTable} onPress={() => setLevel(active ? null : entry.level)} />;
-          const ok = entry.syncRecord?.outcome === 'ok';
-          const chip = !ok && entry.syncRecord?.code && (entry.level === 'error' || entry.level === 'warn');
-          const tone = ok ? 'text-success' : 'text-foreground';
-          const status = <Text testID="settings-health-log-status" numberOfLines={1}
-            className={`shrink max-w-full ${tone} ${chip ? 'rounded border border-border px-1 text-xs' : 'text-sm'}`}>{logStatus(entry)}</Text>;
-          return showTable ? <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-row gap-2 border-t border-border py-2">
-          <Text testID="settings-health-log-time" className="w-24 text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
-          {levelButton}
-          <View className="flex-1">
-            <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
-            <LogScope entry={entry} />
-          </View>
-          <View className={`${STATUS_WIDTH} items-end`}>{status}</View>
-        </View> : <View key={`${entry.timestamp}-${index}`} testID="settings-health-log-line" className="flex-col gap-1 border-t border-border py-2">
-          <View className="flex-row items-center gap-2">
-            <Text testID="settings-health-log-time" className="text-sm text-foreground">{logTime(entry.timestamp, now)}</Text>
-            {levelButton}
-            <View className="flex-1" />
-            {status}
-          </View>
-          <Text testID="settings-health-log-event" className="text-sm text-foreground">{entry.message}</Text>
-          <LogScope entry={entry} />
-        </View>;
-        })}
-      </View>}
+    {!fill && empty ? empty : <View className={fill ? 'flex-1 min-h-0' : undefined}>
+      {empty ?? (showTable && <View testID="settings-health-logs-header" className="flex-row gap-2 pb-2">
+        {Object.entries({ TIME: 'w-24', LEVEL: 'w-20', EVENT: 'flex-1', STATUS: `${STATUS_WIDTH} text-right` }).map(([label, width]) =>
+          <Text key={label} className={`${width} text-xs text-muted-foreground`}>{label}</Text>)}
+      </View>)}
+      {fill ? <ScrollView testID="settings-health-logs-rows" className="flex-1 min-h-0">{rows}</ScrollView> : rows}
+    </View>}
     {logs.length > 0 && <Text testID="settings-health-logs-showing" className="text-xs text-muted-foreground">Showing {filtered.length} of {logs.length}</Text>}
   </View>;
 }

@@ -38,7 +38,7 @@ export function RegisterStrip({ register, ctx, action, panel, onOpenClosures, on
   const showPanel = !!panel && !!(session || lastClosure) && session?.status !== 'conflict';
   const status = <View className="flex-row flex-wrap items-center gap-2">
     <Text className="font-semibold text-foreground">Register</Text>
-    <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted'}`} />
+    <View className={`h-2 w-2 rounded-full ${open ? 'bg-success' : 'bg-muted-foreground'}`} />
     <Text testID="register-strip-status" className="text-foreground">{open ? 'Open' : active ? 'Counting' : 'Closed'}</Text>
     {statusDetail ? <Text testID="register-strip-since" className="text-muted-foreground">{statusDetail}</Text> : null}
   </View>;
