@@ -15,6 +15,7 @@ import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { useAppliedRefundCount } from '../components/order-refund-dialog';
 import { OrdersTable, PHONE_BREAKPOINT } from '../components/orders-table';
 import { RefundChecksBlock } from '../components/refund-checks-block';
+import { ScanToast, useScanToast } from '../components/scan-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
@@ -88,8 +89,10 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
   const pathname = usePathname();
   const onScan = (code: string) => { playScanFeedback(scannerSettings, 'success'); setSearch(code); };
-  const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan);
-  useWedgeScan(pathname === '/orders', scannerSettings, onScan);
+  const scanToast = useScanToast();
+  const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
+  const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
+  useWedgeScan(pathname === '/orders', scannerSettings, onScan, onTooShort);
   useDeviceScans(pathname === '/orders', onScan);
   const [filters, setFilters] = useState<OrderFilterValue>({});
   const [openId, setOpenId] = useState<string | null>(null);
@@ -258,5 +261,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         requestReopen(order, session.baseUrl); setOpenStoreId(null);
         const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href);
       }} />
+    <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+      {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
+    </View>
   </View>;
 }

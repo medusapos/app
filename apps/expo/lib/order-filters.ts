@@ -1,6 +1,7 @@
 import type { OrderFilterBarProps, OrderFilterOption } from '@tallyui/components';
 import { ORDER_FILTER_FIELDS, type OrderFilterField, type StoreOrder } from '@tallyui/core';
 import { inRange, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
+import { matchesWords } from './search-words';
 import type { OrdersRow } from './store-orders';
 
 // The bar's candidate fields, in the bar's order (cashier, store and channel are left out of the bar). Register
@@ -59,12 +60,12 @@ export function orderFilterOptions(orders: PosOrder[], storeOrders: StoreOrder[]
 }
 
 export function filterOrders(orders: PosOrder[], search: string, value: OrderFilterValue, timezone: string): PosOrder[] {
-  const query = search.trim().toLowerCase().replace(/^#/, '');
+  const query = search.trim().replace(/(^|\s)#/g, '$1');
   return orders.filter((order) => {
-    if (query && ![
+    if (query && !matchesWords(query, [
       order.id, order.serverRefs?.displayId, order.customer?.name, order.customer?.email,
       ...order.lines.flatMap((line) => [line.name, line.sku]),
-    ].some((text) => text?.toLowerCase().includes(query))) return false;
+    ])) return false;
     if (value.status && medusaOrderStatus(order) !== value.status) return false;
     if (value.paymentMethod && !order.payments.some((payment) => payment.method === value.paymentMethod)) return false;
     if (value.customerId && order.customer?.id !== value.customerId) return false;

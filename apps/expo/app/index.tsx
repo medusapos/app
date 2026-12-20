@@ -111,7 +111,9 @@ import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-ord
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { usePaidHaptic } from '../lib/use-paid-haptic';
 import { useEscapeBack } from '../lib/use-escape-back';
+import { useHardwareBack } from '../lib/use-hardware-back';
 import { stepSale, useShortcut } from '../lib/shortcuts';
 import { useWedgeScan } from '../lib/use-wedge-scan';
 
@@ -502,9 +504,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const wedgeActive = (sale.stage.kind === 'cart' || sale.stage.kind === 'receipt') && pathname === '/';
   const cameraActive = wedgeActive && sale.stage.kind === 'cart';
   const { settings: scannerSettings, save: saveScannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
+  const onTooShort = (code: string) => {
+    if (counting) return scanToast.show({ kind: 'counting' });
+    if (sale.stage.kind === 'receipt') return scanToast.show({ kind: 'paid' });
+    scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
+  };
   // v2's camera scan (web and native): decodes go to the scan hub, which useDeviceScans already hands to onScan, so no second
-  // subscription. A code shorter than minChars is dropped, as the wedge drops one.
-  const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars });
+  // subscription. Short camera reads warn on every decode.
+  const camera = useCameraScan({ active: cameraActive, minChars: scannerSettings.minChars, onTooShort });
   const cameraPermission = useNativeCameraPermission();
   // TU's viewfinder keeps its camera stream while mounted; drawing it only in the Sale's cart stage stops the camera while
   // an area covers the Sale. Hidden where the browser has no BarcodeDetector.
@@ -562,7 +569,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     else if (typeof added === 'object') scanToast.tapped(traits.getName(entry.product));
     return added;
   };
-  useWedgeScan(wedgeActive, scannerSettings, onScan);
+  useWedgeScan(wedgeActive, scannerSettings, onScan, onTooShort);
   // A device scanner reaches the Sale only with the cart or paid screen in front (every layout on `/`), never on an area; Products takes its own scans.
   useDeviceScans(wedgeActive, onScan);
   // The offline take's question (v2's off-3): its promise settles once, `false` on any close but confirm and on unmount.
@@ -595,11 +602,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.saving) return;
     setBackRequest((count) => count + 1);
   }
-  // On phones Escape presses Back like ✕; on wider layouts it leaves tender with any taken legs kept on the sale.
-  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', phone ? requestTenderBack : () => {
+  // On phones Back and Escape press ✕; on wider layouts they leave tender with any taken legs kept on the sale.
+  const tenderBack = phone ? requestTenderBack : () => {
     if (sale.saving) return;
     sale.cancelTender();
-  });
+  };
+  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', tenderBack);
   const sellableCount = sorted.length;
   // Neither line names the store: the header already does, and v2's footer shows only the count and sync state.
   // The phone line also drops the unlisted count and puts an error before the count, where the ellipsis leaves it.
@@ -924,6 +932,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
   // orders.findOne resolves the outbox PosOrder.id; the builder's sale.stage.order.id is a different id.
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.id : undefined;
+  usePaidHaptic(saleId);
   // The paid screen and Orders share this till's saved template for the store.
   const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
   const { printerId: receiptPrinterId, save: setReceiptPrinterId } = useReceiptPrinter(defaultStorage(), session.baseUrl, receiptTemplateId);
@@ -987,6 +996,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       if (paid) saleDone.watch(paid.id);
       sale.newSale();
     }, footerKey);
+  useHardwareBack(pathname === '/' && (sale.stage.kind === 'tender' || sale.stage.kind === 'receipt'), () => {
+    if (sale.stage.kind === 'tender') tenderBack();
+    else if (sale.stage.kind === 'receipt' && !autoPrintPending) sale.newSale();
+  });
   // With no headline beside the ✕, the leading block starts under it (the ✕ is 44 px, 8 px down).
   const leadInset = topInset + (paidHeadline ? 0 : 52);
   // v2's paid pane: the receipt scrolls above the footer bar pinned to the pane's bottom, and a ✕ at its top right starts

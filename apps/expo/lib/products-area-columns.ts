@@ -4,12 +4,13 @@ import type { SessionStorage } from './session';
 
 // The Products table's optional columns, in v2's order (Image first); the Product (name) column always shows.
 export type ProductsAreaColumn = 'image' | 'id' | 'type' | 'sku' | 'barcode' | 'stock' | 'stockStatus' | 'category' | 'tags' | 'price'
-  | 'regularPrice' | 'salePrice';
+  | 'regularPrice' | 'salePrice' | 'dateCreated' | 'dateModified';
 export const PRODUCTS_AREA_COLUMNS: { id: ProductsAreaColumn; label: string }[] = [
   { id: 'image', label: 'Image' }, { id: 'id', label: 'ID' }, { id: 'type', label: 'Type' }, { id: 'sku', label: 'SKU' },
   { id: 'barcode', label: 'Barcode' }, { id: 'stock', label: 'Stock' },
   { id: 'stockStatus', label: 'Stock status' }, { id: 'category', label: 'Category' }, { id: 'tags', label: 'Tags' }, { id: 'price', label: 'Price' },
   { id: 'regularPrice', label: 'Regular price' }, { id: 'salePrice', label: 'Sale price' },
+  { id: 'dateCreated', label: 'Date Created' }, { id: 'dateModified', label: 'Date Modified' },
 ];
 // v2's sub-switches under Product: extra lines in a variant row's Product cell, apart from the SKU and Barcode columns.
 export type ProductsAreaProductLine = 'productSku' | 'productBarcode' | 'productAttributes';
@@ -17,10 +18,11 @@ export const PRODUCTS_AREA_PRODUCT_LINES: { id: ProductsAreaProductLine; label: 
   { id: 'productSku', label: 'SKU' }, { id: 'productBarcode', label: 'Barcode' }, { id: 'productAttributes', label: 'Attributes' },
 ];
 export type ProductsAreaColumnSettings = Record<ProductsAreaColumn | ProductsAreaProductLine, boolean>;
-// v2's Products table (initial-settings.json, products/index.mdx) starts with ID, Type, SKU, Barcode, Tags and the Product lines off, the rest on.
+// v2's Products table (initial-settings.json, products/index.mdx) starts with ID, Type, SKU, Barcode, Tags, dates and the Product lines off.
 export const DEFAULT_PRODUCTS_AREA_COLUMNS: ProductsAreaColumnSettings = {
   image: true, id: false, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, tags: false, price: true,
   regularPrice: true, salePrice: true, productSku: false, productBarcode: false, productAttributes: false,
+  dateCreated: false, dateModified: false,
 };
 const PREFIX = 'medusapos.products-area-columns.';
 
@@ -43,6 +45,7 @@ export function saveProductsAreaColumns(storage: SessionStorage | null, baseUrl:
 export type ProductsAreaOrderedColumn = ProductsAreaColumn | 'name';
 export const DEFAULT_PRODUCTS_AREA_COLUMN_ORDER: ProductsAreaOrderedColumn[] = [
   'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice',
+  'dateCreated', 'dateModified',
 ];
 const ORDER_PREFIX = 'medusapos.products-area-column-order.';
 

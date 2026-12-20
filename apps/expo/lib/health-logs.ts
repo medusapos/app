@@ -1,15 +1,15 @@
 import { deriveStuckRecords, matchesPresetFilters, presetFilters, type LogEntry } from '@tallyui/pos';
+import { matchesWords } from './search-words';
 
 /** The Health view's presets, including per-record sync outcomes. */
 export type LogsPill = 'all' | 'actions' | 'errors' | 'sync';
 
-/** Select kept entries by preset and search text, newest first. */
-export function filterLogs(entries: readonly LogEntry[], pill: LogsPill, query: string): LogEntry[] {
+/** Select kept entries by preset, level and search text, newest first. */
+export function filterLogs(entries: readonly LogEntry[], pill: LogsPill, query: string, level: LogEntry['level'] | null = null): LogEntry[] {
   const filters = pill === 'sync' ? null : presetFilters(pill, false);
-  const search = query.trim().toLowerCase();
   return entries.filter(entry => (filters ? matchesPresetFilters(entry, filters) : !!entry.syncRecord) &&
-    (!search || [entry.message, entry.scope, entry.syncRecord?.code, entry.syncRecord?.reason]
-      .some(value => value?.toLowerCase().includes(search)))).reverse();
+    (level === null || entry.level === level) &&
+    matchesWords(query, [entry.message, entry.scope, entry.syncRecord?.code, entry.syncRecord?.reason])).reverse();
 }
 
 /** Count today's events and errors, and records still stuck across the whole kept log. */
@@ -28,9 +28,11 @@ export function logTime(timestamp: number, now: number): string {
     : date.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-/** Show the record's sync outcome when the entry carries one. */
+/** Show the store's code for unsuccessful syncs when available. */
 export function logStatus(entry: LogEntry): string {
-  return entry.syncRecord?.outcome ?? '—';
+  const record = entry.syncRecord;
+  if (!record) return '—';
+  return record.outcome === 'ok' ? '✓ ok' : record.code || record.outcome;
 }
 
 export type DebugInfoInput = {

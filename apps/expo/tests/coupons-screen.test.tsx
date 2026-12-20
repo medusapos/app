@@ -256,6 +256,14 @@ describe('CouponsScreen', () => {
     expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('zzz'));
   });
 
+  it('matches words within a code and across the code and description', async () => {
+    await mount(() => json(listBody([{ ...save10, code: 'SUMMER10' }, save10])));
+    search('summer 10');
+    expect(rows()).toEqual(['coupon-row-SUMMER10']);
+    search('summer off');
+    expect(rows()).toEqual(['coupon-row-SUMMER10']);
+  });
+
   it('clears a no-match search and restores both coupons and the count', async () => {
     await mount(() => json(listBody([save10, flat5])));
     search('zzz');

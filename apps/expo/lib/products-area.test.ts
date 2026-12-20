@@ -34,11 +34,11 @@ describe('productAreaRows', () => {
     expect(productAreaRows([shirt, mug], traits, 'EUR')).toEqual([
       { id: 'shirt-one', name: 'Shirt', sku: 'SHIRT', barcode: '5012345678900', price: '€12.50', stock: '7', stockStatus: 'in_stock',
         categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€12.50', salePrice: '', onSale: false,
-        type: '', attributes: '' },
+        type: '', attributes: '', createdAt: '', updatedAt: '' },
       { id: 'mug-a', name: 'Mug · A', sku: 'MUG-A', barcode: '', price: '€5.00', stock: '3', stockStatus: 'in_stock', categories: '',
-        categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€5.00', salePrice: '', onSale: false, type: '', attributes: '' },
+        categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€5.00', salePrice: '', onSale: false, type: '', attributes: '', createdAt: '', updatedAt: '' },
       { id: 'mug-b', name: 'Mug · B', sku: 'MUG-B', barcode: '', price: '€6.00', stock: '0', stockStatus: 'out_of_stock', categories: '',
-        categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€6.00', salePrice: '', onSale: false, type: '', attributes: '' },
+        categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€6.00', salePrice: '', onSale: false, type: '', attributes: '', createdAt: '', updatedAt: '' },
     ]);
   });
 
@@ -54,7 +54,7 @@ describe('productAreaRows', () => {
     const doc: Doc = { id: 'p', title: 'Plain', variants: [{ id: 'v', prices: [], stock: { status: 'unknown' } }] };
     expect(productAreaRows([doc], traits, 'EUR')).toEqual([{ id: 'v', name: 'Plain', sku: '', barcode: '', price: '—',
       stock: '—', stockStatus: 'unknown', categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '—', salePrice: '', onSale: false,
-      type: '', attributes: '' }]);
+      type: '', attributes: '', createdAt: '', updatedAt: '' }]);
   });
 
   it("gives each row its stock status and its product's categories", () => {
@@ -114,7 +114,7 @@ describe('productAreaRows', () => {
 describe('productAreaStockLine', () => {
   const row = (stock: string, stockStatus: ProductAreaRow['stockStatus']): ProductAreaRow => ({ id: 'v', name: 'P', sku: 'P', barcode: '',
     price: '€1.00', stock, stockStatus, categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
-    type: '', attributes: '' });
+    type: '', attributes: '', createdAt: '', updatedAt: '' });
 
   it('puts the quantity before the status when the variant has one', () => {
     expect(productAreaStockLine(row('5', 'in_stock'))).toBe('5 · In stock');
@@ -130,7 +130,7 @@ describe('productAreaStockLine', () => {
 describe('filterProductAreaRows', () => {
   const row = (id: string, name: string, sku: string): ProductAreaRow => ({ id, name, sku, barcode: '', price: '€1.00', stock: '1',
     stockStatus: 'in_stock', categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
-    type: '', attributes: '' });
+    type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('1', 'E2E product 1', 'E2E-1'), row('4a', 'E2E product 4 · A', 'E2E-4'), row('4b', 'E2E product 4 · B', 'E2E-4B')];
 
   it('returns the same array for a blank query', () => {
@@ -140,6 +140,11 @@ describe('filterProductAreaRows', () => {
 
   it('matches by name', () => {
     expect(filterProductAreaRows(rows, 'product 1').map((r) => r.id)).toEqual(['1']);
+  });
+
+  it('ignores accents in product names', () => {
+    const cream = row('2', 'Crème', 'C-2');
+    expect(filterProductAreaRows([...rows, cream], 'creme')).toEqual([cream]);
   });
 
   it('matches by SKU, ignoring case', () => {
@@ -165,7 +170,7 @@ describe('filterProductAreaRows', () => {
 describe('filterProductAreaRowsByCategory', () => {
   const row = (id: string, categoryIds: string[]): ProductAreaRow => ({ id, name: id, sku: id, barcode: '', price: '€1.00', stock: '1',
     stockStatus: 'in_stock', categories: '', categoryIds, tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
-    type: '', attributes: '' });
+    type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('1', ['drinks']), row('2', ['drinks', 'food']), row('3', ['food']), row('4', [])];
 
   it('keeps only rows in the category', () => {
@@ -190,7 +195,7 @@ describe('STOCK_STATUS_DOTS', () => {
 describe('filterProductAreaRowsByStockStatus', () => {
   const row = (id: string, stockStatus: ProductAreaRow['stockStatus']): ProductAreaRow => ({ id, name: id, sku: id, barcode: '',
     price: '€1.00', stock: '1', stockStatus, categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
-    type: '', attributes: '' });
+    type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('in', 'in_stock'), row('back', 'backorder'), row('out', 'out_of_stock'), row('unknown', 'unknown')];
 
   it('returns the same array when off', () => {
@@ -317,7 +322,7 @@ describe('listProductTags', () => {
 describe('filterProductAreaRowsByTag', () => {
   const row = (id: string, tagIds: string[]): ProductAreaRow => ({ id, name: id, sku: id, barcode: '', price: '€1.00', stock: '1',
     stockStatus: 'in_stock', categories: '', categoryIds: [], tagIds, collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
-    type: '', attributes: '' });
+    type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('1', ['organic']), row('2', ['organic', 'seasonal']), row('3', ['seasonal']), row('4', [])];
 
   it('returns the same array for no tag', () => {
@@ -386,6 +391,18 @@ const twoOf = (a: Partial<VariantSummary>, b: Partial<VariantSummary>): Doc => (
   { id: 'mug-a', title: 'A', prices: eur(2000), stock: { status: 'in_stock', quantity: 3 }, ...a },
   { id: 'mug-b', title: 'B', prices: eur(2500), stock: { status: 'out_of_stock', quantity: 0 }, ...b }] });
 
+it.each([
+  [{ created_at: '2021-06-02T18:00:00+02:00', updated_at: '2024-01-03T10:00:00.123Z' }, '2021-06-02T18:00:00+02:00', '2024-01-03T10:00:00.123Z'],
+  [{}, '', ''],
+  [{ created_at: 2020, updated_at: 2021 }, '', ''],
+  [{ created_at: 'bad', updated_at: 'unreadable' }, '', ''],
+])('D3 productAreaRows and productAreaProducts share readable product dates for %j', (fields, createdAt, updatedAt) => {
+  const docs = [{ ...twoOf({}, {}), ...fields }];
+  const expected = { createdAt, updatedAt };
+  expect(productAreaRows(docs, traits, 'EUR')).toMatchObject([expected, expected]);
+  expect(productAreaProducts(docs, traits, 'EUR')).toMatchObject([expected]);
+});
+
 // v2's Expanded rows: a product with several variants has a row of its own.
 describe('productAreaProducts', () => {
   const shirt: Doc = { id: 'shirt', title: 'Shirt', variants: [
@@ -400,7 +417,7 @@ describe('productAreaProducts', () => {
       variantStock: { 'mug-a': { status: 'in_stock', quantity: 3 }, 'mug-b': { status: 'out_of_stock', quantity: 0 } },
       variants: [{ id: 'mug-a', title: 'A' }, { id: 'mug-b', title: 'B' }], sku: '', barcode: '', price: '€20.00 – €25.00',
       regularPrice: '€20.00 – €25.00', salePrice: '', onSale: false,
-      type: '', attributes: '', stock: '3', stockStatus: 'in_stock', categories: 'Kitchen',
+      type: '', attributes: '', createdAt: '', updatedAt: '', stock: '3', stockStatus: 'in_stock', categories: 'Kitchen',
       categoryIds: ['c1'], tagIds: ['tag_a'], collectionId: null, imageUrl: 'https://img.test/mug.png' }]);
   });
 

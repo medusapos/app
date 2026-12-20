@@ -70,6 +70,13 @@ describe('order detail Receipt (row 10.3)', () => {
       onFlush={vi.fn()} cashierNames={cashierNames} receiptEmail={receiptEmail} initialView={initialView} /><PortalHost /></SessionProvider>;
   }
 
+  it('L6: shows the SKU chip and unit price on the order sheet', async () => {
+    const order = sale();
+    render(sheet({ ...order, lines: [{ ...order.lines[0], sku: 'SHIRT-BLUE' }] }));
+    expect((await screen.findByTestId('order-detail-line-sku-0')).textContent).toBe('SHIRT-BLUE');
+    expect(screen.getByTestId('order-detail-line-price-0').textContent).toBe('€12.00');
+  });
+
   it('with no saved template the reprint is the Standard receipt and shows the Template and Printer pickers on web', async () => {
     const order = sale();
     render(sheet(order));

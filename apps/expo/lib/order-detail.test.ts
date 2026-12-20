@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import {
-  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
+  canSyncOrder, LINES_REFUSAL_TEXT, orderDetailFigures, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, TERMINAL_REFUSAL_TEXT, terminalRefusalText,
 } from './order-detail';
 
 function sale(): PosOrder {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 250000 } });
-  builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
+  builder.addLine({ productId: 'shirt', variantId: 'blue', sku: 'SHIRT-BLUE', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
   builder.addLine({ productId: 'hat', variantId: 'red', name: 'Red hat', quantity: 2, unitPrice: { amount: 800, currency: 'EUR' } });
   builder.addPayment({ method: 'cash', amountMinor: 3500 });
   return { ...finalizeOrder(builder.getSnapshot()), syncStatus: 'applied' };
@@ -23,6 +23,39 @@ describe('orderStatusBadge', () => {
 });
 
 describe('orderDetailFigures', () => {
+  it('L1: shows only supplied SKUs and divides the till line total by quantity', () => {
+    const [shirt, hat] = orderDetailFigures(sale()).lineItems;
+    expect(shirt.sku).toBe('SHIRT-BLUE');
+    expect(hat).not.toHaveProperty('sku');
+    expect(hat).toMatchObject({ quantity: 2, unitPrice: '€8.00', total: '€16.00' });
+  });
+
+  it.each(['line', 'order'])('L2: keeps the till unit price and total before a %s discount', (kind) => {
+    const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: true, getTaxRatePpm: () => 200_000 } });
+    const id = builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2,
+      unitPrice: { amount: 1000, currency: 'EUR', taxInclusive: false } });
+    if (kind === 'line') builder.applyLineDiscount(id, { type: 'percentage', value: 10 });
+    else builder.applyOrderDiscount({ type: 'percentage', value: 10 });
+    builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+    const order = finalizeOrder(builder.getSnapshot(), { capabilities: { orderCreate: 5 } });
+    const figures = orderDetailFigures(order);
+    expect(figures.discount).toBe('−€2.40');
+    expect(figures.lineItems[0]).toMatchObject({ quantity: 2, unitPrice: '€12.00', total: '€24.00' });
+  });
+
+  it('L5: omits the unit price at quantity zero and shows positive or zero prices on returns', () => {
+    const receipt = buildReceiptDataFromPosOrder(sale(), { storeName: '' });
+    const line = receipt.lineItems[0];
+    const { lineItems } = receiptDetailFigures({ ...receipt, lineItems: [
+      { ...line, quantity: 0, displayAmountMinor: 0 },
+      { ...line, quantity: -2, displayAmountMinor: -2400 },
+      { ...line, quantity: -1, displayAmountMinor: 0, unitPriceMinor: 0 },
+    ] });
+    expect(lineItems[0]).not.toHaveProperty('unitPrice');
+    expect(lineItems[1].unitPrice).toBe('€12.00');
+    expect(lineItems[2].unitPrice).toBe(formatMoney({ amount: 0, currency: receipt.currency }));
+  });
+
   it('takes every figure from TallyUI\'s receipt builder', () => {
     const order = sale();
     const receipt = buildReceiptDataFromPosOrder(order, { storeName: '' });

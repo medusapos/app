@@ -490,6 +490,11 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('scan-toast')).toContainText('Barcode not found');
     await expect(search(page)).toHaveValue('4006381333931');
   } },
+  { id: '02f.6', title: 'Scan below the minimum length', state: 'Warning toast after a wedge scan of 12 with a minimum of 3', only: ['tablet'], reach: async (page) => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await wedgeScan(page, '12', { enter: true });
+    await expect(page.getByTestId('scan-toast')).toContainText('Barcode must be at least 3 characters long');
+  } },
   { id: '02.20', title: 'Camera scanner open', state: 'The Sale with the camera scanner open (stubbed camera)', only: ['desktop'], reach: async (page, size) => {
     await cameraOn(page, size);
     await openArea(page, 'POS'); await page.getByTestId('camera-scan-button').click();
@@ -1056,6 +1061,13 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
   } },
+  { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    await expect(page.getByTestId('order-detail-line-sku-1')).toBeVisible();
+    await expect(page.getByTestId('order-detail-line-price-1')).toBeVisible();
+  } },
   // A4: a sale another till rang (a second browser context, so another device with no pos_orders of its own) is a store
   // order on this till, with the till's client id: its payment reads Paid, then Paid in full, as the till sale's sheet.
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
@@ -1385,6 +1397,17 @@ export const rows: CaptureRow[] = [
     await sync.click();
     await expect(sync).toBeEnabled();
     await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
+  } },
+  { id: '12.28', title: 'Products, date columns', state: 'Products area with Date Created and Date Modified turned on (Regular price, Sale price and Stock status off to make room)', only: ['desktop'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('capture-12.28-restored')) return;
+      localStorage.removeItem(key); sessionStorage.setItem('capture-12.28-restored', '1');
+    }, `medusapos.products-area-columns.${backend.replace(/\/+$/, '')}`);
+    await page.getByTestId('products-settings-button').click();
+    for (const id of ['stockStatus', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']) await page.getByTestId(`products-settings-column-${id}`).click();
+    await page.getByTestId('products-settings-close').click();
+    await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
   } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
@@ -1760,6 +1783,24 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('performance-summary')).toHaveText(/^— last 24 h: [\d,]+ requests/);
     await expect(page.getByTestId('uptime-cell-23')).toHaveAttribute('aria-label', / — \d+ requests, all ok$/);
     await expect(page.getByTestId('pos-requests-not-enough').or(page.getByTestId('pos-requests-peak'))).toBeVisible();
+  } },
+  { id: '15h.9', title: 'Health area: logs, one level', state: 'Health › Logs with a refused sale and a retried one; on a phone, tapped down to error', reach: async (page, size) => {
+    await page.evaluate(() => {
+      const entries = JSON.parse(localStorage.getItem('medusapos.logs') ?? '[]');
+      const add = (level: string, message: string, syncRecord: object) =>
+        entries.push({ level, scope: 'sync', message, timestamp: Date.now(), syncRecord: { collection: 'pos_orders', recordId: message, ...syncRecord } });
+      add('info', 'Sale sent', { outcome: 'ok' });
+      add('warn', 'Sale not sent, trying again', { outcome: 'pending', code: 'store_unavailable' });
+      add('error', 'Sale refused by the store', { outcome: 'failed', code: 'insufficient_inventory' });
+      localStorage.setItem('medusapos.logs', JSON.stringify(entries));
+    });
+    await page.reload();
+    await healthArea(page, size, 'logs');
+    await expect(page.getByTestId('settings-health-log-status').filter({ hasText: 'insufficient_inventory' })).toBeVisible();
+    if (size === 'phone') {
+      await page.getByRole('button', { name: 'Show only error' }).first().click();
+      await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('error ✕');
+    }
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {

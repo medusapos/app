@@ -10,7 +10,6 @@ import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
 import { localDayStartIso, salesRoomFigures } from '../lib/reports';
-import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { defaultStorage, type Session } from '../lib/session';
 import { canPrintHtml, closureContext } from './register-close';
 
@@ -61,22 +60,13 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
     ? formatClosureDate(register.session.opened_at_gmt, closureContext(currency, { name: storeName })).time : null;
   // v2 user-sheet.tsx:697-715 dates the header from the cashier's sign-in, not the drawer opening.
   const since = signedInAt ? formatClosureDate(signedInAt, closureContext(currency, { name: storeName })).time : null;
-  // The shift duration ticks only while the sheet shows it.
-  const ticking = signedInAt !== null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!ticking) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), SHIFT_TICK_MS);
-    return () => clearInterval(timer);
-  }, [ticking]);
-  const duration = signedInAt ? formatShiftDuration(signedInAt, now) : null;
   const opener = openerName(register.session?.opened_by, session.email, displayName);
   // The signed-in cashier's own sales: the app records every local order with cashierRef = session.email.
   const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
   return <>
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
-      description={[session.email !== displayName && session.email, storeName, registerName, since && `since ${since}`, duration].filter(Boolean).join(' · ')}
+      description={[session.email !== displayName && session.email, storeName, registerName, since && `since ${since}`].filter(Boolean).join(' · ')}
+      signedInAt={signedInAt ? Date.parse(signedInAt) : undefined}
       salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
       drawer={!boundRegisterId ? undefined : drawerOpen ? {
         state: drawerStatus,

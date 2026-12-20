@@ -17,6 +17,7 @@ import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
 import { medusaAdminPromotionUrl, medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
+import { matchesWords } from '../lib/search-words';
 import { useSession } from '../lib/session-context';
 import { defaultStorage, type Session } from '../lib/session';
 import { readCouponListing, type CouponListing } from '../lib/store-coupons';
@@ -90,10 +91,9 @@ function CouponsList({ session }: { session: Session }) {
   }, [contract, session, reads]);
 
   const readAgain = () => setReads((count) => count + 1);
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   const loaded = list.state === 'ready' ? list.coupons : [];
-  const searched = needle ? loaded.filter((coupon) => coupon.code.toLowerCase().includes(needle) ||
-    (coupon.label ?? '').toLowerCase().includes(needle)) : loaded;
+  const searched = needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;

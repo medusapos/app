@@ -21,7 +21,13 @@ export function receiptDetailFigures(receipt: ReceiptData, taxLabel?: (ratePpm: 
 } {
   const money = (amount: number) => formatMoney({ amount, currency: receipt.currency }) ?? '';
   return {
-    lineItems: receipt.lineItems.map((line) => ({ name: line.name, quantity: line.quantity, total: money(line.displayAmountMinor) })),
+    lineItems: receipt.lineItems.map((line) => ({
+      name: line.name, quantity: line.quantity, total: money(line.displayAmountMinor),
+      ...(line.sku ? { sku: line.sku } : {}),
+      ...(line.quantity !== 0 ? {
+        unitPrice: money(Math.round(Math.abs(line.displayAmountMinor / line.quantity))),
+      } : {}),
+    })),
     subtotal: money(receipt.totals.subtotalMinor),
     tax: money(receipt.totals.taxMinor),
     total: money(receipt.totals.totalMinor),

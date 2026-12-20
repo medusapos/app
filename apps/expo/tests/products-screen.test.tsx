@@ -3791,6 +3791,17 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     } finally { feedback.mockRestore(); }
   });
 
+  it('a short scan on the paid screen shows the paid notice', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+    await checkout();
+    pickMethod('external');
+    take();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    wedgeScan('AB');
+    expect(screen.getByTestId('scan-toast').textContent).toBe(SCAN_PAID_REFUSED);
+  });
+
   it('adds the scanned product with nothing focused, at 1024 × 768', async () => {
     setWindowWidth(1024, 768);
     await mount();

@@ -117,6 +117,16 @@ describe('a barcode scan (Orders)', () => {
     expect(vi.mocked(playScanTone).mock.calls).toEqual([[scanner.soundTheme, 'success', scanner.soundVolume]]);
   });
 
+  it('warns on a short wedge scan without replacing Search Orders or beeping', async () => {
+    await mount();
+    fireEvent.change(box(), { target: { value: '1042' } });
+    scanOnBody('#12!');
+    expect(screen.getByText('Barcode scanned: 12')).toBeTruthy();
+    expect(screen.getByText('Barcode must be at least 3 characters long')).toBeTruthy();
+    expect(box().value).toBe('1042');
+    expect(playScanTone).not.toHaveBeenCalled();
+  });
+
   it('with nothing focused fills Search Orders the same way', async () => {
     await mount();
     scanOnBody('#1042!');

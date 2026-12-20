@@ -3,6 +3,10 @@ import { Platform, type NativeSyntheticEvent, type TextInputKeyPressEventData } 
 import { analyzeScanTrace, createWedgeDetector, stripBoundary, WEDGE_END_OF_SCAN_MS, type TraceKey } from '@tallyui/pos';
 import type { ScannerSettings } from './scanner-settings';
 
+// WCPOS v2's too-short-feedback.ts limits keyboard scanner warnings across screens.
+export const TOO_SHORT_COOLDOWN_MS = 30_000;
+let lastTooShortMs = -Infinity;
+
 const isEditable = (t: EventTarget | null) => t instanceof HTMLElement
   && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
 
@@ -23,8 +27,9 @@ export function stripScanAffixes(raw: string, settings: ScannerSettings): string
 // Listen for keyboard-wedge scans on document only while active; native is a no-op. On web, ignore editable
 // targets, modifier shortcuts and key repeats. TallyUI delivers the burst once it settles, with or without Enter;
 // settings.minChars applies after the detector strips the prefix and suffix.
-export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan: (code: string) => void): void {
+export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void): void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
+  const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   useEffect(() => {
     if (Platform.OS !== 'web' || !active) return;
@@ -34,7 +39,15 @@ export function useWedgeScan(active: boolean, settings: ScannerSettings, onScan:
         const { avgKeyMs: threshold, prefix, suffix } = settingsRef.current;
         return { threshold, prefix, suffix, gapRule: 'every' };
       },
-      onScan: (code, meta) => { if (meta.startedAtMs !== brokenStartMs && code.length >= settingsRef.current.minChars) onScanRef.current(code); },
+      onScan: (code, meta) => {
+        if (meta.startedAtMs === brokenStartMs) return;
+        if (code.length >= settingsRef.current.minChars) return onScanRef.current(code);
+        if (!onTooShortRef.current || code.length < 2 || (!meta.terminated && !/^\d+$/.test(code))) return;
+        const now = Date.now();
+        if (now - lastTooShortMs < TOO_SHORT_COOLDOWN_MS) return;
+        lastTooShortMs = now;
+        onTooShortRef.current(code);
+      },
     });
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditable(event.target) || event.metaKey || event.repeat) return;
@@ -63,9 +76,10 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'C
 // The same scan judgement on a focused text field: returns its onKeyPress handler, which calls `onScan` with the
 // stripped code when Enter ends a buffer that counts as a scan. Any other named key (Backspace, arrows, Tab…)
 // empties the buffer, so an edit can never leave a stale one behind.
-export function useWedgeScanField(settings: ScannerSettings, onScan: (code: string) => void):
+export function useWedgeScanField(settings: ScannerSettings, onScan: (code: string) => void, onTooShort?: (code: string) => void):
   (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => void {
   const onScanRef = useRef(onScan); onScanRef.current = onScan;
+  const onTooShortRef = useRef(onTooShort); onTooShortRef.current = onTooShort;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const trace = useRef<TraceKey[]>([]);
   return useCallback((event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
@@ -77,8 +91,13 @@ export function useWedgeScanField(settings: ScannerSettings, onScan: (code: stri
       const { detectedAsScan, tooShort, code, gaps } = analyzeScanTrace(trace.current, { threshold, prefix, suffix, minChars, gapRule: 'every' });
       const broken = brokenScanGap(gaps, threshold);
       trace.current = [];
-      if (detectedAsScan && !tooShort && broken === null) onScanRef.current(code);
-      return;
+      if (!detectedAsScan || broken !== null) return;
+      if (!tooShort) return onScanRef.current(code);
+      if (!onTooShortRef.current || code.length < 2) return;
+      const now = Date.now();
+      if (now - lastTooShortMs < TOO_SHORT_COOLDOWN_MS) return;
+      lastTooShortMs = now;
+      return onTooShortRef.current(code);
     }
     if (key.length !== 1) { trace.current = []; return; }
     trace.current.push({ key, timeMs: keyTimeMs(event.nativeEvent) });
