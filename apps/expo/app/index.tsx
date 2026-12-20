@@ -112,6 +112,7 @@ import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone,
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { useEscapeBack } from '../lib/use-escape-back';
+import { useHardwareBack } from '../lib/use-hardware-back';
 import { stepSale, useShortcut } from '../lib/shortcuts';
 import { useWedgeScan } from '../lib/use-wedge-scan';
 
@@ -595,11 +596,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     if (sale.saving) return;
     setBackRequest((count) => count + 1);
   }
-  // On phones Escape presses Back like ✕; on wider layouts it leaves tender with any taken legs kept on the sale.
-  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', phone ? requestTenderBack : () => {
+  // On phones Back and Escape press ✕; on wider layouts they leave tender with any taken legs kept on the sale.
+  const tenderBack = phone ? requestTenderBack : () => {
     if (sale.saving) return;
     sale.cancelTender();
-  });
+  };
+  useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', tenderBack);
   const sellableCount = sorted.length;
   // Neither line names the store: the header already does, and v2's footer shows only the count and sync state.
   // The phone line also drops the unlisted count and puts an error before the count, where the ellipsis leaves it.
@@ -987,6 +989,10 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       if (paid) saleDone.watch(paid.id);
       sale.newSale();
     }, footerKey);
+  useHardwareBack(pathname === '/' && (sale.stage.kind === 'tender' || sale.stage.kind === 'receipt'), () => {
+    if (sale.stage.kind === 'tender') tenderBack();
+    else if (sale.stage.kind === 'receipt' && !autoPrintPending) sale.newSale();
+  });
   // With no headline beside the ✕, the leading block starts under it (the ✕ is 44 px, 8 px down).
   const leadInset = topInset + (paidHeadline ? 0 : 52);
   // v2's paid pane: the receipt scrolls above the footer bar pinned to the pane's bottom, and a ✕ at its top right starts
