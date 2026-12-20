@@ -13,6 +13,8 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 
   (TallyUI 6.43.0, medusapos/app#1415; a sale with no payment yet since TallyUI 6.50.0)
 - **Clear All Local Data names unfinished sales.** A sale still in progress is listed as an "unfinished sale", apart from parked sales; sales already in your parked list, "Unfinished" ones included, count as parked sales. Clearing either needs a manager's approval online, and is refused offline, as before. A sale that has already reached the till's Orders isn't listed again. (#1415)
+- **The filter bar follows your order.** Drag In Stock, On Sale, Tag and Collection into any order in Product settings, and the Sale's filter bar shows them in that order. Before, In Stock and On Sale always came first. (TallyUI 6.50.0)
+- **Sync on the product sheet.** A product opened from the Products area has a Sync button at the bottom. It brings in the store's latest product changes, as the arrow under the list does, and the open product updates. (TallyUI 6.50.0)
 
 ## Register figures
 

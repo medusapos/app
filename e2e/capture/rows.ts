@@ -446,6 +446,35 @@ export const rows: CaptureRow[] = [
     await expect(columns.getByText('Columns', { exact: true })).toBeInViewport();
     await expect(page.getByTestId('product-settings-column-stock')).toBeInViewport();
   } },
+  { id: '02d.6', title: 'Filter bar order', state: 'Collection dragged to the top of the Filter bar rows, E2E-3 on sale; the bar reads Collection, In Stock, On Sale, Tag', only: ['desktop', 'tablet'], reach: async (page) => {
+    const undo = await saleOn('E2E-3');
+    try {
+      await page.getByTestId('catalogue-sync').click();
+      await expect(page.getByTestId('filter-chip-onSale')).toBeVisible();
+      await page.getByTestId('product-settings-button').click();
+      const collection = page.getByTestId('product-settings-filter-bar-drag-collection');
+      await collection.scrollIntoViewIfNeeded();
+      const from = await collection.boundingBox();
+      const to = await page.getByTestId('product-settings-filter-bar-drag-inStock').boundingBox();
+      if (!from || !to) throw new Error('drag handles not laid out');
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
+      await page.mouse.up();
+      await expect(page.getByTestId(/^product-settings-filter-bar-drag-/).first()).toHaveAttribute('data-testid', 'product-settings-filter-bar-drag-collection');
+      await page.getByTestId('product-settings-close').click();
+      const lefts: number[] = [];
+      for (const chip of ['group-collection', 'inStock', 'onSale', 'group-tag']) lefts.push((await page.getByTestId(`filter-chip-${chip}`).boundingBox())!.x);
+      expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+    } finally {
+      // The cached catalogue keeps the sale for the shot; the next load drops the order once.
+      await undo();
+      await page.addInitScript((key) => {
+        if (sessionStorage.getItem('capture-02d.6-restored')) return;
+        localStorage.removeItem(key); sessionStorage.setItem('capture-02d.6-restored', '1');
+      }, `medusapos.filter-bar-order.${backend.replace(/\/+$/, '')}`);
+    }
+  } },
   { id: '02e', title: 'Category filter', state: 'Drinks chip selected', reach: async (page) => {
     await page.getByRole('radiogroup', { name: 'Categories' }).getByRole('radio', { name: 'Drinks', exact: true }).click();
     await expect(tiles(page)).toHaveCount(2);
@@ -1341,6 +1370,15 @@ export const rows: CaptureRow[] = [
     } else {
       await expect(page.getByTestId('products-list')).toBeVisible();
     }
+  } },
+  { id: '12.27', title: 'Product sheet, Sync', state: 'E2E product 1 open from the Products area after a Sync from its foot; the sheet stays open', reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    await page.getByRole('button', { name: 'Open product', exact: true }).first().click();
+    const sync = page.getByTestId('product-edit-sheet').getByTestId('product-sheet-sync');
+    await sync.click();
+    await expect(sync).toBeEnabled();
+    await expect(page.getByTestId('product-edit-sheet')).toBeVisible();
   } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
