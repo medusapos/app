@@ -467,6 +467,10 @@ Till refunds that only take goods back don't count as a repayment: each one pays
 
 **It also refuses some refunds that are still owed.** For example, a customer is given a separate refund for a late delivery, in the Dashboard, in Medusa Admin or as cash at the till, while another refund is parked. The command can't tell that refund from a repayment, so it leaves the decision to you.
 
+An old failure counts too. Once a card refund on the order has failed at Stripe, weeks ago or today, every later refund on that order that isn't a plain return of goods (shipping, goodwill, an extra amount) parks at step `refund` on `resume`, `move` and the till's retry, even with nothing paid twice. If the customer is owed all of it, refund it in Medusa Admin and `apply` it, as above (#1547).
+
+**A Stripe Dashboard refund made during a resume.** The check reads Stripe before it pays, and the order lock doesn't cover Stripe. A refund made in the Dashboard in the seconds between that read and the payment isn't seen, and the customer is paid twice. A refund made in Medusa Admin in that window is caught. Don't refund in the Stripe Dashboard while a `resume` or `move` of the same order runs (#1548).
+
 **A repayment it can't see.** If a failed refund was paid back by ringing up a plain return of other goods at the till, the command counts those goods as returned and owed, and pays the parked refund as well. Repay a failed or parked refund in Medusa Admin, or at the till as an amount without goods, never as a return of goods that didn't come back.
 
 ### Removing a wrong baseline
