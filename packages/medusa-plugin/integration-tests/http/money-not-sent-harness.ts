@@ -124,22 +124,22 @@ export function moneyNotSentHarness({ api, getContainer }: Pick<MedusaSuiteOptio
     expect(await result(a)).toMatchObject({ status: 'applied', refund: { totalMinor: 400, byMethod: { external: 400 } } })
     return { a, re: stripe(sale).at(-1)!.id }
   }
-  async function adminRefund(sale: Sale, major: number) {
+  async function adminRefund(sale: Sale, major: number, paymentId = sale.cards[0].id) {
     const before = (await medusa(sale)).map(part => part.id)
-    await refundPaymentWorkflow(container).run({ input: { payment_id: sale.cards[0].id, amount: major, note: 'by hand' } })
+    await refundPaymentWorkflow(container).run({ input: { payment_id: paymentId, amount: major, note: 'by hand' } })
     return (await medusa(sale)).find(part => !before.includes(part.id))!.id as string
   }
   async function dashboard(sale: Sale, minor: number, idempotencyKey?: string) {
     const re = fakeStripe.addDashboardRefund(sale.cards[0].pi, minor, { idempotencyKey })
     return { re: re.id, ...await applyStripe(re.id) }
   }
-  async function never(sale: Sale, afterFirst = false) {
-    const item = refund(sale)
+  async function never(sale: Sale, afterFirst = false, item = refund(sale)) {
     const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
     const real = steps.moneyStep, spy = jest.spyOn(steps, 'moneyStep')
     if (afterFirst) spy.mockImplementationOnce(real)
     spy.mockImplementationOnce(async () => { throw new Error('card refund interrupted') })
     expect(await send(item)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+    spy.mockRestore()
     return item
   }
   async function loseThis(sale: Sale, item = refund(sale)) {
@@ -216,6 +216,6 @@ export function moneyNotSentHarness({ api, getContainer }: Pick<MedusaSuiteOptio
   }
 
   return { sequenceSale, sendInterrupted, ageOrder, db, send, result, row, ledger, resolve, baseline, applyStripe, sell, refund, goodwill, medusa, stripe,
-    closeFailed, finishUndo,
+    command, open, closeFailed, finishUndo,
     paidOut, snapshot, age, first, adminRefund, dashboard, never, loseThis, undoFailed }
 }

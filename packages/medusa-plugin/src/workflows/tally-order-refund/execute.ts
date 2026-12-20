@@ -306,12 +306,12 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
  * command's refund row begun keeps it); only the lock holder writes the outcome, by command id, so its result still lands.
  */
 async function runLocked(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string
-  order: RefundOrder; payload?: RefundPayloadWithRounding; row?: RefundRow }): Promise<Run> {
+  order: RefundOrder; payload?: RefundPayloadWithRounding; row?: RefundRow; moneyNotSent?: boolean }, existing?: Knex.Transaction): Promise<Run> {
   const { id, claimToken, order, payload } = ctx
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
   const busy: Run = { outcome: { kind: 'in_progress', id }, keepClaim: false }
-  return knex.transaction(async trx => {
+  const run = async (trx: Knex.Transaction): Promise<Run> => {
     if (!await takeOrderLock(trx, order.id)) {
       // Read without the lock: the row is inserted outside the transaction, so a started run's row is visible.
       const started = payload && await trx('tally_refund').where({ command_id: id }).first('id')
@@ -360,7 +360,8 @@ async function runLocked(container: MedusaContainer, ctx: { id: string; claimTok
     }
     if (!row) throw new Error(`No refund row for command ${id}`)
     return runSteps(container, { ...ctx, row, trx })
-  })
+  }
+  return existing ? run(existing) : knex.transaction(run)
 }
 
 async function parkRefund(container: MedusaContainer, { id, row, trx }: { id: string; row: RefundRow; trx: Knex.Transaction },
@@ -383,9 +384,15 @@ const refusedPayment = (order: RefundOrder) => order.payments.find(part => part.
   (order.tillId || !isStripeFamilyProvider(part.providerId)))
 
 async function runSteps(container: MedusaContainer, ctx: { id: string; claimToken: string; actorId?: string; order: RefundOrder
-  row: RefundRow; trx: Knex.Transaction }): Promise<Run> {
+  row: RefundRow; trx: Knex.Transaction; moneyNotSent?: boolean }): Promise<Run> {
   const { id, claimToken, actorId, order, row } = ctx
   const plan = rowPlan(row, order)
+  if (ctx.moneyNotSent) {
+    // Keep the old start in the database until payment so a crash or another park still requires the check.
+    const entry = plan.find(part => part.startedAt && !part.refundId)
+    if (entry) entry.startedAt = null
+    if (!plan.some(part => part.refundId)) row.money_started_at = null
+  }
   const unconfirmed = (entry: MoneyEntry) => order.payments.some(part => part.id === entry.paymentId &&
     part.terminalClientPaymentId) ? cardMoneyUnconfirmedMessage
     : !order.tillId && order.payments.some(part => part.id === entry.paymentId && isStripeFamilyProvider(part.providerId))
@@ -621,11 +628,19 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   }
   await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
     rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
-  if (moneyNotSent && (await knex('tally_command').where({ id: commandId }).first('needs_admin_reason'))?.needs_admin_reason?.reason !== 'money_unconfirmed') {
-    throw new Error(`Refund ${row.id} is not parked money_unconfirmed; resume money-not-sent is only for that. Use tally-ledger-resolve resume, or apply <medusaRefundId>; nothing written`)
+  const claimToken = randomUUID()
+  const claimAndRun = async (trx?: Knex.Transaction) => {
+    const taken = await knex('tally_command').where({ id: commandId, status: 'needs_admin' })
+      .update({ status: 'in_progress', claim_token: claimToken, needs_admin_reason: null, updated_at: knex.fn.now() })
+    if (taken !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
+    await knex('tally_refund').where({ id: row.id }).update({ status: 'in_progress', updated_at: knex.fn.now() })
+    return runLocked(container, { id: commandId, claimToken, order, row: { ...row, status: 'in_progress' }, moneyNotSent }, trx)
   }
-  if (moneyNotSent) await knex.transaction(async trx => {
+  const run = moneyNotSent ? await knex.transaction(async trx => {
     if (!await takeOrderLock(trx, order.id)) throw new Error(`A refund of order ${order.id} is in progress; try again`)
+    if ((await trx('tally_command').where({ id: commandId }).first('needs_admin_reason'))?.needs_admin_reason?.reason !== 'money_unconfirmed') {
+      throw new Error(`Refund ${row.id} is not parked money_unconfirmed; resume money-not-sent is only for that. Use tally-ledger-resolve resume, or apply <medusaRefundId>; nothing written`)
+    }
     const own = await trx('tally_refund').where({ id: row.id }).first()
     const plan = rowPlan(own, order), entry = plan.find(part => part.startedAt && !part.refundId)
     const payments = (await loadRefundOrder(container, order.id))?.payments
@@ -635,7 +650,7 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
     }
     const unpaid = plan.filter(part => !part.refundId)
     const cards = payments!.filter(part => part.terminalClientPaymentId)
-    if (cards.some(card => unpaid.some(part => part.paymentId === card.id))) {
+    if (cards.length) {
       // A failure and a repayment can cancel out in the totals, even on another card.
       const failedAtMs: number[] = []
       for (const card of cards) {
@@ -658,15 +673,8 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
         throw new Error(`Refund ${row.id}: ${reason}, so the customer may already have this money. Work out what they are still owed. If it is all ${amount} of this refund, refund it in Medusa Admin and use tally-ledger-resolve apply <medusaRefundId>; if it is less, it needs a manual correction, see the operator docs; nothing written`)
       }
     }
-    entry.startedAt = null
-    await trx('tally_refund').where({ id: row.id }).update({ medusa_refunds: JSON.stringify(plan), ...(!plan.some(part => part.refundId) && { money_started_at: null }), updated_at: trx.fn.now() })
-  })
-  const claimToken = randomUUID()
-  const taken = await knex('tally_command').where({ id: commandId, status: 'needs_admin' })
-    .update({ status: 'in_progress', claim_token: claimToken, needs_admin_reason: null, updated_at: knex.fn.now() })
-  if (taken !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
-  await knex('tally_refund').where({ id: row.id }).update({ status: 'in_progress', updated_at: knex.fn.now() })
-  const run = await runLocked(container, { id: commandId, claimToken, order, row: { ...row, status: 'in_progress' } })
+    return claimAndRun(trx)
+  }) : await claimAndRun()
   if (!run.keepClaim) {
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
     await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { FeatureFlag } from '@medusajs/framework/utils'
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils'
+import { TALLY_LEDGER_MODULE } from '../../src/modules/tally-ledger'
+import type TallyLedgerModuleService from '../../src/modules/tally-ledger/service'
 import { fakeStripe } from '../fake-stripe'
 import { moneyNotSentHarness } from './money-not-sent-harness'
 
@@ -11,7 +13,7 @@ FeatureFlag.setFlag('rbac', true)
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, result, row, ledger, resolve, baseline, sell, refund, goodwill, stripe, paidOut, snapshot, age,
+    const { db, command, open, send, result, row, ledger, resolve, baseline, sell, refund, goodwill, medusa, stripe, paidOut, snapshot, age,
       first, adminRefund, dashboard, never, loseThis, undoFailed } = moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
@@ -221,6 +223,100 @@ medusaIntegrationTestRunner({
         { paymentId: card2.id, totalMinor: 200, refundId: null, startedAt: expect.any(String) },
       ])
       await pays(sale, b, 400, 200, card2)
+    })
+
+    it('N21 refuses an unsent cash return repaid by card goodwill', async () => {
+      const sale = await sell(3, 400, 400), b = await never(sale, false, refund(sale, 1, 400, 'cash'))
+      expect((await row(b.id)).medusa_refunds).toMatchObject([{ paymentId: sale.system, refundId: null }])
+      const card = goodwill(sale, 400, 'original_method')
+      expect(await result(card)).toMatchObject({ status: 'applied', refund: { byMethod: { external: 400 } } })
+      await refused(sale, b, 400, [recordedAfter((await row(card.id)).medusa_refund_id)])
+    })
+
+    it('N22 refuses a cash remainder repaid by a hand-made Admin cash refund', async () => {
+      const sale = await sell(3, 400, 400), b = await never(sale, true, refund(sale, 2, 800))
+      expect((await row(b.id)).medusa_refunds).toMatchObject([
+        { paymentId: sale.cards[0].id, totalMinor: 400, refundId: expect.any(String) },
+        { paymentId: sale.system, totalMinor: 400, refundId: null, startedAt: expect.any(String) },
+      ])
+      const id = await adminRefund(sale, 4, sale.system!)
+      await baseline(sale.orderId, id, 'hand-made')
+      await refused(sale, b, 800, [recordedAfter(id)])
+    })
+
+    it('N23 pays an unsent cash return once without refunding the card', async () => {
+      const sale = await sell(3, 400, 400), b = await never(sale, false, refund(sale, 1, 400, 'cash'))
+      await resolve(b.id, 'resume', 'money-not-sent')
+      expect(await ledger(b.id)).toMatchObject({ status: 'applied' })
+      expect(await medusa(sale)).toMatchObject([{ payment_id: sale.system }])
+      expect(stripe(sale)).toEqual([])
+      expect(await paidOut(sale)).toBe(400)
+    })
+
+    it('N24 refuses an unsent cash return until Stripe can be read, then pays once', async () => {
+      const sale = await sell(3, 400, 400), b = await never(sale, false, refund(sale, 1, 400, 'cash')), [card] = sale.cards
+      fakeStripe.failNext('/v1/refunds', 'network', card.pi)
+      await refused(sale, b, 400, [`Stripe could not be read for payment ${card.id}`], true)
+      await resolve(b.id, 'resume', 'money-not-sent')
+      expect(await ledger(b.id)).toMatchObject({ status: 'applied' })
+      expect(await medusa(sale)).toMatchObject([{ payment_id: sale.system }])
+      expect(stripe(sale)).toEqual([])
+      expect(await paidOut(sale)).toBe(400)
+    })
+
+    it('N25 holds the order lock from the Stripe check through payment', async () => {
+      const sale = await sell(), b = await never(sale), built = '../../.medusa/server/src'
+      const checks = require(`${built}/modules/tally-terminal/refund-check`) as typeof import('../../src/modules/tally-terminal/refund-check')
+      const steps = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+      const read = checks.stripeRefundStatuses, pay = steps.moneyStep
+      let acquired = false, acquiredAtPayment: boolean | undefined, waiting: Promise<void> | undefined
+      const other = await db().transaction()
+      try {
+        jest.spyOn(checks, 'stripeRefundStatuses').mockImplementationOnce(async (...args) => {
+          waiting = other.raw("select pg_advisory_xact_lock(hashtext('tally_refund'), hashtext(?))", [sale.orderId])
+            .then(() => { acquired = true })
+          return read(...args)
+        })
+        jest.spyOn(steps, 'moneyStep').mockImplementationOnce(async (...args) => {
+          acquiredAtPayment = acquired
+          return pay(...args)
+        })
+        await pays(sale, b, 400)
+        expect(acquiredAtPayment).toBe(false)
+        await waiting
+        expect(acquired).toBe(true)
+      } finally { await other.rollback() }
+    })
+
+    it('N26 keeps the old money start after a crash following the claim and parks the expired retry', async () => {
+      const sale = await sell(), b = await never(sale), parked = await row(b.id)
+      const service = getContainer().resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+      jest.spyOn(service, 'assertClaim').mockRejectedValueOnce(new Error('interrupted after claim'))
+      await expect(resolve(b.id, 'resume', 'money-not-sent')).rejects.toThrow('interrupted after claim')
+      expect(await ledger(b.id)).toMatchObject({ status: 'in_progress', needs_admin_reason: null })
+      expect(await row(b.id)).toMatchObject({ status: 'in_progress', money_started_at: parked.money_started_at, medusa_refunds: parked.medusa_refunds })
+      expect(await paidOut(sale)).toBe(0)
+      expect(await db()('tally_command').where({ id: b.id }).update({ updated_at: db().raw("now() - interval '1 hour'") })).toBe(1)
+      expect(await send(b)).toMatchObject({ code: 'needs_admin', reason: 'money_unconfirmed' })
+      expect(await ledger(b.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
+      expect(await paidOut(sale)).toBe(0)
+      expect(await medusa(sale)).toEqual([])
+    })
+
+    it('N27 parks after a move from a closed session and refuses a Dashboard repayment', async () => {
+      const sale = await sell(), b = await never(sale), parked = await row(b.id)
+      expect(await result(command('register.session.transition', { sessionId: sale.sessionId, status: 'closed',
+        at: '2026-01-01T10:00:00.000Z', counted: { cash: 100, external: 1200 } }))).toMatchObject({ status: 'applied' })
+      await resolve(b.id, 'resume', 'money-not-sent')
+      expect(await ledger(b.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'session_closed' } })
+      expect(await row(b.id)).toMatchObject({ money_started_at: parked.money_started_at, medusa_refunds: parked.medusa_refunds })
+      expect(await paidOut(sale)).toBe(0)
+      const reasons = await parts(sale, [200]), next = await open()
+      await resolve(b.id, 'move', next.sessionId)
+      expect(await row(b.id)).toMatchObject({ status: 'needs_admin', session_id: next.sessionId })
+      expect(await ledger(b.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'money_unconfirmed' } })
+      expect(await paidOut(sale)).toBe(200)
+      await refused(sale, b, 400, reasons)
     })
   },
 })
