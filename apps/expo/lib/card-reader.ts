@@ -25,7 +25,7 @@ const listeners = new Set<() => void>();
 
 /** This till's reader choice, live: a `save` from any mounted caller updates every other one. */
 export function useCardReaderChoice(storage: SessionStorage | null, baseUrl: string):
-  { choice: string | null; save: (readerId: string | null) => void } {
+  { choice: string | null; save: (readerId: string | null) => boolean } {
   const [choice, setChoice] = useState(() => loadCardReader(storage, baseUrl));
   useEffect(() => {
     const reload = () => setChoice(loadCardReader(storage, baseUrl));
@@ -33,7 +33,11 @@ export function useCardReaderChoice(storage: SessionStorage | null, baseUrl: str
     return () => { listeners.delete(reload); };
   }, [storage, baseUrl]);
   const save = useCallback((readerId: string | null) => {
-    saveCardReader(storage, baseUrl, readerId); listeners.forEach((listener) => listener());
+    if (!storage) return false;
+    try { saveCardReader(storage, baseUrl, readerId); }
+    catch { return false; }
+    listeners.forEach((listener) => listener());
+    return true;
   }, [storage, baseUrl]);
   return { choice, save };
 }
