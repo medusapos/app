@@ -62,7 +62,7 @@ function ProductThumb({ row, size }: { row: Pick<ProductAreaRow, 'id' | 'name' |
 type ProductItem = Extract<ProductAreaItem, { kind: 'product' }>;
 type VariantItem = Extract<ProductAreaItem, { kind: 'variant' }>;
 // Opens or closes a product row's variation sub-rows; the screen provides it, the columns render outside the screen.
-const ToggleVariations = createContext<(productId: string) => void>(() => {});
+const ToggleVariations = createContext<(productId: string, option?: Record<string, string>) => void>(() => {});
 // v2's Open in place: the toggle opens the product in place instead, so it has no open state of its own.
 const OpensInPlace = createContext(false);
 
@@ -137,7 +137,14 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'name', header: 'Product', flex: 3, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
-      {row.options.map((line) => <Text key={line} className="text-sm text-muted-foreground">{line}</Text>)}
+      <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
+        <Text key={name} className="text-sm text-muted-foreground">{name}: {values.map((value, index) => {
+          const filter = row.optionFilters.find((item) => item.title === name && item.values.some((entry) => entry.value === value));
+          return <Fragment key={value}>{index ? ', ' : ''}{filter
+            ? <Text role="button" className="text-sm text-primary" testID={`product-option-${row.id}-${name}-${value}`}
+              accessibilityLabel={`${name}: ${value}, ${row.name}`} onPress={() => toggle(row.id, { [filter.id]: value })}>{value}</Text>
+            : value}</Fragment>;
+        })}</Text>)}</ToggleVariations.Consumer>
       <VariationsToggle item={row} />
     </View> : <VariantProductCell row={row} /> },
   // The product's Medusa product type, on its product row and every variant row.
@@ -320,7 +327,10 @@ export default function ProductsAreaScreen() {
   const [placeId, setPlaceId] = useState<string | null>(null);
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
-  const openPlace = useCallback((id: string | null) => { setPlaceId(id); setPlaceOptions({}); }, []);
+  const openPlace = useCallback((id: string | null, options: Record<string, string> = {}) => {
+    setPlaceId(id);
+    setPlaceOptions(options);
+  }, []);
   const place = useMemo(() => inPlace && placeId ? products.find((product) => product.id === placeId) ?? null : null,
     [inPlace, placeId, products]);
   // On web, v2's Esc goes back as the Products link does.
@@ -330,8 +340,11 @@ export default function ProductsAreaScreen() {
   const [openChoices, setOpenChoices] = useState<Record<string, boolean>>({});
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
-  const toggleVariations = useCallback((id: string) => inPlace ? openPlace(id)
-    : setOpenChoices((choices) => ({ ...choices, [id]: !isOpen(id) })), [inPlace, isOpen, openPlace]);
+  const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
+    if (option) setSearch('');
+    if (inPlace) openPlace(id, option);
+    else setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
+  }, [inPlace, isOpen, openPlace]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);

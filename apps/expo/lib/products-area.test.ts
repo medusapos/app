@@ -478,7 +478,9 @@ describe('productAreaProducts', () => {
 
   it('gives one line per option group from getVariantOptions, none without it, and a variant id for an untitled variant', () => {
     const withOptions = { ...traits, getVariantOptions: () => [{ name: 'Size', values: ['S', 'M'] }, { name: 'Color', values: ['Blue', 'Red'] }] };
-    expect(productAreaProducts([twoOf({}, {})], withOptions as ProductTraits, 'EUR')[0].options).toEqual(['Size: S, M', 'Color: Blue, Red']);
+    expect(productAreaProducts([twoOf({}, {})], withOptions as ProductTraits, 'EUR')[0].options).toEqual([
+      { name: 'Size', values: ['S', 'M'] }, { name: 'Color', values: ['Blue', 'Red'] },
+    ]);
     const [mug] = productAreaProducts([twoOf({}, { title: undefined })], traits, 'EUR');
     expect([mug.options, mug.variants]).toEqual([[], [{ id: 'mug-a', title: 'A' }, { id: 'mug-b', title: 'mug-b' }]]);
   });
@@ -685,18 +687,20 @@ describe('variant attributes and option lines', () => {
     ]);
   });
 
+  const shirtLines = [{ name: 'Size', values: ['S', 'M'] }, { name: 'Color', values: ['Blue', 'Red'] }];
+
   it("builds one line per option from the document's options, values in its order", () => {
-    expect(productOptionLines(shirt)).toEqual(['Size: S, M', 'Color: Blue, Red']);
+    expect(productOptionLines(shirt)).toEqual(shirtLines);
     expect(productOptionLines({ options: [{ id: 'o', title: 'Empty', values: [] }, { id: 7, title: 'Bad', values: [] }] })).toEqual([]);
     for (const doc of [null, {}, { options: 'x' }]) expect(productOptionLines(doc)).toEqual([]);
   });
 
   it("gives a grouped product row the document's option lines without getVariantOptions; getVariantOptions still wins", () => {
-    expect(productAreaProducts([shirt], traits, 'EUR')[0].options).toEqual(['Size: S, M', 'Color: Blue, Red']);
+    expect(productAreaProducts([shirt], traits, 'EUR')[0].options).toEqual(shirtLines);
     const withOptions = { ...traits, getVariantOptions: () => [{ name: 'Fit', values: ['Slim'] }] } as ProductTraits;
-    expect(productAreaProducts([shirt], withOptions, 'EUR')[0].options).toEqual(['Fit: Slim']);
+    expect(productAreaProducts([shirt], withOptions, 'EUR')[0].options).toEqual([{ name: 'Fit', values: ['Slim'] }]);
     const noGroups = { ...traits, getVariantOptions: () => [] } as unknown as ProductTraits;
-    expect(productAreaProducts([shirt], noGroups, 'EUR')[0].options).toEqual(['Size: S, M', 'Color: Blue, Red']);
+    expect(productAreaProducts([shirt], noGroups, 'EUR')[0].options).toEqual(shirtLines);
   });
 });
 
