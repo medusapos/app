@@ -4,7 +4,7 @@ import type { SalesFilters } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, exportCsv, finalizeOrder, reportOrderFromPosOrder, salesFigures, selectClosureRows, type Closure, type PosOrder } from '@tallyui/pos';
 import { createPosConnector } from './pos-connector';
-import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
+import { byCashier, catalogueLineJoin, closureCashierOptions, closureDayLabel, closureDays, closureDayTotal, closureScopeFor, closuresCsvFilename, closureTableRow, closureVarianceMinor, csvLabel, downloadCsv, historyClosure, historyTableRow, localDay, localDayStartIso, otherCurrencyFigures, paymentMethodLabel, reportCategoryOptions, salesRoomFigures, showsTodayClosures, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, varianceLabel, webStoreOrders } from './reports';
 import { closureContext } from '../components/register-close';
 import type { ClosureHistoryEntry } from './closure-history';
 
@@ -288,7 +288,7 @@ describe('salesRoomFigures', () => {
       order({ id: 'usd', currency: 'USD', syncStatus: 'pending', totalMinor: 700 }),
     ], filters, 'eur');
     expect(summary.figures.totals).toMatchObject({ orderCount: 3, grossMinor: 2500 });
-    expect(summary).toMatchObject({ notSentCount: 1, leftOutCount: 1 });
+    expect(summary).toMatchObject({ notSentCount: 1 });
   });
   it.each([
     { status: 'pending', registerId: null, grossMinor: 1300, orderCount: 2, notSentCount: 2 },
@@ -303,7 +303,7 @@ describe('salesRoomFigures', () => {
       order({ id: 'usd', registerId: 'register-2', currency: 'USD', totalMinor: 700 }),
     ], { ...filters, status, registerId }, 'EUR');
     expect(summary.figures.totals).toMatchObject({ grossMinor, orderCount });
-    expect(summary).toMatchObject({ notSentCount, leftOutCount: 1 });
+    expect(summary).toMatchObject({ notSentCount });
   });
   it('counts only the chosen cashier\'s orders, and everyone\'s with no cashier chosen', () => {
     const orders = [
@@ -355,7 +355,7 @@ describe('salesRoomFigures', () => {
     ], filters, 'EUR');
     expect(summary.figures.totals).toMatchObject({ orderCount: 1, grossMinor: 1200 });
     expect(summary.figures.comparison?.totals).toMatchObject({ orderCount: 1, grossMinor: 800 });
-    expect(summary).toMatchObject({ notSentCount: 0, leftOutCount: 0 });
+    expect(summary).toMatchObject({ notSentCount: 0 });
   });
   it('splits a split-tender order across its methods', () => {
     const { figures } = salesRoomFigures([order({ totalMinor: 2000, payments: [
@@ -369,8 +369,52 @@ describe('salesRoomFigures', () => {
     ]));
   });
   it('is empty for a day with no orders', () => {
-    expect(salesRoomFigures([], filters, 'EUR')).toMatchObject({ notSentCount: 0, leftOutCount: 0,
+    expect(salesRoomFigures([], filters, 'EUR')).toMatchObject({ notSentCount: 0,
       figures: { totals: { orderCount: 0, grossMinor: 0 }, payments: { rows: [] } } });
+  });
+});
+
+describe('otherCurrencyFigures', () => {
+  const filters: SalesFilters = { preset: 'today', range: { from: today, to: today }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null };
+  const sales = [
+    order(), order({ id: 'gbp', currency: 'GBP', totalMinor: 900, registerId: 'back', cashierRef: 'ben' }),
+    order({ id: 'usd', currency: 'USD', totalMinor: 500, registerId: 'front', cashierRef: 'ana', syncStatus: 'pending' }),
+    { ...order({ id: 'usd-2', currency: 'USD', totalMinor: 800, registerId: 'back', cashierRef: 'ben' }), currency: 'uSd' },
+  ];
+
+  it('groups mixed-case codes outside the store currency and sorts by count, then code', () => {
+    expect(otherCurrencyFigures(sales, filters, 'eur')).toEqual([
+      { currency: 'USD', grossMinor: 1300, orderCount: 2, averageMinor: 650 },
+      { currency: 'GBP', grossMinor: 900, orderCount: 1, averageMinor: 900 },
+    ]);
+    const tied = otherCurrencyFigures([sales[2], sales[1]], filters, 'EUR');
+    expect(tied.map((row) => row.currency)).toEqual(['GBP', 'USD']);
+  });
+
+  it('keeps 500 yen as 500 minor units beside EUR', () => {
+    const yen = order({ id: 'yen', currency: 'JPY', totalMinor: 500 });
+    expect(otherCurrencyFigures([order(), yen], filters, 'EUR')).toEqual([
+      { currency: 'JPY', grossMinor: 500, orderCount: 1, averageMinor: 500 },
+    ]);
+  });
+
+  it.each([{ registerId: 'front' }, { cashierId: 'ana' }, { status: 'pending' }])(
+    'drops excluded orders and empty currencies with %o', (filter) => {
+      expect(otherCurrencyFigures(sales, { ...filters, ...filter }, 'EUR')).toEqual([
+        { currency: 'USD', grossMinor: 500, orderCount: 1, averageMinor: 500 },
+      ]);
+    });
+
+  it('matches each currency’s headline totals and excludes comparison-only currencies', () => {
+    const yesterday = order({ id: 'cad', currency: 'CAD', createdAt: new Date(2026, 10, 9, 12).toISOString() });
+    const orders = [...sales, yesterday];
+    const entries = otherCurrencyFigures(orders, filters, 'EUR');
+    expect(entries.map((row) => row.currency)).toEqual(['USD', 'GBP']);
+    for (const entry of entries) {
+      const { grossMinor, orderCount, averageMinor } = salesRoomFigures(orders, filters, entry.currency).figures.totals;
+      expect(entry).toEqual({ currency: entry.currency, grossMinor, orderCount, averageMinor });
+    }
   });
 });
 
@@ -391,7 +435,6 @@ describe('salesRoomFigures with left-out orders', () => {
     expect(result.byRegister).toEqual([{ key: 'reg-2', orderCount: 1, grossMinor: 800 }, { key: 'reg-1', orderCount: 1, grossMinor: 700 }]);
     expect(result.byCashier).toEqual([{ key: 'ben', orderCount: 1, grossMinor: 800 }, { key: 'ana', orderCount: 1, grossMinor: 700 }]);
     expect(result.periodOrders.map(({ id }) => id).sort()).toEqual(['first', 'second', 'third']);
-    expect(result.leftOutCount).toBe(1);
     expect(result.notSentCount).toBe(1);
     const other = salesRoomFigures(sales, filters, 'EUR', undefined, undefined, undefined, new Set(['third']));
     expect(other.byRegister).toEqual([{ key: 'reg-1', orderCount: 2, grossMinor: 1200 }]);
