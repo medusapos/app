@@ -4,6 +4,7 @@ import { currencyDecimals, minorToMajor } from '../workflows/tally-order-create/
 import { baselineOrderRefund, listParkedRefunds } from '../workflows/tally-order-refund/admin'
 import { applyStripe } from '../workflows/tally-order-refund/apply-stripe'
 import { refundFailed } from '../workflows/tally-order-refund/refund-failed'
+import { unbaselineOrderRefund } from '../workflows/tally-order-refund/unbaseline'
 
 type ParkedRefundRow = Awaited<ReturnType<typeof listParkedRefunds>>['parked'][number]
 
@@ -53,11 +54,20 @@ export default async function tallyRefunds({ container, args }: ExecArgs) {
     logger.info(`tally refund applied from Stripe: order ${applied.orderId}, Medusa refund ${applied.refundId}, ${minorToMajor(applied.amountMinor, currencyDecimals(applied.currencyCode))} ${applied.currencyCode}, Stripe refund ${orderId}${credit}`)
     return
   }
+  if (action === 'unbaseline') {
+    const [, commandId, refundId, who, ...words] = args.map(String)
+    if (commandId && refundId && who && words.length && !args.some(arg => String(arg).startsWith('-'))) {
+      await unbaselineOrderRefund(container, { commandId, medusaRefundId: refundId, who, reason: words.join(' ') })
+      logger.info(`tally-ledger-resolve.js ${commandId} apply ${refundId}`)
+      return
+    }
+  }
   const handMade = flag === 'hand-made'
   const reason = args.slice(handMade ? 4 : 3).join(' ').trim()
   if (action !== 'baseline' || !orderId || !medusaRefundId || !reason || args.slice(1).some(arg => String(arg).startsWith('-'))) {
-    throw new Error('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId> | apply-stripe <stripeRefundId>; nothing written')
+    throw new Error('Usage: tally-refunds.js list | baseline <orderId> <medusaRefundId> [hand-made] <reason words...> | refund-failed <commandId> | apply-stripe <stripeRefundId> | unbaseline <commandId> <medusaRefundId> <who> <reason words...>; nothing written')
   }
-  await baselineOrderRefund(container, orderId, medusaRefundId, handMade, reason)
+  const pending = await baselineOrderRefund(container, orderId, medusaRefundId, handMade, reason)
   logger.info(`tally refund baseline: order ${orderId}, Medusa refund ${medusaRefundId}`)
+  if (pending) logger.info(`tally-refunds.js unbaseline ${pending} ${medusaRefundId} <who> <reason words...>`)
 }
