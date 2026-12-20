@@ -11,7 +11,7 @@ import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type 
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { isOrderSortField, type OrderSort } from '../lib/order-sort';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderSoldTotalMinor, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 import { NoteIcon } from './cart-note';
@@ -100,7 +100,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
     const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
     const sorted = sortProducts(items.filter((item) => !pinned(item)), active, (item) => {
-      if (active.field === 'total') return item.order.totalMinor;
+      if (active.field === 'total') return item.kind === 'store' ? storeOrderSoldTotalMinor(item.order) ?? item.order.totalMinor : item.order.totalMinor;
       if (active.field === 'date') return Date.parse(orderRowDate(item));
       const cells = cellsFor(item);
       switch (active.field) {
