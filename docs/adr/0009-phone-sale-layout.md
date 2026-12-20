@@ -76,3 +76,10 @@ hide the tab bar as before.
 The Sale now uses `width < 768 || height < 480` for phone mode, matching v2's
 `device.ts` rule and the app frame, so a sideways phone gets the Products/Cart tabs.
 At 480 px high or more, the column runs from 768 to 899 px wide. The area tables keep their own 600 px breakpoint.
+
+## Amendment 2026-12-20: two columns on portrait tablets
+
+From 768 px wide and 480 px high the till always uses two columns, as in v2's `device.ts`.
+The stacked layout from 768 to 899 px is withdrawn. On portrait tablets (768 to 834 px)
+it showed only one row of products above the cart. Landscape phones now use phone mode
+on the paid screen too.
