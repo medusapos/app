@@ -406,18 +406,36 @@ it('shows a sent cash payment as Captured', async () => {
   expect(summary.textContent).not.toContain('Recorded offline');
 }, 15000);
 
-it('keeps the receipt without a paid summary at column widths', async () => {
+it('shows tender beside the order summary at 768 × 1024', async () => {
+  setWindowWidth(768, 1024);
+  await startSplit();
+  const panels = screen.getByTestId('till-panels');
+  expect(panels.style.flexDirection).toBe('row');
+  expect(within(panels).getByTestId('tender-slot')).toBeTruthy();
+  expect(within(panels).getByTestId('tender-order-summary')).toBeTruthy();
+});
+
+it('shows the paid summary beside the receipt at 800 px wide', async () => {
   setWindowWidth(800);
   await startSplit();
   tender('card', '24.00');
   await complete();
-  expect(screen.queryByTestId('paid-summary')).toBeNull();
-  expect(screen.queryByTestId('paid-layout')).toBeNull();
+  expect(within(screen.getByTestId('paid-layout')).getByTestId('paid-summary')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'New sale' })).toBeTruthy();
   const footer = screen.getByTestId('paid-footer');
   expect(screen.getAllByRole('button', { name: 'Print receipt' })).toEqual([within(footer).getByTestId('paid-print')]);
   expect(screen.getAllByRole('button', { name: 'New sale' })).toEqual([within(footer).getByTestId('paid-new-sale')]);
   expect(screen.getByTestId('paid-close')).toBeTruthy();
+}, 15000);
+
+it('offers New sale without a paid summary on a landscape phone at 932 × 430', async () => {
+  await startPhone();
+  act(() => setWindowWidth(932, 430));
+  tender('card', '24.00');
+  await complete();
+  expect(screen.queryByTestId('paid-layout')).toBeNull();
+  expect(screen.queryByTestId('paid-summary')).toBeNull();
+  expect(screen.getByRole('button', { name: 'New sale' })).toBeTruthy();
 }, 15000);
 
 // The paid screen's Print receipt: Standard prints the window, a thermal template prints its own page through the queue.
