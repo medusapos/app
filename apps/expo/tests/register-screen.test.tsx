@@ -393,6 +393,15 @@ describe('the register on the sale screen', () => {
     }
   });
 
+  it('while counting, a short camera decode shows the drawer notice', async () => {
+    await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await startCount();
+    const camera = vi.mocked(useCameraScan).mock.results.at(-1)!.value;
+    act(() => { camera.offer('12'); });
+    expect(screen.getByTestId('scan-toast').textContent).toBe(COUNTING_DRAWER);
+  });
+
   it.each(['BLUE', 'NOPE1'])('while counting, refuses the wedge scan %s with failure feedback and no cart line', async (code) => {
     await openTestRegister(store.orders, baseUrl);
     await mount();

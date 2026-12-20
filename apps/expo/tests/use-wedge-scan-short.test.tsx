@@ -10,7 +10,7 @@ const onScan = vi.fn(), onTooShort = vi.fn();
 let time = 0;
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(time += 60_000);
+  vi.setSystemTime(time += 120_000); // past the cooldown, even after a test that runs the clock 30 seconds on
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
@@ -68,6 +68,17 @@ it('shares the 30 second wait across mounts and hooks, then warns without replac
   vi.advanceTimersByTime(1);
   scan();
   expect(onTooShort.mock.calls).toEqual([['12'], ['AB']]);
+  scan();
+  expect(onTooShort).toHaveBeenCalledTimes(2);
   expect(onScan).not.toHaveBeenCalled();
   expect(box.value).toBe('prior');
+});
+
+it('ignores a one-character scan in a field', () => {
+  const { result } = renderHook(() => useWedgeScanField(settings, onScan, onTooShort));
+  render(<TextInput onKeyPress={result.current} />);
+  const box = screen.getByRole('textbox');
+  for (const key of [...'#A!', 'Enter']) fireEvent.keyDown(box, { key });
+  expect(onTooShort).not.toHaveBeenCalled();
+  expect(onScan).not.toHaveBeenCalled();
 });
