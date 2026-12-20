@@ -58,6 +58,7 @@ it.each([1024, 400])('shows Corrected only for recounted rows at width %i', (wid
   for (const id of ['c12', 'c11']) {
     const cell = screen.getByTestId(`row-${id}-detail`).closest('[role="cell"]')!;
     expect(cell.querySelector(`[data-testid="row-${id}-corrected"]`)?.textContent).toBe('Corrected');
+    if (width === 400) expect(screen.getByTestId(`row-${id}-result`).nextElementSibling).toBe(screen.getByTestId(`row-${id}-corrected`));
   }
   for (const id of ['c10', 'legacy']) expect(screen.queryByTestId(`row-${id}-corrected`)).toBeNull();
 });
@@ -67,6 +68,7 @@ it.each([1024, 400])('shows Unsynced only for unsynced rows, ahead of Corrected,
   const entries = [{ ...rows[0], unsynced: true }, rows[1], { ...rows[2], unsynced: true, correctionsCount: 2 }];
   render(<ClosureTable rows={entries} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10" />);
   expect(screen.getByTestId('row-c12-unsynced').textContent).toBe('Unsynced');
+  if (width === 400) expect(screen.getByTestId('row-c12-result').nextElementSibling).toBe(screen.getByTestId('row-c12-unsynced'));
   expect(screen.queryByTestId('row-c11-unsynced')).toBeNull();
   expect(screen.getByTestId('row-c10-unsynced').textContent).toBe('Unsynced');
   expect(screen.queryByTestId('row-c10-corrected')).toBeNull();
@@ -184,19 +186,59 @@ it('opens an openable row and gives a refused row no press', () => {
   expect(screen.queryByTestId('row-c11-open')).toBeNull();
 });
 
-it('stacks the counted total above the result in one cell on a phone', () => {
+it('shows the figures and badges in the title cell on a phone', () => {
   mount();
   expect(screen.getByTestId('row-c12-counted').parentElement).not.toBe(screen.getByTestId('row-c12-variance').parentElement);
   cleanup();
   viewport.width = 400;
   mount();
   expect(screen.queryByTestId('closures-header')).toBeNull();
-  expect(screen.queryByTestId('row-c12-expected')).toBeNull();
-  expect(screen.getByTestId('row-c12-variance').textContent).toBe('Exact');
-  expect(screen.getByTestId('row-c11-variance').textContent).toBe(`${ctx.formatMoney('90.00')} short`);
+  expect(screen.getByTestId('row-c12-expected').textContent).toBe(ctx.formatMoney('45.00'));
+  expect(screen.getByTestId('row-c12-variance').textContent).toBe(ctx.formatMoney('0.00'));
+  expect(screen.getByTestId('row-c12-result').textContent).toBe('Exact');
+  expect(screen.getByTestId('row-c11-variance').textContent).toBe(`−${ctx.formatMoney('90.00')}`);
   expect(screen.getByTestId('row-c10-variance').textContent).toBe('—');
+  expect(screen.queryByTestId('row-c10-result')).toBeNull();
   expect(screen.getByTestId('row-c11-result').textContent).toBe('Short');
   const counted = screen.getByTestId('row-c12-counted');
   expect(counted.parentElement).toBe(screen.getByTestId('row-c12-variance').parentElement);
-  expect(counted.parentElement?.getAttribute('role')).toBe('cell');
+  expect(counted.parentElement?.parentElement).toBe(screen.getByTestId('row-c12-title').closest('[role="cell"]'));
+});
+
+it('shows a short closure with its figures and both actions at 767 px', () => {
+  viewport.width = 767;
+  render(<ClosureTable rows={[rows[1]]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
+    onOpen={onOpen} onRecount={vi.fn()} recountable={() => true} />);
+  expect(screen.queryByTestId('closures-header')).toBeNull();
+  const row = within(screen.getByTestId('row-c11'));
+  const figures = row.getByTestId('row-c11-expected').parentElement!;
+  expect(figures.textContent).toBe(`Expected ${ctx.formatMoney('134.00')} · Counted ${ctx.formatMoney('44.00')} · Difference −${ctx.formatMoney('90.00')}`);
+  expect(row.getByTestId('row-c11-detail').nextElementSibling).toBe(figures);
+  expect(figures.nextElementSibling?.firstElementChild).toBe(row.getByTestId('row-c11-result'));
+  expect(row.getByTestId('row-c11-result').textContent).toBe('Short');
+  expect(row.getByTestId('row-c11-open').textContent).toContain('›');
+  expect(row.getByRole('button', { name: 'Recount closure #11' }).textContent).toBe('Recount…');
+});
+
+it.each([768, 1023])('aligns the compact column heads and cells at %i px', (width) => {
+  viewport.width = width;
+  render(<ClosureTable rows={[rows[1]]} ctx={ctx} testID="closures" rowTestID={(id) => `row-${id}`} today="2026-11-10"
+    onOpen={onOpen} onRecount={vi.fn()} recountable={() => true} />);
+  const heads = within(screen.getByTestId('closures-header')).getAllByRole('columnheader');
+  const row = screen.getByTestId('row-c11');
+  const cells = within(row).getAllByRole('cell');
+  const widths = ['flex-1', 'w-[100px]', 'w-[100px]', 'w-[100px]', 'w-[80px]', 'w-[24px]', 'w-[88px]'];
+  expect(heads).toHaveLength(widths.length);
+  expect(cells).toHaveLength(widths.length);
+  widths.forEach((size, index) => {
+    for (const node of [heads[index], cells[index]]) expect(classes(node)).toEqual(expect.arrayContaining([size, 'px-2']));
+  });
+  expect(row.textContent).not.toContain('Expected');
+});
+
+it('uses the full Counted column at 1024 px', () => {
+  viewport.width = 1024;
+  mount();
+  expect(classes(screen.getByRole('columnheader', { name: 'Counted' }))).toContain('w-32');
+  expect(classes(screen.getByTestId('row-c12-counted').parentElement!)).toContain('w-32');
 });
