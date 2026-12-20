@@ -253,7 +253,9 @@ Cancelling the order by hand is fine: `reject` still takes back the plugin's top
 (`return_id`, `received_at`, `money_started_at`, `medusa_refund_id`). `tally-ledger-resolve.js <commandId> resume` runs the missing
 steps and applies the command. Before the receive and again before the money step, the plugin checks that Medusa shows no
 more refunded on the payment than `tally_refund` records; if it does, the row parks with `reason: 'refund_unrecorded'`
-before stock or money moves. `reason: 'park_unrecorded'` is a parked row whose command park never landed, parked again.
+before stock or money moves. A refund that continues after it was parked or interrupted also checks, before its money step, that the customer
+hasn't been paid back another way since. If they may have been, the row parks at `step: 'refund'` with no `reason`: the goods are received, nothing is paid,
+and the message names what it found ([Paying a parked refund again](#paying-a-parked-refund-again)). `reason: 'park_unrecorded'` is a parked row whose command park never landed, parked again.
 `reason: 'money_unconfirmed'` is a row whose money step started (`money_started_at`) without recording a refund, so no run pays it again: if the provider paid and Medusa shows the refund, use `apply`; if Stripe paid and Medusa shows none, use `adopt-stripe` ([Recording a till refund that Medusa lost](#recording-a-till-refund-that-medusa-lost)); if nothing was paid, use `resume money-not-sent`, which sends the money unless the customer may already have it ([Paying a parked refund again](#paying-a-parked-refund-again)). It refuses a refund parked for any other reason. A till sale's payment is Medusa's manual payment (`pp_system_default`), which sends no money, so `resume money-not-sent` is right whenever Medusa shows no refund; resolve the row before the session closes, because until then the session's figures leave the refund out.
 `reason: 'payment_provider'` is a refund whose payment uses a provider the plugin does not refund through: for a till sale, anything but Medusa's manual payment and the till's own card payments; for an order the till did not create, anything but Medusa's manual payment and Stripe (`pp_stripe_<id>`, `pp_stripe-<method>_<id>`, except OXXO). A first refund is refused (`order_state`), and `resume` and `resume money-not-sent` re-park it before anything is written, because a refund through that provider could pay twice; refund it in Medusa Admin and use `apply` (see #576).
 **An order the till did not create** (a web order) is refunded at the till when its payment is Medusa's manual payment or Stripe; a Stripe payment is refunded once, through Medusa's Stripe provider, for the exact amount. Items not yet fulfilled are refused `order_state` `not_fulfilled`. For an order from another sales channel, returned items are restocked at the till's stock location: the plugin option `locationId` when the POS sales channel has it, else that channel's first stock location; with neither, a refund with items is refused `order_state` `no_stock_location`. For any order the till did not create, a refund whose money beyond its items' value (shipping, an adjustment, or no items at all) is more than the order owes, after the till's own refunds still in flight, is refused `order_state` `credit_line`, because Medusa would record the excess as store credit. A Stripe refund of an order the till did not create that parks `money_unconfirmed` cannot use `resume money-not-sent`, because the plugin cannot read that payment's Stripe refunds: check the Stripe Dashboard and the order in Medusa, `apply` the refund Medusa shows, or refund it in Medusa Admin and `apply` that.
@@ -263,8 +265,8 @@ A run that has lost its order lock stops at its next step and leaves its row for
 already baselined (by `tally-refunds baseline` or `apply-stripe`), because that money already counts as refunded outside the till. If the entry is wrong
 and the refund is this command's own money, remove the entry first ([Removing a wrong baseline](#removing-a-wrong-baseline)). There is no
 `reject` for a refund: once a return exists, stock has moved.
-`npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-ledger-resolve.js <commandId> move [<sessionId>]` moves a refund whose session stopped taking money to an open session (by default its register's live session), appends a `tally_refund_moves` audit entry without replacing other metadata, then resumes it (a refund with a card part that was parked `money_unconfirmed` parks that way again and needs `resume money-not-sent`; see "Paying a parked refund again"); a named session on another register logs which drawer pays.
-`npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js baseline <orderId> <medusaRefundId> [hand-made] <reason words...>` (`hand-made` is a plain word because `medusa exec` refuses dashed arguments) records a hand-made refund's id, amount, time and required reason in `tally_refund_baselines` for the never-twice check, preserving other metadata; an equal-amount pending till refund requires `apply` if it is its own money, or `hand-made` if an admin made it, then the admin runs `resume`.
+`npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-ledger-resolve.js <commandId> move [<sessionId>]` moves a refund whose session stopped taking money to an open session (by default its register's live session), appends a `tally_refund_moves` audit entry without replacing other metadata, then resumes it (a refund with a card part that was parked `money_unconfirmed` parks that way again and needs `resume money-not-sent`; any other refund is checked for a repayment before it pays; see "Paying a parked refund again"); a named session on another register logs which drawer pays.
+`npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js baseline <orderId> <medusaRefundId> [hand-made] <reason words...>` (`hand-made` is a plain word because `medusa exec` refuses dashed arguments) records a hand-made refund's id, amount, time and required reason in `tally_refund_baselines` for the never-twice check, preserving other metadata; an equal-amount pending till refund requires `apply` if it is its own money, or `hand-made` if an admin made it, then the admin runs `resume`. Because that refund was made after the parked one, `resume` receives the goods and parks again instead of paying: see [After that refusal](#paying-a-parked-refund-again).
 `npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts/tally-refunds.js list` lists every parked refund, oldest first, with its order, session, amount, step, reason and update time, followed by every move audit entry with its refund's current status.
 **Backfill for rejects made before the marking.** A store needs it only if an admin ran `tally-ledger-resolve reject`
 before the release that added the `tally_rejected` marker (#121): those cancelled orders still count in register figures.
@@ -367,7 +369,7 @@ So the command refuses and names the parked refund and its command. Settle that 
 
 One case is let through: the same payment has both the till's lost refund and a Dashboard refund of the same amount. `adopt-stripe` then refuses until the Dashboard refund is recorded, so `apply-stripe` records it when Stripe proves that it isn't Medusa's and that the till's own refund is there too. The till's refund must be the only lost refund of that amount on the payment, created between 60 seconds before and 5 minutes after the till started it. An older lost refund, such as one made in Medusa Admin, doesn't count as the till's.
 
-The command also refuses when the parked refund never sent any money, because `resume` would still pay it.
+The command also refuses when the parked refund never sent any money: the Dashboard refund may have paid for it. If it did, the parked refund needs a manual correction.
 A refund parked by an old plugin version doesn't record which payment it is on, so the command refuses on its amount alone.
 
 **A failed till refund comes first.** Suppose a till refund failed at Stripe and hasn't been undone yet.
@@ -438,12 +440,16 @@ Before it writes, it logs the Stripe refund (id, amount, time, key) and the park
 
 `tally-ledger-resolve.js <commandId> resume money-not-sent` is for a till refund that is parked `money_unconfirmed` when nothing was paid. It sends the money, so it must be sure the customer doesn't already have it.
 
-**Check this yourself first.** The command reads Stripe and Medusa. It can't see money handed over any other way: cash from the drawer with no refund rung up, a bank transfer, a voucher. If the customer was paid back like that, don't run it. On an order with no till card payment it doesn't look for a repayment at all: look at the order's other refunds yourself, in Medusa Admin and at the till, and don't run it if one of them paid the customer back.
+Plain `resume`, `move` and the till's own retry of an interrupted refund make the same check before they pay, whether the order was paid by card, in cash or both. A refund that runs through the first time is never checked.
 
-**When it refuses.** It writes nothing when:
+**Check this yourself first.** The command reads Stripe and Medusa. It can't see money handed over any other way: cash from the drawer with no refund rung up, a bank transfer, a voucher. If the customer was paid back like that, don't run it.
+
+**When it refuses.** `resume money-not-sent` writes nothing when:
 - Medusa shows a refund on the payment that no till refund has recorded. Use `apply`;
 - Stripe can't be read for one of the order's card payments, or Stripe and Medusa show different amounts refunded on one. Correct that first, then run it again;
-- the customer may already have been paid back another way. This applies to orders with a till card payment.
+- the customer may already have been paid back another way.
+
+Plain `resume`, `move` and the till's retry refuse for the same reasons, but they receive the returned goods first. The refund then parks at step `refund` and nothing is paid.
 
 **How it decides the last one.** A refund on the order went unpaid when a card refund failed at Stripe, or when the parked refund was made at the till. Anything refunded on the order from then on could be the repayment, so the command refuses when it finds one of these:
 - a refund made in Medusa Admin, or in the Stripe Dashboard and recorded with `apply-stripe`, including one in cash. It can be for any amount, because a repayment is sometimes made in parts;
@@ -452,15 +458,16 @@ Before it writes, it logs the Stripe refund (id, amount, time, key) and the park
 
 Till refunds that only take goods back don't count as a repayment: each one pays for its own goods. "From then on" starts 60 seconds early, in case Stripe's clock and the database's differ.
 
-**If the register session has closed,** the command pays nothing and parks the refund as `session_closed`. Run `move` to take it to an open session. On an order with a till card payment it then parks as `money_unconfirmed` again, because the customer may have been paid back in the meantime: run `resume money-not-sent` once more. On a cash-only order, `move` pays it. `move` refuses a refund that is partly paid, for example the card part sent and the cash part not. No command finishes that one: give the customer the rest by hand, and correct the refund's record manually (#1494).
+**If the register session has closed,** the command pays nothing and parks the refund as `session_closed`. Run `move` to take it to an open session. On an order with a till card payment it then parks as `money_unconfirmed` again, because the customer may have been paid back in the meantime: run `resume money-not-sent` once more. On a cash-only order, `move` makes the same check and then pays it. `move` refuses a refund that is partly paid, for example the card part sent and the cash part not. No command finishes that one: give the customer the rest by hand, and correct the refund's record manually (#1494).
 
 **After that refusal.** The customer may still be owed some or all of the money. Work out how much, from the order in Medusa, its payments in Stripe and the till's refunds:
 - **All of it:** refund the full amount of the parked refund in Medusa Admin, then run `tally-ledger-resolve.js <commandId> apply <medusaRefundId>` with that refund's id. If the parked refund was split over card and cash, do this for each unpaid part, on its own payment.
-- **Nothing, or only part of it:** no command settles this yet. It needs a manual correction. Don't make a refund of a different amount and `apply` it.
+- **Nothing, because a refund made by hand in Medusa Admin already paid all of it:** if that refund is baselined, remove the entry first ([Removing a wrong baseline](#removing-a-wrong-baseline)). Then run `tally-ledger-resolve.js <commandId> apply <medusaRefundId>` with its id.
+- **Only part of it, or nothing because it was paid back any other way:** no command settles this yet. It needs a manual correction. Don't make a refund of a different amount and `apply` it.
 
-**It also refuses some refunds that are still owed.** For example, a customer is given a separate Dashboard refund for a late delivery while another refund is parked. The command can't tell that refund from a repayment, so it leaves the decision to you.
+**It also refuses some refunds that are still owed.** For example, a customer is given a separate refund for a late delivery, in the Dashboard, in Medusa Admin or as cash at the till, while another refund is parked. The command can't tell that refund from a repayment, so it leaves the decision to you.
 
-**A repayment it can't see.** If a failed refund was paid back by ringing up a plain return of other goods at the till, the command counts those goods as returned and owed, and pays the parked refund as well. Repay a failed refund in Medusa Admin, or at the till as an amount without goods, never as a return of goods that didn't come back.
+**A repayment it can't see.** If a failed refund was paid back by ringing up a plain return of other goods at the till, the command counts those goods as returned and owed, and pays the parked refund as well. Repay a failed or parked refund in Medusa Admin, or at the till as an amount without goods, never as a return of goods that didn't come back.
 
 ### Removing a wrong baseline
 
@@ -475,7 +482,7 @@ npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts
 **Check this yourself first.** For a refund made by hand in Medusa Admin, only you can know whether it was this parked refund's money. If it paid for something else, leave the entry in place.
 
 **When it refuses.** It writes nothing unless the Medusa refund fits an unpaid part of the parked refund: same payment, same amount, not recorded by another till refund, and made no more than 60 seconds before the parked refund. It also refuses:
-- a parked refund whose returned goods haven't been received yet. If the Medusa refund paid for it, do not use `resume` because it would pay again. This needs a manual correction.
+- a parked refund whose returned goods haven't been received yet. If the Medusa refund paid for it, run `tally-ledger-resolve.js <commandId> resume` first: it receives the goods and parks again without paying. Then run `unbaseline` again.
 - a Stripe entry with a pending credit line. Finish it with the `apply-stripe` command shown in the message.
 - a Stripe entry if the parked refund's money step never started.
 - an entry the till made itself, for refunds that were there before the order's first till refund;

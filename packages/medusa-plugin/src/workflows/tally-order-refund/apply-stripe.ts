@@ -119,7 +119,7 @@ export async function applyStripe(container: MedusaContainer, stripeRefundId: st
         if (refund.id === re.id) outside = !key.startsWith('ref_')
         if (/^ref_.+/.test(key) && !await trx('refund').where({ id: key }).orWhereRaw("metadata->>'stripe_refund_id' = ?", [refund.id]).first('id')) lostCreated.push(refund.created)
       }
-      // Without a lost refund the Dashboard refund may replace the parked one. Setting it aside would let resume pay again.
+      // Without a lost refund the Dashboard refund may be the parked one's own money, so it must not be set aside as a separate refund.
       if (!outside || lostCreated.length !== 1 || !refundWithinWindowOfStart(lostCreated[0], entries[0].startedAt!)) return refuse(conflict)
     }
     if (!stripe) return refuse(`Stripe could not be read for PaymentIntent ${pi}`)
