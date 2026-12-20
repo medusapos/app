@@ -1,6 +1,6 @@
 import { saleLogger, taxLogger, type LogEntry } from '@tallyui/pos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_INFO_LIMIT, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, subscribeRecentLogs } from './logging';
+import { clearRecentLogs, formatLogLine, installLogSinks, RECENT_INFO_LIMIT, RECENT_LOG_LIMIT, RECENT_LOGS_KEY, recentLogs, recentLogSink, subscribeRecentLogs } from './logging';
 import { formatBytes, storageUsageBytes } from './storage-usage';
 
 // A web localStorage for the kept log: each test starts with an empty one.
@@ -78,6 +78,73 @@ describe('the recent log ring buffer', () => {
   });
 });
 
+describe('repeated events', () => {
+  const sink = recentLogSink();
+  const warning: LogEntry = { level: 'warn', scope: 'sale', message: 'retry', timestamp: 0 };
+
+  it('keeps the first timestamp and last sighting of three identical warnings', () => {
+    const first = { ...warning, timestamp: 1000, data: { order: { id: 1, total: 10 } } };
+    sink.write(first);
+    for (const timestamp of [5000, 9000]) sink.write({ ...warning, timestamp, data: { order: { total: 10, id: 1 } } });
+    expect(recentLogs()).toEqual([{ ...first, count: 3, lastSeen: 9000 }]);
+  });
+
+  it('slides the window and includes exactly 60,000 ms but excludes 60,001 ms', () => {
+    for (const timestamp of [0, 50_000, 100_000]) sink.write({ ...warning, timestamp });
+    expect(recentLogs()).toEqual([{ ...warning, count: 3, lastSeen: 100_000 }]);
+    sink.write({ ...warning, timestamp: 160_001 });
+    expect(recentLogs()).toHaveLength(2);
+    sink.write({ ...warning, timestamp: 220_001 });
+    expect(recentLogs()).toEqual([
+      { ...warning, count: 3, lastSeen: 100_000 },
+      { ...warning, timestamp: 160_001, count: 2, lastSeen: 220_001 },
+    ]);
+  });
+
+  const failed = { collection: 'pos_orders', recordId: 'o1', outcome: 'failed', code: 'a' } as const;
+  it.each([
+    ['level', { level: 'error' }],
+    ['scope', { scope: 'tax' }],
+    ['message', { message: 'delayed' }],
+    ['data', { data: { attempt: 2 } }],
+    ['syncRecord.code', { syncRecord: { ...failed, code: 'b' } }],
+    ['actor', { actor: { id: 'b' } }],
+  ] as const)('keeps a different %s as a new row', (_, change) => {
+    const first = { ...warning, data: { attempt: 1 }, syncRecord: failed, actor: { id: 'a' } };
+    const second = { ...first, timestamp: 1000, ...change };
+    sink.write(first);
+    sink.write(second);
+    expect(recentLogs()).toEqual([first, second]);
+  });
+
+  it('folds in place across an unrelated entry without changing the earlier snapshot', () => {
+    sink.write({ ...warning });
+    const [original] = recentLogs();
+    const other = { ...warning, message: 'unrelated', timestamp: 1000 };
+    sink.write(other);
+    sink.write({ ...warning, timestamp: 2000 });
+    expect(recentLogs()).toEqual([{ ...warning, count: 2, lastSeen: 2000 }, other]);
+    expect(original).toEqual(warning);
+  });
+
+  it.each(['o1', 'o2'])('only an intervening ok for the same record stops a fold (ok for %s)', recordId => {
+    const first = { ...warning, syncRecord: failed };
+    const ok: LogEntry = { ...warning, level: 'info', timestamp: 1000, syncRecord: { ...failed, recordId, outcome: 'ok' } };
+    const again = { ...first, timestamp: 2000, syncRecord: { ...failed } };
+    sink.write(first);
+    sink.write(ok);
+    sink.write(again);
+    expect(recentLogs()).toEqual(recordId === 'o1' ? [first, ok, again] : [{ ...first, count: 2, lastSeen: 2000 }, ok]);
+  });
+
+  it('keeps cyclic data twice without throwing', () => {
+    const data: Record<string, unknown> = {};
+    data.self = data;
+    for (const timestamp of [0, 1000]) expect(() => sink.write({ ...warning, data, timestamp })).not.toThrow();
+    expect(recentLogs()).toHaveLength(2);
+  });
+});
+
 describe('the kept log (medusapos.logs)', () => {
   const stored = () => JSON.parse(storage.getItem(RECENT_LOGS_KEY) ?? 'null') as LogEntry[];
   // A reload: a fresh copy of the module (and of TallyUI's loggers) over the same storage.
@@ -90,6 +157,22 @@ describe('the kept log (medusapos.logs)', () => {
 
   it('is one device-wide key under medusapos.', () => {
     expect(RECENT_LOGS_KEY).toBe('medusapos.logs');
+  });
+
+  it('stores a fold, notifies listeners and restores only valid counts and last sightings', async () => {
+    const sink = recentLogSink();
+    const first: LogEntry = { level: 'error', scope: 'sale', message: 'retry', timestamp: 1000 };
+    sink.write(first);
+    const listener = vi.fn();
+    const off = subscribeRecentLogs(listener);
+    sink.write({ ...first, timestamp: 2000 });
+    off();
+    expect(listener).toHaveBeenCalledOnce();
+    const folded = { ...first, count: 2, lastSeen: 2000 };
+    expect(stored()).toEqual([folded]);
+    storage.setItem(RECENT_LOGS_KEY, JSON.stringify([...stored(), { ...first, count: 'x' }, { ...first, lastSeen: null }]));
+    const { logging } = await reload();
+    expect(logging.recentLogs()).toEqual([folded]);
   });
 
   it('entries kept by the sink come back after a reload, before the next is logged', async () => {
@@ -199,6 +282,13 @@ describe('formatLogLine', () => {
     expect(formatLogLine(entry({ a: 1 }))).toBe('2026-11-26T09:30:00.000Z WARN [sale] save failed {"a":1}');
     expect(formatLogLine(entry())).toBe('2026-11-26T09:30:00.000Z WARN [sale] save failed');
     expect(formatLogLine(entry({}))).toBe('2026-11-26T09:30:00.000Z WARN [sale] save failed');
+  });
+
+  it('appends a repeat count after any data only above one', () => {
+    const head = '2026-11-26T09:30:00.000Z WARN [sale] save failed';
+    expect(formatLogLine({ ...entry(), count: 1 })).toBe(head);
+    expect(formatLogLine({ ...entry(), count: 2 })).toBe(head + ' (×2)');
+    expect(formatLogLine({ ...entry({ a: 1 }), count: 3 })).toBe(head + ' {"a":1} (×3)');
   });
 
   it('cyclic data is unserialisable, and long data is cut to 1000 characters', () => {

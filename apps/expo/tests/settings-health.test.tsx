@@ -269,6 +269,20 @@ describe('Store health pages', () => {
     for (const label of ['TIME', 'LEVEL', 'EVENT', 'STATUS']) expect(header.getByText(label)).toBeTruthy();
   });
 
+  it.each([768, 390])('shows ×3 beside the repeated scope and no count for a single event at width %i', async width => {
+    setWindowWidth(width);
+    for (let i = 0; i < 3; i++) saleLogger.warn('Sync delayed');
+    saleLogger.info('Register opened');
+    await mount();
+    expect(!!screen.queryByTestId('settings-health-logs-header')).toBe(width === 768);
+    const lines = screen.getAllByTestId('settings-health-log-line');
+    expect(lines).toHaveLength(2);
+    expect(within(lines[0]!).queryByTestId('settings-health-log-count')).toBeNull();
+    const repeated = within(lines[1]!);
+    expect(repeated.getByTestId('settings-health-log-scope').textContent).toBe('sale');
+    expect(repeated.getByTestId('settings-health-log-count').textContent).toBe('×3');
+  });
+
   it('logs: counts, pills and search', async () => {
     outboxes.sales = { pending: 2, sending: false };
     outboxes.till = { pending: 1, sending: false };
