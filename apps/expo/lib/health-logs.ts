@@ -1,4 +1,5 @@
 import { deriveStuckRecords, matchesPresetFilters, presetFilters, type LogEntry } from '@tallyui/pos';
+import { matchesWords } from './search-words';
 
 /** The Health view's presets, including per-record sync outcomes. */
 export type LogsPill = 'all' | 'actions' | 'errors' | 'sync';
@@ -6,10 +7,8 @@ export type LogsPill = 'all' | 'actions' | 'errors' | 'sync';
 /** Select kept entries by preset and search text, newest first. */
 export function filterLogs(entries: readonly LogEntry[], pill: LogsPill, query: string): LogEntry[] {
   const filters = pill === 'sync' ? null : presetFilters(pill, false);
-  const search = query.trim().toLowerCase();
   return entries.filter(entry => (filters ? matchesPresetFilters(entry, filters) : !!entry.syncRecord) &&
-    (!search || [entry.message, entry.scope, entry.syncRecord?.code, entry.syncRecord?.reason]
-      .some(value => value?.toLowerCase().includes(search)))).reverse();
+    matchesWords(query, [entry.message, entry.scope, entry.syncRecord?.code, entry.syncRecord?.reason])).reverse();
 }
 
 /** Count today's events and errors, and records still stuck across the whole kept log. */

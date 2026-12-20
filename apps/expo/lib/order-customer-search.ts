@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectorUnauthorizedError, type SyncContext, type TallyConnector } from '@tallyui/core';
+import { matchesWords } from './search-words';
 
 // A pill menu's worth of customers; the connector caps the limit at 50.
 export const ORDER_CUSTOMER_SEARCH_LIMIT = 20;
@@ -7,12 +8,12 @@ export type CustomerOption = { value: string; label: string };
 
 export function customerPillOptions(local: CustomerOption[], query: string, found: CustomerOption[] | undefined,
   picked: CustomerOption | undefined): CustomerOption[] {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   const options = needle ? [...(found ?? [])] : local;
   if (needle) {
     const listed = new Set(options.map(({ value }) => value));
     for (const option of local) {
-      if (!listed.has(option.value) && option.label.toLowerCase().includes(needle)) {
+      if (!listed.has(option.value) && matchesWords(needle, [option.label])) {
         options.push(option);
         listed.add(option.value);
       }

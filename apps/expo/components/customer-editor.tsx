@@ -8,6 +8,7 @@ import { billingAddress, billingChanged, billingCountryValid, billingFields, has
   BILLING_COUNTRY_HINT, BILLING_LOAD_FAILED, BILLING_NOT_SAVED, SHIPPING_COUNTRY_HINT, type BillingFields } from '../lib/customer-billing';
 import { COUNTRIES, countryName } from '../lib/countries';
 import { EMAIL_SHAPE } from '../lib/email-shape';
+import { foldText as fold } from '../lib/search-words';
 
 export const NETWORK_ERROR_TEXT = "Couldn't reach the store. Check the connection and try again.";
 export const CUSTOMER_SAVE_FAILED = "Couldn't save the customer. Try again.";
@@ -199,7 +200,6 @@ function AddressGrid({ fields, onChange, disabled, labelPrefix, countryTestID }:
   </View>)}</>;
 }
 
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Countries whose code is the query (those first) or whose name or a word of it starts with it, accent-blind. */
 function countryMatches(query: string) {
   const q = fold(query.trim());
