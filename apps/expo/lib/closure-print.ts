@@ -1,5 +1,5 @@
 import {
-  buildXReportDocument, formatClosureDate, minorToDecimal, type buildClosureDocument, type ClosureContext, type RegisterSession, type SalesFigures,
+  buildXReportDocument, formatClosureDate, minorToDecimal, type buildClosureDocument, type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
   handoverSlip, type HandoverSlipData, type HandoverSlipInput,
 } from '@tallyui/pos';
 import { nativePrintHtml } from './native-print';
@@ -20,6 +20,7 @@ main { max-width: 80mm; margin: 0 auto }
 h1 { font-size: 14pt } h2 { font-size: 12pt } h3 { font-size: 11pt; font-weight: bold }
 table { width: 100%; border-collapse: collapse }
 th { text-align: left; font-weight: normal }
+.tax-rates thead th:not(:first-child) { text-align: right }
 td { text-align: right; font-variant-numeric: tabular-nums }
 section { border-top: 1px solid #000; padding-top: 2mm }
 .warning { font-weight: bold }
@@ -31,8 +32,14 @@ function escapeHtml(value: unknown): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export function closureReportHtml(document: ClosureDocument): string {
+export function netSalesDisplay(closure: Closure, context: ClosureContext): string {
+  return context.formatMoney(minorToDecimal(closure.period_sales_total_minor - (closure.period_refunds_total_minor ?? 0), context.exponent));
+}
+
+export function closureReportHtml(document: ClosureDocument, extras?: { netSalesDisplay?: string }): string {
   const { store, fiscal, register, closure: z, order } = document;
+  const { opening_float: float, tax_rates: rates } = z.breakdowns;
+  const hasExpected = typeof float.expected === 'string' && float.expected.length > 0;
   const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
   const title = `Z report · Closure #${fiscal.receipt_number}`;
   const note = (z.breakdowns as Record<string, unknown>).variance_note;
@@ -49,10 +56,15 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${z.breakdowns.labels.closed_by_name ? row('Closed by', z.breakdowns.labels.closed_by_name) : ''}
     ${row('Sales', z.period_sales_total_display)}
     ${Number(z.period_refunds_total || 0) !== 0 ? row('Refunds', z.period_refunds_total_display) : ''}
+    ${typeof extras?.netSalesDisplay === 'string' && extras.netSalesDisplay ? row('Net sales', extras.netSalesDisplay) : ''}
     ${z.has_cash_rounding && z.cash_rounding ? row(z.cash_rounding.name, z.cash_rounding.amount_display) : ''}${z.refund_tax_unassigned ? `
     ${row(z.refund_tax_unassigned.name, z.refund_tax_unassigned.amount_display)}` : ''}
-    ${row('Opening float', z.breakdowns.opening_float.counted_display)}
   </tbody></table>
+  <section class="opening-float"><h3>Opening float</h3><table class="rows"><tbody>
+    ${hasExpected ? row('Expected', float.expected_display) : ''}
+    ${row('Counted', float.counted_display)}
+    ${hasExpected ? row('Variance', float.variance_display) : ''}
+  </tbody></table></section>
   ${z.tenders.map((tender) => {
     const method = z.breakdowns.payment_methods.find((entry) => entry.method === tender.name);
     return `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
@@ -61,8 +73,14 @@ export function closureReportHtml(document: ClosureDocument): string {
     ${row('Variance', tender.has_variance ? `${tender.variance_label} ${tender.variance_absolute_display}` : tender.variance_label)}
   </tbody></table></section>`;
   }).join('')}
+  ${rates.length ? `<section class="tax-rates"><h3>Tax rates</h3><table class="rows">
+    <thead><tr><th>Tax rate</th><th>Net</th><th>Tax</th><th>Gross</th></tr></thead>
+    <tbody>${rates.map((rate) => `<tr><th scope="row">${escapeHtml(rate.name)}</th><td>${escapeHtml(rate.net_display)}</td>
+      <td>${escapeHtml(rate.tax_display)}</td><td>${escapeHtml(rate.gross_display)}</td></tr>`).join('')}</tbody>
+  </table></section>` : ''}
   ${z.breakdowns.movements.length ? `<section class="movements"><h3>Paid in / out</h3><table class="rows"><tbody>
-    ${z.breakdowns.movements.map((movement) => row(movement.type_label,
+    ${z.breakdowns.movements.map((movement) => row(
+      movement.created_at.time ? `${movement.created_at.time} · ${movement.type_label}` : movement.type_label,
       `${movement.amount_display}${movement.reason ? ` · ${movement.reason}` : ''}${movement.voided ? ' · undone' : ''}`)).join('')}
   </tbody></table></section>` : ''}${z.has_late_refunds && z.late_refunds ? `
   <section class="late-refunds" data-testid="z-late-refunds"><h3>Late refunds</h3><table class="rows"><tbody>
@@ -74,6 +92,10 @@ export function closureReportHtml(document: ClosureDocument): string {
         + (cash_rounding !== undefined && Number(cash_rounding) !== 0 ? row('Rounding', entry.cash_rounding_display) : '');
     }).join('')}
   </tbody></table><p class="note">${escapeHtml(z.late_refund_note)}</p></section>` : ''}
+  ${z.has_perpetual ? `<section class="perpetual"><h3>Perpetual totals</h3><table class="rows"><tbody>
+    ${row('Perpetual sales', z.perpetual_sales_total_display)}
+    ${row('Perpetual refunds', z.perpetual_refunds_total_display)}
+  </tbody></table></section>` : ''}
   ${typeof note === 'string' && note.trim() ? `<p class="note" data-testid="z-count-note">Note · ${escapeHtml(note)}</p>` : ''}
   ${z.tax_rounding_note ? `<p class="note">${escapeHtml(z.tax_rounding_note)}</p>` : ''}${z.tax_store_paid_note ? `
   <p class="note">${escapeHtml(z.tax_store_paid_note)}</p>` : ''}${z.refund_tax_note ? `
@@ -88,6 +110,8 @@ export function closureReportHtml(document: ClosureDocument): string {
 
 export function xReportHtml(document: XReportDocument, salesCount: number): string {
   const { store, register, closure: x, order } = document;
+  const float = x.breakdowns.opening_float;
+  const hasExpected = typeof float.expected === 'string' && float.expected.length > 0;
   const row = (label: unknown, value: unknown) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>X-report</title><style>${STYLE}</style></head>
@@ -99,8 +123,12 @@ export function xReportHtml(document: XReportDocument, salesCount: number): stri
     ${register.name ? row('Register', register.name) : ''}
     ${row('Opened', x.opened_at.datetime)}
     ${row('Sales', `${salesCount} ${salesCount === 1 ? 'sale' : 'sales'}`)}
-    ${row('Opening float', x.breakdowns.opening_float.counted_display)}
   </tbody></table>
+  <section class="opening-float"><h3>Opening float</h3><table class="rows"><tbody>
+    ${hasExpected ? row('Expected', float.expected_display) : ''}
+    ${row('Counted', float.counted_display)}
+    ${hasExpected ? row('Variance', float.variance_display) : ''}
+  </tbody></table></section>
   ${x.tenders.map((tender) => `<section class="tender"><h3>${escapeHtml(tender.label)}</h3><table class="rows"><tbody>
     ${row('Expected', tender.expected_display)}
   </tbody></table></section>`).join('')}
