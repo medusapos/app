@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Button, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
@@ -53,8 +53,9 @@ export default function ReportsScreen() {
     status: 'all', cashierId: null, registerId: null,
   }));
   const [sales, setSales] = useState<PosOrder[]>([]);
-  // v2 opens Closures from the strip's › as its own view; it is state here, so the rail keeps Reports active.
-  const [view, setView] = useState<'sales' | 'closures'>('sales');
+  const { closureId: routeId } = useLocalSearchParams();
+  const [closureId, setClosureId] = useState(typeof routeId === 'string' && routeId ? routeId : undefined);
+  const [view, setView] = useState<'sales' | 'closures'>(closureId ? 'closures' : 'sales');
   const [xBusy, setXBusy] = useState(false);
   const [xError, setXError] = useState<string | null>(null);
   const [zBusy, setZBusy] = useState(false);
@@ -71,6 +72,10 @@ export default function ReportsScreen() {
   const [panelPrintPage, setPanelPrintPage] = useState<string | null>(null);
   const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); setPanelPrintPage(null); };
   const showClosures = () => { closeCard(); setView('closures'); };
+  function clearClosure() {
+    if (closureId) router.setParams({ closureId: undefined });
+    setClosureId(undefined);
+  }
 
   // Both periods' days: the local watch and the store's refunds read cover the same window.
   const windowFrom = useMemo(() => {
@@ -141,6 +146,11 @@ export default function ReportsScreen() {
     <View className="w-full max-w-5xl gap-4 self-center">
       {view === 'sales' && ctx && boundRegisterId ? <>
         <RegisterStrip register={register} ctx={ctx} onOpenClosures={showClosures}
+          onOpenLastClosure={lastClosure ? () => {
+            router.setParams({ closureId: lastClosure.id });
+            setClosureId(lastClosure.id);
+            showClosures();
+          } : undefined}
           panel={{ currency: currency!, store: { name: storeName, address: settings?.location.addressLine } }} action={canPrint && register.session?.status === 'open' ?
           <Button testID="reports-x-print" variant="outline" disabled={xBusy} className="min-h-11"
             onPress={async () => {
@@ -290,7 +300,8 @@ export default function ReportsScreen() {
         </> : null}
       {view === 'closures' && orders !== null && ctx ? <ClosuresView session={session} registers={registers}
         boundRegisterId={boundRegisterId} register={register} ctx={ctx} currency={currency!} storeName={storeName}
-        storeAddress={settings?.location.addressLine} today={today} onBack={() => setView('sales')} /> : null}
+        storeAddress={settings?.location.addressLine} today={today} closureId={closureId} onClearClosure={clearClosure}
+        onBack={() => { clearClosure(); setView('sales'); }} /> : null}
     </View>
   </ScrollView>;
 }
