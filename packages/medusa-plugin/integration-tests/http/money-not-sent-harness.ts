@@ -151,12 +151,20 @@ export function moneyNotSentHarness({ api, getContainer }: Pick<MedusaSuiteOptio
   }
 
   async function undoFailed(sale: Sale, commandId: string) {
+    await closeFailed(sale)
+    return finishUndo(sale, commandId)
+  }
+
+  async function closeFailed(sale: Sale) {
     await require(`${built}/modules/tally-terminal/refund-reconcile`).reconcileTerminalRefunds(container, new Date(Date.now() + 15 * 60_000))
     const { sessionId, registerId } = sale, counted = { cash: 100, external: 0 }, closedAt = '2026-01-01T18:00:00.000Z'
     expect(await result(command('register.session.transition', { sessionId, status: 'closed', at: closedAt, counted }))).toMatchObject({ status: 'applied' })
     expect(await result(command('register.closure.submit', { closureId: randomUUID(), sessionId, registerId, number: 1, openedAt, closedAt, counted,
       tillExpected: counted, periodSalesTotalMinor: 1200, periodRefundsTotalMinor: 400, perpetualSalesTotalMinor: 1200,
       perpetualRefundsTotalMinor: 400, unsyncedCount: 0, unsyncedTotalMinor: 0, softwareVersion: '1.0', orderIds: [sale.orderId], movementIds: [] }))).toMatchObject({ status: 'applied' })
+  }
+
+  async function finishUndo(sale: Sale, commandId: string) {
     await require(`${built}/workflows/tally-order-refund/refund-failed`).refundFailed(container, commandId)
     return { ...sale, ...await open() }
   }
@@ -208,5 +216,6 @@ export function moneyNotSentHarness({ api, getContainer }: Pick<MedusaSuiteOptio
   }
 
   return { sequenceSale, sendInterrupted, ageOrder, db, send, result, row, ledger, resolve, baseline, applyStripe, sell, refund, goodwill, medusa, stripe,
+    closeFailed, finishUndo,
     paidOut, snapshot, age, first, adminRefund, dashboard, never, loseThis, undoFailed }
 }
