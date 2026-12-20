@@ -352,7 +352,8 @@ describe('on a phone', () => {
     expect(within(screen.getByTestId('customer-row-ada')).getByText('›')).toBeTruthy();
   });
 
-  it('lists rows with name and email, keeps the phone in the label, and opens the customer on press', () => {
+  it.each([390, 599, 600, 767])('at %i px lists rows with name and email, keeps the phone in the label, and opens the customer on press', (width) => {
+    setWindowWidth(width, 844);
     const onOpen = vi.fn();
     render(<CustomersTable customers={[ada]} onOpen={onOpen} />);
     const list = screen.getByTestId('customers-phone-list');
@@ -429,8 +430,8 @@ describe('on a phone', () => {
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
   });
 
-  it('draws the table again on a wide window', () => {
-    setWindowWidth(1024, 768);
+  it.each([768, 1024])('draws the table at %i px', (width) => {
+    setWindowWidth(width, 768);
     render(<CustomersTable customers={[ada]} />);
     expect(screen.getByTestId('customers-table')).toBeTruthy();
     expect(screen.queryByTestId('customers-phone-list')).toBeNull();

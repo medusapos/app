@@ -100,7 +100,8 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
 });
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: vi.fn(() => '/'),
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: vi.fn(() => '/'),
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerRight?: () => ReactNode } }) => <>
     <span data-testid="screen-title" data-title={options.title} />{options.headerRight?.()}
   </> },
@@ -4734,6 +4735,35 @@ describe('ProductsScreen keyboard shortcuts', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     expect(offered('sale.new')).toBe(true);
+  });
+
+  it('on a phone Alt+F switches from Cart to Products, focuses search once and keeps the line', async () => {
+    setWindowWidth(390, 844);
+    try {
+      await mount();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      fireEvent.click(screen.getByTestId('phone-tab-cart'));
+      const line = cartLineCells('Shirt');
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      await act(async () => { expect(runShortcut('search.focus')).toBe(true); });
+      expect(screen.getByTestId('phone-tab-products').getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+      fireEvent.click(screen.getByTestId('phone-tab-cart'));
+      expect(cartLineCells('Shirt')).toEqual(line);
+    } finally { act(() => setWindowWidth(1280)); }
+  });
+
+  it('on a phone Alt+F focuses search and stays on Products', async () => {
+    setWindowWidth(390, 844);
+    try {
+      await mount();
+      const search = screen.getByRole('searchbox');
+      act(() => { search.blur(); });
+      expect(document.activeElement).not.toBe(search);
+      await act(async () => { expect(runShortcut('search.focus')).toBe(true); });
+      expect(document.activeElement).toBe(search);
+      expect(screen.getByTestId('phone-tab-products').getAttribute('aria-selected')).toBe('true');
+    } finally { act(() => setWindowWidth(1280)); }
   });
 
   it('sale.void and discount.open are unavailable with an empty cart', async () => {

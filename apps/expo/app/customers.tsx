@@ -1,20 +1,20 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
 import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
-import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField } from '../components/customers-table';
+import { CustomersTable, DEFAULT_CUSTOMER_SORT, isCustomerSortField, PHONE_BREAKPOINT } from '../components/customers-table';
 import { EmptyState } from '../components/empty-state';
 import { ListSkeleton } from '../components/list-skeleton';
 import { OfflineMark } from '../components/offline-mark';
-import { PHONE_BREAKPOINT } from '../components/orders-table';
 import { RecordJsonView } from '../components/record-json-view';
 import { StripHeightContext } from '../components/store-refused';
 import { useAreaSort } from '../lib/area-sort';
@@ -24,6 +24,7 @@ import { saveCustomerEdits } from '../lib/save-customer-edits';
 import { saveNewCustomer } from '../lib/save-new-customer';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useSession } from '../lib/session-context';
+import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
 
@@ -59,7 +60,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const connector = useMemo(() => createPosConnector(), []);
   const context = useMemo<SyncContext>(() => ({ connectorId: connector.id, baseUrl: session.baseUrl,
     headers: authHeaders(session.token) }), [connector.id, session.baseUrl, session.token]);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useAreaState(session, 'customers.query', '');
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
   const [message, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
   const [page, setPage] = useState(1);
@@ -68,6 +69,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
+  const { customerId } = useLocalSearchParams();
+  const [restoreId, setRestoreId] = useState(() =>
+    typeof customerId === 'string' && customerId && connector.getCustomer && connector.updateCustomer ? customerId : null);
+  const [restoreMessage, setRestoreMessage] = useState<string>(CUSTOMER_LOADING);
   const [tab, setTab] = useState('view');
   const request = useRef(0);
   const keepListOnRead = useRef(false);
@@ -78,6 +83,25 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
   const toast = useCustomerSavedToast();
+
+  useEffect(() => {
+    if (!restoreId || !connector.getCustomer) return;
+    let live = true;
+    connector.getCustomer(context, restoreId).then((customer) => {
+      if (!live) return;
+      if (!customer) {
+        setRestoreMessage(CUSTOMER_GONE);
+        return;
+      }
+      setEditing(customer);
+      setRestoreId(null);
+    }, (error) => {
+      if (!live) return;
+      setRestoreMessage(CUSTOMER_LOAD_FAILED);
+      if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
+    });
+    return () => { live = false; };
+  }, [restoreId]);
 
   useEffect(() => {
     const current = ++request.current;
@@ -141,6 +165,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   }
 
   function closeEditor() {
+    if (restoreId || (editing && editing !== 'new')) router.setParams({ customerId: undefined });
+    setRestoreId(null);
     createdCustomer.current = null;
     setEditing(null);
   }
@@ -154,7 +180,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
         accessibilityLabel="Search customers" testID="customers-search" autoFocus />
       {connector.createCustomer && <IconButton testID="customers-add" accessibilityLabel="Add customer"
-        onPress={() => { createdCustomer.current = null; setEditing('new'); }}><UserPlusIcon /></IconButton>}
+        onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>}
       <CustomerColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>);
@@ -176,7 +202,13 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
     </View>) : null;
   const list = (
     <ScrollView testID="customers-list" className="flex-1">
-      <CustomersTable sort={sort} onSortChange={setSort} customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => { createdCustomer.current = null; setTab('view'); setEditing(customer); } : undefined} />
+      <CustomersTable sort={sort} onSortChange={setSort} customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => {
+        createdCustomer.current = null;
+        setRestoreId(null);
+        setTab('view');
+        setEditing(customer);
+        router.setParams({ customerId: customer.id });
+      } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
@@ -196,16 +228,18 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setAttempt((previous) => previous + 1);
       }} onClearAndRefresh={() => { setQuery(''); setAttempt((previous) => previous + 1); }} />
     </View>
-    <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) closeEditor(); }}>
+    <Dialog open={editing !== null || restoreId !== null} onOpenChange={(open) => { if (!open) closeEditor(); }}>
       {/* v2's size="xl" is w-160 (40rem). */}
       <DialogContent testID="customer-editor" side="right" className="flex-col gap-4 max-w-[40rem]">
         <View className="flex-row items-center justify-between">
-          <DialogTitle>{editing && editing !== 'new' ? `Edit ${editing.name}` : 'Add Customer'}</DialogTitle>
+          <DialogTitle>{restoreId ? 'Edit Customer' : editing && editing !== 'new' ? `Edit ${editing.name}` : 'Add Customer'}</DialogTitle>
           <IconButton testID="customer-editor-x" accessibilityLabel="Close" className="h-11 w-11" onPress={closeEditor}>
             <View className="text-foreground"><XIcon size={24} /></View>
           </IconButton>
         </View>
-        <Tabs value={tab} onValueChange={setTab}>
+        {restoreId ? <Text accessibilityRole={restoreMessage === CUSTOMER_LOAD_FAILED ? 'alert' : undefined}
+          className={restoreMessage === CUSTOMER_LOAD_FAILED ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+          {restoreMessage}</Text> : <Tabs value={tab} onValueChange={setTab}>
         {editing && editing !== 'new' && <View className="flex-row">
           <TabsList className="flex-1 flex-row">
             <TabsTrigger value="view" testID="customer-editor-tab-view" className="flex-1"><ButtonText>View</ButtonText></TabsTrigger>
@@ -237,14 +271,13 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
                 toast.show(updated.name);
               }
             }
-            createdCustomer.current = null;
-            setEditing(null);
+            closeEditor();
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
         </ScrollView>
         {editing && editing !== 'new' && <TabsContent value="json" asChild>
           <ScrollView className="flex-1"><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
         </TabsContent>}
-        </Tabs>
+        </Tabs>}
       </DialogContent>
     </Dialog>
     {toast.name && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center px-2">

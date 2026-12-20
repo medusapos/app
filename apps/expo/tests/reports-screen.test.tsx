@@ -3,7 +3,7 @@
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ServerCapabilities, StoreOrder, StoreOrderPage } from '@tallyui/core';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, type Closure, type PosOrder, type RegisterSession } from '@tallyui/pos';
@@ -32,7 +32,8 @@ vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: vi.fn(() => false) }, usePathname: () => '/reports',
+  router: { setParams: vi.fn(), replace: vi.fn(), back: vi.fn(), push: vi.fn(), canGoBack: vi.fn(() => false) }, usePathname: () => '/reports',
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
       {options.headerLeft?.()}</div>
@@ -74,6 +75,13 @@ vi.mock('../lib/pos-connector', async (importOriginal) => {
 vi.mock('../lib/reports', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/reports')>(), downloadCsv: vi.fn(),
 }));
+
+// jsdom's window is 0 wide, so a report card's sheet shows its phone rows; these tests read its table.
+function wideWindow() {
+  const { clientWidth, clientHeight } = document.documentElement;
+  setWindowWidth(1024, 768);
+  onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+}
 
 let n = 0;
 let baseUrl: string;
@@ -394,7 +402,7 @@ describe('ReportsScreen', () => {
     expect(card.textContent).not.toContain('Uncategorised');
   });
 
-  it('shows today\'s sales room and what is left out', async () => {
+  it('shows today\'s sales room and the other currencies separately', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external', { syncStatus: 'pending' }));
     await store.orders.insert(order(500, 'cash', { currency: 'USD' }));
@@ -404,7 +412,24 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('20.00')));
     expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
     expect(screen.getByTestId('reports-not-sent').textContent).toBe('1 sale not sent yet');
-    expect(screen.getByTestId('reports-left-out').textContent).toBe('1 order in another currency left out');
+    expect(screen.getByTestId('reports-currency-note').textContent).toBe('Other currencies, not in the figures above');
+    const usd = closureContext('USD', { name: 'Test shop' }).formatMoney('5.00');
+    expect(screen.getByTestId('reports-currency-USD').textContent).toBe(`USD: ${usd} · 1 order · average ${usd}`);
+  });
+  it('shows yen totals and averages without decimals', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(500, 'cash', { currency: 'JPY' }));
+    await store.orders.insert(order(300, 'cash', { currency: 'JPY' }));
+    mount();
+    const yen = closureContext('JPY', { name: 'Test shop' });
+    expect((await screen.findByTestId('reports-currency-JPY')).textContent)
+      .toBe(`JPY: ${yen.formatMoney('800')} · 2 orders · average ${yen.formatMoney('400')}`);
+  });
+  it('shows no currency note or lines for store-currency orders only', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    expect(screen.queryAllByTestId(/^reports-currency-/)).toHaveLength(0);
   });
   it('opens Sales by cashier with the signed-in cashier’s name and keeps Brands hidden', async () => {
     const email = 'admin@store.test';
@@ -469,8 +494,9 @@ describe('ReportsScreen', () => {
     const { formatMoney } = closureContext('EUR', { name: 'Test shop' });
     expect(screen.getByTestId('closure-row-c1-title').textContent).toBe('Closure 1 · Register 1');
     expect(screen.getByTestId('closure-row-c1-counted').textContent).toBe(formatMoney('8.00'));
-    expect(screen.getByTestId('closure-row-c1-variance').textContent).toBe(`${formatMoney('2.00')} short`);
-    expect(screen.getByTestId('closure-row-c2-variance').textContent).toBe('Exact');
+    expect(screen.getByTestId('closure-row-c1-variance').textContent).toBe(`−${formatMoney('2.00')}`);
+    expect(screen.getByTestId('closure-row-c2-variance').textContent).toBe(formatMoney('0.00'));
+    expect(screen.getByTestId('closure-row-c2-result').textContent).toBe('Exact');
     expect(screen.getByTestId('closure-row-c2-cashier').textContent).toBe('Ana');
     for (const label of ['Closed', 'Sales'])
       expect(within(screen.getByTestId('closures-table')).queryByText(label)).toBeNull();
@@ -684,6 +710,7 @@ describe('ReportsScreen', () => {
   });
 
   it('Print summary leaves left-out orders out', async () => {
+    wideWindow();
     await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -821,15 +848,18 @@ describe('ReportsScreen', () => {
   });
 
   it('narrows Top products to the chosen category until the sheet closes', async () => {
+    wideWindow();
     const tea = order(300, 'cash');
     await store.orders.insert({ ...tea, lines: tea.lines.map((line) => ({ ...line, productId: 'tea', name: 'Tea' })) });
     await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(500, 'cash', { currency: 'USD' }));
     const drinks = { id: 'drinks', name: 'Drinks' };
     publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
       products: [{ id: 'tea', categories: [drinks] }] });
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
     render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('card-categories').textContent).toContain('Drinks'));
+    const usdLine = screen.getByTestId('reports-currency-USD').textContent;
     fireEvent.click(screen.getByTestId('card-products-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
     const trigger = sheet.getByTestId('report-sheet-category');
@@ -841,13 +871,14 @@ describe('ReportsScreen', () => {
     fireEvent.click(trigger);
     fireEvent.click(await screen.findByTestId('report-sheet-category-drinks'));
     expect(trigger.textContent).toBe('Drinks');
+    expect(screen.getByTestId('reports-currency-USD').textContent).toBe(usdLine);
     expect(trigger.getAttribute('aria-label')).toBe('Category: Drinks');
     expect(sheet.getAllByTestId('report-sheet-row').map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Tea']);
     expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')} net`);
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const today = localDay(new Date());
     expect(downloadCsv).toHaveBeenCalledWith(`top-products-drinks-${today}-${today}.csv`,
-      `"Product","Qty","Amount"\r\n"Tea","1","${ctx.formatMoney('3.00')}"`);
+      `"Product","Qty","Amount"\r\n"Tea","1","${ctx.formatMoney('3.00')}"\r\n"All products","1","${ctx.formatMoney('3.00')}"`);
     fireEvent.click(sheet.getByTestId('report-sheet-close'));
     await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
     fireEvent.click(screen.getByTestId('card-products-open'));
@@ -856,6 +887,7 @@ describe('ReportsScreen', () => {
   });
 
   it('exports only ticked orders and keeps the ticks when the sheet closes', async () => {
+    wideWindow();
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -882,7 +914,7 @@ describe('ReportsScreen', () => {
     expect(within(rows[0]).getByText(firstRef).getAttribute('data-class')).toContain('text-muted-foreground');
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const [, csv] = vi.mocked(downloadCsv).mock.calls[0];
-    expect(csv.split('\r\n')).toHaveLength(2);
+    expect(csv.split('\r\n')).toHaveLength(3);
     expect(csv).not.toContain(`"${firstRef}"`);
 
     fireEvent.click(tickAll);
@@ -901,7 +933,32 @@ describe('ReportsScreen', () => {
     expect(reopened.getByTestId('report-sheet-status').textContent).not.toContain('left out');
   });
 
+  it('All orders unticks and ticks all 61 orders while the sheet lists 60', async () => {
+    for (let i = 0; i < 61; i++) await store.orders.insert(order(100, 'cash'));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('61'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.getAllByTestId('report-sheet-row')).toHaveLength(60);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toContain('1 more');
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    fireEvent.click(sheet.getByTestId('report-sheet-tick-all'));
+    expect(sheet.getByTestId('report-sheet-left-out').textContent).toBe('61 left out');
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    expect(vi.mocked(downloadCsv).mock.calls[0][1].split('\r\n')).toEqual([
+      '"Order","Time","Payment","Total"', `"Counted","","","${ctx.formatMoney('0.00')}"`,
+    ]);
+    fireEvent.click(sheet.getByTestId('report-sheet-tick-all'));
+    expect(sheet.queryByTestId('report-sheet-left-out')).toBeNull();
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    const lines = vi.mocked(downloadCsv).mock.calls[1][1].split('\r\n');
+    expect(lines).toHaveLength(63);
+    expect(lines.at(-1)).toBe(`"Counted","","","${ctx.formatMoney('61.00')}"`);
+  });
+
   it('a left-out order leaves the cards and returns with ×', async () => {
+    wideWindow();
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external'));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -1209,6 +1266,7 @@ describe('the Refunds card', () => {
   });
 
   it('counts the store\'s refund on the till\'s sale', async () => {
+    wideWindow();
     listOrders.mockResolvedValue({ orders: [storeOrder({ clientOrderId: 'sale-1', refunds: [{ id: 'r1', amountMinor: 500 }] })], hasMore: false });
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-refunds-figure').textContent).toBe(ctx.formatMoney('5.00')));
@@ -1220,9 +1278,13 @@ describe('the Refunds card', () => {
   });
 
   it('counts the store\'s web order as Online in Where sold only', async () => {
-    listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 })], hasMore: false });
+    wideWindow();
+    listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 }),
+      storeOrder({ id: 'web-usd', currency: 'USD', totalMinor: 500 })], hasMore: false });
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-where-sold').textContent).toContain('Online'));
+    expect(screen.queryByTestId('reports-currency-USD')).toBeNull();
+    expect(screen.queryByTestId('reports-currency-note')).toBeNull();
     expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00'));
     expect(screen.getByTestId('card-where-sold-figure').textContent).toBe(ctx.formatMoney('20.00'));
     expect(screen.getByTestId('card-where-sold-ring-label').textContent).toBe('2 channels');

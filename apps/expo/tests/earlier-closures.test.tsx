@@ -5,6 +5,7 @@ import { formatClosureDate, type Closure } from '@tallyui/pos';
 import { EarlierClosures } from '../components/earlier-closures';
 import { closureContext } from '../components/register-close';
 import { localDay } from '../lib/reports';
+import { NO_POS_ACCESS_MESSAGE } from '../lib/session';
 
 type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
 function classes(node: Element) {
@@ -52,6 +53,38 @@ it('skips history offline, loads from the start online, and keeps loaded rows of
   expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();
   expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
   expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { registerId: 'reg/2' }, { from: '2026-11-02' }, { to: '2026-11-08' }, { cashierId: 'user-1' },
+])('offline history and totals follow the loaded selection when changing %o and back', async (change) => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true }));
+  const onRows = vi.fn(), onCount = vi.fn(), onCashiers = vi.fn();
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {},
+    from: '2026-11-01', to: '2026-11-09', onRows, onCount, onCashiers };
+  const { rerender } = render(<EarlierClosures {...props} />);
+  await screen.findByTestId('earlier-closure-c12');
+  await waitFor(() => expect(onCashiers).toHaveBeenLastCalledWith(['user-1']));
+  onCashiers.mockClear();
+  for (const changed of [false, true, false]) {
+    const selection = changed ? { ...props, ...change } : props;
+    rerender(<EarlierClosures {...selection} online={false} />);
+    expect(screen.queryAllByTestId(/^earlier-closure-[^-]+$/)).toHaveLength(changed ? 0 : 1);
+    if (!changed) expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();
+    expect(onRows).toHaveBeenLastCalledWith(changed ? [] : [first]);
+    expect(onCount).toHaveBeenLastCalledWith(changed ? 0 : 1);
+    expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
+    for (const id of ['retry', 'more', 'error']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
+    if (changed) {
+      expect(onCashiers).not.toHaveBeenCalled();
+      onRows.mockClear();
+      onCount.mockClear();
+      rerender(<EarlierClosures {...selection} online={false} />);
+      expect(onRows).not.toHaveBeenCalled();
+      expect(onCount).not.toHaveBeenCalled();
+    }
+  }
   expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
 
@@ -105,7 +138,7 @@ it('lists earlier closures newest first and leaves out today', async () => {
   expect(row.getByTestId('earlier-closure-c12-detail').textContent).toBe(`${time(first.openedAt)} → ${time(first.closedAt)} · Ana`);
   expect(row.getByTestId('earlier-closure-c12-cashier').textContent).toBe('Ana');
   expect(row.getByTestId('earlier-closure-c12-counted').textContent).toBe(ctx.formatMoney('44.00'));
-  expect(row.getByTestId('earlier-closure-c12-variance').textContent).toBe(`${ctx.formatMoney('1.00')} short`);
+  expect(row.getByTestId('earlier-closure-c12-variance').textContent).toBe(`−${ctx.formatMoney('1.00')}`);
   expect(screen.getByTestId('earlier-closure-c11-counted').textContent).toBe('—');
   expect(screen.getByTestId('earlier-closure-c11-variance').textContent).toBe('—');
   expect(screen.getByTestId('earlier-closure-c11-cashier').textContent).toBe('—');
@@ -169,6 +202,17 @@ it('a failed load says why and Retry loads again', async () => {
   expect(screen.queryByTestId('earlier-closures-error')).toBeNull();
 });
 
+it.each(['first', 'further'])('a 403 on the %s page leaves only the denial and any loaded rows', async (page) => {
+  if (page === 'further') fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true }));
+  fetchImpl.mockResolvedValueOnce(response({}, 403));
+  mount();
+  if (page === 'further') fireEvent.click(await screen.findByTestId('earlier-closures-more'));
+  expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe(NO_POS_ACCESS_MESSAGE);
+  if (page === 'further') expect(rowIds()).toEqual(['earlier-closure-c12']);
+  else expect(screen.queryAllByTestId(/^earlier-closure-[^-]+$/)).toHaveLength(0);
+  for (const id of ['retry', 'more', 'offline', 'empty']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
+});
+
 it('a failed Load more keeps the rows shown', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true })).mockResolvedValueOnce(response({}, 500));
   mount();
@@ -177,6 +221,8 @@ it('a failed Load more keeps the rows shown', async () => {
   fireEvent.click(more);
   expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe('Could not load closures');
   const retryClasses = classes(screen.getByTestId('earlier-closures-retry'));
+  expect(screen.getByTestId('earlier-closures-retry').textContent).toBe('Retry');
+  expect(screen.getByTestId('earlier-closures-more').textContent).toBe('Load more');
   expect(retryClasses).toEqual(expect.arrayContaining(['border', 'border-border', 'rounded-md', 'min-h-11']));
   expect(retryClasses).toEqual(moreClasses);
   expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();

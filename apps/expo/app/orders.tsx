@@ -1,6 +1,6 @@
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { Redirect, router, Stack, usePathname, type Href } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname, type Href } from 'expo-router';
 import { Button, OrderFilterBar, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { getDeviceId, needsAttention, type OrderFilterValue } from '@tallyui/pos';
@@ -20,13 +20,14 @@ import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { StripHeightContext } from '../components/store-refused';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useSession } from '../lib/session-context';
+import { useAreaState } from '../lib/area-state';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
 import { formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
-import { customerPillOptions, useOrderCustomerSearch } from '../lib/order-customer-search';
+import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
 import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
@@ -84,7 +85,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       resolveOrderId: async id => (await localOrders?.findOne(id).exec())?.serverRefs?.orderId });
   const cashierNames = useMemo(() => ({ ...loadCashierNames(defaultStorage(), session.baseUrl),
     ...(session.name ? { [session.email]: session.name } : {}) }), [session.baseUrl, session.email, session.name]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useAreaState(session, 'orders.search', '');
   // v2: "On the Products and Orders screens, a scan goes into that screen's search box".
   const { settings: scannerSettings } = useScannerSettings(defaultStorage(), session.baseUrl);
   const pathname = usePathname();
@@ -94,17 +95,38 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
   useWedgeScan(pathname === '/orders', scannerSettings, onScan, onTooShort);
   useDeviceScans(pathname === '/orders', onScan);
-  const [filters, setFilters] = useState<OrderFilterValue>({});
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [filters, setFilters] = useAreaState<OrderFilterValue>(session, 'orders.filters', {});
+  const { saleId, orderId } = useLocalSearchParams();
+  const [openId, setOpenId] = useState(() => typeof saleId === 'string' && saleId ? saleId : null);
+  const [openStoreId, setOpenStoreId] = useState(() => !openId && typeof orderId === 'string' && orderId ? orderId : null);
+  const restoring = useRef(false);
+  const [restoreMissed, setRestoreMissed] = useState(!connector.getOrders);
   const [initialView, setInitialView] = useState<'detail' | 'receipt'>('detail');
-  const onOpen = (id: string) => { setInitialView('detail'); setOpenId(id); };
+  const onOpen = (id: string, view: 'detail' | 'receipt' = 'detail') => {
+    restoring.current = false;
+    setOpenStoreId(null);
+    setInitialView(view);
+    setOpenId(id);
+    router.setParams({ saleId: id, orderId: undefined });
+  };
   const showSale = () => { const step = frameStep('orders', 'sale'); if (step) router[step.method](step.href as Href); };
-  const onReceipt = (id: string) => { setInitialView('receipt'); setOpenId(id); };
-  const [openStoreId, setOpenStoreId] = useState<string | null>(null);
+  const onReceipt = (id: string) => onOpen(id, 'receipt');
   const [checkedOrder, setCheckedOrder] = useState<StoreOrder | null>(null);
   const [storeInitialView, setStoreInitialView] = useState<'detail' | 'receipt'>('detail');
-  const onOpenStore = (order: StoreOrder) => { setStoreInitialView('detail'); setOpenStoreId(order.id); };
-  const onReceiptStore = (order: StoreOrder) => { setStoreInitialView('receipt'); setOpenStoreId(order.id); };
+  const onOpenStore = (order: StoreOrder, view: 'detail' | 'receipt' = 'detail') => {
+    restoring.current = false;
+    setOpenId(null);
+    setStoreInitialView(view);
+    setOpenStoreId(order.id);
+    router.setParams({ orderId: order.id, saleId: undefined });
+  };
+  const onReceiptStore = (order: StoreOrder) => onOpenStore(order, 'receipt');
+  const onClose = () => {
+    restoring.current = false;
+    setOpenId(null);
+    setOpenStoreId(null);
+    router.setParams({ saleId: undefined, orderId: undefined });
+  };
   // A sale reaching the store, or a refund the store applied, changes this count, and the store's first page is read again
   // to list it: the refund form reads what is left of each line from the store's copy.
   const appliedRefunds = useAppliedRefundCount(refundsCollection(localOrders));
@@ -129,13 +151,18 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
   const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
+  // An empty list on return can't supply the selected customer's name.
+  const [customer, setCustomer] = useAreaState<CustomerOption | undefined>(session, 'orders.customer', undefined);
   const options = useMemo(() => {
     const local = orderFilterOptions(recent, store.orders);
     const id = filters.customerId;
-    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id) ?? id } : undefined;
+    const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
+      ?? (customer?.value === id ? customer.label : id) } : undefined;
     return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked),
       register: [{ value: registerId, label: tillName }] };
-  }, [recent, store.orders, filters.customerId, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, tillName]);
+  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, tillName]);
+  const selected = options.customer.find(option => option.value === filters.customerId);
+  if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
   // OrdersList's own rule: the stuck pending sales need attention too.
   const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
@@ -162,6 +189,21 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   // The sheet's copy is read again with its refunds' lines, which the refund form needs and the list's read leaves out.
   const sheetStore = useStoreOrderWithRefundLines(session, openSaleStore, appliedCount);
   const openStore = useKeptWhileOpen(openStoreId, store.orders.find((order) => order.id === openStoreId) ?? (checkedOrder?.id === openStoreId ? checkedOrder : null));
+  // Only the id from mount starts a read. The list can supply the order first.
+  useEffect(() => {
+    if (!openStoreId || restoring.current) return;
+    restoring.current = true;
+    connector.getOrders?.({ ...context, capabilities: session.capabilities }, [openStoreId]).then(orders => {
+      if (!restoring.current) return;
+      const order = orders.find(item => item.id === openStoreId);
+      if (order) setCheckedOrder(order);
+      else setRestoreMissed(true);
+    }, () => { if (restoring.current) setRestoreMissed(true); });
+  }, []);
+  useEffect(() => {
+    if (openStore) restoring.current = false;
+    else if (restoring.current && restoreMissed && !store.loading) onClose();
+  }, [openStore, restoreMissed, store.loading]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
@@ -238,7 +280,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     </View> : null}
     {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
         the Billing Address its table row shows, which a phone's row leaves out. */}
-    <OrderDetailSheet order={openSale} initialView={initialView} onClose={() => setOpenId(null)}
+    <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
       receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
@@ -246,7 +288,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
       shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
-    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={() => setOpenStoreId(null)} formatDate={formatPaidDate}
+    <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       refundStamps={storeRefundStamps}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}

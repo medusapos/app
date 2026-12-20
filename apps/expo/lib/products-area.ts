@@ -51,9 +51,9 @@ function productOptions(doc: unknown): ProductOption[] {
 }
 
 /** One "<title>: <value>, <value>" line per option of the document that has values, in the document's order. */
-export function productOptionLines(doc: unknown): string[] {
+export function productOptionLines(doc: unknown): ProductAreaProduct['options'] {
   return productOptions(doc).filter((option) => option.values.length)
-    .map((option) => `${option.title}: ${option.values.map(({ value }) => value).join(', ')}`);
+    .map((option) => ({ name: option.title, values: option.values.map(({ value }) => value) }));
 }
 
 /** The variant's option values as "<title>: <value>" joined by ", " in the product's option order; a value resolves to
@@ -201,7 +201,7 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
 export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'salePrice' | 'onSale' | 'attributes'> & {
   sku: ''; barcode: ''; salePrice: ''; onSale: false; attributes: '';
   // One "<group>: <value>, <value>" line per option group, as v2's "Size: XS, S, M".
-  options: string[];
+  options: { name: string; values: string[] }[];
   optionFilters: ProductOptionFilter[];
   variantOptions: Record<string, Record<string, string>>;
   variantStock: Record<string, StockLevel>;
@@ -252,7 +252,7 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
       id: traits.getId ? traits.getId(product) : (product as { id: string }).id,
       name: traits.getName(product),
       optionFilters, variantOptions: Object.fromEntries(variants.map(({ id }, index) => [id, Object.fromEntries(resolved[index])])),
-      options: groups.length ? groups.map((group) => `${group.name}: ${group.values.join(', ')}`) : productOptionLines(product),
+      options: groups.length ? groups.map(({ name, values }) => ({ name, values })) : productOptionLines(product),
       variants: variants.map((variant) => ({ id: variant.id, title: variant.title || variant.id })),
       sku: '', barcode: '', salePrice: '', onSale: false, attributes: '', type: productTypeValue(product, types),
       createdAt: typeof created_at === 'string' && Number.isFinite(Date.parse(created_at)) ? created_at : '',

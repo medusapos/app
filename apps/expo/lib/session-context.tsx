@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { POS_CONNECTOR_ID } from './pos-connector';
 import { resolveCapabilities, type ServerCapabilities } from '@tallyui/core';
 import { exposeE2eHook } from './e2e-debug';
+import { clearAreaState } from './area-state';
 import { rememberCashierName, rememberCashierSignIn } from './cashiers';
 import { clearProductCache } from './product-cache';
 import {
@@ -47,6 +48,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const endSession = useCallback((automatic: boolean) => {
     const ended = currentSession.current;
     clearSession(defaultStorage());
+    clearAreaState();
     currentSession.current = null;
     setSession(null);
     if (automatic && ended) {

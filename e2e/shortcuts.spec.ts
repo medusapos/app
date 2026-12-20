@@ -1,10 +1,25 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, cartLine, signIn, test } from './helpers';
+import { addE2E1, cartLine, cartTab, signIn, test } from './helpers';
 
 // v2's hotkeys on the web (lib/shortcuts.ts): Alt+F, Alt+P, Alt+O and the help sheet behind `?` / Alt+/. No sale is
 // completed here, so E2E-1's shared stock is untouched.
 const sheet = (page: Page) => page.getByTestId('shortcuts-sheet');
 const search = (page: Page) => page.getByPlaceholder('Search products', { exact: true });
+
+test.describe('at 390 × 844', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('Alt+F returns from Cart to the catalogue search and keeps the line', async ({ page }) => {
+    await signIn(page);
+    await addE2E1(page);
+    await cartTab(page).click();
+    await expect(cartLine(page, 'E2E product 1')).toBeVisible();
+    await page.keyboard.press('Alt+KeyF');
+    await expect(search(page)).toBeFocused();
+    await cartTab(page).click();
+    await expect(cartLine(page, 'E2E product 1')).toBeVisible();
+  });
+});
 
 test.describe('at 1280 × 800', () => {
   test.use({ viewport: { width: 1280, height: 800 } });

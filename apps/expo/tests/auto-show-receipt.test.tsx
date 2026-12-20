@@ -194,6 +194,8 @@ it('toggling auto-print in Cart Settings changes the setting the print path read
   await waitFor(() => expect(print).toHaveBeenCalledOnce());
   const done = screen.getByTestId('paid-new-sale');
   expect(done.textContent).toBe(PRINT_AND_NEW_SALE_LABEL);
+  // The button is off until the automatic print settles, which is after print() was called; a tap before that does nothing.
+  await waitFor(() => expect(screen.getByTestId('paid-new-sale').getAttribute('aria-disabled')).not.toBe('true'));
   fireEvent.click(done);
   await expectNextSale();
   fireEvent.click(screen.getByTestId('cart-settings-button'));

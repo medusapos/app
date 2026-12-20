@@ -8,6 +8,7 @@ import { StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSet
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import type { Session } from '../lib/session';
+import { clearAreaState } from '../lib/area-state';
 import { publishCatalogue, useCatalogueSnapshot, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
 import { formatShortDay } from '../lib/format-date';
 import {
@@ -35,7 +36,8 @@ const { sessionState } = vi.hoisted(() => ({ sessionState: {
 } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/products',
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/products',
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
       {options.headerLeft?.()}</div>
@@ -433,7 +435,7 @@ describe('ProductsAreaScreen', () => {
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
 
-  it('narrows to in-stock rows with the In Stock pill, with category and search, and does not keep it', () => {
+  it('narrows to in-stock rows with the In Stock pill, with category and search, and keeps them all for the session', () => {
     stubStorage();
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
@@ -450,10 +452,13 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByText(PRODUCTS_NONE_MATCH(3, ['“E2E-4B”', 'In Stock']))).toBeTruthy();
     cleanup();
     mount();
-    expectStock(null);
+    expectStock('In Stock');
     expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
+    expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
+    expect(rowIds()).toEqual([]);
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: '' } });
     press('product-variations-p4');
-    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+    expect(rowIds()).toEqual(['p4', 'v4a']);
   });
 
   it('says nothing is in stock when the In Stock pill leaves no row and there is no search', () => {
@@ -944,7 +949,7 @@ describe('ProductsAreaScreen', () => {
     });
   });
 
-  // v2's Collections pill, by Medusa product collections: titles read from the store API, one at a time, not kept.
+  // The Collections pill keeps one choice for the cashier's session.
   describe('the Collections chip', () => {
     const organic = { id: 'tag_organic', value: 'Organic' };
     const seasonal = { id: 'tag_seasonal', value: 'Seasonal' };
@@ -1136,7 +1141,7 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByText(PRODUCTS_NONE_MATCH(6, ['In Stock', 'Featured']))).toBeTruthy();
     });
 
-    it('the cross takes the collection off, and a new mount starts with none', async () => {
+    it('the cross removes the collection and a new pick survives remount until cleared', async () => {
       stub();
       sessionState.session = session;
       publishCatalogue(sale({ products: collected }));
@@ -1153,6 +1158,11 @@ describe('ProductsAreaScreen', () => {
       expect(screen.queryByTestId('products-collections-menu')).toBeNull();
       pick('pcol_featured');
       cleanup();
+      await mountCollections();
+      expect(chip().textContent).toBe('Featured');
+      expect(rowIds()).toEqual(['v1', 'v5']);
+      cleanup();
+      clearAreaState();
       await mountCollections();
       expect((await screen.findByTestId('products-collections')).textContent).toBe('Collections');
       expect(rowIds()).toEqual(['p4', 'v1', 'v5', 'v6', 'v7']);
@@ -1184,7 +1194,7 @@ describe('ProductsAreaScreen', () => {
     });
   });
 
-  // v2's On Sale chip, before Category: rows whose till price comes from a Medusa sale price list; not kept.
+  // The On Sale chip keeps the choice for the cashier's session.
   describe('the On sale chip', () => {
     const organic = { id: 'tag_organic', value: 'Organic' };
     const seasonal = { id: 'tag_seasonal', value: 'Seasonal' };
@@ -1244,7 +1254,7 @@ describe('ProductsAreaScreen', () => {
       expect(footer()).toBe('Showing 0 of 4');
     });
 
-    it('is not kept: a new mount starts with it off and every row shown', () => {
+    it('stays pressed on remount until cleared, then shows every row', () => {
       stubStorage();
       sessionState.session = session;
       publishCatalogue(sale({ products: saleDocs }));
@@ -1253,6 +1263,12 @@ describe('ProductsAreaScreen', () => {
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4b', 'v5']);
       cleanup();
+      mountSale();
+      expect(chip().getAttribute('aria-pressed')).toBe('true');
+      press('product-variations-p4');
+      expect(rowIds()).toEqual(['p4', 'v1', 'v4b', 'v5']);
+      cleanup();
+      clearAreaState();
       mountSale();
       expect(chip().getAttribute('aria-pressed')).toBe('false');
       press('product-variations-p4');
@@ -1271,8 +1287,8 @@ describe('ProductsAreaScreen', () => {
       act(() => withdrawCatalogue('sale'));
       publishCatalogue(sale({ products: [{ ...products[1], variants: [products[1].variants[0],
         { ...products[1].variants[1], prices: onSale(2500, 2000) }] }] }));
+      // On Sale is still on from the first visit.
       mount();
-      press('filter-chip-onSale');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4b']);
       pickStock('in_stock');
@@ -1363,7 +1379,8 @@ describe('on a phone', () => {
   const texts = (id: string) => within(screen.getByTestId(`product-list-row-${id}`)).getAllByText(/./).map((node) => node.textContent);
   const openP4 = () => fireEvent.click(screen.getByTestId('product-variations-p4'));
 
-  it('lists two-line rows instead of the table, by name ascending', () => {
+  it.each([390, 599, 600, 767])('at %i px lists two-line rows instead of the table, by name ascending', (width) => {
+    setWindowWidth(width, 844);
     sessionState.session = session;
     const reversed = [{ ...products[1], variants: [...products[1].variants].reverse() }, products[0]];
     publishCatalogue(sale({ products: reversed }));
@@ -1469,10 +1486,10 @@ describe('on a phone', () => {
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a']);
   });
 
-  it('shows the table from 600 px wide', () => {
+  it('shows the table from 768 px wide', () => {
     sessionState.session = session;
     publishCatalogue(sale());
-    setWindowWidth(600, 800);
+    setWindowWidth(768, 800);
     mount();
     expect(screen.getByTestId('products-table')).toBeTruthy();
     expect(screen.queryByTestId('products-list')).toBeNull();
@@ -1711,6 +1728,58 @@ describe('the Variations choice', () => {
       expect(within(screen.getByTestId('products-option-color')).getByTestId('products-option-color-icon-check')).toBeTruthy();
       pick('size', 'M');
       expect(within(screen.getByTestId('products-option-size')).getByTestId('products-option-size-icon-check')).toBeTruthy();
+    });
+
+    it('tapping M on the product row opens Hoodie in place with Size set to M', () => {
+      storage();
+      show([...products, hoodie]);
+      const medium = screen.getByTestId('product-option-p6-Size-M');
+      expect(medium.getAttribute('role')).toBe('button');
+      expect(medium.getAttribute('aria-label')).toBe('Size: M, Hoodie');
+      fireEvent.click(medium);
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+      expect(screen.getByTestId('products-option-size').textContent).toBe('Size: M');
+      expect(screen.getByTestId('products-option-color').textContent).toBe('Color');
+    });
+
+    it('tapping M clears a search matching only S Blue and shows both M variants in place', () => {
+      storage();
+      show([hoodie]);
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      press('product-option-p6-Size-M');
+      expect(search.value).toBe('');
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+    });
+
+    it('in Expanded rows a value opens all variants and a second value keeps them open and clears search', () => {
+      show([hoodie]);
+      const all = ['p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red'];
+      expect(rowIds()).toEqual(['p6']);
+      press('product-option-p6-Size-M');
+      expect(rowIds()).toEqual(all);
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      press('product-option-p6-Color-Red');
+      expect(search.value).toBe('');
+      expect(rowIds()).toEqual(all);
+    });
+
+    it('an option with one value stays a plain text line', () => {
+      const fit = { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] };
+      show([{ ...hoodie, options: [...hoodie.options, fit] }]);
+      const row = within(screen.getByTestId('product-row-p6'));
+      expect(row.getByText('Fit: Regular').textContent).toBe('Fit: Regular');
+      expect(row.queryByTestId('product-option-p6-Fit-Regular')).toBeNull();
+      expect(row.queryByRole('button', { name: /Regular/ })).toBeNull();
+    });
+
+    it('the tappable size values still read as one comma-separated line', () => {
+      show([hoodie]);
+      expect(screen.getByTestId('product-option-p6-Size-S').parentElement?.textContent).toBe('Size: S, M');
     });
 
     it('a product in place shows a chip per option; a picked value narrows the variants and reads "Size: M", and its cross takes it off', () => {
