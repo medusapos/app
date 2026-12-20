@@ -4,21 +4,35 @@ import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
 import { cancelOrderWorkflow } from '@medusajs/medusa/core-flows'
 import { parseCommandResult } from '../modules/tally-ledger/command-result'
 import { takeBackStockWorkflow } from '../workflows/tally-order-create/workflow'
+import { currencyDecimals, minorToMajor } from '../workflows/tally-order-create/money'
+import { adoptStripeRefund } from '../workflows/tally-order-refund/adopt-stripe'
 import { resolveOrderRefund } from '../workflows/tally-order-refund/execute'
 
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> apply|reject [message]
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> resume [money-not-sent]|apply <medusaRefundId>|move [<sessionId>]   (an order.refund)
+// npx medusa exec <built path>/tally-ledger-resolve.js <commandId> adopt-stripe <re_id> <who>   (an order.refund, sends no money)
 // Resolves an order.create or order.refund the ledger parked as needs_admin (see the plugin README).
 export default async function tallyLedgerResolve({ container, args }: ExecArgs) {
   const [id, action, ...words] = args
   const message = words.join(' ') || (action === 'reject' ? 'Rejected by an admin.' : 'Fixed by an admin.')
   // medusa exec's strict yargs refuses a dashed word, so the flag is the plain word; any other word after resume is a typo.
-  if (!id || (action !== 'apply' && action !== 'reject' && action !== 'resume' && action !== 'move')
+  if (!id || (action !== 'apply' && action !== 'reject' && action !== 'resume' && action !== 'move' && action !== 'adopt-stripe')
+    || (action === 'adopt-stripe' && (!words[0] || words.length < 2))
     || (action === 'resume' && words.length > 0 && message !== 'money-not-sent')) {
-    throw new Error('Usage: medusa exec tally-ledger-resolve.js <commandId> apply|reject [message], or <commandId> resume [money-not-sent]|apply <medusaRefundId>|move [<sessionId>] for an order.refund')
+    throw new Error('Usage: medusa exec tally-ledger-resolve.js <commandId> apply|reject [message], or <commandId> resume [money-not-sent]|apply <medusaRefundId>|move [<sessionId>]|adopt-stripe <re_id> <who> for an order.refund; nothing written')
   }
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  if (action === 'adopt-stripe') {
+    const stripeRefundId = words[0], who = words.slice(1).join(' ')
+    const { orderId, paymentId, refundId, amountMinor, currencyCode, creditLine, partial } =
+      await adoptStripeRefund(container, { commandId: id, stripeRefundId, who })
+    const decimals = currencyDecimals(currencyCode)
+    const credit = creditLine ? `, credit line ${creditLine.id} ${minorToMajor(creditLine.amountMinor, decimals)} ${currencyCode}` : ''
+    logger.info(`tally_ledger_resolve: command ${id}, order ${orderId}, payment ${paymentId}, Stripe refund ${stripeRefundId}, Medusa refund ${refundId}, ${minorToMajor(amountMinor, decimals)} ${currencyCode} recorded by ${who.trim()}${credit}`)
+    if (partial) logger.info(`The cash part is still to be paid; run tally-ledger-resolve ${id} resume before the register session closes.`)
+    return
+  }
   const row = await knex('tally_command').where({ id }).first()
   if (row?.status !== 'needs_admin') throw new Error(`Command ${id} is ${row?.status ?? 'missing'}, not needs_admin; nothing written`)
   if (row.type === 'order.refund') {

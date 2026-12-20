@@ -3094,7 +3094,7 @@ medusaIntegrationTestRunner({
         const order = unit({ totalMinor: 1190 })
         expect((await post([order])).data).toEqual(parkedRefund(order.id, 'money_unconfirmed'))
         const parked = await commandRow(order.id)
-        expect(parked.needs_admin_reason.message.endsWith("This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1109.")).toBe(true)
+        expect(parked.needs_admin_reason.message.endsWith("This refund goes back to the customer's payment method through Stripe; the till hands nothing back. Check the PaymentIntent's refunds in the Stripe Dashboard and the order's refunds in Medusa. If Medusa shows this refund, use tally-ledger-resolve apply <medusaRefundId>. If neither shows it, refund it in Medusa Admin, then apply that refund: resume money-not-sent is refused for a Stripe payment the till did not take. If Stripe shows the refund but Medusa does not, do not refund it again in Medusa Admin; leave the refund parked and see medusapos/app#1491.")).toBe(true)
         await expect(resolve(order.id, 'resume', 'money-not-sent')).rejects.toThrow('is a Stripe payment the till did not take')
         expect(await commandRow(order.id)).toMatchObject({ status: 'needs_admin' })
         expect(fakeStripe.refunds()).toEqual([])
