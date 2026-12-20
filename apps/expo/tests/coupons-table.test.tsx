@@ -95,7 +95,7 @@ describe('CouponsTable', () => {
       ['Amount', 'w-[76px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
       ['Type', 'w-[120px] flex-none px-2', 'flex-1 px-4'],
       ['Description', 'flex-[4] px-2', 'flex-[2] px-4'],
-      ['Usage', 'w-16 flex-none px-2 items-end', 'flex-1 px-4 items-end'],
+      ['Usage', 'w-[60px] flex-none px-2 items-end', 'flex-1 px-4 items-end'],
       ['Expires', 'w-[100px] flex-none px-2', 'flex-1 px-4'],
       ['', 'w-11 flex-none px-0', 'w-11 flex-none px-4'],
     ].filter(([label]) => type || label !== 'Type');

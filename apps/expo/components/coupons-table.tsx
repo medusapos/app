@@ -18,7 +18,7 @@ const WIDE = {
 const COMPACT = {
   table: 'min-w-[640px] w-full', active: 'w-[92px] flex-none px-2', code: 'flex-[3] px-2',
   amount: 'w-[76px] flex-none px-2 items-end', type: 'w-[120px] flex-none px-2', description: 'flex-[4] px-2',
-  usage: 'w-16 flex-none px-2 items-end', expires: 'w-[100px] flex-none px-2', open: 'w-11 flex-none px-0',
+  usage: 'w-[60px] flex-none px-2 items-end', expires: 'w-[100px] flex-none px-2', open: 'w-11 flex-none px-0',
 };
 
 const couponTypeLabel = (coupon: StoreCoupon) => coupon.type === 'percentage' ? 'Percentage' : 'Fixed amount';
