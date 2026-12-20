@@ -589,6 +589,40 @@ export async function executeOrderRefund(container: MedusaContainer, command: Co
   }
 }
 
+export async function resumeInterruptedRefund(container: MedusaContainer, commandId: string): Promise<ExecuteOutcome> {
+  const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
+  const row: RefundRow | undefined = await knex('tally_refund').where({ command_id: commandId }).first()
+  if (!row) throw new Error(`Command ${commandId} has no refund row: it never began, so the till's next retry starts it; nothing written`)
+  return knex.transaction(async trx => {
+    if (!await takeOrderLock(trx, row.order_id)) throw new Error(`A refund of order ${row.order_id} is in progress; try again`)
+    const claimToken = await ledger.takeOverStaleClaim(commandId)
+    if (!claimToken) throw new Error(`Command ${commandId} is still running or started under two minutes ago; try again in two minutes; nothing written`)
+    const order = await loadRefundOrder(container, row.order_id)
+    if (!order) throw new Error(`Order ${row.order_id} of refund ${row.id} is missing`)
+    const refused = refusedPayment(order)
+    if (refused) {
+      const message = providerResumeMessage(refused.providerId)
+      await probe(trx, order.id)
+      await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })
+      await ledger.markNeedsAdmin(commandId, claimToken, { orderId: row.order_id, clientRefundId: row.client_refund_id,
+        refundId: row.id, step: 'payment', reason: 'payment_provider', message })
+      throw new Error(`Refund ${row.id}: ${message} Moved no money and no stock; it stays parked (payment_provider)`)
+    }
+    // If the check throws, the new token stays in_progress. Another resume can take it over after the lease.
+    await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
+      rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
+    const { outcome, keepClaim } = await runLocked(container, { id: commandId, claimToken, order, row }, trx)
+    if (!keepClaim) {
+      await ledger.release(commandId, claimToken)
+      const message = outcome.kind === 'result' ? outcome.result.error?.message ?? outcome.result.status
+        : outcome.kind === 'transient' ? outcome.message : outcome.kind
+      throw new Error(`Refund ${row.id}: ${message}; nothing moved`)
+    }
+    return outcome
+  })
+}
+
 /**
  * The resolve script's order.refund actions (ADR 0026 decision 2), for a command parked needs_admin: `resume` runs the
  * missing steps (the never-twice check included), `apply` records the admin's own Medusa refund, `move` changes session first. There is no reject.
@@ -665,10 +699,11 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
   await checkResumeRefunds(container, row.id, order.payments.filter(payment => payment.terminalClientPaymentId &&
     rowPlan(row, order).some(entry => entry.paymentId === payment.id && !entry.refundId)))
   const claimToken = randomUUID()
-  const claimAndRun = async (trx?: Knex.Transaction) => {
+  const claimAndRun = async (trx?: Knex.Transaction, clearStart?: () => Promise<void>) => {
     const taken = await knex('tally_command').where({ id: commandId, status: 'needs_admin' })
       .update({ status: 'in_progress', claim_token: claimToken, needs_admin_reason: null, updated_at: knex.fn.now() })
     if (taken !== 1) throw new Error(`Command ${commandId} changed while resolving; nothing written`)
+    await clearStart?.()
     await knex('tally_refund').where({ id: row.id }).update({ status: 'in_progress', updated_at: knex.fn.now() })
     return runLocked(container, { id: commandId, claimToken, order, row: { ...row, status: 'in_progress' }, moneyNotSent }, trx)
   }
@@ -686,18 +721,25 @@ export async function resolveOrderRefund(container: MedusaContainer, commandId: 
     }
     const refusal = await repaymentRefusal(container, trx, order, row.id)
     if (refusal) throw new Error(`${refusal}; nothing written`)
-    if (!payments!.some(part => part.terminalClientPaymentId)) {
+    return claimAndRun(trx, async () => {
+      if (payments!.some(part => part.terminalClientPaymentId)) return
       // Clear the start even if the session closed: move runs the repayment check again before it pays.
       entry.startedAt = null
       await knex('tally_refund').where({ id: row.id }).update({
         medusa_refunds: JSON.stringify(plan), ...(!plan.some(part => part.refundId) && { money_started_at: null }), updated_at: knex.fn.now()
       })
-    }
-    return claimAndRun(trx)
+    })
   }) : await claimAndRun()
   if (!run.keepClaim) {
     const ledger = container.resolve<TallyLedgerModuleService>(TALLY_LEDGER_MODULE)
-    await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })
+    const parked = await knex('tally_refund').where({ id: row.id }).update({ status: 'needs_admin', updated_at: knex.fn.now() })
+    if (!parked) {
+      await ledger.release(commandId, claimToken)
+      const { outcome } = run
+      const message = outcome.kind === 'result' ? outcome.result.error?.message ?? outcome.result.status
+        : outcome.kind === 'transient' ? outcome.message : outcome.kind
+      throw new Error(`Refund ${row.id} could not begin its return: ${message}; nothing moved; the till's next retry starts it again`)
+    }
     await ledger.markNeedsAdmin(commandId, claimToken, { orderId: row.order_id, clientRefundId: row.client_refund_id,
       refundId: row.id, step: 'resume', message: 'The order was busy; resume again' })
     throw new Error(`A refund of order ${order.id} is in progress; try again`)
