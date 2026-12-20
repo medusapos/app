@@ -4620,8 +4620,7 @@ describe('ProductsScreen sale filter pills', () => {
     });
   });
 
-  // v2's Filter bar drag handles (AUDIT 3): the stored order, kept per store on this device. TallyUI draws the toggle
-  // chips before the term pills, so the order holds within each kind.
+  // v2's Filter bar drag handles (AUDIT 3) set one order for all pills, kept per store on this device.
   describe('the filter bar order', () => {
     const orderKey = 'medusapos.filter-bar-order.https://store.test';
     const handles = () => within(screen.getByTestId('product-settings-sheet')).getAllByTestId(/^product-settings-filter-bar-drag-/)
@@ -4633,7 +4632,7 @@ describe('ProductsScreen sale filter pills', () => {
       stubCollections();
       await mount();
       await screen.findByTestId('filter-chip-group-collection');
-      expect(pills()).toEqual(['filter-chip-onSale', 'filter-chip-inStock', 'filter-chip-group-collection', 'filter-chip-group-tag']);
+      expect(pills()).toEqual(['filter-chip-group-collection', 'filter-chip-onSale', 'filter-chip-group-tag', 'filter-chip-inStock']);
       openSheet();
       expect(handles()).toEqual(['collection', 'onSale', 'tag', 'inStock']);
       expect(screen.getByTestId('product-settings-filter-bar-drag-onSale').getAttribute('aria-label')).toBe('Drag to move On Sale');
@@ -4675,10 +4674,22 @@ describe('ProductsScreen sale filter pills', () => {
       expect(pills()[0]).toBe('filter-chip-onSale');
     });
 
+    it('keeps the mixed order when Tag is hidden and restores it between On Sale and In Stock', async () => {
+      localStorage.setItem(orderKey, JSON.stringify(['collection', 'onSale', 'tag', 'inStock']));
+      localStorage.setItem('medusapos.product-settings.https://store.test', JSON.stringify({ filterBar: { hidden: ['tag'] } }));
+      stubCollections();
+      await mount();
+      await screen.findByTestId('filter-chip-group-collection');
+      expect(pills()).toEqual(['filter-chip-group-collection', 'filter-chip-onSale', 'filter-chip-inStock']);
+      openSheet();
+      fireEvent.click(screen.getByTestId('product-settings-filter-bar-tag'));
+      expect(pills()).toEqual(['filter-chip-group-collection', 'filter-chip-onSale', 'filter-chip-group-tag', 'filter-chip-inStock']);
+    });
+
     it('Restore Default Settings brings back the default order on the bar and in storage', async () => {
       localStorage.setItem(orderKey, JSON.stringify(['tag', 'onSale', 'inStock', 'collection']));
       await mount();
-      expect(pills()).toEqual(['filter-chip-onSale', 'filter-chip-inStock', 'filter-chip-group-tag']);
+      expect(pills()).toEqual(['filter-chip-group-tag', 'filter-chip-onSale', 'filter-chip-inStock']);
       openSheet();
       fireEvent.click(screen.getByTestId('product-settings-restore'));
       expect(pills()).toEqual(['filter-chip-inStock', 'filter-chip-onSale', 'filter-chip-group-tag']);

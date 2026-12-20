@@ -743,7 +743,6 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     settings={productSettings} save={saveProductSettings} reset={() => { resetProductSettings(); resetFilterBarOrder(); }}
     open={productSettingsOpen} onOpenChange={setProductSettingsOpen} hideFilter={hideFilter}
     filterBarOrder={filterBarOrder} saveFilterBarOrder={saveFilterBarOrder} />;
-  // TallyUI's bar always draws the toggle chips before the term pills, so the order holds within each kind.
   const filterChips = filterBarOrder.filter((id): id is 'inStock' | 'onSale' =>
     (id === 'inStock' || (id === 'onSale' && anyOnSale)) && !hidden.includes(id));
   const termPills = filterBarOrder.filter((id): id is 'tag' | 'collection' => (id === 'tag' || id === 'collection') && !hidden.includes(id));
@@ -792,6 +791,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       tableRow={{ thumbnail: true, addButton: true, expand: true, variationsButton: true }} columns={tableColumns}
       filterChipIcon={filterChipIcon} filterGroupIcon={filterGroupIcon}
       showFilterBar filterChips={filterChips}
+      filterBarOrder={filterBarOrder}
       filterChipMenu={barMenu} filterGroupMenu={barMenu} filters={{ ...filters, onSale }} onFiltersChange={(next) => {
         if (next.inStock !== filters.inStock) setInStock(next.inStock);
         if (next.onSale !== onSale) changeSaleFilters({ onSale: next.onSale });
