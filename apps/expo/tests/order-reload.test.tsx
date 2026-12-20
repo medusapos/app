@@ -131,6 +131,16 @@ it.each([{ answer: [] }, { answer: [other] }])('drops a missing order even if Lo
   await settle();
   expect(screen.getByTestId('orders-row-order_1')).toBeTruthy();
   expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  // The address was given up once: the next page ends no second wait.
+  expect(setParams.mock.calls).toStrictEqual([[cleared]]);
+});
+
+it('gives up an unlisted order when the individual read fails', async () => {
+  listOrders.mockResolvedValue({ orders: [other], hasMore: false });
+  getOrders.mockRejectedValue(new Error('Read failed'));
+  await mount({ orderId: order.id });
+  expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  expect(setParams.mock.calls).toStrictEqual([[cleared]]);
 });
 
 it('keeps a listed order when the individual read fails', async () => {
