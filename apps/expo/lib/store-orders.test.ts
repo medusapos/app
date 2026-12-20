@@ -65,13 +65,33 @@ describe('storeOrderStatus', () => {
 });
 
 describe('storeOrderDetailFigures', () => {
+  it.each([
+    { pricesIncludeTax: true, unitPrice: '€12.00', total: '€24.00' },
+    { pricesIncludeTax: false, unitPrice: '€10.00', total: '€20.00' },
+  ])('L3: uses the pre-discount store total with pricesIncludeTax=$pricesIncludeTax', ({ pricesIncludeTax, unitPrice, total }) => {
+    const order = storeOrder('order_1', {
+      pricesIncludeTax,
+      lines: [{ id: 'l1', name: 'Shirt', quantity: 2, subtotalMinor: 2000, subtotalTaxMinor: 400, totalMinor: 1800, taxMinor: 360 }],
+      discountMinor: 200, discountTaxMinor: 40, taxMinor: 360, totalMinor: 2160,
+    });
+    expect(storeOrderDetailFigures(order).lineItems[0]).toMatchObject({ unitPrice, total });
+  });
+
+  it.each([[1000, '€3.33'], [1001, '€3.34']] as const)('L4: rounds a store total of %i minor units divided by three', (amount, unitPrice) => {
+    const order = storeOrder('order_1', {
+      lines: [{ id: 'l1', name: 'Shirt', quantity: 3, subtotalMinor: amount, subtotalTaxMinor: 0, totalMinor: amount, taxMinor: 0 }],
+      totalMinor: amount,
+    });
+    expect(storeOrderDetailFigures(order).lineItems[0].unitPrice).toBe(unitPrice);
+  });
+
   it('formats the receipt builder\'s figures, with Discount and Shipping only when the order has them', () => {
     const plain = storeOrder('order_1', {
       lines: [{ id: 'l1', name: 'Blue shirt', quantity: 2, subtotalMinor: 2400, subtotalTaxMinor: 0, totalMinor: 2400, taxMinor: 0 }],
       totalMinor: 2400,
     });
     expect(storeOrderDetailFigures(plain)).toEqual({
-      lineItems: [{ name: 'Blue shirt', quantity: 2, total: '€24.00' }], subtotal: '€24.00', tax: '€0.00', total: '€24.00', taxLines: [],
+      lineItems: [{ name: 'Blue shirt', quantity: 2, unitPrice: '€12.00', total: '€24.00' }], subtotal: '€24.00', tax: '€0.00', total: '€24.00', taxLines: [],
     });
     const full = storeOrder('order_2', {
       lines: [{ id: 'l1', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 240, totalMinor: 1000, taxMinor: 200 }],
