@@ -456,6 +456,10 @@ export default function ProductsAreaScreen() {
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
     {ready && openDoc !== undefined ? <ProductEditSheet doc={openDoc} traits={ready.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
+      footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
+        disabled={ready.syncing} onPress={ready.sync}>
+        <Text>Sync</Text>
+      </Button> : undefined}
       context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) setOpenProductId(null); }} /> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.

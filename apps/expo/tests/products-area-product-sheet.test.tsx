@@ -54,6 +54,49 @@ it('opens and closes the product sheet without edit permission or an edit adapte
   expect(screen.queryByTestId(sheetId)).toBeNull();
 });
 
+it('syncs the catalogue from the read-only sheet without clearing it or closing the sheet', () => {
+  const sync = vi.fn();
+  const clearAndRefresh = vi.fn();
+  mount(sale({ sync, clearAndRefresh }));
+  press('product-open-v1');
+  const footer = within(screen.getByTestId(`${sheetId}-footer`));
+  const button = footer.getByTestId('product-sheet-sync');
+  expect(button.textContent).toBe('Sync');
+  fireEvent.click(button);
+  expect(sync).toHaveBeenCalledTimes(1);
+  expect(clearAndRefresh).not.toHaveBeenCalled();
+  expect(screen.getByTestId(sheetId)).toBeTruthy();
+});
+
+it('shows the new product name in the open sheet when the catalogue is published again', () => {
+  const sync = vi.fn();
+  mount(sale({ sync }));
+  press('product-open-v1');
+  expect(within(screen.getByTestId(sheetId)).getByText('Edit E2E product 1')).toBeTruthy();
+  press('product-sheet-sync');
+  act(() => publishCatalogue(sale({ sync, products: [{ ...products[0], title: 'Renamed' }, products[1]] })));
+  expect(within(screen.getByTestId(sheetId)).getByText('Edit Renamed')).toBeTruthy();
+});
+
+it('disables Sync in the sheet while the catalogue is syncing', () => {
+  const sync = vi.fn();
+  mount(sale({ sync, syncing: true }));
+  press('product-open-v1');
+  const button = within(screen.getByTestId(sheetId)).getByTestId('product-sheet-sync');
+  expect(button.textContent).toBe('Sync');
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(sync).not.toHaveBeenCalled();
+});
+
+it('omits Sync and the sheet footer when the catalogue has no sync action', () => {
+  mount();
+  press('product-open-v1');
+  const sheet = within(screen.getByTestId(sheetId));
+  expect(sheet.queryByTestId('product-sheet-sync')).toBeNull();
+  expect(sheet.queryByTestId(`${sheetId}-footer`)).toBeNull();
+});
+
 it('opens the owning product sheet from each top-level phone row', () => {
   setWindowWidth(390, 844);
   mount();
