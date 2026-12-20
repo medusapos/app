@@ -111,6 +111,7 @@ import { buildReopenCart, takeReopen, useReopenRequest } from '../lib/reopen-ord
 import { refusedStillSold, registerTillReopen, saleVariantGone, tillVariantGone, unknownVariantIds } from '../lib/till-reopen';
 import { useDeviceScans } from '../lib/use-device-scans';
 import { useNetworkOnline } from '../lib/use-network-online';
+import { usePaidHaptic } from '../lib/use-paid-haptic';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useHardwareBack } from '../lib/use-hardware-back';
 import { stepSale, useShortcut } from '../lib/shortcuts';
@@ -931,6 +932,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
   // orders.findOne resolves the outbox PosOrder.id; the builder's sale.stage.order.id is a different id.
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.id : undefined;
+  usePaidHaptic(saleId);
   // The paid screen and Orders share this till's saved template for the store.
   const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
   const { printerId: receiptPrinterId, save: setReceiptPrinterId } = useReceiptPrinter(defaultStorage(), session.baseUrl, receiptTemplateId);
