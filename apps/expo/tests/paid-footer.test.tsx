@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createOrderBuilder } from '@tallyui/pos';
+import { createOrderBuilder, PrintError } from '@tallyui/pos';
 import { Activity, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { thermalPaidPage } from '../components/receipt-pickers';
+import { NetworkPrintError } from '../lib/print-failure';
 import { printSalePage } from '../lib/receipt-templates';
 
 vi.mock('@tallyui/components', async (importOriginal) => {
@@ -68,11 +69,35 @@ describe('PaidFooter', () => {
   });
 
   it('a failed print shows no printed line and keeps Print receipt', async () => {
-    render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.reject(new Error('offline'))} newSale={vi.fn()} />);
+    render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.reject(new NetworkPrintError(new Error('offline')))} newSale={vi.fn()} />);
     await act(async () => { fireEvent.click(printButton()); });
-    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
+    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
     expect(printButton()).toBeTruthy();
+  });
+
+  it('keeps the unsupported network printer message across a remount', async () => {
+    const error = new NetworkPrintError(new PrintError('unsupported', 'Counter is not an Epson or Star network printer'));
+    const footer = <PaidFooter autoPrint={Promise.reject(error)} print={vi.fn()} newSale={vi.fn()} />;
+    const view = render(footer);
+    expect((await screen.findByTestId('paid-print-status')).textContent).toBe(error.message);
+    view.unmount();
+    render(footer);
+    expect(screen.getByTestId('paid-print-status').textContent).toBe(error.message);
+  });
+
+  it.each([{ code: 'ERR_PRINT_INCOMPLETE' }, new Error('Printing did not complete')])('returns to idle when the iOS dialog closes (%o)', async (error) => {
+    render(<PaidFooter printedLabel="Sent to the print dialog" print={() => Promise.reject(error)} newSale={vi.fn()} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(screen.queryByTestId('paid-print-status')).toBeNull();
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
+    expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('shows the generic failure for a system print error', async () => {
+    mount({ print: () => Promise.reject(new PrintError('failed', 'no dialog')) });
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
   });
 
   it('a failure after a success keeps Print again', async () => {
@@ -84,8 +109,8 @@ describe('PaidFooter', () => {
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
     fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
     expect(screen.getByRole('button', { name: 'Print again' }).getAttribute('aria-disabled')).toBe('true');
-    await act(async () => { fail(new Error('offline')); });
-    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
+    await act(async () => { fail(new NetworkPrintError(new Error('offline'))); });
+    expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });

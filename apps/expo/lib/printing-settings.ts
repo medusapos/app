@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isPrintCancelled } from './print-failure';
 import type { SessionStorage } from './session';
 
 export type PrintingSettings = { autoPrintReceipt: boolean };
@@ -58,6 +59,7 @@ let seenSaleId: string | undefined;
  */
 export function useAutoPrintReceipt(
   saleId: string | undefined, enabled: boolean, print: () => void | Promise<void> = printWindow, after?: () => void, destination?: string,
+  onFailed?: (error: unknown, print: () => void | Promise<void>) => void,
 ) {
   // Returns the auto-print job for this sale and destination, or null when there is none.
   const owner = useMemo(() => ({ saleId, destination }), [saleId, destination]);
@@ -66,6 +68,8 @@ export function useAutoPrintReceipt(
   // The latest `after`, so the call never uses one from an earlier render.
   const afterRef = useRef(after);
   afterRef.current = after;
+  const failedRef = useRef(onFailed);
+  failedRef.current = onFailed;
   useEffect(() => {
     if (!saleId || saleId === seenSaleId) return;
     seenSaleId = saleId;
@@ -79,7 +83,9 @@ export function useAutoPrintReceipt(
       } catch (error) {
         promise = Promise.reject(error);
       }
-      promise.catch(() => {});
+      promise.catch((error: unknown) => {
+        if (!isPrintCancelled(error)) failedRef.current?.(error, print);
+      });
       setJob({ owner, promise });
       afterRef.current?.();
     }, AUTO_PRINT_SETTLE_MS);

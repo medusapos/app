@@ -7,6 +7,7 @@ import {
 } from '@tallyui/pos';
 import { lanPrinterFetch } from './lan-printer-fetch';
 import { nativePrintHtml } from './native-print';
+import { NetworkPrintError } from './print-failure';
 import { printerProfilesOf } from './printers';
 import { sampleReceipt } from './receipt-templates';
 
@@ -34,8 +35,12 @@ export function printToNetwork(profile: PrinterProfile, job: PrintJob, sink?: Es
 }
 
 /** Prints without opening the drawer, using the template's columns unless the profile sets its own. */
-export function printReceiptToNetwork(profile: PrinterProfile, receipt: ReceiptData, paper: ReceiptPaper, sink?: EscPosSink | null): Promise<void> {
-  return printToNetwork({ ...profile, autoOpenDrawer: false, columns: profile.columns ?? templateColumns(paper)[0] }, { id: `receipt-${++jobCount}`, kind: 'receipt', receipt }, sink);
+export async function printReceiptToNetwork(profile: PrinterProfile, receipt: ReceiptData, paper: ReceiptPaper, sink?: EscPosSink | null): Promise<void> {
+  try {
+    await printToNetwork({ ...profile, autoOpenDrawer: false, columns: profile.columns ?? templateColumns(paper)[0] }, { id: `receipt-${++jobCount}`, kind: 'receipt', receipt }, sink);
+  } catch (error) {
+    throw new NetworkPrintError(error);
+  }
 }
 
 /** The printer that kicks the drawer: switch on, ESC/POS and reachable over the network; the default one first. None on Android yet. */
