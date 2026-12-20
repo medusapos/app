@@ -12,7 +12,7 @@ import { ClosuresStats } from './closures-stats';
 import { OpenSessionRow } from './closures-open-session';
 import { ClosuresTabs, type ClosuresTab } from './closures-tabs';
 import { EarlierClosures } from './earlier-closures';
-import { printClosure } from './register-close';
+import { canPrintHtml, printClosure } from './register-close';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -116,7 +116,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const openRegisterName = chosenRegister ? registerNames[chosenRegister] ?? '' : '';
   const openRow = openSession ? <OpenSessionRow summary={openSession} registerName={openRegisterName} ctx={ctx}
     cashierName={openSession.openedBy ? names[openSession.openedBy] ?? openSession.openedBy : null}
-    print={Platform.OS === 'web' && openSession.status === 'open' ? () => printXReport({ session: register.session!,
+    print={canPrintHtml() && openSession.status === 'open' ? () => printXReport({ session: register.session!,
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, context: ctx }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
   // The stat cards and the tabs' count cover exactly the sessions the list shows.
@@ -198,7 +198,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
     {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} online={online} /> : null}
     {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
     {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
-      onPrint={Platform.OS === 'web' && panelTarget.closure
+      onPrint={canPrintHtml() && panelTarget.closure
         ? () => printClosure(panelTarget.closure!, currency, { name: storeName, address: storeAddress }) : undefined}
       onRecount={recount ? () => setSheetOpen(true) : undefined} onClose={() => { setPanelTarget(null); setSheetOpen(false); }} /> : null}
     {sheetOpen && state.closure ? <RecountSheet key={state.closure.id} closure={state.closure} currency={currency} online={online}
@@ -206,7 +206,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       onOpenChange={(open) => { if (!open) setSheetOpen(false); }} /> : null}
     {opened ? <ClosureSheet currency={currency} onDone={() => setOpened(null)}
       register={{ ...register, lastClosure: opened.closure, closureApprovalStatus: register.closureApprovalStatus ?? {} }}
-      onPrint={Platform.OS === 'web' && opened.frozen
+      onPrint={canPrintHtml() && opened.frozen
         ? () => printClosure(opened.closure, currency, { name: storeName, address: storeAddress }) : undefined} /> : null}
   </View>;
 }

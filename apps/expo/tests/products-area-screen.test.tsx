@@ -36,7 +36,8 @@ const { sessionState } = vi.hoisted(() => ({ sessionState: {
 } }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
-  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }, usePathname: () => '/products',
+  router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/products',
+  useLocalSearchParams: () => ({}),
   Stack: { Screen: ({ options }: { options: { title?: string; headerShown?: boolean; headerLeft?: () => ReactNode; headerRight?: () => ReactNode } }) =>
     <><div data-testid="header-left" data-header-shown={String(options.headerShown)} data-title={options.title}>
       {options.headerLeft?.()}</div>
@@ -1726,6 +1727,58 @@ describe('the Variations choice', () => {
       expect(within(screen.getByTestId('products-option-color')).getByTestId('products-option-color-icon-check')).toBeTruthy();
       pick('size', 'M');
       expect(within(screen.getByTestId('products-option-size')).getByTestId('products-option-size-icon-check')).toBeTruthy();
+    });
+
+    it('tapping M on the product row opens Hoodie in place with Size set to M', () => {
+      storage();
+      show([...products, hoodie]);
+      const medium = screen.getByTestId('product-option-p6-Size-M');
+      expect(medium.getAttribute('role')).toBe('button');
+      expect(medium.getAttribute('aria-label')).toBe('Size: M, Hoodie');
+      fireEvent.click(medium);
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+      expect(screen.getByTestId('products-option-size').textContent).toBe('Size: M');
+      expect(screen.getByTestId('products-option-color').textContent).toBe('Color');
+    });
+
+    it('tapping M clears a search matching only S Blue and shows both M variants in place', () => {
+      storage();
+      show([hoodie]);
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      press('product-option-p6-Size-M');
+      expect(search.value).toBe('');
+      expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
+    });
+
+    it('in Expanded rows a value opens all variants and a second value keeps them open and clears search', () => {
+      show([hoodie]);
+      const all = ['p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red'];
+      expect(rowIds()).toEqual(['p6']);
+      press('product-option-p6-Size-M');
+      expect(rowIds()).toEqual(all);
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'S Blue' } });
+      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      press('product-option-p6-Color-Red');
+      expect(search.value).toBe('');
+      expect(rowIds()).toEqual(all);
+    });
+
+    it('an option with one value stays a plain text line', () => {
+      const fit = { id: 'fit', title: 'Fit', values: [{ value: 'Regular' }] };
+      show([{ ...hoodie, options: [...hoodie.options, fit] }]);
+      const row = within(screen.getByTestId('product-row-p6'));
+      expect(row.getByText('Fit: Regular').textContent).toBe('Fit: Regular');
+      expect(row.queryByTestId('product-option-p6-Fit-Regular')).toBeNull();
+      expect(row.queryByRole('button', { name: /Regular/ })).toBeNull();
+    });
+
+    it('the tappable size values still read as one comma-separated line', () => {
+      show([hoodie]);
+      expect(screen.getByTestId('product-option-p6-Size-S').parentElement?.textContent).toBe('Size: S, M');
     });
 
     it('a product in place shows a chip per option; a picked value narrows the variants and reads "Size: M", and its cross takes it off', () => {

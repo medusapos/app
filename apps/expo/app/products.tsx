@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
-import { Redirect, Stack, usePathname } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
@@ -63,7 +63,7 @@ function ProductThumb({ row, size }: { row: Pick<ProductAreaRow, 'id' | 'name' |
 type ProductItem = Extract<ProductAreaItem, { kind: 'product' }>;
 type VariantItem = Extract<ProductAreaItem, { kind: 'variant' }>;
 // Opens or closes a product row's variation sub-rows; the screen provides it, the columns render outside the screen.
-const ToggleVariations = createContext<(productId: string) => void>(() => {});
+const ToggleVariations = createContext<(productId: string, option?: Record<string, string>) => void>(() => {});
 // v2's Open in place: the toggle opens the product in place instead, so it has no open state of its own.
 const OpensInPlace = createContext(false);
 
@@ -138,7 +138,14 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'name', header: 'Product', flex: 3, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
-      {row.options.map((line) => <Text key={line} className="text-sm text-muted-foreground">{line}</Text>)}
+      <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
+        <Text key={name} className="text-sm text-muted-foreground">{name}: {values.map((value, index) => {
+          const filter = row.optionFilters.find((item) => item.title === name && item.values.some((entry) => entry.value === value));
+          return <Fragment key={value}>{index ? ', ' : ''}{filter
+            ? <Text role="button" className="text-sm text-primary" testID={`product-option-${row.id}-${name}-${value}`}
+              accessibilityLabel={`${name}: ${value}, ${row.name}`} onPress={() => toggle(row.id, { [filter.id]: value })}>{value}</Text>
+            : value}</Fragment>;
+        })}</Text>)}</ToggleVariations.Consumer>
       <VariationsToggle item={row} />
     </View> : <VariantProductCell row={row} /> },
   // The product's Medusa product type, on its product row and every variant row.
@@ -262,18 +269,40 @@ export default function ProductsAreaScreen() {
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
-  const [openProductId, setOpenProductId] = useState<string | null>(null);
+  const { productId } = useLocalSearchParams();
+  const [openProductId, setOpenProductId] = useState(() => typeof productId === 'string' && productId ? productId : null);
+  const [restoring, setRestoring] = useState(openProductId !== null);
+  const openProduct = useCallback((id: string | undefined) => {
+    if (id === undefined) return;
+    setRestoring(false);
+    setOpenProductId(id);
+    router.setParams({ productId: id });
+  }, []);
+  const closeProduct = useCallback(() => {
+    setRestoring(false);
+    setOpenProductId(null);
+    router.setParams({ productId: undefined });
+  }, []);
   const openDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
-  if (openProductId !== null && openDoc === undefined) setOpenProductId(null);
+  useEffect(() => {
+    if (openProductId === null) return;
+    if (openDoc !== undefined) {
+      if (restoring) setRestoring(false);
+      return;
+    }
+    // Only the initial address can be waiting for a product still arriving in the first pull.
+    if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
+    closeProduct();
+  }, [openProductId, openDoc, restoring, ready, closeProduct]);
   // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set; the › Open product column is always last.
   const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
     id === 'name' || columns.settings[id as ProductsAreaColumn]).concat({
     id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
     render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
       testID={`product-open-${row.id}`} accessibilityLabel="Open product"
-      onPress={() => setOpenProductId(row.kind === 'product' ? row.id : owners.get(row.id) ?? null)}><ChevronRightIcon size={16} /></IconButton>,
-  }), [columns.order, columns.settings, owners]);
+      onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id))}><ChevronRightIcon size={16} /></IconButton>,
+  }), [columns.order, columns.settings, owners, openProduct]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
@@ -321,7 +350,10 @@ export default function ProductsAreaScreen() {
   const [placeId, setPlaceId] = useState<string | null>(null);
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
-  const openPlace = useCallback((id: string | null) => { setPlaceId(id); setPlaceOptions({}); }, []);
+  const openPlace = useCallback((id: string | null, options: Record<string, string> = {}) => {
+    setPlaceId(id);
+    setPlaceOptions(options);
+  }, []);
   const place = useMemo(() => inPlace && placeId ? products.find((product) => product.id === placeId) ?? null : null,
     [inPlace, placeId, products]);
   // On web, v2's Esc goes back as the Products link does.
@@ -331,8 +363,11 @@ export default function ProductsAreaScreen() {
   const [openChoices, setOpenChoices] = useState<Record<string, boolean>>({});
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
-  const toggleVariations = useCallback((id: string) => inPlace ? openPlace(id)
-    : setOpenChoices((choices) => ({ ...choices, [id]: !isOpen(id) })), [inPlace, isOpen, openPlace]);
+  const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
+    if (option) setSearch('');
+    if (inPlace) openPlace(id, option);
+    else setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
+  }, [inPlace, isOpen, openPlace]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const narrowed = useMemo(() => place ? filterPlaceRowsByOptions(items, place, placeOptions) : items, [items, place, placeOptions]);
@@ -456,8 +491,8 @@ export default function ProductsAreaScreen() {
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
     {ready && phone ? <ProductList testID="products-list" items={phoneItems} emptyState={emptyState} {...filters}
       renderItem={(item: ProductAreaItem) => item.kind === 'product'
-        ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => setOpenProductId(item.id)} />
-        : <PhoneRow row={item} image={columns.settings.image} onOpen={() => setOpenProductId(owners.get(item.id) ?? null)} />} /> : null}
+        ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />
+        : <PhoneRow row={item} image={columns.settings.image} onOpen={() => openProduct(owners.get(item.id))} />} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
@@ -469,7 +504,7 @@ export default function ProductsAreaScreen() {
         disabled={ready.syncing} onPress={ready.sync}>
         <Text>Sync</Text>
       </Button> : undefined}
-      context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) setOpenProductId(null); }} /> : null}
+      context={{ currency: ready.currency }} onOpenChange={(open) => { if (!open) closeProduct(); }} /> : null}
     {/* v2's "Showing n of m": rows after the search and chips, of the whole sellable catalogue; its sync arrow after it.
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
       In place: the product's variants left, of all its variants. */}
