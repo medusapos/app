@@ -401,7 +401,7 @@ describe('ReportsScreen', () => {
     expect(card.textContent).not.toContain('Uncategorised');
   });
 
-  it('shows today\'s sales room and what is left out', async () => {
+  it('shows today\'s sales room and the other currencies separately', async () => {
     await store.orders.insert(order(1200, 'cash'));
     await store.orders.insert(order(800, 'external', { syncStatus: 'pending' }));
     await store.orders.insert(order(500, 'cash', { currency: 'USD' }));
@@ -411,7 +411,24 @@ describe('ReportsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('20.00')));
     expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
     expect(screen.getByTestId('reports-not-sent').textContent).toBe('1 sale not sent yet');
-    expect(screen.getByTestId('reports-left-out').textContent).toBe('1 order in another currency left out');
+    expect(screen.getByTestId('reports-currency-note').textContent).toBe('Other currencies, not in the figures above');
+    const usd = closureContext('USD', { name: 'Test shop' }).formatMoney('5.00');
+    expect(screen.getByTestId('reports-currency-USD').textContent).toBe(`USD: ${usd} · 1 order · average ${usd}`);
+  });
+  it('shows yen totals and averages without decimals', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(500, 'cash', { currency: 'JPY' }));
+    await store.orders.insert(order(300, 'cash', { currency: 'JPY' }));
+    mount();
+    const yen = closureContext('JPY', { name: 'Test shop' });
+    expect((await screen.findByTestId('reports-currency-JPY')).textContent)
+      .toBe(`JPY: ${yen.formatMoney('800')} · 2 orders · average ${yen.formatMoney('400')}`);
+  });
+  it('shows no currency note or lines for store-currency orders only', async () => {
+    await store.orders.insert(order(1200, 'cash'));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+    expect(screen.queryAllByTestId(/^reports-currency-/)).toHaveLength(0);
   });
   it('opens Sales by cashier with the signed-in cashier’s name and keeps Brands hidden', async () => {
     const email = 'admin@store.test';
@@ -833,12 +850,14 @@ describe('ReportsScreen', () => {
     const tea = order(300, 'cash');
     await store.orders.insert({ ...tea, lines: tea.lines.map((line) => ({ ...line, productId: 'tea', name: 'Tea' })) });
     await store.orders.insert(order(1200, 'cash'));
+    await store.orders.insert(order(500, 'cash', { currency: 'USD' }));
     const drinks = { id: 'drinks', name: 'Drinks' };
     publishCatalogue({ owner: 'sale', baseUrl, status: 'ready', currency: 'EUR', traits: createPosConnector().traits.product,
       products: [{ id: 'tea', categories: [drinks] }] });
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
     render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('card-categories').textContent).toContain('Drinks'));
+    const usdLine = screen.getByTestId('reports-currency-USD').textContent;
     fireEvent.click(screen.getByTestId('card-products-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
     const trigger = sheet.getByTestId('report-sheet-category');
@@ -850,6 +869,7 @@ describe('ReportsScreen', () => {
     fireEvent.click(trigger);
     fireEvent.click(await screen.findByTestId('report-sheet-category-drinks'));
     expect(trigger.textContent).toBe('Drinks');
+    expect(screen.getByTestId('reports-currency-USD').textContent).toBe(usdLine);
     expect(trigger.getAttribute('aria-label')).toBe('Category: Drinks');
     expect(sheet.getAllByTestId('report-sheet-row').map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Tea']);
     expect(sheet.getByTestId('report-sheet-status').textContent).toBe(`1 order · ${ctx.formatMoney('3.00')} net`);
@@ -1233,9 +1253,12 @@ describe('the Refunds card', () => {
 
   it('counts the store\'s web order as Online in Where sold only', async () => {
     wideWindow();
-    listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 })], hasMore: false });
+    listOrders.mockResolvedValue({ orders: [storeOrder({ id: 'web-1', totalMinor: 800 }),
+      storeOrder({ id: 'web-usd', currency: 'USD', totalMinor: 500 })], hasMore: false });
     await mountRefundable();
     await waitFor(() => expect(screen.getByTestId('card-where-sold').textContent).toContain('Online'));
+    expect(screen.queryByTestId('reports-currency-USD')).toBeNull();
+    expect(screen.queryByTestId('reports-currency-note')).toBeNull();
     expect(screen.getByTestId('hero-total').textContent).toBe(ctx.formatMoney('12.00'));
     expect(screen.getByTestId('card-where-sold-figure').textContent).toBe(ctx.formatMoney('20.00'));
     expect(screen.getByTestId('card-where-sold-ring-label').textContent).toBe('2 channels');

@@ -3,6 +3,7 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'reac
 import { AppText as Text } from '../components/app-text';
 import { Redirect, Stack } from 'expo-router';
 import { Button, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
+import { formatMoney } from '@tallyui/core';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
@@ -21,7 +22,7 @@ import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
 import { useReportStoreRefunds } from '../lib/report-refunds';
-import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
+import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -98,6 +99,7 @@ export default function ReportsScreen() {
   if (!session) return <Redirect href="/login" />;
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
   let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders, refundsRead.webOrders) : null;
+  const otherCurrencies = currency ? otherCurrencyFigures(sales, filters, currency, join) : [];
   const categories = openCard === 'products' && summary ? reportCategoryOptions(summary.figures) : [];
   const category = categories.find(({ id }) => id === productCategory);
   if (productCategory !== null && !category) setProductCategory(null);
@@ -275,9 +277,16 @@ export default function ReportsScreen() {
           {summary.notSentCount > 0 ? <Text testID="reports-not-sent">
             {`${summary.notSentCount} ${summary.notSentCount === 1 ? 'sale' : 'sales'} not sent yet`}
           </Text> : null}
-          {summary.leftOutCount > 0 ? <Text testID="reports-left-out">
-            {`${summary.leftOutCount} ${summary.leftOutCount === 1 ? 'order' : 'orders'} in another currency left out`}
-          </Text> : null}
+          {otherCurrencies.length > 0 ? <View className="gap-1">
+            <Text testID="reports-currency-note" className="text-sm text-muted-foreground">Other currencies, not in the figures above</Text>
+            {otherCurrencies.map(({ currency, grossMinor, orderCount, averageMinor }) => (
+              <Text key={currency} testID={`reports-currency-${currency}`}>
+                {currency}: {formatMoney({ amount: grossMinor, currency }, ctx.locale)}
+                {` · ${orderCount} ${orderCount === 1 ? 'order' : 'orders'} · average `}
+                {formatMoney({ amount: averageMinor, currency }, ctx.locale)}
+              </Text>
+            ))}
+          </View> : null}
         </> : null}
       {view === 'closures' && orders !== null && ctx ? <ClosuresView session={session} registers={registers}
         boundRegisterId={boundRegisterId} register={register} ctx={ctx} currency={currency!} storeName={storeName}
