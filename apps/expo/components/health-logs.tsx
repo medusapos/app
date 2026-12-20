@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { useAreaState } from '../lib/area-state';
+import { copyText } from '../lib/copy-text';
 import { debugInfo, filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
 import { formatLogLine, recentLogs, subscribeRecentLogs, type KeptLogEntry } from '../lib/logging';
 import { markLogsSeen } from '../lib/logs-seen';
@@ -33,15 +34,6 @@ function LogScope({ entry: { scope, count = 1 } }: { entry: KeptLogEntry }) {
       <Text testID="settings-health-log-count" className="text-xs text-muted-foreground">×{count.toLocaleString()}</Text>
     </View>}
   </View>;
-}
-
-async function copyText(text: string): Promise<void> {
-  if (Platform.OS === 'web') {
-    if (!globalThis.navigator?.clipboard?.writeText) throw new Error('No clipboard');
-    await globalThis.navigator.clipboard.writeText(text);
-  } else {
-    await Share.share({ message: text });
-  }
 }
 
 export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
