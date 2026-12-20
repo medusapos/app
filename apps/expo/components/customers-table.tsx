@@ -10,7 +10,7 @@ import { DEFAULT_CUSTOMER_COLUMNS, DEFAULT_CUSTOMER_COLUMN_ORDER, type CustomerC
 import { formatShortDay } from '../lib/format-date';
 import { AppText as Text } from './app-text';
 
-// Customer columns need more room, so v2 switches to rows below 768 px, earlier than the Sale's 600 px.
+// v2 shows rows below 768 px, like the Sale: the table's columns are too narrow to read.
 export const PHONE_BREAKPOINT = 768;
 
 const sortFields = ['firstName', 'lastName', 'email', 'createdAt'] as const;

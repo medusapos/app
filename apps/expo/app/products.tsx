@@ -164,7 +164,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
 ];
 
-// Product prices wrap in narrow columns, so v2 switches to rows below 768 px, earlier than the Sale's 600 px.
+// v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
 const PHONE_BREAKPOINT = 768;
 // The table's default order, so both layouts list rows alike.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
