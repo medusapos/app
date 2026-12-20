@@ -232,6 +232,26 @@ medusaIntegrationTestRunner({
       await refused(sale, () => remove(id, refundId), 'no matching unrecorded part')
     })
 
+    it('U4 locks the order against metadata changes during the Stripe lookup', async () => {
+      const { sale, id, refundId } = await stripeBaseline(), { metadata } = await snapshot(sale)
+      const [entry] = metadata.tally_refund_baselines, first = { ...entry, refundId: 'ref_first' }
+      await db()('order').where({ id: sale.orderId }).update({ metadata: { ...metadata, tally_refund_baselines: [first, entry] } })
+      const before = await snapshot(sale)
+      const events = require('../../.medusa/server/src/modules/tally-terminal/refund-event') as typeof import('../../src/modules/tally-terminal/refund-event')
+      const original = events.refundIdempotencyKey
+      const lookup = jest.spyOn(events, 'refundIdempotencyKey').mockImplementationOnce(async (...args) => {
+        await expect(db().transaction(async trx => {
+          await trx.raw("set local lock_timeout = '500ms'")
+          await trx('order').where({ id: sale.orderId }).update({ metadata: { ...metadata, tally_refund_baselines: [entry, first] } })
+        })).rejects.toMatchObject({ code: '55P03', message: expect.stringContaining('lock timeout') })
+        return original(...args)
+      })
+      await remove(id, refundId)
+      expect(lookup).toHaveBeenCalledTimes(1)
+      expect(await snapshot(sale)).toEqual({ ...before, metadata: { ...before.metadata, tally_refund_baselines: [first],
+        tally_refund_baselines_removed: [{ entry, commandId: id, by: 'Pat Lee', at: now.toISOString(), removalReason: 'wrong baseline' }] } })
+    })
+
     it('U5 refuses money already recorded by another till refund', async () => {
       const sale = await sell(3, 400, 0), other = await never(sale), { id } = await never(sale)
       const refundId = await cashBaseline(sale, 400), [part] = (await row(other.id)).medusa_refunds
@@ -242,7 +262,8 @@ medusaIntegrationTestRunner({
     it('U6 refuses before the returned lines have been received', async () => {
       const { sale, id, refundId } = await cash()
       await db()('tally_refund').where({ command_id: id }).update({ received_at: null })
-      await refused(sale, () => remove(id, refundId), 'has not been received')
+      await refused(sale, () => remove(id, refundId),
+        `Refund ${(await row(id)).id} has not been received. If Medusa refund ${refundId} paid for it, do not use resume because it would pay again. This needs a manual correction`)
     })
 
     it('U7 refuses a hand-made refund 61 seconds older than the row', async () => {
@@ -255,6 +276,15 @@ medusaIntegrationTestRunner({
       const { sale, id, refundId, re } = await stripeBaseline()
       fakeStripe.setRefundStatus(re.id, 'failed')
       await refused(sale, () => remove(id, refundId), 'needs a manual correction; see the operator docs')
+    })
+
+    it('U8 refuses when the Stripe amount differs from the Medusa refund', async () => {
+      const { sale, id, refundId, re } = await stripeBaseline()
+      const legs = require('../../.medusa/server/src/workflows/tally-order-create/terminal-legs') as typeof import('../../src/workflows/tally-order-create/terminal-legs')
+      const client = legs.stripeFor(getContainer())
+      jest.spyOn(legs, 'stripeFor').mockReturnValueOnce({ ...client,
+        retrieveRefund: async refund => ({ ...await client.retrieveRefund(refund), amount: re.amount + 1 }) })
+      await refused(sale, () => remove(id, refundId), `Stripe refund ${re.id} needs a manual correction; see the operator docs`)
     })
 
     it('U9 gives the apply-stripe command for a pending credit line', async () => {

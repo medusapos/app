@@ -475,6 +475,9 @@ npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts
 **Check this yourself first.** For a refund made by hand in Medusa Admin, only you can know whether it was this parked refund's money. If it paid for something else, leave the entry in place.
 
 **When it refuses.** It writes nothing unless the Medusa refund fits an unpaid part of the parked refund: same payment, same amount, not recorded by another till refund, and made no more than 60 seconds before the parked refund. It also refuses:
+- a parked refund whose returned goods haven't been received yet. If the Medusa refund paid for it, do not use `resume` because it would pay again. This needs a manual correction.
+- a Stripe entry with a pending credit line. Finish it with the `apply-stripe` command shown in the message.
+- a Stripe entry if the parked refund's money step never started.
 - an entry the till made itself, for refunds that were there before the order's first till refund;
 - a Stripe refund made separately in the Dashboard: that entry is right;
 - a Stripe refund that could belong to more than one parked refund, or that Stripe can't confirm. Those need a manual correction.

@@ -35,7 +35,7 @@ export async function unbaselineOrderRefund(container: MedusaContainer, input: {
       return refuse(notParked)
     const order = await loadRefundOrder(container, orderId)
     if (!order) return refuse(`Order ${orderId} of refund ${row.id} is missing; check Medusa Admin`)
-    const { metadata, currency_code } = await trx('order').where({ id: orderId }).first('metadata', 'currency_code')
+    const { metadata, currency_code } = await trx('order').where({ id: orderId }).forUpdate().first('metadata', 'currency_code')
     const baselines: Baseline[] = metadata?.tally_refund_baselines ?? []
     const matches = baselines.filter(entry => entry.refundId === refundId)
     if (!matches.length) return refuse(`No baseline on order ${orderId}; check the refund id`)
@@ -52,7 +52,8 @@ export async function unbaselineOrderRefund(container: MedusaContainer, input: {
     const recorded = await trx('tally_refund').whereRaw('medusa_refund_id = ? or medusa_refunds @> ?::jsonb',
       [refundId, JSON.stringify([{ refundId }])]).first('id')
     if (recorded) return refuse(`Already recorded by refund ${recorded.id}; check Medusa Admin`)
-    if (row.lines.length && !row.received_at) return refuse(`Refund ${row.id} has not been received; use resume`)
+    if (row.lines.length && !row.received_at)
+      return refuse(`Refund ${row.id} has not been received. If Medusa refund ${refundId} paid for it, do not use resume because it would pay again. This needs a manual correction`)
     if (refund.created_at.getTime() < row.created_at.getTime() - 60_000)
       return refuse(`Created more than 60 seconds before refund ${row.id}; check the refund id`)
     if (entry.reason === PRE_TILL_REFUND_REASON)
