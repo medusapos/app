@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-20
+
+**Upgrade if you run 0.4.0 to 0.7.0.** In those versions an operator command, `tally-ledger-resolve <commandId> resume money-not-sent`, could pay a customer twice. It takes two commands run by hand, or a repayment made in Stripe or Medusa Admin and then that command, so a till on its own can't cause it. See "Fixed" below.
+
+### Upgrading from 0.7.0
+
+In this order:
+1. Run `npm install @medusapos/medusa-plugin@0.8.0`.
+2. Restart the backend.
+3. If you use restricted Stripe keys and want the new `adopt-stripe` command, give the key read access to Events.
+4. If you ever ran `apply-stripe` on 0.7.0, follow "Check after upgrading" below.
+
+There is no migration: `npx medusa db:migrate` finds nothing new from the plugin. This release has:
+- no new plugin tables or columns, and no change to Medusa's tables;
+- no new or changed options;
+- no peer dependency change (Medusa 2.21.0);
+- no change to the plugin contract (30), so the MedusaPOS app needs no update.
+
+To go back, install 0.7.0 and restart. Refunds recorded with `adopt-stripe` stay valid, but 0.7.0 shows the cashier's reason on them together with the line saying who recorded it. The four fixes below are gone after a downgrade, so don't run `resume money-not-sent` there.
+
 ### Added
 
 - **`tally-ledger-resolve <commandId> adopt-stripe <stripeRefundId> <your name>`** finishes a parked till refund that Stripe paid and Medusa lost. It records the Stripe refund in Medusa and sends no money. It needs a Stripe key with read access to Events and works for 30 days after the refund. See "Recording a till refund that Medusa lost" in the README (#1109).
