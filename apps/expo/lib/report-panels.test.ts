@@ -146,26 +146,33 @@ describe('reportPanel', () => {
     expect(reportPanel('products', { figures: figures(), orders: [], ctx, today, refundsState: 'failed' }).empty).toBeUndefined();
   });
 
-  it('lists the 60 most recent orders in the given order and counts the rest', () => {
-    const at = new Date(2026, 10, 18, 9, 5);
-    const orders = Array.from({ length: 61 }, (_, i) => ({
-      id: `order-${String(i).padStart(8, '0')}`, createdAt: at.toISOString(), totalMinor: 100 * (i + 1),
-      payments: i === 0 ? [{ method: 'cash' }, { method: 'external' }, { method: 'cash' }] : i === 1 ? [] : [{ method: 'cash' }],
-    }) as unknown as PosOrder);
+  const at = new Date(2026, 10, 18, 9, 5);
+  const orders = Array.from({ length: 61 }, (_, i) => ({
+    id: `order-${String(i).padStart(8, '0')}`, createdAt: at.toISOString(), totalMinor: 100 * (i + 1),
+    payments: i === 0 ? [{ method: 'cash' }, { method: 'external' }, { method: 'cash' }] : i === 1 ? [] : [{ method: 'cash' }],
+  }) as unknown as PosOrder);
+  const ids = orders.map((order) => order.id);
+
+  it('lists the 60 most recent orders on screen and exports and prints all 61 in order', () => {
     const result = panel('orders', figures(), orders);
     const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     expect(result.columns.map((column) => column.label)).toEqual(['Order', 'Time', 'Payment', 'Total']);
     expect(result.rows).toHaveLength(60);
-    const listedIds = orders.slice(0, 60).map((order) => order.id);
-    expect(result.rowIds).toEqual(listedIds);
-    expect(result.table.rows.map((tableRow) => tableRow.key)).toEqual(listedIds);
+    expect(result.rowIds).toEqual(ids);
+    expect(result.table.rows.map((tableRow) => tableRow.key)).toEqual(ids);
     expect(result.table.keys).toEqual(['order', 'time', 'paid_by', 'total']);
     expect(includedRows(result)).toBe(result.rows);
     expect(includedRows({ ...result, leftOut: new Set() })).toBe(result.rows);
     expect(result.more).toBe(1);
     expect(result.status).toBe('2 orders · €12.00 · 1 more');
     expect(result.leftOutCount ?? 0).toBe(0);
-    expect(page(reportPanelHtml(result, htmlInput)).querySelector('p[role="alert"]')?.textContent).toBe('Lists the 60 newest of 61 orders.');
+    const csv = reportPanelCsv(result).split('\r\n');
+    expect(csv[0]).toBe('"Order","Time","Payment","Total"');
+    expect(csv.slice(1, -1).map((line) => line.split(',')[0])).toEqual(ids.map((id) => `"${id.slice(-8)}"`));
+    expect(csv.at(-1)).toBe('"Counted","","","€12.00"');
+    const doc = page(reportPanelHtml(result, htmlInput));
+    expect(doc.querySelector('p[role="alert"]')).toBeNull();
+    expect(Array.from(doc.querySelectorAll('tbody tr'), (tr) => tr.querySelector('td')?.textContent)).toEqual(ids.map((id) => id.slice(-8)));
     expect(result.rows[0]).toEqual(['00000000', time, 'Cash + Card terminal', '€1.00']);
     expect(result.rows[1][2]).toBe('—');
     expect(result.rows[59][0]).toBe('00000059');
@@ -177,11 +184,11 @@ describe('reportPanel', () => {
     const input = { figures: figures(), orders, ctx, today, leftOut };
     const partial = reportPanel('orders', input);
     expect(partial.status).toBe('2 orders · €12.00 · 1 more');
-    expect(partial.leftOutCount).toBe(1);
+    expect(partial.leftOutCount).toBe(2);
     expect(partial.rows).toEqual(result.rows);
-    const csv = reportPanelCsv(partial);
-    expect(csv.split('\r\n')).toHaveLength(60);
-    expect(csv).not.toContain('00000001');
+    const partialCsv = reportPanelCsv(partial);
+    expect(partialCsv.split('\r\n')).toHaveLength(61);
+    expect(partialCsv).not.toContain('00000001');
     const html = page(reportPanelHtml(partial, htmlInput));
     expect(html.querySelectorAll('tbody tr')).toHaveLength(59);
     const renderedIds = Array.from(html.querySelectorAll('tbody tr'), (row) => row.querySelector('td')?.textContent);
@@ -190,14 +197,26 @@ describe('reportPanel', () => {
     expect(renderedIds).toContain('00000002');
     expect(Array.from(html.querySelectorAll('tfoot td'), (td) => td.textContent)).toEqual(['Counted', '', '', '€12.00']);
 
-    const none = reportPanel('orders', { ...input, leftOut: new Set(listedIds) });
-    expect(reportPanelCsv(none)).toBe('"Order","Time","Payment","Total"');
+    const none = reportPanel('orders', { ...input, leftOut: new Set(ids) });
+    expect(reportPanelCsv(none)).toBe('"Order","Time","Payment","Total"\r\n"Counted","","","€12.00"');
     expect(page(reportPanelHtml(none, htmlInput)).querySelectorAll('tbody tr')).toHaveLength(0);
     const products = reportPanel('products', input);
     expect(products).not.toHaveProperty('rowIds');
     expect(products).not.toHaveProperty('leftOut');
     expect(products).not.toHaveProperty('leftOutCount');
     expect(products.status).not.toContain('left out');
+  });
+
+  it.each([60, 1])('omits order at index %i from CSV and print while keeping 60 rows on screen', (index) => {
+    const result = reportPanel('orders', { figures: figures(), orders, ctx, today, leftOut: new Set([ids[index]]) });
+    expect(result.leftOutCount).toBe(1);
+    expect(result.rows).toEqual(panel('orders', figures(), orders).rows);
+    const expected = ids.filter((id) => id !== ids[index]).map((id) => id.slice(-8));
+    const csv = reportPanelCsv(result).split('\r\n');
+    expect(csv.slice(1, -1).map((line) => line.split(',')[0])).toEqual(expected.map((ref) => `"${ref}"`));
+    expect(csv.at(-1)).toBe('"Counted","","","€12.00"');
+    const doc = page(reportPanelHtml(result, htmlInput));
+    expect(Array.from(doc.querySelectorAll('tbody tr'), (tr) => tr.querySelector('td')?.textContent)).toEqual(expected);
   });
 
   it('gives the report table decimal major units for money and \'\' for an unknown cell, never minor units', () => {
@@ -226,6 +245,10 @@ describe('reportPanel', () => {
     expect(taxes.table.rows.map((row) => row.cells)).toEqual([...taxes.rows, ['Rounding', '', '', '€0.01']]);
     expect(taxes.table.rows[1].raw).toEqual(['Rounding', '', '', 0.01]);
     expect(taxes.table.total).toEqual(['Total', '€10.00', '€2.30', '€12.31']);
+    expect(reportPanelCsv(taxes).split('\r\n')).toEqual([
+      '"Rate","Net","Tax","Gross"', '"VAT 23%","€10.00","€2.30","€12.30"',
+      '"Rounding","","","€0.01"', '"Total","€10.00","€2.30","€12.31"',
+    ]);
     expect(panel('taxes', { ...rounded, totals: { ...rounded.totals, roundingMinor: 0 } }).table.rows).toHaveLength(1);
   });
 
@@ -292,13 +315,13 @@ describe('reportPanelCsv and reportPanelHtml', () => {
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(reportPanelCsv(reading).split('\r\n')).toEqual(['"Refunds","Orders","Amount"', '"Refunds are still being read from the store."']);
   });
-  it('a panel without an empty note prints and exports as before', () => {
+  it('an empty panel without a note exports the header and total', () => {
     const none = panel('refunds', figures());
     expect(none.empty).toBeUndefined();
     const html = reportPanelHtml(none, htmlInput);
     expect(page(html).querySelectorAll('tbody tr')).toHaveLength(0);
     expect(page(html).querySelector('p[role="alert"]')).toBeNull();
-    expect(reportPanelCsv(none)).toBe('"Refunds","Orders","Amount"');
+    expect(reportPanelCsv(none)).toBe('"Refunds","Orders","Amount"\r\n"","",""');
     // A note never replaces rows that are there.
     const listed = { ...products, empty: 'None read' };
     expect(reportPanelHtml(listed, htmlInput)).toBe(reportPanelHtml(products, htmlInput));

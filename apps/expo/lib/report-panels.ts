@@ -31,7 +31,7 @@ export type ReportPanel = {
   range: { from: string; to: string };
 };
 
-// v2's Orders panel lists the 60 most recent orders of the period.
+// Only the rows painted on the Orders sheet are cut to the 60 most recent orders.
 const ORDERS_LISTED = 60;
 // A figure the till does not know reads as a dash, never 0 (as TallyUI's cards show it).
 const UNKNOWN = '—';
@@ -89,18 +89,17 @@ export function reportPanel(card: PanelCardId, input: {
     const table: ReportTable = { head: columns.map((column) => column.label), keys, align: columns.map((column) => column.align),
       types: columns.map((column, i) => column.align === 'left' ? 'text' : MONEY_KEYS.has(keys[i]) ? 'money' : 'number'),
       rows: rows.map((cells, i) => tableRow(cells, rowIds?.[i] ?? i)), total: total.map(text), totalRaw: total.map(raw) };
-    return { card, title, columns, rows: rows.map((cells) => cells.map(text)), more, status,
+    return { card, title, columns, rows: rows.slice(0, rows.length - more).map((cells) => cells.map(text)), more, status,
       filename: `${slug}-${range.from}-${range.to}.csv`, range, table };
   };
 
   switch (card) {
     case 'orders': {
-      const listed = orders.slice(0, ORDERS_LISTED);
-      const more = orders.length - listed.length;
+      const more = Math.max(0, orders.length - ORDERS_LISTED);
       if (more > 0) status += ` · ${more} more`;
-      const rowIds = listed.map((order) => order.id);
+      const rowIds = orders.map((order) => order.id);
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
-      const rows = listed.map((order): Cell[] => {
+      const rows = orders.map((order): Cell[] => {
         const at = new Date(order.createdAt);
         const time = at.toLocaleTimeString(ctx.locale, { hour: '2-digit', minute: '2-digit' });
         const methods = [...new Set(order.payments.map((p) => paymentMethodLabel(p.method)))];
@@ -163,9 +162,11 @@ export function includedRows<T>({ rows, rowIds, leftOut }: Pick<ReportPanel, 'ro
 }
 
 export function reportPanelCsv(panel: ReportPanel): string {
+  const { table } = panel;
   // An empty panel with a note carries the note, so the file never reads as "none in this period".
-  const rows = panel.rows.length === 0 && panel.empty ? [[panel.empty]] : includedRows(panel);
-  return csvFromCells([panel.columns.map((column) => column.label), ...rows]);
+  if (table.rows.length === 0 && panel.empty) return csvFromCells([table.head, [panel.empty]]);
+  const rows = includedRows({ ...panel, rows: table.rows });
+  return csvFromCells([table.head, ...rows.map((row) => row.cells), table.total]);
 }
 
 function escapeHtml(value: unknown): string {
@@ -180,10 +181,8 @@ export function reportPanelHtml(panel: ReportPanel, input: { ctx: ClosureContext
     title: panel.title, label: covers, storeId: '', registerId: '', registerName: '', from: panel.range.from, to: panel.range.to,
     generatedAt: ctx.printedAt }, ctx);
   if (panel.filter !== undefined) doc.report.subtitle = `Category: ${panel.filter}`;
-  // An empty panel's note, or the Orders list's cut, prints where v2 prints a partial report's reason.
-  const partial = panel.rows.length === 0 ? panel.empty : panel.card === 'orders' && panel.more > 0
-    ? `Lists the ${ORDERS_LISTED} newest of ${panel.rows.length + panel.more} orders.` : undefined;
-  if (partial) Object.assign(doc.report, { is_partial: true, partial_reason: partial });
+  // An empty panel's note prints where v2 prints a partial report's reason.
+  if (panel.table.rows.length === 0 && panel.empty) Object.assign(doc.report, { is_partial: true, partial_reason: panel.empty });
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(panel.title)}</title></head><body>${
     renderLogiclessTemplate(DEFAULT_REPORT_TEMPLATE, doc)}</body></html>`;
 }
