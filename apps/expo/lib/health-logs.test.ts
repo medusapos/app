@@ -23,6 +23,13 @@ describe('filterLogs', () => {
     expect(filterLogs(entries, 'all', 'unavailable refused')).toEqual([refused]);
   });
 
+  it('requires the level, preset and search to match the same entry', () => {
+    const noActor = { ...refused, actor: undefined };
+    const otherLevel: LogEntry = { ...refused, level: 'warn' };
+    const otherMessage = { ...refused, message: 'Sync delayed' };
+    expect(filterLogs([...entries, noActor, otherLevel, otherMessage], 'actions', 'refused', 'error')).toEqual([refused]);
+  });
+
   it('searches message, scope, sync code and reason, ignoring case and surrounding whitespace', () => {
     expect(filterLogs(entries, 'all', ' STORE ')).toEqual([accepted]);
     expect(filterLogs(entries, 'all', 'REGISTER')).toEqual([warning]);
@@ -48,9 +55,12 @@ it('shows local time today and adds the date on another day', () => {
 });
 
 it('shows the sync outcome or a dash', () => {
-  expect(logStatus(accepted)).toBe('ok');
-  expect(logStatus(refused)).toBe('failed');
-  expect(logStatus({ ...refused, syncRecord: { ...refused.syncRecord!, outcome: 'pending' } })).toBe('pending');
+  expect(logStatus(accepted)).toBe('✓ ok');
+  expect(logStatus({ ...accepted, syncRecord: { ...accepted.syncRecord!, code: 'http_401' } })).toBe('✓ ok');
+  expect(logStatus(refused)).toBe('out_of_stock');
+  expect(logStatus({ ...refused, syncRecord: { ...refused.syncRecord!, code: undefined } })).toBe('failed');
+  expect(logStatus({ ...refused, syncRecord: { ...refused.syncRecord!, outcome: 'pending' } })).toBe('out_of_stock');
+  expect(logStatus({ ...refused, syncRecord: { ...refused.syncRecord!, outcome: 'pending', code: undefined } })).toBe('pending');
   expect(logStatus(warning)).toBe('—');
 });
 
