@@ -13,6 +13,8 @@ import { OutboxStrip, StripHeightContext } from '../components/store-refused';
 import { COLLAPSED_STRIP_HEIGHT } from '../components/sign-in-again';
 import { formatDate } from '../lib/format-date';
 import { useOutboxContext } from '../lib/outbox-context';
+import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
+import * as receiptTemplates from '../lib/receipt-templates';
 import { loadReceiptPrinter, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
 import { savePrintingSettings } from '../lib/printing-settings';
 import { fetchStoreSettings, loadCachedSettings, saveCachedSettings, StoreSettingsError, type StoreSettings } from '../lib/store-settings';
@@ -543,6 +545,111 @@ describe('the paid screen network receipt', () => {
     await completeSale('external');
     expect((await screen.findByTestId('paid-print-status')).textContent).toBe("Couldn't print. Check the printer's address and that it is on.");
     expect(dialog).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    click('New sale');
+    expect(screen.getByTestId('cart-empty')).toBeTruthy();
+    expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+  });
+
+  describe('auto-print with auto-show off', () => {
+    beforeEach(() => {
+      saveCartSettings(localStorage, session.baseUrl, { ...DEFAULT_CART_SETTINGS, autoShowReceipt: false });
+      savePrintingSettings(localStorage, session.baseUrl, { autoPrintReceipt: true });
+    });
+
+    it('shows a dismissible network failure with Reprint over the next sale', async () => {
+      saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/epos/')) throw new TypeError('Failed to fetch');
+        return requests(url, init);
+      });
+      await completeSale('external');
+      const toast = await screen.findByTestId('print-failed-toast');
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(toast.getAttribute('role')).toBe('alert');
+      expect(toast.textContent).toContain("Receipt didn't print");
+      expect(toast.textContent).toContain("Couldn't print. Check the printer's address and that it is on.");
+      expect(within(toast).getByTestId('print-failed-reprint').textContent).toBe('Reprint');
+      fireEvent.click(within(toast).getByTestId('print-failed-close'));
+      expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
+
+    it('shows no notice when printing succeeds', async () => {
+      const print = vi.spyOn(receiptTemplates, 'printSalePage').mockResolvedValue(undefined);
+      await completeSale('external');
+      await screen.findByTestId('cart-empty');
+      expect(print).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
+
+    it('reprints the finished page exactly once and closes on success', async () => {
+      const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValueOnce(new Error()).mockResolvedValue(undefined);
+      await completeSale('external');
+      const button = await screen.findByTestId('print-failed-reprint');
+      expect(print.mock.calls[0]![0]).toContain(orderReference(vi.mocked(useOutboxContext().record).mock.calls[0]![0]));
+      await act(async () => { fireEvent.click(button); });
+      expect(print.mock.calls).toEqual([print.mock.calls[0], print.mock.calls[0]]);
+      expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
+
+    it('offers Reprint again when the retry rejects', async () => {
+      const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValue(new Error());
+      await completeSale('external');
+      const button = await screen.findByTestId('print-failed-reprint');
+      await act(async () => { fireEvent.click(button); });
+      expect(print).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('print-failed-reprint').getAttribute('aria-disabled')).not.toBe('true');
+      expect(screen.getByTestId('print-failed-toast').textContent).toContain('Open the order in Orders to print it again.');
+    });
+
+    it('prints only once for a double tap and disables Reprint while printing', async () => {
+      let finish!: () => void;
+      const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValueOnce(new Error())
+        .mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+      await completeSale('external');
+      const button = await screen.findByTestId('print-failed-reprint');
+      act(() => { fireEvent.click(button); fireEvent.click(button); });
+      expect(print).toHaveBeenCalledTimes(2);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      await act(async () => { finish(); });
+      expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
+
+    it.each(['succeeds', 'fails'])('retries the right receipt when the next auto-print %s', async (outcome) => {
+      const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValueOnce(new Error()).mockResolvedValue(undefined);
+      if (outcome === 'fails') print.mockRejectedValueOnce(new Error());
+      await completeSale('external');
+      await screen.findByTestId('print-failed-toast');
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+      pickMethod('external');
+      take();
+      await act(async () => { click('Complete sale'); });
+      await screen.findByTestId('cart-empty');
+      expect(print).toHaveBeenCalledTimes(2);
+      expect(print.mock.calls[1]).not.toEqual(print.mock.calls[0]);
+      await act(async () => { click('Reprint'); });
+      expect(print).toHaveBeenCalledTimes(3);
+      expect(print.mock.calls[2]).toEqual(print.mock.calls[outcome === 'fails' ? 1 : 0]);
+    });
+
+    it('directs the cashier to Orders without Reprint when Standard printWindow throws', async () => {
+      saveReceiptTemplate(localStorage, session.baseUrl, 'standard');
+      vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('No printer'); });
+      await completeSale('external');
+      const toast = await screen.findByTestId('print-failed-toast');
+      expect(screen.getByTestId('cart-empty')).toBeTruthy();
+      expect(toast.textContent).toContain('Open the order in Orders to print it again.');
+      expect(screen.queryByTestId('print-failed-reprint')).toBeNull();
+    });
+
+    it('shows no notice when the cashier cancels the iOS print dialog', async () => {
+      const print = vi.spyOn(receiptTemplates, 'printSalePage').mockRejectedValue({ code: 'ERR_PRINT_INCOMPLETE' });
+      await completeSale('external');
+      await screen.findByTestId('cart-empty');
+      expect(print).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId('print-failed-toast')).toBeNull();
+    });
   });
 
   it('prints a 58mm sale to Counter at 32 columns', async () => {
