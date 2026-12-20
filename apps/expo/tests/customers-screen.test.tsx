@@ -435,7 +435,8 @@ describe('with searchCustomersPage', () => {
   });
   afterEach(() => { paging.enabled = false; });
 
-  it('puts the table in a bordered card on a wide window', async () => {
+  it.each([768, 1024])('puts the table in a bordered card at %i px', async (width) => {
+    setWindowWidth(width, 768);
     render(<CustomersScreen />);
     await debounce();
     const card = within(screen.getByTestId('customers-table-card'));
@@ -464,8 +465,8 @@ describe('with searchCustomersPage', () => {
     expect(card.getByRole('button', { name: 'Retry loading customers' })).toBe(card.getByTestId('customers-retry'));
   });
 
-  it('has no card on a phone', async () => {
-    setWindowWidth(390, 844);
+  it.each([390, 599, 600, 767])('has no card at %i px', async (width) => {
+    setWindowWidth(width, 844);
     render(<CustomersScreen />);
     await debounce();
     expect(screen.getByTestId('customers-phone-list')).toBeTruthy();

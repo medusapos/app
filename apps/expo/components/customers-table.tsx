@@ -9,7 +9,9 @@ import { customerAddressLines } from '../lib/customer-address-lines';
 import { DEFAULT_CUSTOMER_COLUMNS, DEFAULT_CUSTOMER_COLUMN_ORDER, type CustomerColumn, type CustomerColumnSettings } from '../lib/customer-columns';
 import { formatShortDay } from '../lib/format-date';
 import { AppText as Text } from './app-text';
-import { PHONE_BREAKPOINT } from './orders-table';
+
+// Customer columns need more room, so v2 switches to rows below 768 px, earlier than the Sale's 600 px.
+export const PHONE_BREAKPOINT = 768;
 
 const sortFields = ['firstName', 'lastName', 'email', 'createdAt'] as const;
 type SortField = typeof sortFields[number];

@@ -164,8 +164,8 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     <Text numberOfLines={1} testID={`product-modified-${row.id}`}>{formatShortDay(row.updatedAt)}</Text> },
 ];
 
-// ADR 0009: phone mode below 600 px.
-const PHONE_BREAKPOINT = 600;
+// Product prices wrap in narrow columns, so v2 switches to rows below 768 px, earlier than the Sale's 600 px.
+const PHONE_BREAKPOINT = 768;
 // The table's default order, so both layouts list rows alike.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
 const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === field && sortValue !== undefined);
