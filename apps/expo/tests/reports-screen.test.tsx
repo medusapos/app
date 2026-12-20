@@ -867,7 +867,7 @@ describe('ReportsScreen', () => {
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const today = localDay(new Date());
     expect(downloadCsv).toHaveBeenCalledWith(`top-products-drinks-${today}-${today}.csv`,
-      `"Product","Qty","Amount"\r\n"Tea","1","${ctx.formatMoney('3.00')}"`);
+      `"Product","Qty","Amount"\r\n"Tea","1","${ctx.formatMoney('3.00')}"\r\n"All products","1","${ctx.formatMoney('3.00')}"`);
     fireEvent.click(sheet.getByTestId('report-sheet-close'));
     await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
     fireEvent.click(screen.getByTestId('card-products-open'));
@@ -902,7 +902,7 @@ describe('ReportsScreen', () => {
     expect(within(rows[0]).getByText(firstRef).getAttribute('data-class')).toContain('text-muted-foreground');
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const [, csv] = vi.mocked(downloadCsv).mock.calls[0];
-    expect(csv.split('\r\n')).toHaveLength(2);
+    expect(csv.split('\r\n')).toHaveLength(3);
     expect(csv).not.toContain(`"${firstRef}"`);
 
     fireEvent.click(tickAll);
@@ -919,6 +919,30 @@ describe('ReportsScreen', () => {
     expect(reopened.getAllByRole('checkbox', { checked: false })).toHaveLength(3);
     expect(reopened.getByTestId('report-sheet-left-out').textContent).toBe('2 left out');
     expect(reopened.getByTestId('report-sheet-status').textContent).not.toContain('left out');
+  });
+
+  it('All orders unticks and ticks all 61 orders while the sheet lists 60', async () => {
+    for (let i = 0; i < 61; i++) await store.orders.insert(order(100, 'cash'));
+    saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
+    render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('61'));
+    fireEvent.click(screen.getByTestId('card-orders-open'));
+    const sheet = within(await screen.findByTestId('report-sheet'));
+    expect(sheet.getAllByTestId('report-sheet-row')).toHaveLength(60);
+    expect(sheet.getByTestId('report-sheet-status').textContent).toContain('1 more');
+    const ctx = closureContext('EUR', { name: 'Test shop' });
+    fireEvent.click(sheet.getByTestId('report-sheet-tick-all'));
+    expect(sheet.getByTestId('report-sheet-left-out').textContent).toBe('61 left out');
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    expect(vi.mocked(downloadCsv).mock.calls[0][1].split('\r\n')).toEqual([
+      '"Order","Time","Payment","Total"', `"Counted","","","${ctx.formatMoney('0.00')}"`,
+    ]);
+    fireEvent.click(sheet.getByTestId('report-sheet-tick-all'));
+    expect(sheet.queryByTestId('report-sheet-left-out')).toBeNull();
+    fireEvent.click(sheet.getByTestId('report-sheet-export'));
+    const lines = vi.mocked(downloadCsv).mock.calls[1][1].split('\r\n');
+    expect(lines).toHaveLength(63);
+    expect(lines.at(-1)).toBe(`"Counted","","","${ctx.formatMoney('61.00')}"`);
   });
 
   it('a left-out order leaves the cards and returns with ×', async () => {
