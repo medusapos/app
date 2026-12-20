@@ -346,6 +346,16 @@ it.each(['open', 'closed', null] as const)('ticks from cashier sign-in with regi
   expect(context()).toBe(`Test shop · Register 1 · since ${signedInAt} · 45 m`);
 });
 
+it('refreshes the shift duration one minute after the sheet opens', async () => {
+  seedSignIn();
+  vi.setSystemTime(Date.parse(SIGN_IN) + 45_000);
+  await mount(); open();
+  act(() => { vi.advanceTimersByTime(15_000); });
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${signedInAt} · 0 m`);
+  act(() => { vi.advanceTimersByTime(45_000); });
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${signedInAt} · 1 m`);
+});
+
 it('shows no shift duration without a recorded sign-in', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registerName: null, register: { ...useRegister().register, session: null } });
   await mount(); open();
