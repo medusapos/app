@@ -200,10 +200,13 @@ it('a guest or a table without onFilterCustomer draws no chip', () => {
   expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
 });
 
-it('matches compact header and cell widths with every column enabled at 768 px', () => {
+it.each([
+  { heads: 'plain', sorting: {} },
+  { heads: 'sortable', sorting: { sort: { field: 'date', dir: 'desc' } as const, onSortChange: vi.fn() } },
+])('matches $heads header and cell widths with every column enabled at 768 px', ({ sorting }) => {
   setWindowWidth(768, 1024);
   const columns = { ...receiptTable.columns, customerBilling: true, customerShipping: true, shipping: true, register: true };
-  render(<OrdersTable {...receiptTable} columns={columns} onOpen={vi.fn()} />);
+  render(<OrdersTable {...receiptTable} columns={columns} {...sorting} onOpen={vi.fn()} />);
   const heads = screen.getAllByRole('columnheader');
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
