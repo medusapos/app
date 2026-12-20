@@ -434,7 +434,7 @@ describe('ProductsAreaScreen', () => {
     expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b']);
   });
 
-  it('narrows to in-stock rows with the In Stock pill, with category and search, and does not keep it', () => {
+  it('narrows to in-stock rows with the In Stock pill, with category and search, and keeps them all for the session', () => {
     stubStorage();
     sessionState.session = session;
     publishCatalogue(sale({ products: categorized }));
@@ -451,10 +451,13 @@ describe('ProductsAreaScreen', () => {
     expect(screen.getByText(PRODUCTS_NONE_MATCH(3, ['“E2E-4B”', 'In Stock']))).toBeTruthy();
     cleanup();
     mount();
-    expectStock(null);
+    expectStock('In Stock');
     expect(screen.getByTestId('filter-chip-category').textContent).toBe('Food');
+    expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('E2E-4B');
+    expect(rowIds()).toEqual([]);
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: '' } });
     press('product-variations-p4');
-    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+    expect(rowIds()).toEqual(['p4', 'v4a']);
   });
 
   it('says nothing is in stock when the In Stock pill leaves no row and there is no search', () => {
@@ -1283,8 +1286,8 @@ describe('ProductsAreaScreen', () => {
       act(() => withdrawCatalogue('sale'));
       publishCatalogue(sale({ products: [{ ...products[1], variants: [products[1].variants[0],
         { ...products[1].variants[1], prices: onSale(2500, 2000) }] }] }));
+      // On Sale is still on from the first visit.
       mount();
-      press('filter-chip-onSale');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v4b']);
       pickStock('in_stock');
