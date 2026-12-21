@@ -1697,6 +1697,46 @@ describe('variation sub-rows', () => {
     mount();
   };
 
+  describe('stock status press', () => {
+    it('S1: pressing an in-stock product selects In Stock and keeps only in-stock rows', () => {
+      show();
+      press('product-variations-p4');
+      expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+      press('product-stock-filter-p4');
+      expectStock('In Stock');
+      expect(rowIds()).toEqual(['v1', 'p4', 'v4a']);
+    });
+
+    it('S2: pressing a variant status keeps the search and applies both filters', () => {
+      show();
+      const search = screen.getByTestId('products-search') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'E2E-4' } });
+      expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+      press('product-stock-filter-v4a');
+      expect(search.value).toBe('E2E-4');
+      expectStock('In Stock');
+      expect(rowIds()).toEqual(['p4', 'v4a']);
+    });
+
+    it('S3: an unknown status has no filter button', () => {
+      sessionState.session = session;
+      const product: Doc = { ...products[0], variants: [{ ...products[0].variants[0], stock: { status: 'unknown' } }] };
+      publishCatalogue(sale({ products: [product] }));
+      mount();
+      expect(screen.getByTestId('product-stock-status-v1').textContent).toBe('—');
+      expect(screen.queryByTestId('product-stock-filter-v1')).toBeNull();
+    });
+
+    it('S4: the button names the matching stock filter option', () => {
+      show();
+      press('product-variations-p4');
+      expect(screen.getByRole('button', { name: 'Filter by On Backorder' })).toBe(screen.getByTestId('product-stock-filter-v4b'));
+      press('product-stock-filter-v4b');
+      expectStock('On Backorder');
+      expect(rowIds()).toEqual(['p4', 'v4b']);
+    });
+  });
+
   it('on a tablet p4 is one closed row; its toggle shows the sub-rows A and B right after it, and hides them again', () => {
     localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, regularPrice: false, salePrice: false }));
     show();
