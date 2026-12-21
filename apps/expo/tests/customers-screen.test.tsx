@@ -93,6 +93,16 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customers-offline')).toBeNull();
   });
 
+  it('shows Add new customer on hover and opens the editor on press', async () => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    const button = screen.getByTestId('customers-add');
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Add new customer');
+    fireEvent.click(button);
+    expect(screen.getByTestId('customer-editor')).toBeTruthy();
+  });
+
   it('opens Add Customer in the right sheet and starts fresh after Close', () => {
     render(<><CustomersScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('customers-add'));
