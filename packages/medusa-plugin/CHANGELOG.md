@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-21
+
+**Upgrade if your operators use `tally-ledger-resolve … resume` or `move` on parked till refunds.** In 0.8.0 and earlier, those commands and the till's retry of an interrupted refund could pay a customer who had already been paid back another way while the refund was parked (#1501). See "Fixed" below.
+
+### Upgrading from 0.8.0
+
+From an earlier version, read the upgrade steps of the versions in between first.
+
+In this order:
+1. Run `npm install @medusapos/medusa-plugin@0.9.0`.
+2. Restart the backend.
+
+There is no migration since 0.8.0: `npx medusa db:migrate` finds nothing new from the plugin. This release has:
+- no new plugin tables or columns, and no change to Medusa's tables;
+- no new or changed options;
+- no peer dependency change (Medusa 2.21.0);
+- nothing new needed on the Stripe key.
+
+The plugin contract goes from 30 to 33 (31 `editOrders`, 32 `editVariants`, 33 coupon search and paging).
+
+The MedusaPOS app still works with 0.8.0. It asks for each newer answer only when `/info` reports the contract that has it. With an older plugin:
+- the Coupons area lists the first 100 coupons and searches only those, as before;
+- nothing else changes: no released app reads `editOrders` or `editVariants` yet.
+
+To go back, install 0.8.0 and restart. `tally-refunds unbaseline` keeps each removed entry on the order under `tally_refund_baselines_removed`. 0.8.0 ignores that key, and an entry removed there stays removed. The fixes below are gone after a downgrade. On 0.8.0, don't run `resume` or `move` on a parked till refund whose customer may have been paid back another way: upgrade again first.
 
 ### Added
 
