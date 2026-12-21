@@ -129,6 +129,8 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
 test('the test field keeps focus for a fast scan after a slow attempt', async ({ page }) => {
   await signIn(page);
   await openSettings(page, 'Barcode Scanning');
+  // The list button keeps focus on a phone; a scan's Enter would press it and open the page again.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
   await wedgeScan(page, '4006381333931', { enter: true });
   await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → 4006381333931');
