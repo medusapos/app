@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { ScrollView } from 'react-native';
 import { Dialog, DialogContent, DialogTitle } from '@tallyui/components';
 import type { Customer, CustomerInput, CustomerPatch } from '@tallyui/core';
+import { CustomerAddLayout } from './customer-add-layout';
 import { CustomerEditor } from './customer-editor';
 import { saveNewCustomer } from '../lib/save-new-customer';
 
@@ -25,16 +25,15 @@ export function NewCustomerDialog({ open, onOpenChange, create, update, onSaved,
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent testID="new-customer-dialog" className="max-h-[90%]">
       <DialogTitle>Add Customer</DialogTitle>
-      <ScrollView keyboardShouldPersistTaps="handled">
-        {open && <CustomerEditor customer={null} onUnauthorized={onUnauthorized} defaultCountry={defaultCountry}
-          saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping) => {
+      {open && <CustomerEditor customer={null} onUnauthorized={onUnauthorized} defaultCountry={defaultCountry}
+        layout={(parts) => <CustomerAddLayout {...parts} onCancel={() => onOpenChange(false)} />}
+        saveLabel="Add Customer" optionalDetails save={async (values, billing, shipping) => {
           const created = session.current!;
           const added = await saveNewCustomer({ create, update }, values, billing, shipping, created, (c) => { if (session.current === created) onSaved(c); });
           if (session.current !== created) return;
           onAdded?.(added);
           onOpenChange(false);
         }} />}
-      </ScrollView>
     </DialogContent>
   </Dialog>;
 }

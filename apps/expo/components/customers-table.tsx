@@ -13,7 +13,7 @@ import { AppText as Text } from './app-text';
 // v2 shows rows below 768 px, like the Sale: the table's columns are too narrow to read.
 export const PHONE_BREAKPOINT = 768;
 
-const sortFields = ['firstName', 'lastName', 'email', 'createdAt'] as const;
+const sortFields = ['id', 'firstName', 'lastName', 'email', 'createdAt'] as const;
 type SortField = typeof sortFields[number];
 export const isCustomerSortField = (field: string): field is SortField => sortFields.some((id) => id === field);
 // v2's opening order for the customers table.
@@ -83,7 +83,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((id) => { switch (id) {
           case 'avatar': return <TableHead key={id} className="w-16 flex-none" />;
-          case 'id': return <TableHead key={id}><TableText numberOfLines={1}>ID</TableText></TableHead>;
+          case 'id': return sortHead('id', 'ID');
           case 'firstName': return sortHead(id, 'First name');
           case 'lastName': return sortHead(id, 'Last name');
           case 'email': return sortHead(id, 'Email', 'flex-[2]');

@@ -610,6 +610,10 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-line-strip').first()).not.toHaveAttribute('aria-hidden', 'true');
   } },
   // v2's in-cart count (TU InCartBadge from the sale's lines, e2e/sale-in-cart-count.spec.ts); a phone stays on its Products tab.
+  { id: '03.22', title: 'Phone products, search count', state: 'Phone Products searched for E2E-4: the footer reads the number of products found and nothing else', only: ['phone'], reach: async (page) => {
+    await search(page).fill('E2E-4');
+    await expect(page.getByTestId('catalogue-status-row')).toHaveText(/^\d+ products?$/);
+  } },
   { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
     await add(page, 'E2E-1', 'E2E-1');
     await page.getByText('E2E product 4', { exact: true }).click();
@@ -1230,6 +1234,20 @@ export const rows: CaptureRow[] = [
     await openRegisterPanel(page);
     await page.getByTestId('register-panel').getByTestId('register-panel-close').click();
     await expect(page.getByTestId('register-count')).toBeVisible();
+  } },
+  { id: '09e.1', title: 'Count, the shift goes on', state: 'The count screen left open for an hour: the shift age has moved on and the counted amount is still there', only: ['tablet', 'phone'], reach: async (page) => {
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel').getByTestId('register-panel-close').click();
+    await page.getByTestId('count-amount').fill('90.00');
+    const before = await page.getByTestId('count-description').textContent();
+    // Only this page's clock moves; the next row loads a new page.
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; });
+    await expect(page.getByTestId('count-description')).not.toHaveText(before!, { timeout: 20_000 });
+    await expect(page.getByTestId('count-description')).toContainText(/1 h/);
+    await expect(page.getByTestId('count-amount')).toHaveValue('90.00');
+  }, after: async (page) => {
+    await page.getByRole('button', { name: 'Back to selling', exact: true }).click();
+    await expect(page.getByTestId('register-count')).toHaveCount(0);
   } },
   { id: '09f', title: 'Closure (Z)', state: 'Closure sheet after closing', reach: async (page) => {
     await closeRegister(page, false);
@@ -1900,6 +1918,68 @@ export const rows: CaptureRow[] = [
       await page.unroute(customers);
     }
   } },
+  { id: '11.7', title: 'Add customer, optional details', state: 'Add Customer from Customers: no Company field, and Company first of the three add buttons', reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-company').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('customer-add-shipping')).toBeVisible();
+  } },
+  { id: '11.7.1', title: 'Add customer, Company added', state: 'Add Customer after pressing Company: the empty Company field among the names, and two add buttons left', only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-company').click();
+    await expect(page.getByTestId('customer-add-company')).toHaveCount(0);
+    await page.getByText('Company', { exact: true }).scrollIntoViewIfNeeded();
+  } },
+  { id: '11.8', title: 'Add customer, buttons in view', state: 'Add Customer from Customers with both addresses open and a refused email: the message, Cancel and Add Customer stay in view under the scrolling fields', reach: async (page) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await customer(email);
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-billing').click();
+    await page.getByTestId('customer-add-shipping').click();
+    await page.getByPlaceholder('email@example.com').fill(email);
+    await page.getByTestId('customer-save').click();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('customer-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('customer-cancel')).toBeInViewport({ ratio: 1 });
+  } },
+  { id: '11.8.1', title: 'Add customer from the cart, buttons in view', state: "The cart's Add Customer dialog with both addresses open: Cancel and Add Customer stay in view", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByTestId('cart-add-new-customer').click();
+    await page.getByTestId('customer-add-billing').click();
+    await page.getByTestId('customer-add-shipping').click();
+    await expect(page.getByTestId('customer-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('customer-cancel')).toBeInViewport({ ratio: 1 });
+  } },
+  { id: '11.9', title: 'Customers, Add tooltip', state: 'The add button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Add new customer');
+  } },
+  { id: '11.9.1', title: 'Customers, Customer Settings tooltip', state: 'The Customer Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Customer Settings');
+  } },
+  { id: '11.13', title: 'Customers, sorted by ID', state: 'Customers with the ID column on, sorted by it from its heading: the arrow on ID, lowest first', only: ['desktop', 'tablet'], reach: async (page) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const ids: string[] = [];
+    for (const name of ['ada', 'ben', 'cal']) ids.push(await customer(`${name}-${tag}@example.com`));
+    const key = `medusapos.customer-columns.${backend.replace(/\/+$/, '')}`;
+    await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ avatar: true, id: true, firstName: true,
+      lastName: true, email: true, billing: false, shipping: false, createdAt: false })), key);
+    try {
+      await page.reload();
+      await openArea(page, 'Customers');
+      await page.getByTestId('customers-search').fill(tag);
+      await expect(page.getByTestId(/^customer-row-/)).toHaveCount(3);
+      await page.getByTestId('customers-sort-id').click();
+      await expect(page.getByTestId('customers-sort-id-asc')).toBeVisible();
+      await expect(page.getByTestId(/^customer-row-/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
+    } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
+  } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Customers');
     await page.getByTestId('customers-settings-button').click();
@@ -2305,6 +2385,23 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`earlier-closure-${closureId}-open`).click();
     await expect(page.getByTestId('closure-panel')).toBeVisible();
   } },
+  { id: '13b.13', title: 'Closure history, cashier menu', state: 'Closures view with the cashier chip pressed: its menu opens over the page, the current choice ticked', reach: async (page) => {
+    await closeRegister(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('closures-cashier').click();
+    await expect(page.getByTestId('closures-cashier-menu')).toBeVisible();
+    await expect(page.getByTestId('closures-cashier-option-all')).toHaveAttribute('aria-checked', 'true');
+  } },
+  { id: '13b.14', title: 'Closure history, cashier chosen', state: 'Closures view with a cashier chosen: the chip is coloured, with an ✕ that clears it', reach: async (page) => {
+    await closeRegister(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('closures-cashier').click();
+    await page.getByTestId(/^closures-cashier-option-(?!all$)/).first().click();
+    await expect(page.getByTestId('closures-cashier-menu')).toHaveCount(0);
+    await expect(page.getByTestId('closures-cashier-remove')).toBeVisible();
+  } },
   { id: '13b.12', title: 'Closure history, a page failed', state: 'Load more failed: the closures loaded stay, with the message and Retry alone', only: ['tablet', 'phone'], reach: async (page) => {
     await closeRegister(page);
     // The store answers the first page as holding more, and fails the next one.
@@ -2319,6 +2416,25 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('earlier-closures-error')).toBeVisible();
     await expect(page.getByTestId('earlier-closures-more')).toHaveCount(0);
     await page.getByTestId('earlier-closures-retry').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
+  { id: '13b.11', title: 'Closure history, offline', state: 'Closures view with the network off: the tabs have no session count, as earlier closures need a connection', reach: async (page) => {
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-count')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.context().setOffline(true);
+    await expect(page.getByTestId('earlier-closures-offline')).toBeVisible();
+    await expect(page.getByTestId('closures-count')).toHaveCount(0);
+  } },
+  { id: '13b.15', title: 'Closure history, more to load', state: 'Closures view while the store holds closures not loaded yet: Sessions says so. On a phone the five figures wrap above the list', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, json: { ...await answer.json(), more: true } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-stat-sessions-detail')).toHaveText(/^\d+ loaded · more to load$/);
   }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
@@ -2389,6 +2505,22 @@ export const rows: CaptureRow[] = [
     expect(Math.abs((await open.boundingBox())!.y - top)).toBeLessThan(2);
     await open.click();
     await expect(page.getByTestId('report-sheet-title')).toBeInViewport();
+  } },
+  { id: '13.6', title: 'Reports: the orders checklist', state: 'The Orders report with one of two orders left out: its row is pale, and each row names its cashier', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-1');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    const rows = page.getByTestId('report-sheet-row');
+    await expect(rows.first()).toContainText(/\d{1,2}:\d{2}( [AP]M)? · \S/);
+    await expect(rows.first()).not.toContainText('Unknown');
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(page.getByTestId('report-sheet-left-out')).toHaveText('1 left out');
+    await expect(rows.first()).toHaveCSS('opacity', '0.5');
+    await expect(rows.nth(1)).toHaveCSS('opacity', '1');
+  }, after: async (page) => {
+    await page.getByTestId('report-sheet-close').click();
+    await page.getByTestId('reports-orders-left-out-clear').click();
   } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
@@ -2745,6 +2877,27 @@ export const rows: CaptureRow[] = [
       await page.getByRole('button', { name: 'Show only error' }).first().click();
       await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('error ✕');
     }
+  } },
+  { id: '15h.10', title: 'Health area: logs, actions and syncs', state: 'Health › Logs with a cashier action, a sync, a notice, a warning and an error, each level under its own name', reach: async (page, size) => {
+    await page.evaluate(() => {
+      const add = (level: string, message: string, rest: object = {}) => ({ level, scope: 'sale', message, timestamp: Date.now(), ...rest });
+      const sync = (outcome: string, code?: string) => ({ syncRecord: { collection: 'pos_orders', recordId: code ?? 'one', outcome, code } });
+      localStorage.setItem('medusapos.logs', JSON.stringify([
+        add('info', 'Catalogue ready'),
+        add('info', 'Register opened', { actor: { id: 'cashier-1', name: 'Ada' } }),
+        add('info', 'Sale sent', sync('ok')),
+        add('warn', 'Sale not sent, trying again', sync('pending', 'store_unavailable')),
+        add('error', 'Sale refused by the store', sync('failed', 'insufficient_inventory')),
+      ]));
+    });
+    await page.reload();
+    await healthArea(page, size, 'logs');
+    const levels = page.getByTestId('settings-health-log-level');
+    for (const level of ['action', 'sync', 'info', 'warn', 'error']) await expect(levels.filter({ hasText: level }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Show only action' }).first().click();
+    await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('action ✕');
+    await expect(page.getByTestId('settings-health-log-line').first()).toContainText('Register opened');
+    await page.getByTestId('settings-health-logs-level-chip').click();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {

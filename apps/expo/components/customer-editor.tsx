@@ -44,8 +44,8 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   /** The save button's words; the new-customer forms (Customers screen and the cart's dialog) read v2's "Add Customer". */
   saveLabel?: string;
   /**
-   * v2's Add Customer form: the addresses start behind add buttons under "Addresses and other optional details";
-   * a stored address opens its block. Without it both blocks are always open (the cart's address dialog).
+   * v2's Add Customer form: company and addresses start behind add buttons unless already stored.
+   * Without it all three are always open (the cart's address dialog).
    */
   optionalDetails?: boolean;
 }) {
@@ -61,6 +61,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
   const [shippingFields, setShippingFields] = useState(() => billingFields(storedShipping));
   const [sameAsBilling, setSameAsBilling] = useState(() => shippingIsBilling({ billing: stored, shipping: storedShipping }));
   const [billingStatus, setBillingStatus] = useState(customer && loadAddresses ? 'loading' : 'ready');
+  const [companyOpen, setCompanyOpen] = useState(() => !!customer?.company?.trim());
   const [open, setOpen] = useState(() => openBlocks({ billing: stored, shipping: storedShipping }));
   const countryValid = billingCountryValid(fields);
   const shippingCountryValid = sameAsBilling || billingCountryValid(shippingFields);
@@ -120,7 +121,7 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
       setValues((current) => ({ ...current, [field]: value }));
       if (field === 'email') setEmailError(null);
     }}
-      showAddress={false} showCompany taxIds={taxIds} />
+      showAddress={false} showCompany={!optionalDetails || companyOpen} taxIds={taxIds} />
     {optionalDetails && <View className="gap-3 px-4 pt-4">
       <Text className="text-sm font-medium text-muted-foreground">Addresses and other optional details</Text>
       {billingStatus === 'failed' && <Text className="text-sm text-muted-foreground">{BILLING_LOAD_FAILED}</Text>}
@@ -151,7 +152,11 @@ export function CustomerEditor({ customer, save, onUnauthorized, loadAddresses, 
         </Button>
       </>}
     </View>}
-    {optionalDetails && !(open.billing && open.shipping) && <View className="flex-row flex-wrap gap-2 px-4 pb-4">
+    {optionalDetails && !(companyOpen && open.billing && open.shipping) && <View className="flex-row flex-wrap gap-2 px-4 pb-4">
+      {!companyOpen && <Button variant="outline" testID="customer-add-company" onPress={() => setCompanyOpen(true)}>
+        <View className="text-foreground"><PlusIcon size={14} /></View>
+        <Text>Company</Text>
+      </Button>}
       {([['billing', 'Billing Address'], ['shipping', 'Shipping Address']] as const).filter(([block]) => !open[block])
         .map(([block, label]) => <Button key={block} variant="outline" testID={`customer-add-${block}`}
           disabled={billingStatus !== 'ready'} onPress={() => {

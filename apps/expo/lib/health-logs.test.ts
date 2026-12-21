@@ -1,6 +1,6 @@
 import type { LogEntry } from '@tallyui/pos';
 import { describe, expect, it } from 'vitest';
-import { debugInfo, filterLogs, logCounts, logStatus, logTime } from './health-logs';
+import { debugInfo, filterLogs, logCounts, logKind, logStatus, logTime } from './health-logs';
 
 const now = new Date(2026, 3, 5, 12).getTime();
 const yesterday = new Date(2026, 3, 4, 23, 55).getTime();
@@ -10,8 +10,27 @@ const warning: LogEntry = { timestamp: now, level: 'warn', scope: 'register', me
 const refused: LogEntry = { timestamp: now, level: 'error', scope: 'sale', message: 'Sale refused', actor: { name: 'Ann' },
   syncRecord: { collection: 'pos_orders', recordId: 'o2', outcome: 'failed', code: 'out_of_stock', reason: 'Item unavailable' } };
 const entries = [accepted, warning, refused];
+const info: LogEntry = { ...accepted, syncRecord: undefined };
+const action: LogEntry = { ...info, actor: warning.actor };
+
+it('classifies log kinds with errors and warnings before actions, then debug before sync', () => {
+  expect(logKind({ ...info, level: 'error' })).toBe('error');
+  expect(logKind(warning)).toBe('warn');
+  expect(logKind(action)).toBe('action');
+  expect(logKind({ ...info, level: 'debug' })).toBe('debug');
+  expect(logKind(accepted)).toBe('sync');
+  expect(logKind(info)).toBe('info');
+  expect(logKind(refused)).toBe('error');
+  expect(logKind({ ...action, level: 'debug' })).toBe('action');
+  expect(logKind({ ...accepted, level: 'debug' })).toBe('debug');
+  expect(logKind({ ...accepted, actor: warning.actor })).toBe('action');
+});
 
 describe('filterLogs', () => {
+  it('excludes actions and syncs from the info filter', () => {
+    expect(filterLogs([info, action, accepted], 'all', '', 'info')).toEqual([info]);
+  });
+
   it('applies each preset and returns matches in reverse input order', () => {
     expect(filterLogs(entries, 'all', '')).toEqual([refused, warning, accepted]);
     expect(filterLogs(entries, 'actions', '')).toEqual([refused, warning]);
