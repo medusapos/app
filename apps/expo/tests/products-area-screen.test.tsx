@@ -1135,7 +1135,7 @@ describe('ProductsAreaScreen', () => {
       expect(footer()).toBe('Showing 2 of 6');
     });
 
-    it("draws exactly the bar's On Sale, Category and In Stock pills, then the Tags and Collections chips", async () => {
+    it("draws exactly the bar's In Stock, On Sale and Category pills, then the Tags and Collections chips", async () => {
       stub();
       sessionState.session = session;
       publishCatalogue(sale({ products: collected }));
@@ -1143,8 +1143,8 @@ describe('ProductsAreaScreen', () => {
       await screen.findByTestId('products-collections');
       const pills = Array.from(document.querySelectorAll('[data-testid^="filter-chip-"]'))
         .map((el) => (el as HTMLElement).dataset.testid!).filter((id) => !/-(remove|menu|search)$/.test(id));
-      expect(pills).toEqual(['filter-chip-onSale', 'filter-chip-category', 'filter-chip-group-stock']);
-      expect(pills.map((id) => screen.getByTestId(id).textContent)).toEqual(['On Sale', 'Category', 'In Stock']);
+      expect(pills).toEqual(['filter-chip-group-stock', 'filter-chip-onSale', 'filter-chip-category']);
+      expect(pills.map((id) => screen.getByTestId(id).textContent)).toEqual(['In Stock', 'On Sale', 'Category']);
       const row = [...pills, 'products-tags', 'products-collections'].map((id) => screen.getByTestId(id));
       row.slice(1).forEach((el, i) => expect(row[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
     });
@@ -1290,13 +1290,13 @@ describe('ProductsAreaScreen', () => {
     const chip = () => screen.getByTestId('filter-chip-onSale');
     const footer = () => screen.getByTestId('products-footer').textContent;
 
-    it('sits before Category and In Stock, and a press narrows the table to the sale rows and back', () => {
+    it('sits between In Stock and Category, and a press narrows the table to the sale rows and back', () => {
       stubStorage();
       sessionState.session = session;
       publishCatalogue(sale({ products: saleDocs }));
       mountSale();
       expect(chip().textContent).toBe('On Sale');
-      expect(screen.getByTestId('filter-chip-category').compareDocumentPosition(inStock()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(inStock().compareDocumentPosition(chip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(chip().compareDocumentPosition(screen.getByTestId('filter-chip-category')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(chip().getAttribute('aria-pressed')).toBe('false');
       press('product-variations-p4');

@@ -8,7 +8,7 @@ import type { PrinterFormDraft } from '@tallyui/components';
 import { addPrinterProfileCollection, PrintError, type PosOrder, type PrinterProfile, type PrinterProfileCollection, type PrintTransport } from '@tallyui/pos';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
+  BUILT_IN_PRINTER, deletePrinter, ensureBuiltInPrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerTestPage, printTestPage, savePrinter, usePrinterProfiles,
 } from './printers';
 
 addRxPlugin(RxDBDevModePlugin);
@@ -25,6 +25,18 @@ const counter: PrinterProfile = { id: 'counter', name: 'Counter', connectionType
 const fakeTransport = (): PrintTransport & { print: ReturnType<typeof vi.fn> } => ({ name: 'fake', print: vi.fn().mockResolvedValue(undefined) });
 
 describe('printers', () => {
+  it.each([443, 8043, 80, 8008])('only network Epson and Star printers acknowledge jobs on port %i', (port) => {
+    expect(printerAcknowledgesJob({ ...counter, vendor: 'epson', port })).toBe(true);
+    expect(printerAcknowledgesJob({ ...counter, vendor: 'star', port })).toBe(true);
+    expect(printerAcknowledgesJob({ ...counter, vendor: 'generic', port })).toBe(false);
+    expect(printerAcknowledgesJob({ ...BUILT_IN_PRINTER, vendor: 'epson', port })).toBe(false);
+  });
+
+  it('does not expect acknowledgement on port 9100 or without a port', () => {
+    expect(printerAcknowledgesJob({ ...counter, vendor: 'epson' })).toBe(false);
+    expect(printerAcknowledgesJob({ ...counter, vendor: 'star', port: undefined })).toBe(false);
+  });
+
   it('ensureBuiltInPrinter inserts exactly the built-in printer, and a second call leaves one doc', async () => {
     const { printers } = await database();
     await ensureBuiltInPrinter(printers);

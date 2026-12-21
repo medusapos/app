@@ -1,7 +1,7 @@
 import type { OrderStatus } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type StoreOrderPayment } from '@tallyui/core';
 import { isRequeueableOrder, type PosOrder } from '@tallyui/pos';
-import { formatOrderAddress } from './order-billing';
+import { formatOrderAddress, orderAddressLines, sameOrderAddress, type OrderRowAddresses } from './order-billing';
 import { paymentLabel } from './order-detail';
 import { storeOrderStatus, type OrdersRow } from './store-orders';
 
@@ -89,6 +89,18 @@ export function orderBillingCell(row: OrdersRow, billing: ReadonlyMap<string, st
   if (storeId === undefined) return '—';
   const text = billing.get(storeId);
   return text === undefined ? '' : text ?? '—';
+}
+
+export function orderViewAddresses(row: OrdersRow, addresses: ReadonlyMap<string, OrderRowAddresses>): { billing?: string; shipping?: string } {
+  const own = row.kind === 'local' ? row.order.customer : null;
+  const storeId = row.kind === 'store' ? row.order.id : row.storeId;
+  const stored = storeId === undefined ? undefined : addresses.get(storeId);
+  const ownBilling = orderAddressLines(own?.billing);
+  const ownShipping = orderAddressLines(own?.shipping);
+  const billing = ownBilling ?? orderAddressLines(stored?.billing) ?? undefined;
+  const shipping = ownShipping ?? orderAddressLines(stored?.shipping) ?? undefined;
+  const same = billing && shipping && sameOrderAddress(ownBilling ? own?.billing : stored?.billing, ownShipping ? own?.shipping : stored?.shipping);
+  return { billing, shipping: same ? undefined : shipping };
 }
 
 export function orderPhone(row: OrdersRow, phones: ReadonlyMap<string, string | null>): string | undefined {

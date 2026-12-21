@@ -11,8 +11,8 @@ import { orderPhone } from '../lib/orders-table';
 import { SessionProvider } from '../lib/session-context';
 
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
-const address = 'Main St 5, Berlin, DE';
-const shipping = 'Side St 7, Berlin, DE';
+const address = 'Main St 5\nBerlin\nDE';
+const shipping = 'Side St 7\nBerlin\nDE';
 const taxIds = [{ type: 'eu_vat', value: 'DE123456789' }, { type: 'zz_unknown', value: '42' }];
 const formatDate = (iso: string) => iso.slice(0, 10);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -209,7 +209,7 @@ it('C6: the store Customer block follows Payment, with no customer details above
   expect(within(block).getByTestId('store-order-detail-customer-avatar').textContent).toBe('AL');
   expect(within(block).getByTestId('store-order-detail-billing').textContent).toBe(`Billing address${address}`);
   for (const label of ['Customer', 'AL', ada.name, 'Billing address', address]) {
-    expectBefore(sheet.getByText('Items'), sheet.getByText(label));
+    expectBefore(sheet.getByText('Items'), sheet.getByText(label, { normalizer: text => text }));
   }
 });
 
