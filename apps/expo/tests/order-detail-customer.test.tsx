@@ -66,6 +66,12 @@ it('shows both lines of a till customer note', async () => {
   expect(sheet.getByTestId('order-detail-note-text').textContent).toBe(note);
 });
 
+it('shows no note panel for an empty till note', async () => {
+  const sheet = await till(ada, address, '');
+  expect(sheet.getByTestId('order-detail-customer')).toBeTruthy();
+  expect(sheet.queryByTestId('order-detail-note')).toBeNull();
+});
+
 it('uses the email as the till customer name without repeating it', async () => {
   const sheet = await till({ ...ada, name: '' });
   const block = within(sheet.getByTestId('order-detail-customer'));
