@@ -8,7 +8,8 @@ import { PaidSummary } from '../components/paid-summary';
 
 afterEach(cleanup);
 
-function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[], pricesIncludeTax = false) {
+function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[], pricesIncludeTax = false,
+  takenAt: string[] = [], hour12?: boolean) {
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax, getTaxRatePpm: () => 0 } });
   builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' }, regularUnitPriceMinor: 1200, taxRates });
   if (discounts) {
@@ -17,10 +18,15 @@ function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[],
   } else {
     builder.addLine({ productId: 'hat', name: 'Hat', quantity: 3, unitPrice: { amount: 350, currency: 'EUR' }, regularUnitPriceMinor: 425, taxRates });
   }
-  builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+  const total = builder.getSnapshot().totalMinor;
+  const firstMinor = takenAt.length === 2 ? 1000 : 0;
+  if (firstMinor) builder.addPayment({ method: 'cash', amountMinor: firstMinor });
+  builder.addPayment({ method: 'cash', amountMinor: total - firstMinor });
   const order = builder.getSnapshot();
   const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 2 } });
-  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={ppm => `VAT ${ppm / 10000}%`} awaiting={false} />);
+  takenAt.forEach((time, index) => { posOrder.payments[index].takenAt = time; });
+  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={ppm => `VAT ${ppm / 10000}%`}
+    awaiting={false} hour12={hour12} />);
   return { order, posOrder, summary: within(screen.getByTestId('paid-summary')) };
 }
 
@@ -62,6 +68,37 @@ it('shows each cart line total and confirms payment in full', () => {
     expect(within(summary.getByTestId(`paid-summary-line-${line.id}`)).getByText(total)).toBeTruthy();
   }
   expect(summary.getByText('Paid in full')).toBeTruthy();
+  expect(summary.queryByTestId(/-time$/)).toBeNull();
+  expect(summary.getByTestId('paid-in-full').textContent).toBe('Paid in full');
+});
+
+it('shows each local payment time and closes with the last one', () => {
+  const times = [5, 42].map(minute => new Date(2026, 0, 15, 10, minute).toISOString());
+  const { posOrder, summary } = renderSummary(undefined, undefined, false, times, false);
+  const [first, last] = posOrder.payments;
+  expect(summary.getByTestId(`summary-payment-${first.id}-time`).textContent).toBe('10:05');
+  expect(summary.getByTestId(`summary-payment-${last.id}-time`).textContent).toBe('10:42');
+  expect(summary.getByTestId('paid-in-full').textContent).toBe('Paid in full · 10:42');
+});
+
+it('uses a 12-hour clock for the payment and closing line when requested', () => {
+  const time = new Date(2026, 0, 15, 10, 42).toISOString();
+  const { summary } = renderSummary(undefined, undefined, false, [time], true);
+  expect(summary.getByTestId(/-time$/).textContent).toMatch(/10:42\s?am/i);
+  expect(summary.getByTestId('paid-in-full').textContent).toMatch(/10:42\s?am/i);
+});
+
+it('omits an invalid payment time', () => {
+  const { summary } = renderSummary(undefined, undefined, false, ['invalid']);
+  expect(summary.queryByTestId(/-time$/)).toBeNull();
+  expect(summary.getByTestId('paid-in-full').textContent).toBe('Paid in full');
+  expect(summary.queryByText(/Invalid Date/)).toBeNull();
+});
+
+it('uses the last valid time when the final payment has an invalid time', () => {
+  const time = new Date(2026, 0, 15, 10, 5).toISOString();
+  const { summary } = renderSummary(undefined, undefined, false, [time, 'invalid'], false);
+  expect(summary.getByTestId('paid-in-full').textContent).toBe('Paid in full · 10:05');
 });
 
 it('shows each excluded tax rate with its own label, tag and amount', () => {
