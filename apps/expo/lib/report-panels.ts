@@ -98,7 +98,6 @@ export function reportPanel(card: PanelCardId, input: {
   switch (card) {
     case 'orders': {
       const more = Math.max(0, orders.length - ORDERS_LISTED);
-      if (more > 0) status += ` · ${more} more`;
       const rowIds = orders.map((order) => order.id);
       const rowCashiers = orders.map(({ cashierRef }) => (cashierRef && input.cashierName?.(cashierRef)) || 'Unknown');
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
