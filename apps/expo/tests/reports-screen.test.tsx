@@ -1042,6 +1042,7 @@ describe('ReportsScreen', () => {
     const firstRef = ticks[0].getAttribute('aria-label')!.slice('Include '.length);
     fireEvent.click(ticks[0]);
     const status = sheet.getByTestId('report-sheet-status');
+    expect(status.textContent).toBe('1 of 2 counted · the numbers follow');
     expect(status.textContent).not.toContain('left out');
     expect(tickAllRow.getByTestId('report-sheet-left-out').textContent).toBe('1 left out');
     expect(checked()).toEqual(['mixed', 'false', 'true']);
@@ -1055,6 +1056,7 @@ describe('ReportsScreen', () => {
     fireEvent.click(tickAll);
     expect(checked()).toEqual(['true', 'true', 'true']);
     expect(sheet.queryByTestId('report-sheet-left-out')).toBeNull();
+    expect(status.textContent).toBe('2 of 2 counted');
     expect(status.textContent).not.toContain('left out');
     fireEvent.click(tickAll);
     expect(checked()).toEqual(['false', 'false', 'false']);
@@ -1076,10 +1078,12 @@ describe('ReportsScreen', () => {
     fireEvent.click(screen.getByTestId('card-orders-open'));
     const sheet = within(await screen.findByTestId('report-sheet'));
     expect(sheet.getAllByTestId('report-sheet-row')).toHaveLength(60);
-    expect(sheet.getByTestId('report-sheet-status').textContent).toContain('1 more');
+    expect(sheet.getByTestId('report-sheet-more').textContent).toBe('and 1 more');
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe('61 of 61 counted');
     const ctx = closureContext('EUR', { name: 'Test shop' });
     fireEvent.click(sheet.getByTestId('report-sheet-tick-all'));
     expect(sheet.getByTestId('report-sheet-left-out').textContent).toBe('61 left out');
+    expect(sheet.getByTestId('report-sheet-status').textContent).toBe('0 of 61 counted · the numbers follow');
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     expect(vi.mocked(downloadCsv).mock.calls[0][1].split('\r\n')).toEqual([
       '"Order","Time","Payment","Total"', `"Counted","","","${ctx.formatMoney('0.00')}"`,
