@@ -1018,6 +1018,12 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-open-orders-bottom').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  // AUDIT 13: v2's Template and Printer selects and their options are 48 px tall (min-h-12).
+  { id: '07.10', title: 'Paid, Template menu open', state: 'Paid screen after a cash sale with the Template menu open: 48 px trigger and options (v2 j2-6)', only: ['phone', 'tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await expect(page.getByTestId('receipt-template-option-thermal-80mm')).toBeVisible();
+  } },
   // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
   { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
