@@ -1654,6 +1654,21 @@ export const rows: CaptureRow[] = [
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
+  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    const undo = await picturesOn(page);
+    try {
+      await page.route('https://images.e2e.test/E2E-2.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="140"><rect width="60" height="140" fill="#dfe6ee"/><circle cx="30" cy="18" r="12" fill="#e8892b"/><circle cx="30" cy="122" r="12" fill="#2f8f6b"/></svg>' }));
+      await page.getByTestId('catalogue-sync').click();
+      for (const n of [2, 3, 5]) await expect(page.getByTestId(`product-tile-E2E product ${n}`).locator('img')).toBeVisible();
+      await openArea(page, 'Products');
+      await expect(page.getByTestId(/^product-image-(?!placeholder|toggle)/)).toHaveCount(3);
+    } finally {
+      await undo();
+    }
+  } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
   { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {
