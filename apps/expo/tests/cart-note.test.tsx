@@ -153,9 +153,11 @@ it('on a phone, a read-only custom field has no Remove button', () => {
   const order = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } }).getSnapshot();
   render(<><CartNoteSheet open onOpenChange={vi.fn()} value="" onChangeText={vi.fn()} cartSide="right" phone order={order}
     store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1"
-    customFields={{ entries: [{ key: 'table_number', value: '12' }], readOnly: true, onSet: vi.fn() }} /><PortalHost /></>);
+    customFields={{ entries: [{ key: 'table_number', value: '12' }, { key: '_internal', value: 'x' }], readOnly: true, onSet: vi.fn() }} /><PortalHost /></>);
   expect(screen.getByTestId('order-custom-field-key-0').textContent).toBe('table_number');
   expect(screen.queryByTestId('order-custom-field-remove-0')).toBeNull();
+  // A key that starts with "_" is not for the cashier.
+  expect(screen.queryByTestId('order-custom-field-row-1')).toBeNull();
 });
 
 it('custom fields: a duplicate key is refused in the draft', async () => {
