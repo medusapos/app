@@ -12,6 +12,12 @@ export const BUILT_IN_PRINTER: PrinterProfile = {
   id: SYSTEM_PRINTER_ID, name: 'Print dialog', connectionType: 'system', isBuiltIn: true, isDefault: true,
 };
 
+// A raw 9100 socket accepts the bytes and says nothing about the job.
+export function printerAcknowledgesJob({ connectionType, vendor, port }: PrinterProfile): boolean {
+  return connectionType === 'network' && (vendor === 'epson' || vendor === 'star')
+    && port !== undefined && [443, 8043, 80, 8008].includes(port);
+}
+
 /** Adds the built-in printer when absent. A doc already there (even renamed) is kept as it is: a conflict is no error. */
 export async function ensureBuiltInPrinter(collection: PrinterProfileCollection): Promise<void> {
   const { error } = await collection.bulkInsert([BUILT_IN_PRINTER]);
