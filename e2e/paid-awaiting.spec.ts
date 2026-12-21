@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { signIn, startTender, tenderCash, test } from './helpers';
+import { completeSale, signIn, startTender, tenderCash, test } from './helpers';
 
 // v2's paid screen leads a sale saved while the store is unreachable with "Awaiting store", until the outbox sends it.
 test('an offline sale\'s paid screen says Awaiting store until the store has it', async ({ page, context }) => {
@@ -13,7 +13,7 @@ test('an offline sale\'s paid screen says Awaiting store until the store has it'
   await expect(search).toHaveValue('');
   await startTender(page, 'cash');
   await tenderCash(page, 'exact');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   await expect(page.getByTestId('paid-awaiting-figure')).toHaveText(/^Paid /);
   // v2's paid summary beside the receipt (1280 px): the payment is Captured and Recorded offline while awaiting.

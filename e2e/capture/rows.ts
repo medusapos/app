@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, chipsSeed, expectSalesSynced, openRegister, productTiles } from '../helpers';
+import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -659,15 +659,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-checkout').click();
     await expect(page.getByTestId('tender-pane')).toBeVisible();
   } },
-  { id: '06b', title: 'Change due', state: 'Tender after €10.00 cash for €2.50, change due', reach: async (page, size) => {
+  // Host row 4 moves the change shot to the paid screen.
+  { id: '06b', title: 'Change due', state: 'Paid screen after €10.00 cash for €2.50, change due', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
     await page.getByTestId('cart-checkout').click();
     await keypad(page, '10.00');
     await page.getByTestId('tender-take').click();
-    await expect(page.getByTestId('tender-change')).toBeVisible();
+    await expect(page.getByTestId('paid-change-figure').filter({ hasText: 'Change €7.50' })).toBeVisible();
   } },
-  { id: '06c', title: 'Split payment', state: '€2.00 card terminal, then €5.00 cash: a second payment in the tender', reach: async (page, size) => {
+  // Host row 4 moves the split payment shot to the paid screen.
+  { id: '06c', title: 'Split payment', state: 'Paid screen after €2.00 card terminal, then €5.00 cash', reach: async (page, size) => {
     await add(page, 'E2E-1', 'E2E-1');
     await cart(page, size);
     await page.getByTestId('cart-checkout').click();
@@ -678,7 +680,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-method-cash').click();
     await keypad(page, '5.00');
     await page.getByTestId('tender-take').click();
-    await expect(page.getByTestId('tender-change')).toBeVisible();
+    await expect(page.getByTestId('paid-change-figure').filter({ hasText: 'Change €2.00' })).toBeVisible();
   } },
   { id: '07', title: 'Paid / receipt', state: 'Paid screen after a cash sale, with the Template and Printer pickers (#512)', reach: async (page, size) => {
     await addE2E1(page);
@@ -686,7 +688,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await expect(page.getByTestId('receipt-template-select')).toBeVisible();
     await expect(page.getByTestId('receipt-printer-select')).toBeVisible();
   } },
@@ -713,7 +715,7 @@ export const rows: CaptureRow[] = [
       await page.getByTestId('cart-checkout').click();
       await page.getByTestId('tender-quick-exact').click();
       await page.getByTestId('tender-take').click();
-      await page.getByTestId('tender-complete').click();
+      await completeSale(page);
       const regular = page.getByTestId('paid-summary').getByLabel('Regular price €4.25');
       await expect(regular).toBeVisible();
       await expect(regular).toHaveCSS('text-decoration-line', 'line-through');
@@ -726,7 +728,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
   } },
@@ -738,7 +740,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
     await confirmOfflineTake(page);
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   } },
   { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
@@ -749,7 +751,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
     await confirmOfflineTake(page);
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
@@ -993,7 +995,6 @@ export const rows: CaptureRow[] = [
   } },
   { id: '10.3.6', title: 'Order sheet payment, split', state: "Two E2E-1: €2.00 card terminal then €3.00 cash; the sheet shows both legs with their status, the cash leg's Tendered €5.00 · change €2.00, and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '06c')!.reach(page, size);
-    await page.getByTestId('tender-complete').click();
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
@@ -1343,7 +1344,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     const line = page.getByTestId('paid-receipt').getByTestId('receipt-customer-tax-id');
     await expect(line).toHaveText('VAT ID: DE123456789');
     await line.scrollIntoViewIfNeeded();
@@ -1620,7 +1621,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
     await confirmOfflineTake(page);
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
     await page.getByTestId('user-menu').click();

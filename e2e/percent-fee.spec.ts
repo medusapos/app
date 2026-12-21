@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, backend, captureCommands, expectSalesSynced, inventoryLevel, ordersByClientId,
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, completeSale, expectSalesSynced, inventoryLevel, ordersByClientId,
   setInventoryLevel, signIn, tenderCash, test } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
@@ -30,9 +30,9 @@ test("a 10% fee reaches Medusa once, as its amount, at the till's total", async 
   const checkout = page.getByTestId('cart-checkout');
   const totalMinor = Math.round(Number((await checkout.textContent())!.match(/(\d+\.\d{2})\D*$/)![1]) * 100);
   await checkout.click();
-  await tenderCash(page, totalMinor / 100);
   const applied = appliedResponse(page);
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await tenderCash(page, totalMinor / 100);
+  await completeSale(page);
   await applied;
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
   await page.reload();
