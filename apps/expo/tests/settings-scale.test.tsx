@@ -70,6 +70,27 @@ async function mount() {
 }
 
 describe('SettingsScreen Scale choice', () => {
+  it('moves Saved from theme to scale for 1200 ms after the latest successful write', async () => {
+    vi.useFakeTimers();
+    await mount();
+    expect(screen.queryByTestId('saved-scale')).toBeNull();
+    fireEvent.click(screen.getByTestId('theme-tile-dark'));
+    expect(screen.getByTestId('saved-theme')).toBeTruthy();
+    for (const id of ['compact', 'regular']) {
+      fireEvent.click(screen.getByTestId(`scale-choice-${id}`));
+      expect(screen.queryByTestId('saved-theme')).toBeNull();
+      expect(screen.getByTestId('saved-scale').textContent).toBe('Saved');
+      act(() => { vi.advanceTimersByTime(1199); });
+      expect(screen.getByTestId('saved-scale').getAttribute('role')).toBe('status');
+    }
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId('saved-scale')).toBeNull();
+    vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('denied'); });
+    fireEvent.click(screen.getByTestId('scale-choice-spacious'));
+    expect(screen.queryByTestId('saved-scale')).toBeNull();
+    expect(screen.getByTestId('settings-scale-current').textContent).toBe('Current scale: Spacious');
+  });
+
   it('renders Scale as an attached toggle group', async () => {
     await mount();
     expect(toggleGroups).toContainEqual(expect.objectContaining({ 'aria-label': 'Scale', attached: true }));
@@ -140,6 +161,7 @@ describe('SettingsScreen Scale choice', () => {
       vi.mocked(localStorage.setItem).mockClear();
       fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
       expect(localStorage.setItem).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('saved-scale')).toBeNull();
       expect(localStorage.getItem('medusapos.scale')).toBeNull();
       expect(listener).not.toHaveBeenCalled();
       expect(screen.getByTestId('scale-choice-auto').getAttribute('aria-pressed')).toBe('true');

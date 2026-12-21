@@ -13,6 +13,7 @@ import { ClearLocalDataRow } from '../components/clear-local-data';
 import { SCANNER_GUIDE_URL, useScannerInputSources } from '../components/device-scanner';
 import { cameraScanSupported } from '../lib/camera-scan';
 import { THEME_LABELS, ThemeTiles } from '../components/theme-tiles';
+import { SavedMark } from '../components/saved-mark';
 import { FontPicker } from '../components/font-choice';
 import { IconPicker } from '../components/icon-choice';
 import { PrintersGroup } from '../components/printers-group';
@@ -608,17 +609,31 @@ const SCALE_LABELS: Record<ScaleChoice, string> = { auto: 'Auto', compact: 'Comp
 function ThemeSection() {
   const { choice, save } = useThemeChoice(defaultStorage());
   const { choice: scale, save: saveScale } = useScaleChoice(defaultStorage());
+  const [saved, setSaved] = useState<'theme' | 'scale' | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function showSaved(name: 'theme' | 'scale', written: boolean) {
+    clearTimeout(timer.current);
+    setSaved(written ? name : null);
+    if (written) timer.current = setTimeout(() => setSaved(null), 1200);
+  }
   return <SettingsGroup title="Appearance" description="Choose a theme for the app. Custom themes provide different color schemes. Saved on this till only." testID="settings-theme">
     <View className="gap-3 p-4">
-      <Text className="text-sm text-muted-foreground" testID="settings-theme-current">{choice === 'system' ? 'Following system theme' : `Current theme: ${THEME_LABELS[choice]}`}</Text>
-      <ThemeTiles choice={choice} choices={THEME_CHOICES} onChoose={(value) => { if (value !== choice) save(value); }} />
+      <View className="flex-row items-center gap-2">
+        <Text className="shrink-0 text-sm text-muted-foreground" testID="settings-theme-current">{choice === 'system' ? 'Following system theme' : `Current theme: ${THEME_LABELS[choice]}`}</Text>
+        {saved === 'theme' && <SavedMark name="theme" />}
+      </View>
+      <ThemeTiles choice={choice} choices={THEME_CHOICES} onChoose={(value) => { if (value !== choice) showSaved('theme', save(value)); }} />
     </View>
     <View className="border-t border-border p-4 gap-2" testID="settings-scale">
       <Text className="text-foreground font-medium">Scale</Text>
       <Text className="text-sm text-muted-foreground">Auto follows the window size. Saved on this till only.</Text>
-      <Text className="text-sm text-muted-foreground" testID="settings-scale-current">Current scale: {SCALE_LABELS[scale]}</Text>
+      <View className="flex-row items-center gap-2">
+        <Text className="shrink-0 text-sm text-muted-foreground" testID="settings-scale-current">Current scale: {SCALE_LABELS[scale]}</Text>
+        {saved === 'scale' && <SavedMark name="scale" />}
+      </View>
       <ToggleGroup type="single" variant="outline" attached aria-label="Scale" value={scale} className="self-start"
-        onValueChange={(value) => { if (value && value !== scale) saveScale(value as ScaleChoice); }}>
+        onValueChange={(value) => { if (value && value !== scale) showSaved('scale', saveScale(value as ScaleChoice)); }}>
         {/* v2 tints the chosen segment pale, as the Closures tabs do. */}
         {SCALE_CHOICES.map((id) => <ToggleGroupItem key={id} value={id} testID={`scale-choice-${id}`}>
           <TallyText>{SCALE_LABELS[id]}</TallyText>
