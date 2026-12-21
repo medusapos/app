@@ -1556,7 +1556,21 @@ export const rows: CaptureRow[] = [
     await expect(refunded).toHaveText(/^−/, { timeout: 15_000 });
     await expect(page.getByTestId('orders-table').getByTestId(/-note-icon$/).first()).toBeVisible();
   }, after: async (page) => { await page.setViewportSize({ width: 1024, height: 768 }); } },
-  { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address and Customer Note both read “—”.',
+  { id: '10.5s', title: 'Phone Orders, sorted by Total', state: 'Orders sorted by Total, lowest first, on the tablet, then the same list at 390 px: the phone rows keep that order and show no day headings (v2 orders table)', only: ['tablet'], reach: async (page, size) => {
+    // The cheaper sale comes first, so newest first would list them the other way round.
+    for (const sku of ['E2E-1', 'E2E-2']) await sell(page, size, sku);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-sort-total').click();
+    await expect(page.getByTestId('orders-sort-total-asc')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('orders-sort-total')).toHaveCount(0);
+    await expect(page.getByTestId('orders-table').getByTestId(/^orders-row-day-/)).toHaveCount(0);
+  }, after: async (page) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByTestId('orders-sort-date').click();
+    await expect(page.getByTestId('orders-sort-date-desc')).toBeVisible();
+  } },
+  { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address reads “—” and Customer Note shows no icon.',
     only: ['tablet'], reach: async (page, size) => {
     const token = await adminToken();
     const start = await inventoryLevel(token, 'E2E-4');
@@ -1570,7 +1584,7 @@ export const rows: CaptureRow[] = [
       const billingId = (await billing.getAttribute('data-testid'))!;
       await expect(page.getByTestId(billingId.replace('orders-attention-row-', 'orders-row-'))).toHaveText('');
       await expect(billing).toHaveText('—');
-      await expect(page.getByTestId(billingId.replace(/-billing$/, '-note'))).toHaveText('—');
+      await expect(page.getByTestId(billingId.replace(/-billing$/, '-note'))).toHaveText('');
     } finally {
       await page.unroute(details);
       await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
@@ -1963,6 +1977,22 @@ export const rows: CaptureRow[] = [
     await expect(area.getByTestId('product-table-sort-stock-asc')).toBeVisible();
   }, after: async (page) => {
     const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
+  } },
+  { id: '12.36', title: 'Phone Products, sorted by Name descending', state: 'Products area sorted by Product, Z first, on the tablet, then the same list at 390 px: the phone rows keep that order (v2 products table)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-desc')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(area.getByTestId('product-table-sort-name')).toHaveCount(0);
+  }, after: async (page) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const area = page.getByRole('main', { name: 'Products' });
+    // From descending the heading goes to unsorted, then ascending.
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-desc')).toHaveCount(0);
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },

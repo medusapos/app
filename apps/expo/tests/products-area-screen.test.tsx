@@ -1510,6 +1510,14 @@ describe('on a phone', () => {
     expect(getComputedStyle(singleVariantLabel).whiteSpace).toBe('nowrap');
   });
 
+  it('lists the rows in the sort saved from the wide table, as v2', () => {
+    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'name', dir: 'desc' }));
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(listRowIds()).toEqual(['p4', 'v1']);
+  });
+
   it('P4: keeps product and variation photos cropped to 40px squares', () => {
     sessionState.session = session;
     publishCatalogue(sale({ traits: { ...traits, getImageUrl: () => 'https://store.test/photo.jpg' } }));
