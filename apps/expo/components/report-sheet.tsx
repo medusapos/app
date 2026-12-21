@@ -120,9 +120,14 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
               </TableCell>)}
             </TableRow>)}</TableBody>
           </Table>}
+        {panel.more > 0 && <Text testID="report-sheet-more" className="py-2 text-sm text-muted-foreground">and {panel.more} more</Text>}
       </ScrollView>
       <View className="gap-3 border-t border-border p-4">
-        <Text testID="report-sheet-status" className="text-sm text-muted-foreground">{panel.status}</Text>
+        <Text testID="report-sheet-status" className="text-sm text-muted-foreground">
+          {tickIds
+            ? `${tickIds.length - leftOutCount} of ${tickIds.length} counted${leftOutCount > 0 ? ' · the numbers follow' : ''}`
+            : panel.status}
+        </Text>
         {printError ? <Text accessibilityRole="alert" testID="report-sheet-print-error">{printError}</Text> : null}
         {exportError ? <Text accessibilityRole="alert" testID="report-sheet-export-error">{exportError}</Text> : null}
         <View className="flex-row flex-wrap gap-2">
