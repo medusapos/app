@@ -783,6 +783,24 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('paid-pdf-done')).toBeVisible();
     await expect(page.getByTestId('paid-download-pdf-loading')).toHaveCount(0);
   } },
+  // 25a: v2's paid screen sits in the till's own columns, with their divider and cart side (pos-columns.tsx:59-134).
+  { id: '07.5', title: 'Paid, cart on the left and divider moved', state: 'Paid screen after a cash sale with the cart on the left and the divider moved two steps on the till: the summary keeps that side and width', only: ['desktop', 'tablet'], reach: async (page) => {
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-side-left').click();
+    await page.getByTestId('cart-settings-close').click();
+    await page.getByTestId('till-panels-handle').press('ArrowLeft');
+    await page.getByTestId('till-panels-handle').press('ArrowLeft');
+    const till = (await page.getByTestId('till-panels-end').boundingBox())!;
+    await addE2E1(page);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await expect(page.getByTestId('receipt-template-select')).toBeVisible();
+    const paid = (await page.getByTestId('paid-layout-end').boundingBox())!;
+    expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);

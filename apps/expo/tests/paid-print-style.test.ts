@@ -39,6 +39,21 @@ it('prints the unclipped paid pane without the header or rail, unless an Orders 
   expect(document.querySelectorAll(hide.selectorText)).toHaveLength(0);
 });
 
+it('gives only the paid split start pane the full print width', () => {
+  injectPaidPrintStyle();
+  const sheet = (document.getElementById(styleId) as HTMLStyleElement).sheet!;
+  const media = sheet.cssRules[0] as CSSMediaRule;
+  expect(media.conditionText).toBe('print');
+  const rules = Array.from(media.cssRules) as CSSStyleRule[];
+  const start = document.createElement('div');
+  start.dataset.testid = 'paid-layout-start';
+  const end = document.createElement('div');
+  end.dataset.testid = 'paid-layout-end';
+  expect(rules.some((rule) => rule.style.getPropertyValue('flex-grow') === '1'
+    && rule.style.getPropertyPriority('flex-grow') === 'important'
+    && start.matches(rule.selectorText) && !end.matches(rule.selectorText))).toBe(true);
+});
+
 it('keeps the paid print style only while active and mounted', () => {
   const { rerender, unmount } = renderHook(({ active }) => usePaidPrintStyle(active), { initialProps: { active: true } });
   expect(document.querySelectorAll(`#${styleId}`)).toHaveLength(1);
