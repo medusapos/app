@@ -2093,6 +2093,26 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('report-sheet-export').click();
     await expect(page.getByTestId('report-sheet-export-error')).toBeVisible();
   } },
+  { id: '13.5', title: 'Reports: a report on a phone', state: 'The Orders report as a page in place of the Sales room, under the app header, with the way back to Sales', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    const open = page.getByTestId('card-orders-open');
+    await open.scrollIntoViewIfNeeded();
+    const top = (await open.boundingBox())!.y;
+    await open.click();
+    await expect(page.getByTestId('report-sheet-close')).toBeFocused();
+    // Escape closes the menu over the report, then the report; the Sales room is where it was left.
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(page.getByTestId('nav-drawer-panel')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('nav-drawer-panel')).toHaveCount(0);
+    await expect(page.getByTestId('report-sheet')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('report-sheet')).toHaveCount(0);
+    expect(Math.abs((await open.boundingBox())!.y - top)).toBeLessThan(2);
+    await open.click();
+    await expect(page.getByTestId('report-sheet-title')).toBeInViewport();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
