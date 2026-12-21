@@ -610,6 +610,10 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-line-strip').first()).not.toHaveAttribute('aria-hidden', 'true');
   } },
   // v2's in-cart count (TU InCartBadge from the sale's lines, e2e/sale-in-cart-count.spec.ts); a phone stays on its Products tab.
+  { id: '03.22', title: 'Phone products, search count', state: 'Phone Products searched for E2E-4: the footer reads the number of products found and nothing else', only: ['phone'], reach: async (page) => {
+    await search(page).fill('E2E-4');
+    await expect(page.getByTestId('catalogue-status-row')).toHaveText(/^\d+ products?$/);
+  } },
   { id: '03.21', title: 'In-cart count', state: 'E2E product 1 twice and a variant of E2E product 4 in the cart; their tiles show 2 and 1', reach: async (page) => {
     await add(page, 'E2E-1', 'E2E-1');
     await page.getByText('E2E product 4', { exact: true }).click();
