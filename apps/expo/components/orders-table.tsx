@@ -362,6 +362,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 return <TableCell key={id} testID={`${row}-total`} className={columnClass[id]}>
                   <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
                   {refunded !== '' && <Text testID={`${row}-refunded`} className="text-right tabular-nums text-sm text-destructive-text">{refunded}</Text>}
+                  {columns.totalPayment && cells.payment !== '—' && <Text testID={`${row}-total-payment`} className="text-right text-sm text-muted-foreground" numberOfLines={1}>{cells.payment}</Text>}
                 </TableCell>;
               }
               } })}

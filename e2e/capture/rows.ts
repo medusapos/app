@@ -1379,6 +1379,23 @@ export const rows: CaptureRow[] = [
     await button.click();
     await expect(page.getByTestId('store-order-detail-sheet').getByTestId('store-order-receipt-view')).toBeVisible();
   }, after: clearOrderColumns },
+  // 22l: v2's Total column has a Payment Method sub-option, off at first (initial-settings.json, orders/cells/total.tsx).
+  { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: a Total label with an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-totalPayment');
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  }, after: clearOrderColumns },
+  { id: '10.13.5', title: 'Orders, Payment Method under Total', state: "Orders with Payment Method under Total on: the till sale's Total shows its amount with Cash beneath (v2 orders Total cell)", only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await rows.find(row => row.id === '10.13.4')!.reach(page, size);
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
+    await expect(page.getByTestId('orders-table-card').getByTestId(/-total-payment$/).first()).toBeVisible();
+  }, after: clearOrderColumns },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
