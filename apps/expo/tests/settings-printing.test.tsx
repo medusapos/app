@@ -88,9 +88,12 @@ async function mount(children: ReactNode = <SettingsScreen />) {
 
 const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 // The className the nearest component above a DOM node was given (react-native-web leaves it off the DOM).
-type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
 function classes(node: Element): string[] {
-  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
   while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
   return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
 }
@@ -321,6 +324,7 @@ describe('Settings › Printing › Printers', () => {
     expect(within(row).queryByText('Built-in')).toBeNull();
     expect(within(row).getByRole('button', { name: 'Test print Print dialog' }).textContent).toBe('Test print');
     expect(within(group).queryByTestId('settings-printer-system-print-status')).toBeNull();
+    expect(screen.queryByTestId('settings-printers-empty')).toBeNull();
     expect(screen.queryByText(/Add printer/i)).toBeNull();
     expect(screen.queryByLabelText(/Add printer/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /Add printer/i })).toBeNull();
@@ -442,6 +446,43 @@ describe('Settings › Printing › Printers, network printers', () => {
     return screen.getByTestId('settings-printers');
   }
   const saved = async () => (await printers.find().exec()).map((doc) => doc.toJSON() as PrinterProfile).filter((doc) => !doc.isBuiltIn);
+
+  it('shows first-printer guidance and a primary Add printer below the built-in print dialog', async () => {
+    const group = within(await openPrinting());
+    const empty = await group.findByTestId('settings-printers-empty');
+    const row = group.getByTestId('settings-printer-system');
+    const add = group.getByTestId('settings-add-printer');
+    expect(follows(row, empty)).toBe(true);
+    expect(follows(empty, add)).toBe(true);
+    expect(within(empty).getByText('No printers configured')).toBeTruthy();
+    expect(within(empty).getByText('Add a printer to send receipts straight to your hardware. You can always use the print dialog without one.')).toBeTruthy();
+    expect(classes(add)).toContain('bg-primary');
+  });
+
+  it('never flashes first-printer guidance while a till with a network printer is still reading its list', async () => {
+    await printers.insert(counter);
+    const seen: boolean[] = [];
+    const watch = new MutationObserver(() => { seen.push(!!screen.queryByTestId('settings-printers-empty')); });
+    watch.observe(document.body, { childList: true, subtree: true });
+    try {
+      const group = within(await openPrinting());
+      expect(group.queryByTestId('settings-printers-empty')).toBeNull();
+      expect(await group.findByTestId('settings-printer-counter')).toBeTruthy();
+    } finally { watch.disconnect(); }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(true);
+  });
+
+  it('opens the receipt printer guide in a new tab from the empty state', async () => {
+    const empty = await within(await openPrinting()).findByTestId('settings-printers-empty');
+    const link = within(empty).getByRole('link', { name: 'Open the printer guide' });
+    expect(link).toBe(within(empty).getByTestId('settings-printers-guide'));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      fireEvent.click(link);
+      expect(open).toHaveBeenCalledExactlyOnceWith(PRINTER_GUIDE_URL, '_blank', 'noopener,noreferrer');
+    } finally { open.mockRestore(); }
+  });
 
   it.each([true, false])('shows network printer details with autoOpenDrawer=%s', async (autoOpenDrawer) => {
     const { port, ...base } = { ...counter, autoOpenDrawer, isDefault: false };
@@ -580,6 +621,8 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(profile).toMatchObject({ name: 'Counter', connectionType: 'network', vendor: 'epson', address: '10.0.0.5', port: 9100,
       language: 'esc-pos', autoOpenDrawer: true, drawerConnector: 'pin2', isDefault: false });
     const row = within(await screen.findByTestId(`settings-printer-${profile!.id}`));
+    expect(screen.queryByTestId('settings-printers-empty')).toBeNull();
+    expect(classes(screen.getByTestId('settings-add-printer'))).not.toContain('bg-primary');
     expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
@@ -957,6 +1000,7 @@ describe('Settings › Printing › Printers, network printers', () => {
       params.section = 'printing';
       await mount();
       expect((await screen.findByTestId('settings-printer-counter-status')).textContent).toBe('Not available on Android yet');
+      expect(screen.queryByTestId('settings-printers-empty')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add printer' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'More actions for Counter' })).toBeNull();
     } finally { Platform.OS = original; }

@@ -101,6 +101,12 @@ const printersGroup = async () => {
 describe('on an iOS till', () => {
   beforeEach(() => { Platform.OS = 'ios'; });
 
+  it('shows first-printer guidance when only the built-in printer exists', async () => {
+    await withPrinters();
+    const group = await printersGroup();
+    expect(await group.findByTestId('settings-printers-empty')).toBeTruthy();
+  });
+
   it('Settings › Printers offers Add printer, and Test print and the menu on a network row; the print dialog stays unavailable', async () => {
     await withPrinters(counter);
     const group = await printersGroup();
@@ -152,11 +158,19 @@ describe('on an iOS till', () => {
 describe('on an Android till', () => {
   beforeEach(() => { Platform.OS = 'android'; });
 
+  it('hides first-printer guidance when only the built-in printer exists', async () => {
+    await withPrinters();
+    const group = await printersGroup();
+    expect(group.queryByTestId('settings-printers-empty')).toBeNull();
+    expect(group.queryByRole('button', { name: 'Add printer' })).toBeNull();
+  });
+
   it('Settings › Printers says network printers are not available yet, with no Add printer', async () => {
     await withPrinters(counter);
     const group = await printersGroup();
     expect((await group.findByTestId('settings-printer-counter-status')).textContent).toBe('Not available on Android yet');
     expect(group.getByTestId('settings-printers-android-note').textContent).toBe('Network printers are not available on Android yet.');
+    expect(group.queryByTestId('settings-printers-empty')).toBeNull();
     expect(group.queryByRole('button', { name: 'Add printer' })).toBeNull();
     expect(group.queryByRole('button', { name: 'Test print Counter' })).toBeNull();
   });
