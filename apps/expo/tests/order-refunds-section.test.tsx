@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder, type StoreOrderRefund } from '@tallyui/core';
 import type { PaymentLegStatus, PosOrder, PosRefund } from '@tallyui/pos';
 import { exactRefundMinor, unlandedRefunds } from '../components/order-refund-flow';
@@ -45,21 +45,52 @@ const roundedSale = () => ({ payments: [leg('leg_cash', 250)], cashRoundings: [{
 const refunded = (store: StoreOrder, pending: PosRefund[]) =>
   [...store.refunds.map((refund) => refund.amountMinor), ...pending.map(exactRefundMinor)].reduce((total, amount) => total + amount, 0);
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('OrderRefundsSection', () => {
-  it('shows formatted dates by refund id, resolved authors only, and the pending record’s own date', () => {
+  it('updates ages by refund id and the pending record’s own date, showing resolved authors only', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T10:01:00Z'));
     const record = pendingRefund(100, []);
     const first = '2026-12-01T09:10:00Z', second = '2026-12-01T09:20:00Z';
     const stamps = new Map([['ref_2', { createdAt: second }], ['ref_1', { createdAt: first, by: 'Ada Lane' }]]);
     render(<OrderRefundsSection storeOrder={order([watch('ref_1', 1), watch('ref_2', 1)])} pending={[record]} money={money}
       testID="refunds" stamps={stamps} formatDate={iso => `formatted ${iso}`} />);
-    expect(text('refunds-card-0-date')).toBe(`formatted ${first}`);
+    expect(text('refunds-card-0-date')).toBe('51 minutes ago');
     expect(text('refunds-card-0-by')).toBe('By Ada Lane');
-    expect(text('refunds-card-1-date')).toBe(`formatted ${second}`);
+    expect(text('refunds-card-1-date')).toBe('41 minutes ago');
     expect(screen.queryByTestId('refunds-card-1-by')).toBeNull();
-    expect(text('refunds-card-2-date')).toBe(`formatted ${record.createdAt}`);
+    expect(text('refunds-card-2-date')).toBe('1 minute ago');
     expect(screen.queryByTestId('refunds-card-2-by')).toBeNull();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(text('refunds-card-2-date')).toBe('2 minutes ago');
+  });
+
+  it('shows the long date with no timer for a three-day-old refund', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T10:00:00Z'));
+    const record = pendingRefund(100, []);
+    render(<OrderRefundsSection storeOrder={order([])} pending={[record]} money={money} testID="refunds" formatDate={iso => iso} />);
+    expect(text('refunds-card-0-date')).toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date(record.createdAt)));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops refreshing at 24 hours and restarts when a new refund appears', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-02T09:59:00Z'));
+    const record = pendingRefund(100, []);
+    const { rerender, unmount } = render(<OrderRefundsSection storeOrder={order([])} pending={[record]} money={money} testID="refunds" formatDate={iso => iso} />);
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(text('refunds-card-0-date')).toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date(record.createdAt)));
+    expect(vi.getTimerCount()).toBe(0);
+    vi.setSystemTime(new Date('2026-12-02T10:10:00Z'));
+    const recent = { ...record, id: 'refund-2', createdAt: '2026-12-02T10:09:00Z' };
+    rerender(<OrderRefundsSection storeOrder={order([])} pending={[record, recent]} money={money} testID="refunds" formatDate={iso => iso} />);
+    expect(text('refunds-card-1-date')).toBe('1 minute ago');
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('renders no dates or authors without the optional props', () => {

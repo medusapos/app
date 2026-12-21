@@ -1193,6 +1193,8 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: /^Open order / }).first().click();
     const title = sheet.getByTestId('order-refunds-card-0-title');
     await expect(title).toHaveText(/^Refund #\S+$/, { timeout: 15_000 });
+    // 22u: a refund made moments ago reads as v2's relative age.
+    await expect(sheet.getByTestId('order-refunds-card-0-date')).toHaveText(/ago$/);
     await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
   } },
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
