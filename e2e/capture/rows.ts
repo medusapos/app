@@ -1158,6 +1158,30 @@ export const rows: CaptureRow[] = [
   } },
   // A4: a sale another till rang (a second browser context, so another device with no pos_orders of its own) is a store
   // order on this till, with the till's client id: its payment reads Paid, then Paid in full, as the till sale's sheet.
+  { id: '10.3.11', title: 'Order sheet Refunds section', state: "A synced refund on the till sheet's Refunds section: the card is headed Refund # and the store's refund id, the negative amount on the right (v2 or-3 refunds section)", only: ['tablet'], reach: async (page, size) => {
+    // One E2E-2 sold and refunded with a reason, as row 13.1; E2E-2's stock is put back. The sheet is reopened until the
+    // store's copy carries the refund, so the card shows the store's reference instead of a pending card.
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-2');
+    const sheet = page.getByTestId('order-detail-sheet');
+    try {
+      await sell(page, size, 'E2E-2');
+      await expectSalesSynced(page);
+      await openArea(page, 'Orders');
+      await page.getByRole('button', { name: /^Open order / }).first().click();
+      await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+      await sheet.getByTestId('order-detail-refund').click();
+      await refundInModal(page, { reason: 'Strap too small' });
+      await closeOrderDetail(page);
+    } finally {
+      const now = await inventoryLevel(token, 'E2E-2');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const title = sheet.getByTestId('order-refunds-card-0-title');
+    await expect(title).toHaveText(/^Refund #\S+$/, { timeout: 15_000 });
+    await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
+  } },
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
     // Till B opens register-1 at the store, so this till closes its own session first (as 13b.8) and B's is closed
     // after; the next row's reset opens this till's register again.

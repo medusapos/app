@@ -74,14 +74,29 @@ describe('OrderRefundsSection', () => {
   });
 
   it('row 2: one partial refund with lines: Net, summary, and qty/tax/total from its lines', () => {
-    show(order([watch('refund_01', 1, 'Strap too small')]), { refundedMinor: 4500 });
+    const refund = watch('refund_01', 1, 'Strap too small');
+    show(order([refund]), { refundedMinor: 4500 });
     expect(text('net')).toBe(money(4500));
     expect(text('order-refunds-summary')).toBe(`1 refund · −${money(4500)}`);
-    expect(text('order-refunds-card-0')).toContain('Refund 1');
+    expect(screen.getByTestId('order-refunds-card-0-title').textContent).toBe(`Refund #${refund.id}`);
     expect(text('order-refunds-card-0-amount')).toBe(`−${money(4500)}`);
     expect(text('order-refunds-card-0-line-0')).toBe(`Aim Analog Watch24-MG04−1−${money(489)}−${money(4011)}`);
     expect(screen.queryByTestId('order-refunds-card-0-line-1')).toBeNull();
     expect(screen.queryByTestId('order-refunds-card-1')).toBeNull();
+  });
+
+  it('shows the full Medusa refund id and the negative amount', () => {
+    show(order([watch('ref_01JFZQ8M3V7Y2K9W4T6B1N5C0D', 1)]), { refundedMinor: 4500 });
+    expect(text('order-refunds-card-0-title')).toBe('Refund #ref_01JFZQ8M3V7Y2K9W4T6B1N5C0D');
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(4500)}`);
+  });
+
+  it('shows the store reference and keeps the pending refund numbered by position', () => {
+    const refund = watch('refund_01', 1);
+    show(order([refund]), { pending: [pendingRefund(100, [])], refundedMinor: 4600 });
+    expect(text('order-refunds-card-0-title')).toBe(`Refund #${refund.id}`);
+    expect(text('order-refunds-card-1-title')).toBe('Refund 2');
+    expect(text('order-refunds-card-1')).toContain('Awaiting store');
   });
 
   it('row 3: a partial refund, then the last units with a reason: both summed, the reason on its card only', () => {
@@ -89,7 +104,7 @@ describe('OrderRefundsSection', () => {
     expect(text('net')).toBe(money(0));
     expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(9000)}`);
     expect(screen.queryByTestId('order-refunds-card-0-reason')).toBeNull();
-    expect(text('order-refunds-card-1')).toContain('Refund 2');
+    expect(text('order-refunds-card-1-title')).toBe('Refund #refund_02');
     expect(text('order-refunds-card-1-reason')).toBe('“Strap too small”');
     expect(text('order-refunds-card-1-amount')).toBe(`−${money(4500)}`);
   });
