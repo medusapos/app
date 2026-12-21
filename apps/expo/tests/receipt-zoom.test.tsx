@@ -42,7 +42,12 @@ it('frames the preview: the control sits outside the scroll area named by scroll
   expect(scroll.contains(screen.getByTestId('receipt-zoom-control'))).toBe(false);
   expect(scroll.contains(screen.getByText('Receipt'))).toBe(true);
   // v2 pins the zoom pill to the frame's top right corner.
-  expect(screen.getByTestId('receipt-zoom-control').className).toContain('absolute');
+  // Read the className prop from the fiber: CI compiles classes on the DOM node (register-open-keypad.test.tsx).
+  const control = screen.getByTestId('receipt-zoom-control');
+  type Fiber = { memoizedProps?: { testID?: string; className?: string }; return: Fiber | null };
+  let fiber: Fiber | null = (control as unknown as Record<string, Fiber>)[Object.keys(control).find(name => name.startsWith('__reactFiber$'))!];
+  while (fiber && fiber.memoizedProps?.testID !== 'receipt-zoom-control') fiber = fiber.return;
+  expect(fiber?.memoizedProps?.className?.split(/\s+/)).toEqual(expect.arrayContaining(['absolute', 'right-2', 'top-2']));
 });
 
 it('a print drops the frame chrome so the page shows the receipt alone', () => {
