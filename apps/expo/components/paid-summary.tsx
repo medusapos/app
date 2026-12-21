@@ -1,10 +1,11 @@
 import type { JSX } from 'react';
 import { ScrollView, View } from 'react-native';
-import { CartColumnHeads, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text, useT } from '@tallyui/components';
+import { CartColumnHeads, type CartColumnSettings, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text, useT } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
 import { orderDiscountInRowMinor, orderDiscountLabel } from './order-discount-row';
 import { SummaryPayments } from './summary-payments';
+import { type CartSortItems, sortCartLines } from '../lib/cart-settings';
 import { legChangeShownMinor } from '../lib/change-due';
 
 function paymentTime(takenAt?: string, hour12?: boolean): string | undefined {
@@ -14,7 +15,9 @@ function paymentTime(takenAt?: string, hour12?: boolean): string | undefined {
   return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12 });
 }
 
-export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, hour12, methods }: {
+export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, hour12, methods, columns, sortItems = 'newest-bottom' }: {
+  columns?: CartColumnSettings;
+  sortItems?: CartSortItems;
   methods?: readonly PaymentMethodDescriptor[];
   order: SentOrder;
   posOrder: PosOrder;
@@ -45,11 +48,12 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
       <CheckoutTitle testID="paid-summary-title" hour12={hour12} order={{ id: posOrder.id, serverRefs: posOrder.serverRefs,
         createdAt: posOrder.createdAt, customer: order.customer ? { name: order.customer.name } : null }} />
     </View>
-    <CartColumnHeads />
+    <CartColumnHeads columns={columns} />
     <ScrollView testID="paid-summary-scroll" className="min-h-0 flex-1" contentContainerClassName="gap-3">
-    {order.lineItems.map(line => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
-      <CartLine name={line.name} attributes={line.attributes} quantity={line.quantity}
+    {sortCartLines(order.lineItems, sortItems).map(line => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
+      <CartLine columns={columns} name={line.name} attributes={line.attributes} quantity={line.quantity}
         unitPrice={{ amount: line.unitPriceMinor, currency: order.currency }}
+        lineSubtotal={{ amount: order.display.lines.find(row => row.lineId === line.id)!.amountMinor, currency: order.currency }}
         regularUnitPrice={line.regularUnitPriceMinor === undefined ? undefined : { amount: line.regularUnitPriceMinor, currency: order.currency }}
         // TallyUI 6.45.1 reads only lineItems, taxRounding and pricesIncludeTax, so lineOrder can omit the customer.
         lineTotal={{ amount: displayLineTotalMinor(lineOrder, line.id), currency: order.currency }}
