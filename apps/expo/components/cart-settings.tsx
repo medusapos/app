@@ -117,6 +117,11 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         <View className="flex-row items-center gap-2">
           {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
               items-center would center the thumb and the "on" translate would push it past the track. */}
+          <Switch testID="cart-settings-complete-on-paid" className="flex-row" aria-labelledby="cart-settings-complete-on-paid-label"
+            checked={settings.completeOnPaid} onCheckedChange={(on) => save({ ...settings, completeOnPaid: on })} />
+          <Label nativeID="cart-settings-complete-on-paid-label">Complete sale when paid</Label>
+        </View>
+        <View className="flex-row items-center gap-2">
           <Switch testID="cart-settings-auto-show-receipt" className="flex-row" aria-labelledby="cart-settings-auto-show-receipt-label"
             checked={settings.autoShowReceipt} onCheckedChange={(on) => save({ ...settings, autoShowReceipt: on })} />
           <Label nativeID="cart-settings-auto-show-receipt-label">Automatically show receipt after checkout</Label>

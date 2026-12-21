@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -133,4 +134,31 @@ it('C4: an offline final take asks first and queues the sale once on confirmatio
   expect(orders).toHaveLength(1);
   expect(orders[0].syncStatus).toBe('pending');
   expect(orders[0].payments).toHaveLength(1);
+}, 15000);
+
+it('C5: with completeOnPaid off, a full cash take waits for Complete sale', async () => {
+  saveCartSettings(localStorage, useSession().session!.baseUrl, { ...DEFAULT_CART_SETTINGS, completeOnPaid: false });
+  await checkout();
+  await act(async () => { take(); });
+  expect(screen.queryByTestId('paid-new-sale')).toBeNull();
+  expect(tenderLegs()).toEqual(['Cash €15.00']);
+  expect(useOutboxContext().record).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+  await screen.findByRole('button', { name: 'New sale' });
+  const orders = await store.orders.find().exec();
+  expect(orders).toHaveLength(1);
+  expect(orders[0].payments).toEqual([expect.objectContaining({ method: 'cash', amountMinor: 1500 })]);
+}, 15000);
+
+it('C6: with completeOnPaid off, voiding a full card take before Complete sale restores the balance', async () => {
+  saveCartSettings(localStorage, useSession().session!.baseUrl, { ...DEFAULT_CART_SETTINGS, completeOnPaid: false });
+  await checkout();
+  pickMethod('external');
+  await act(async () => { take(); });
+  expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+  fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
+  fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
+  expect(tenderBalance()).toBe('€15.00');
+  expect(useOutboxContext().record).not.toHaveBeenCalled();
+  expect(await store.orders.find().exec()).toHaveLength(0);
 }, 15000);
