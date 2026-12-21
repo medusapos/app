@@ -9,12 +9,30 @@ export type CaptureRow = {
   state: string;
   skip?: string;
   only?: Size[];
+  keepPointer?: true;
   reach: (page: Page, size: Size) => Promise<void>;
   // Runs once the row's shot is taken, to undo state that outlasts the next row's reload.
   after?: (page: Page, size: Size) => Promise<void>;
 };
 
 const phone = (size: Size) => size === 'phone';
+// Rows 11.5 and 11.6 need more customers than one page holds, and remove them again.
+const manyCustomers: string[] = [];
+async function sixtyCustomers() {
+  const token = await adminToken(), run = crypto.randomUUID().slice(0, 8);
+  for (let n = 1; n <= 60; n += 1) {
+    manyCustomers.push(await createAdminCustomer(token, `list-${n}-${run}@example.com`, 'Ada', `Lovelace ${String(n).padStart(2, '0')}`));
+  }
+}
+const customersPage = (held: (url: URL) => boolean) => (url: URL) => url.pathname.endsWith('/admin/customers') && held(url);
+async function dropSixty(page: Page) {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  const token = await adminToken();
+  for (const id of manyCustomers.splice(0)) {
+    const removed = await fetch(`${backend}/admin/customers/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    expect(removed.ok, await removed.clone().text()).toBeTruthy();
+  }
+}
 const search = (page: Page) => page.getByPlaceholder('Search products', { exact: true });
 const tiles = productTiles;
 const headerState = (page: Page) => page.getByTestId('header-register-state');
@@ -585,6 +603,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customer-dropdown-search').fill(email);
     await expect(page.getByLabel(`Ada Lovelace, ${email}`, { exact: true })).toBeVisible();
   } },
+  // AUDIT 9: v2 greys the pin until billing has a street, city or postcode (pos/cart/customer.tsx:53).
+  ...(['country only', 'with a street and city'] as const).map((state, index): CaptureRow => ({
+    id: `04a.${index + 5}`, title: `Address pin, ${state}`, state: `Cart customer whose billing address has ${index ? 'a street and city: the pin is dark' : 'a country only: the pin is grey'}`,
+    reach: async (page, size) => {
+      const email = `ada-${crypto.randomUUID()}@example.com`;
+      await admin('POST', `/admin/customers/${await customer(email)}/addresses`, { country_code: 'dk', is_default_billing: true,
+        ...(index ? { address_1: '1 Market St', city: 'Copenhagen' } : {}) });
+      await cart(page, size);
+      await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+      await page.getByTestId('customer-dropdown-search').fill(email);
+      await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+      await expect(page.getByTestId('customer-dropdown-address').locator('svg').locator('..')).toHaveClass(index ? /text-foreground/ : /text-muted-foreground/);
+    } })),
   { id: '04b', title: 'New customer', state: 'New-customer form', reach: async (page, size) => {
     await cart(page, size);
     await page.getByTestId('cart-add-menu').click();
@@ -800,6 +831,27 @@ export const rows: CaptureRow[] = [
     const paid = (await page.getByTestId('paid-layout-end').boundingBox())!;
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
+  } },
+  // AUDIT 13: v2's paid column is the cart itself, read-only, with the cashier's columns and order (stilled-cart.tsx).
+  { id: '07.9', title: "Paid summary, the cashier's cart columns", state: 'Cart Settings with SKU and Subtotal on, Price off and Sort items by name, then a cash sale of E2E-2 and E2E-1: the paid summary shows the same columns, E2E product 1 first', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await page.getByTestId('cart-settings-button').click();
+    for (const switchId of ['sku', 'subtotal', 'price']) await page.getByTestId(`cart-settings-column-${switchId}`).click();
+    await page.getByTestId('cart-settings-sort-items').click();
+    await page.getByRole('option', { name: 'Name', exact: true }).click();
+    await page.getByTestId('cart-settings-close').click();
+    await add(page, 'E2E-2', 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await expect(page.getByTestId('paid-summary').getByRole('columnheader').filter({ hasText: 'Subtotal' })).toBeVisible();
+    await expect(page.getByTestId(/^paid-summary-line-/).first()).toContainText('E2E product 1');
+  }, after: async (page) => {
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-restore').click();
+    await page.getByTestId('cart-settings-close').click();
   } },
   // AUDIT 13: v2 floats a print failure as a warning that stays until it is closed.
   { id: '07.8', title: 'Paid, print failed', state: 'Paid screen after a cash sale and Print receipt with a print dialog that fails: the warning floats above the footer', only: ['tablet', 'phone'], reach: async (page, size) => {
@@ -1238,6 +1290,23 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('order-detail-note-text')).toHaveText('Leave at the side door');
   } },
+  { id: '10.3.7.3', title: 'Order sheet Customer block, long name and email', state: 'A sale for a customer whose name and email are wider than the sheet: each stays on one line with an ellipsis (30c)', reach: async (page, size) => {
+    const email = `adelaide.wolfeschlegelsteinhausenbergerdorff.${crypto.randomUUID().slice(0, 8)}@a-very-long-company-name-indeed.example.com`;
+    await createAdminCustomer(await adminToken(), email, 'Adelaide Wilhelmina Theodora', 'Wolfeschlegelsteinhausenbergerdorff-Lovelace');
+    await add(page, 'E2E-1');
+    await cart(page, size);
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByLabel(`Adelaide Wilhelmina Theodora Wolfeschlegelsteinhausenbergerdorff-Lovelace, ${email}`, { exact: true }).click();
+    await sellBySku(page, [], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    const block = (await sheet.getByTestId('order-detail-customer').boundingBox())!, line = (await sheet.getByTestId('order-detail-email').boundingBox())!;
+    expect(line.x + line.width).toBeLessThanOrEqual(block.x + block.width);
+    expect(line.height).toBeLessThan(24);
+  } },
   { id: '10.3.7.1', title: 'Order sheet Customer block, default customer', state: "A sale started on the Settings default customer, Ada Lovelace, the till sheet scrolled past Payment to her Customer block; its billing address is her own 1 Market St, Copenhagen, which the till read from Medusa when the sale started (ad1, #1001; v2 or-3)", only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);
@@ -1504,7 +1573,21 @@ export const rows: CaptureRow[] = [
     await expect(refunded).toHaveText(/^−/, { timeout: 15_000 });
     await expect(page.getByTestId('orders-table').getByTestId(/-note-icon$/).first()).toBeVisible();
   }, after: async (page) => { await page.setViewportSize({ width: 1024, height: 768 }); } },
-  { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address and Customer Note both read “—”.',
+  { id: '10.5s', title: 'Phone Orders, sorted by Total', state: 'Orders sorted by Total, lowest first, on the tablet, then the same list at 390 px: the phone rows keep that order and show no day headings (v2 orders table)', only: ['tablet'], reach: async (page, size) => {
+    // The cheaper sale comes first, so newest first would list them the other way round.
+    for (const sku of ['E2E-1', 'E2E-2']) await sell(page, size, sku);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-sort-total').click();
+    await expect(page.getByTestId('orders-sort-total-asc')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('orders-sort-total')).toHaveCount(0);
+    await expect(page.getByTestId('orders-table').getByTestId(/^orders-row-day-/)).toHaveCount(0);
+  }, after: async (page) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByTestId('orders-sort-date').click();
+    await expect(page.getByTestId('orders-sort-date-desc')).toBeVisible();
+  } },
+  { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address reads “—” and Customer Note shows no icon.',
     only: ['tablet'], reach: async (page, size) => {
     const token = await adminToken();
     const start = await inventoryLevel(token, 'E2E-4');
@@ -1518,7 +1601,7 @@ export const rows: CaptureRow[] = [
       const billingId = (await billing.getAttribute('data-testid'))!;
       await expect(page.getByTestId(billingId.replace('orders-attention-row-', 'orders-row-'))).toHaveText('');
       await expect(billing).toHaveText('—');
-      await expect(page.getByTestId(billingId.replace(/-billing$/, '-note'))).toHaveText('—');
+      await expect(page.getByTestId(billingId.replace(/-billing$/, '-note'))).toHaveText('');
     } finally {
       await page.unroute(details);
       await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
@@ -1565,6 +1648,17 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
     await expect(page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first()).toBeVisible();
   }, after: clearOrderColumns },
+  // 30c: v2 names both icons on hover (orders/cells/receipt.tsx, orders/ui-settings).
+  { id: '10.13.11', title: 'Orders, Receipt tooltip', state: "The till sale's printer button hovered: the Receipt tooltip", only: ['tablet'], keepPointer: true, reach: async (page, size) => {
+    await rows.find(row => row.id === '10.13.1')!.reach(page, size);
+    await page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first().hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Receipt');
+  }, after: clearOrderColumns },
+  { id: '10.13.12', title: 'Orders, Order Settings tooltip', state: 'The Order Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Order Settings');
+  } },
   { id: '10.13.2', title: 'Orders reprint from the Receipt column', state: "The till sale's printer button pressed: the sheet opens on the reprint, with Email Receipt, Download PDF, Print receipt and Back", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.13.1')!.reach(page, size);
     await page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first().click();
@@ -1717,6 +1811,29 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customers-search').fill('zzz-no-such-customer');
     await expect(page.getByTestId('customers-clear-search')).toBeVisible();
   } },
+  { id: '11.5', title: 'Customers, scrolled to the end while the next page loads', state: 'Sixty customers, scrolled to the end of the first fifty: the headings stay (desktop, tablet) and a small loader sits under the last row; page two held back (30d; v2 data-table list-footer)', reach: async (page) => {
+    await sixtyCustomers();
+    await page.route(customersPage(url => Number(url.searchParams.get('offset')) > 0), () => {});
+    await openArea(page, 'Customers');
+    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
+    const list = page.getByTestId('customers-list');
+    await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(page.getByTestId('customers-loading-more')).toBeVisible();
+    await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    const heading = page.getByTestId('customers-table').getByText('Email', { exact: true });
+    if (await heading.count()) expect((await heading.boundingBox())!.y).toBeLessThan((await list.boundingBox())!.y + 48);
+  }, after: dropSixty },
+  { id: '11.6', title: 'Customers, a changed search pending', state: 'A search typed over listed customers, its answer held back: the rows stay, dimmed, under a thin line (30d; v2 list-frame)', reach: async (page) => {
+    await sixtyCustomers();
+    await page.route(customersPage(url => !!url.searchParams.get('q')), () => {});
+    await openArea(page, 'Customers');
+    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
+    await page.getByTestId('customers-search').fill('ada');
+    await expect(page.getByTestId('customers-searching-line')).toBeVisible();
+    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+  }, after: dropSixty },
   { id: '11.10', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);
@@ -1903,7 +2020,22 @@ export const rows: CaptureRow[] = [
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
-  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
+  { id: '12.36', title: 'Phone Products, sorted by Name descending', state: 'Products area sorted by Product, Z first, on the tablet, then the same list at 390 px: the phone rows keep that order (v2 products table)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-desc')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(area.getByTestId('product-table-sort-name')).toHaveCount(0);
+  }, after: async (page) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const area = page.getByRole('main', { name: 'Products' });
+    // From descending the heading goes to unsorted, then ascending.
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-desc')).toHaveCount(0);
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
+  } },
   // AUDIT 30: v2 keeps the table's headings over its skeleton rows while the products load. The store never answers here.
   { id: '12.37', title: 'Products, loading', state: 'Products area right after Clear and Refresh, before the store answers: skeleton rows under the table\'s own headings; a phone keeps the plain lines', only: ['tablet', 'phone'], reach: async (page) => {
     await openArea(page, 'Products');
@@ -1913,7 +2045,8 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('catalogue-clear-refresh').click();
     await expect(page.getByTestId('products-loading')).toBeVisible();
   }, after: (page) => page.unroute('**/admin/products?**') },
-  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo show the grey picture artwork of v2. Phone rows keep the small square (v2 p1-1)',
     only: ['tablet', 'phone'], reach: async (page) => {
     const undo = await picturesOn(page);
     try {
@@ -2074,6 +2207,26 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('report-sheet')).toBeVisible();
     await expect(page.getByTestId('report-sheet-status')).toBeVisible();
   } },
+  { id: '13.3', title: 'Reports filters: an order left out', state: 'One order left out: the chip among the filter chips, the print button at the right end (a phone: its icon beside the period)', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    await page.getByTestId('report-sheet-tick').first().click();
+    await page.getByTestId('report-sheet-close').click();
+    await expect(page.getByTestId('sales-filters-chips').getByTestId('reports-orders-left-out')).toBeVisible();
+    await expect(page.getByTestId('sales-filters-actions').getByTestId('reports-print-summary')).toBeVisible();
+    await page.getByTestId('sales-filters').evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  }, after: async (page) => {
+    await page.getByTestId('reports-orders-left-out-clear').click();
+  } },
+  { id: '13.4', title: 'Reports: failed export', state: 'The Orders report after an export the browser refused: "Export failed. Try again."', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    await page.evaluate(() => { URL.createObjectURL = () => { throw new Error('capture'); }; });
+    await page.getByTestId('report-sheet-export').click();
+    await expect(page.getByTestId('report-sheet-export-error')).toBeVisible();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
@@ -2170,6 +2323,14 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cashier-sheet-another-account').click();
     await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+  } },
+  { id: '14b.hand.4', title: 'User menu, hand-over confirm with the register closed', state: 'Another account… pressed after a close: the hand-over confirm does not say a drawer stays open', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await expect(page.getByTestId('register-open-toast')).toBeHidden({ timeout: 10_000 });
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('cashier-sheet-another-account').click();
+    await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
+    await expect(page.getByTestId('switch-confirm')).not.toContainText('stays open');
   } },
   { id: '14b.signout', title: 'User menu, sign-out confirm', state: 'Sign out pressed with the register open: the confirm over the user sheet', reach: async (page) => {
     await page.getByTestId('user-menu').click();
@@ -2344,6 +2505,12 @@ export const rows: CaptureRow[] = [
     await settings(page, size, 'theme');
     await page.getByTestId('settings-scale').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('scale-choice-auto')).toBeVisible();
+  } },
+  { id: '15g.3', title: 'Settings, theme: Fonts', state: 'Settings › Theme scrolled to Fonts: each choice with its text, number and total faces (Aa, 12.50, Total)', reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await page.getByTestId('settings-font').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('font-preview-instrument-total')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
   } },
   { id: '15h', title: 'Store health', state: 'Store health, database', reach: async (page, size) => {
     await healthArea(page, size, 'database');

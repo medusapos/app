@@ -13,7 +13,7 @@ function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[],
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax, getTaxRatePpm: () => 0 } });
   builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' }, regularUnitPriceMinor: 1200, taxRates });
   if (discounts) {
-    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 1, unitPrice: { amount: 795, currency: 'EUR' }, taxRates });
+    builder.addLine({ productId: 'hat', name: 'Hat', sku: 'H-1', quantity: 1, unitPrice: { amount: 795, currency: 'EUR' }, taxRates });
     for (const discount of discounts) builder.applyOrderDiscount(discount);
   } else {
     builder.addLine({ productId: 'hat', name: 'Hat', quantity: 3, unitPrice: { amount: 350, currency: 'EUR' }, regularUnitPriceMinor: 425, taxRates });
@@ -25,14 +25,54 @@ function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[],
   const order = builder.getSnapshot();
   const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 2 } });
   takenAt.forEach((time, index) => { posOrder.payments[index].takenAt = time; });
-  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={ppm => `VAT ${ppm / 10000}%`}
-    awaiting={false} hour12={hour12} />);
-  return { order, posOrder, summary: within(screen.getByTestId('paid-summary')) };
+  const props = { order, posOrder, storeName: 'Store', taxLabel: (ppm: number) => `VAT ${ppm / 10000}%`, awaiting: false, hour12 };
+  const { rerender } = render(<PaidSummary {...props} />);
+  return { order, posOrder, props, rerender, summary: within(screen.getByTestId('paid-summary')) };
 }
 
 it('heads the cart columns with Qty, Item, Price and Total', () => {
   renderSummary();
   expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Qty', 'Item', 'Price', 'Total']);
+});
+
+it('shows the chosen read-only columns with each subtotal before the order discount', () => {
+  const { order, props, rerender, summary } = renderSummary([{ type: 'fixed', value: 100 }]);
+  rerender(<PaidSummary {...props} columns={{
+    order: ['total', 'quantity', 'name', 'sku', 'subtotal'], quantity: { split: true },
+    sku: { show: true }, subtotal: { show: true }, price: { show: false },
+  }} />);
+  expect(summary.getAllByRole('columnheader').map(head => head.textContent)).toEqual(['Total', 'Qty', 'Item', 'SKU', 'Subtotal']);
+  expect(summary.getByText('H-1')).toBeTruthy();
+  expect(summary.queryByTestId('cart-line-price')).toBeNull();
+  expect(summary.queryByRole('button')).toBeNull();
+  for (const { lineId, amountMinor } of order.display.lines) {
+    const row = within(summary.getByTestId(`paid-summary-line-${lineId}`));
+    expect(amountMinor).not.toBe(displayLineTotalMinor(order, lineId));
+    expect(row.getByTestId('cart-line-subtotal').textContent).toBe(formatMoney({ amount: amountMinor, currency: order.currency }));
+  }
+});
+
+it('sorts only the displayed items, keeping the subtotal, tax and total rows', () => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 200000 } });
+  for (const name of ['Shirt', 'Hat', 'Socks']) {
+    builder.addLine({ productId: name, name, quantity: 1, unitPrice: { amount: 1000, currency: 'EUR' } });
+  }
+  builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
+  const order = builder.getSnapshot();
+  const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 2 } });
+  const props = { order, posOrder, storeName: 'Store', taxLabel: () => 'VAT', awaiting: false };
+  const { rerender } = render(<PaidSummary {...props} />);
+  const names = () => screen.getAllByText(/^(Shirt|Hat|Socks)$/).map(item => item.textContent);
+  const rows = () => [screen.getByText('Subtotal').parentElement!.textContent,
+    screen.getByTestId('paid-summary-tax-0').textContent, screen.getByTestId('summary-total').textContent];
+  const original = rows();
+  expect(names()).toEqual(['Shirt', 'Hat', 'Socks']);
+  rerender(<PaidSummary {...props} sortItems="name" />);
+  expect(names()).toEqual(['Hat', 'Shirt', 'Socks']);
+  expect(rows()).toEqual(original);
+  rerender(<PaidSummary {...props} sortItems="newest-top" />);
+  expect(names()).toEqual(['Socks', 'Hat', 'Shirt']);
+  expect(rows()).toEqual(original);
 });
 
 it('scrolls the items through Paid in full below the fixed title and column heads', () => {

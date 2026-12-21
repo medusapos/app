@@ -480,6 +480,16 @@ it('closes only the sign-out confirm on Escape, then the sheet on a second Escap
   expect(screen.queryByTestId('cashier-sheet')).toBeNull();
 });
 
+it.each(['closed', null] as const)('hands the till over without naming a drawer when the register session is %s', async (status) => {
+  const { register } = useRegister();
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registers: [{ id: 'register-1', name: 'Register 1' }],
+    register: { ...register, session: status ? { ...register.session!, status } : null } });
+  await mount(); open();
+  fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+  expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to the next cashier?');
+  expect(screen.getByTestId('switch-confirm').textContent).not.toContain('stays open');
+});
+
 it.each([0, 1])('signs out without a session with %i parked sales', async (count) => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), register: { ...useRegister().register, session: null } });
   if (count) vi.mocked(useParkedSales).mockReturnValue({ parked: [

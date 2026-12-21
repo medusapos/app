@@ -1510,6 +1510,14 @@ describe('on a phone', () => {
     expect(getComputedStyle(singleVariantLabel).whiteSpace).toBe('nowrap');
   });
 
+  it('lists the rows in the sort saved from the wide table, as v2', () => {
+    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'name', dir: 'desc' }));
+    sessionState.session = session;
+    publishCatalogue(sale());
+    mount();
+    expect(listRowIds()).toEqual(['p4', 'v1']);
+  });
+
   it('P4: keeps product and variation photos cropped to 40px squares', () => {
     sessionState.session = session;
     publishCatalogue(sale({ traits: { ...traits, getImageUrl: () => 'https://store.test/photo.jpg' } }));
@@ -1524,14 +1532,17 @@ describe('on a phone', () => {
   });
 
   // v2's phone row starts with the product's image tile while the Image column is on (its default).
-  it('starts each row with the image tile, a plain one for a product with no image', () => {
+  it('starts each row with a 40px square placeholder when there is no image', () => {
     sessionState.session = session;
     publishCatalogue(sale());
     mount();
     openP4();
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
     for (const id of listRowIds()) {
-      expect(within(screen.getByTestId(`product-list-row-${id}`)).getByTestId(`product-image-placeholder-${id}`)).toBeTruthy();
+      const tile = within(screen.getByTestId(`product-list-row-${id}`)).getByTestId(`product-image-placeholder-${id}`);
+      expect(tile).toBeTruthy();
+      expect(tile.style.width).toBe('40px');
+      expect(tile.style.height).toBe('40px');
     }
   });
 
@@ -1825,6 +1836,30 @@ describe('variation sub-rows', () => {
     const tile = screen.getByTestId('product-image-placeholder-v1');
     expect(tile.style.height).toBe('80px');
     expect(tile.style.width).toBe('100%');
+    const svg = tile.querySelector('svg');
+    expect(svg?.querySelector('circle')).toBeTruthy();
+    expect(svg?.querySelector('path')).toBeTruthy();
+  });
+
+  it('replaces a failed photo with the placeholder and tries a new URL on the same row', () => {
+    sessionState.session = session;
+    const url = 'https://store.test/broken.jpg';
+    publishCatalogue(sale({ products: [products[0]], traits: { ...traits, getImageUrl: () => url } }));
+    // react-native-web loads the photo on a separate Image, outside the rendered tree.
+    const src = vi.spyOn(HTMLImageElement.prototype, 'src', 'set');
+    try {
+      mount();
+      expect(screen.getByTestId('product-image-v1')).toBeTruthy();
+      const photo = src.mock.contexts.find(image => image instanceof HTMLImageElement && image.src === url && image.onerror);
+      fireEvent.error(photo as HTMLImageElement);
+    } finally { src.mockRestore(); }
+    expect(screen.getByTestId('product-image-placeholder-v1').querySelector('svg')).toBeTruthy();
+    expect(screen.queryByTestId('product-image-v1')).toBeNull();
+
+    const next = 'https://store.test/replacement.jpg';
+    act(() => publishCatalogue(sale({ products: [products[0]], traits: { ...traits, getImageUrl: () => next } })));
+    expect(screen.getByTestId('product-image-v1').querySelector('img')?.src).toBe(next);
+    expect(screen.queryByTestId('product-image-placeholder-v1')).toBeNull();
   });
 
   it('P3: indents the 80px high variation tile inside the image cell', () => {

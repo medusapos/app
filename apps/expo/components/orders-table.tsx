@@ -112,7 +112,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
     : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false },
   [cashierNames, paymentKinds, cashiers]);
-  const active = phone || !sort ? undefined : sort; // v2's DataTable only hides the column, so its sort stays active.
+  // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.
+  const active = sort;
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
     const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
@@ -371,12 +372,17 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               }
               case 'payment': return <TableCell key={id} testID={`${row}-payment`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
               case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={columnClass[id]}>
-                {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Pressable testID={`${row}-receipt-button`}
-                  accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-                  accessibilityLabel={`Print receipt for order ${cells.number}`}
-                  onPress={(event) => { event.stopPropagation?.(); item.kind === 'local' ? onReceipt?.(item.order.id) : onReceiptStore?.(item.order); }}>
-                  <PrinterIcon size={18} className="text-muted-foreground" />
-                </Pressable>}
+                {(item.kind === 'local' ? onReceipt : onReceiptStore) && <Tooltip delayDuration={150}>
+                  <TooltipTrigger asChild>
+                    <Pressable testID={`${row}-receipt-button`} role={undefined}
+                      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                      accessibilityLabel={`Print receipt for order ${cells.number}`}
+                      onPress={(event) => { event.stopPropagation?.(); item.kind === 'local' ? onReceipt?.(item.order.id) : onReceiptStore?.(item.order); }}>
+                      <PrinterIcon size={18} className="text-muted-foreground" />
+                    </Pressable>
+                  </TooltipTrigger>
+                  <TooltipContent><TableText>Receipt</TableText></TooltipContent>
+                </Tooltip>}
               </TableCell>;
               case 'actions': return <TableCell key={id} testID={`${row}-actions`} className={columnClass[id]}>
                 <Text className="text-muted-foreground">›</Text>

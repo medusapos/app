@@ -56,9 +56,9 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
           className="h-8 w-8 items-center justify-center rounded-full bg-muted">
           <UserIcon className="text-muted-foreground" />
         </View>}
-      <View>
-        <Text className="text-sm text-foreground">{name || email || 'Guest'}</Text>
-        {name && email ? <Text testID={`${testID}-email`} className="text-xs text-muted-foreground">{email}</Text> : null}
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1} className="text-sm text-foreground">{name || email || 'Guest'}</Text>
+        {name && email ? <Text testID={`${testID}-email`} numberOfLines={1} className="text-xs text-muted-foreground">{email}</Text> : null}
       </View>
     </View>
     {/* WCPOS v2 orders/view/sections/customer.tsx places the billing phone above the note. */}
