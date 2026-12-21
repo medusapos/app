@@ -365,6 +365,29 @@ it('puts the billing address returned after creating a customer on the sale', as
   expect(observed.sale!.order.customer?.billing).toEqual(billing);
 });
 
+// The pin's colour is a class, which jsdom does not resolve: read it from the wrapper React rendered around the icon.
+function pinClass() {
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const icon = screen.getByTestId('customer-dropdown-address').firstElementChild!;
+  let fiber = (icon as unknown as Record<string, Fiber>)[Object.keys(icon).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && (typeof fiber.type === 'string' || !fiber.memoizedProps?.className)) fiber = fiber.return;
+  return fiber?.memoizedProps?.className;
+}
+
+it.each([
+  ['only a name, phone and country', { firstName: 'Ada', phone: '+45 1', country: 'DK' }, 'text-muted-foreground'],
+  ['a blank street', { address1: ' ', country: 'DK' }, 'text-muted-foreground'],
+  ['a street', { address1: 'Vestergade 5' }, 'text-foreground'],
+  ['a city', { city: 'Odense' }, 'text-foreground'],
+  ['a postcode', { postcode: '5000' }, 'text-foreground'],
+])('the address pin with %s', async (_, address, expected) => {
+  vi.mocked(loadCustomerAddresses).mockResolvedValue({ billing: address });
+  saveDefaultCustomer(localStorage, baseUrl, { ...saved, billing: address });
+  await start();
+  expect(observed.sale!.order.customer?.billing).toEqual(address);
+  expect(pinClass()).toBe(expected);
+});
+
 it('the address pin is offered in the cart, not while a tender is open', async () => {
   await mount(); await pick();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));

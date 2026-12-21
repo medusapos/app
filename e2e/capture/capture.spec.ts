@@ -109,8 +109,9 @@ async function shoot(page: Page, row: CaptureRow, size: Size) {
   // A page holding a srcdoc frame (the thermal receipt) never reports networkidle; the settled frames below cover it.
   if (await page.locator('iframe[srcdoc]').count() === 0) await page.waitForLoadState('networkidle');
   // The pointer rests on the header's top edge, so no hover state or tooltip (a rail's "Orders") shows in the shot.
+  // A row that is about a tooltip keeps the pointer where it put it.
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
-  await page.mouse.move(Math.round(viewport.width / 2), 1);
+  if (!row.keepPointer) await page.mouse.move(Math.round(viewport.width / 2), 1);
   // Sheets and menus slide in, some driven by script rather than CSS, so the shot is taken once two frames in a row
   // match. Something that never stops moving (a spinner) is shot as it is after 3 s.
   let shot = await page.screenshot({ type: 'jpeg', quality: 70 });
