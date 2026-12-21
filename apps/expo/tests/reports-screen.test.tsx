@@ -14,7 +14,7 @@ import { RegisterStrip } from '../components/register-strip';
 import { StoreSettingsGate } from '../components/till-catalogue-gate';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import { dayBefore } from '../lib/closure-history';
-import { PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
+import { PRINT_FAILED, SUMMARY_PRINT_FAILED, X_PRINT_FAILED } from '../lib/closure-print';
 import { openOrderStore, closeOrderStores, registerCollections } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { createPosConnector } from '../lib/pos-connector';
@@ -694,13 +694,62 @@ describe('ReportsScreen', () => {
     warn.mockRestore();
   });
 
+  it('Print summary opens the Sales summary sheet with the period and scope before printing', async () => {
+    document.getElementById('closure-print-frame')?.remove();
+    mount();
+    fireEvent.click(await screen.findByTestId('reports-print-summary'));
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    expect(sheet.getByRole('heading').textContent).toBe('Sales summary');
+    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toBe('Today · All registers · All orders');
+    expect(sheet.getByTestId('receipt-print-button').textContent).toBe('Print summary');
+    expect(document.getElementById('closure-print-frame')).toBeNull();
+  });
+
+  it('Print summary prints the previewed heading and totals', async () => {
+    mount();
+    fireEvent.click(await screen.findByTestId('reports-print-summary'));
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    const preview = sheet.getByTestId('reports-summary-preview') as HTMLIFrameElement;
+    const page = new DOMParser().parseFromString(preview.srcdoc, 'text/html');
+    fireEvent.click(sheet.getByTestId('receipt-print-button'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    for (const selector of ['h2', 'table.total']) {
+      expect(frame.contentDocument!.querySelector(selector)!.textContent).toBe(page.querySelector(selector)!.textContent);
+    }
+  });
+
+  it('closing the Sales summary sheet prints nothing', async () => {
+    document.getElementById('closure-print-frame')?.remove();
+    mount();
+    fireEvent.click(await screen.findByTestId('reports-print-summary'));
+    fireEvent.click(within(await screen.findByTestId('receipt-dialog')).getByTestId('receipt-close-button'));
+    await waitFor(() => expect(screen.queryByTestId('receipt-dialog')).toBeNull());
+    expect(document.getElementById('closure-print-frame')).toBeNull();
+  });
+
+  it('a failed summary print shows the error inside the still-open sheet', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount();
+    fireEvent.click(await screen.findByTestId('reports-print-summary'));
+    const dialog = await screen.findByTestId('receipt-dialog');
+    fireEvent.click(within(dialog).getByTestId('receipt-print-button'));
+    const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
+    vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => { throw new Error('boom'); });
+    expect((await within(dialog).findByTestId('reports-summary-print-error')).textContent).toBe(SUMMARY_PRINT_FAILED);
+    expect(screen.getByTestId('receipt-dialog')).toBe(dialog);
+    warn.mockRestore();
+  });
+
   it('Print summary names the registers and cashiers without exposing email addresses', async () => {
     await store.orders.insert(order(1200, 'cash', { registerId: 'register-1', cashierRef: 'ana@store.test' }));
     await store.orders.insert(order(800, 'external', { cashierRef: 'ben@store.test' }));
     const view = mount();
     await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('20.00')));
-    await settlePresses(view, <SessionProvider><ReportsScreen /></SessionProvider>);
+    await settlePresses(view, <SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
     fireEvent.click(screen.getByTestId('reports-print-summary'));
+    fireEvent.click(within(await screen.findByTestId('receipt-dialog')).getByTestId('receipt-print-button'));
     const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
@@ -728,6 +777,7 @@ describe('ReportsScreen', () => {
     fireEvent.click(within(ben).getByTestId('report-sheet-tick'));
     fireEvent.click(sheet.getByTestId('report-sheet-close'));
     fireEvent.click(screen.getByTestId('reports-print-summary'));
+    fireEvent.click(within(await screen.findByTestId('receipt-dialog')).getByTestId('receipt-print-button'));
     const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
@@ -740,7 +790,7 @@ describe('ReportsScreen', () => {
     expect(headings).not.toContain('Cashiers');
   });
 
-  it('at 390 px the filter action prints with just the printer icon and announces when busy', async () => {
+  it('at 390 px the filter action shows just the printer icon and opens the print sheet', async () => {
     const { clientWidth, clientHeight } = document.documentElement;
     setWindowWidth(390, 844);
     onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
@@ -753,9 +803,10 @@ describe('ReportsScreen', () => {
     expect(button.textContent).toBe('');
     expect(classes(button)).toEqual(expect.arrayContaining(['min-h-11', 'min-w-11']));
     fireEvent.click(button);
-    expect(actions.getByRole('button', { name: 'Printing…' })).toBe(button);
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    expect(actions.getByRole('button', { name: 'Print summary' })).toBe(button);
     expect(button.textContent).toBe('');
-    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(sheet.getByTestId('receipt-print-button'));
     const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
@@ -1470,6 +1521,7 @@ describe('the Refunds card', () => {
   async function printedSummaryWarnings() {
     document.getElementById('closure-print-frame')?.remove();
     fireEvent.click(screen.getByTestId('reports-print-summary'));
+    fireEvent.click(within(await screen.findByTestId('receipt-dialog')).getByTestId('receipt-print-button'));
     const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
     await waitFor(() => expect(print).toHaveBeenCalledOnce());

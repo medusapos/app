@@ -226,6 +226,11 @@ describe('Reports on a native till', () => {
     registerWith({});
     await mount();
     await act(async () => { fireEvent.click(screen.getByTestId('reports-print-summary')); });
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    expect(sheet.getByTestId('print-sheet-printer').textContent).toContain('System print dialog');
+    expect(sheet.queryByTestId('reports-summary-preview')).toBeNull();
+    expect(native.print).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(sheet.getByTestId('receipt-print-button')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(printed()[0].querySelector('h2')?.textContent).toBe('Sales summary');
     expect(document.getElementById(PRINT_FRAME_ID)).toBeNull();
