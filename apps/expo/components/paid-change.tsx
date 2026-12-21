@@ -31,13 +31,13 @@ export function PaidChange({ order, posOrder, methods }: { order: SentOrder; pos
     <View testID="paid-change-tick" className="h-24 w-24 items-center justify-center rounded-full bg-success/15 text-success">
       <CheckIcon size={40} strokeWidth={3} />
     </View>
-    <Text testID="paid-change-figure" accessibilityRole="header" className="text-5xl font-bold text-foreground">
+    <Text testID="paid-change-figure" accessibilityRole="header" className="text-center text-5xl font-bold tabular-nums text-foreground">
       {change > 0 ? `Change ${money(change)}` : paid}
     </Text>
-    {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-pay-back-${index}`}>
+    {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-pay-back-${index}`} className="text-center">
       {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
     </Text>)}
-    <Text testID="paid-change-tendered" className="text-muted-foreground">
+    <Text testID="paid-change-tendered" className="text-center text-muted-foreground">
       {`${line}${count}`}
     </Text>
   </View>;

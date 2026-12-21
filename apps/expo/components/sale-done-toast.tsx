@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { Toast, ToastTitle } from '@tallyui/components';
+import { Toast, ToastDescription, ToastTitle } from '@tallyui/components';
 import type { PosOrder } from '@tallyui/pos';
 import { CheckCircleIcon } from './customer-saved-toast';
 
@@ -39,11 +39,14 @@ export function useSaleDoneToast(recent: readonly Pick<PosOrder, 'id' | 'serverR
   return { text, watch, clear };
 }
 
-export function SaleDoneToast({ text, testID = 'sale-done-toast' }: { text: string; testID?: string }) {
+export function SaleDoneToast({ text, detail, testID = 'sale-done-toast' }: { text: string; detail?: string; testID?: string }) {
   return <Toast testID={testID} accessibilityLiveRegion="polite"
     className="max-w-md gap-3 border-success bg-background p-3">
     <View pointerEvents="none" className="absolute inset-0 bg-success/15" />
     <View className="text-success"><CheckCircleIcon size={24} /></View>
-    <View className="flex-1"><ToastTitle className="text-foreground">{text}</ToastTitle></View>
+    <View className="flex-1">
+      <ToastTitle className="text-foreground">{text}</ToastTitle>
+      {detail && <ToastDescription className="text-foreground">{detail}</ToastDescription>}
+    </View>
   </Toast>;
 }

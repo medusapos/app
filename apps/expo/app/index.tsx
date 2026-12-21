@@ -942,6 +942,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
   const pickers = offersReceiptPickers(printers);
   const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number; display: 'toast' | 'hidden' | 'footer' } | null>(null);
+  const [queuedToast, setQueuedToast] = useState<{ saleId: string; email: string } | null>(null);
   // orders.findOne resolves the outbox PosOrder.id; the builder's sale.stage.order.id is a different id.
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.id : undefined;
   useEffect(() => {
@@ -952,6 +953,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     const timer = setTimeout(hide, SALE_DONE_TOAST_MS);
     return () => clearTimeout(timer);
   }, [sentReceipt, saleId, pathname]);
+  useEffect(() => {
+    if (!queuedToast) return;
+    if (queuedToast.saleId !== saleId || pathname !== '/') return setQueuedToast(null);
+    const timer = setTimeout(() => setQueuedToast(null), SALE_DONE_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [queuedToast, saleId, pathname]);
   usePaidHaptic(saleId);
   // The paid screen and Orders share this till's saved template for the store.
   const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
@@ -966,16 +973,19 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       resolveOrderId: async (id) => (await orders?.findOne(id).exec())?.serverRefs?.orderId,
       send: (orderId, email) => connector.emailReceipt!(syncContext, orderId, email),
       onSent: (row) => {
+        setQueuedToast(toast => toast?.saleId === row.saleId && toast.email === row.email ? null : toast);
         if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, at: Date.now(), display: 'footer' });
       },
     });
   const outcome = paidEmailNotice(emailQueue, saleId, sentReceipt);
   const emailSentShown = outcome?.kind === 'sent' && sentReceipt?.display === 'toast';
+  const emailQueuedShown = queuedToast !== null && queuedToast.saleId === saleId && pathname === '/';
   const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
     : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
     : outcome?.kind === 'sent' && sentReceipt?.display === 'footer' ? <EmailReceiptSent email={outcome.email} /> : undefined;
   const emailReceipt = connector.emailReceipt && saleId !== undefined ? <EmailReceipt
     onSentChange={(sent) => {
+      setQueuedToast(sent?.queued ? { saleId, email: sent.email } : null);
       if (sent === null) setSentReceipt(null);
       else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now(), display: 'toast' });
     }}
@@ -1191,9 +1201,11 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
         </View>}
-      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown || emailQueuedShown) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
         {scanToastShown && <ScanToast toast={scanToast.toast!} />}
         {emailSentShown && <SaleDoneToast testID="email-sent-toast" text="Email sent" />}
+        {emailQueuedShown && <SaleDoneToast testID="email-queued-toast" text="Receipt email queued"
+          detail="It will send as soon as this device can reach your store." />}
       </View>}
     </ConnectorProvider>
   );
