@@ -2391,6 +2391,25 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('earlier-closures-more')).toHaveCount(0);
     await page.getByTestId('earlier-closures-retry').scrollIntoViewIfNeeded();
   }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
+  { id: '13b.11', title: 'Closure history, offline', state: 'Closures view with the network off: the tabs have no session count, as earlier closures need a connection', reach: async (page) => {
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-count')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.context().setOffline(true);
+    await expect(page.getByTestId('earlier-closures-offline')).toBeVisible();
+    await expect(page.getByTestId('closures-count')).toHaveCount(0);
+  } },
+  { id: '13b.15', title: 'Closure history, more to load', state: 'Closures view while the store holds closures not loaded yet: Sessions says so. On a phone the five figures wrap above the list', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, json: { ...await answer.json(), more: true } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-stat-sessions-detail')).toHaveText(/^\d+ loaded · more to load$/);
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();
