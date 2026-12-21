@@ -52,6 +52,12 @@ describe('awaiting store on the Standard and Gift pages', () => {
     expect(page(receipt)).not.toContain('Awaiting store · not yet confirmed');
   });
 
+  it('keeps the line as wide as its text on the pages measured by their right edge', () => {
+    for (const page of [receiptTemplatePage('80mm', awaiting), receiptTemplatePage('58mm', awaiting), giftReceiptPage(awaiting)]) {
+      expect(page).toContain('[data-receipt-awaiting-store] { width: fit-content }');
+    }
+  });
+
   it("matches the first element of TU's awaiting thermal receipt", () => {
     const line = parse(receiptTemplatePage('80mm', awaiting)).body.firstElementChild!.outerHTML;
     for (const page of [standardReceiptPage, giftReceiptPage]) expect(page(awaiting)).toContain(`<body>${line}`);

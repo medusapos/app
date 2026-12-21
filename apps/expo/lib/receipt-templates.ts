@@ -101,9 +101,13 @@ export function sampleReceipt(store: { name: string; address?: string; currency:
   };
 }
 
+// The preview and Download PDF measure the page by its body's right edge, so the "Awaiting store" note is only as wide as
+// its text: a plain block spans the whole frame and doubled the PDF's width.
+const COLUMN_PAGE_STYLE = '<style>body { margin: 0 } [data-receipt-awaiting-store] { width: fit-content }</style>';
+
 // A whole page around TallyUI's rendered (sanitized) receipt fragment, for a preview frame or the print dialog.
 export function receiptTemplatePage(paper: ReceiptPaper, receipt: ReceiptData): string {
-  return '<!doctype html><html><head><meta charset="utf-8"><title>Receipt</title><style>body { margin: 0 }</style></head>'
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Receipt</title>' + COLUMN_PAGE_STYLE + '</head>'
     + `<body>${renderReceiptHtml(receipt, { paper })}</body></html>`;
 }
 
@@ -148,7 +152,7 @@ export function giftReceiptData({ header, lineItems, footer }: ReceiptData) {
 }
 
 export function giftReceiptPage(receipt: ReceiptData): string {
-  return '<!doctype html><html><head><meta charset="utf-8"><title>Gift receipt</title><style>body { margin: 0 }</style></head>'
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Gift receipt</title>' + COLUMN_PAGE_STYLE + '</head>'
     + `<body>${receipt.awaitingStore === true ? AWAITING_STORE_HTML : ''}${renderLogiclessTemplate(GIFT_RECEIPT_HTML_TEMPLATE, giftReceiptData(receipt))}</body></html>`;
 }
 
