@@ -48,7 +48,7 @@ describe('order detail Sync (row 10.3)', () => {
       order.note = 'Gift wrap';
       order.payments[0].reference = 'ch_123';
       render(sheet(order));
-      expect((await screen.findByTestId('order-detail-note')).textContent).toBe('Customer note: Gift wrap');
+      expect((await screen.findByTestId('order-detail-note-text')).textContent).toBe('Gift wrap');
       expect(screen.getByTestId(`order-detail-payment-reference-${order.payments[0].id}`).textContent).toBe('ch_123');
     });
 

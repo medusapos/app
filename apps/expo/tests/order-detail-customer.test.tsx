@@ -45,17 +45,25 @@ it('shows till customer details in order, using the editor labels for tax IDs', 
   const sheet = await till({ ...ada, taxIds }, address, 'Gift wrap', { shipping });
   const block = within(sheet.getByTestId('order-detail-customer'));
   const emailLine = block.getByTestId('order-detail-email');
+  const note = block.getByTestId('order-detail-note');
   const billingLine = block.getByTestId('order-detail-billing');
   const shippingLine = block.getByTestId('order-detail-shipping');
   const ids = block.getByTestId('order-detail-tax-ids');
   expect(emailLine.textContent).toBe(ada.email);
+  expect(note.textContent).toBe('Customer noteGift wrap');
   expect(shippingLine.textContent).toBe(`Shipping address${shipping}`);
   expect(ids.textContent).toBe('Tax IDsEU VATDE123456789Other42');
   expectBefore(block.getByText(ada.name), emailLine);
-  expectBefore(emailLine, billingLine);
+  expectBefore(emailLine, note);
+  expectBefore(note, billingLine);
   expectBefore(billingLine, shippingLine);
   expectBefore(shippingLine, ids);
-  expectBefore(ids, block.getByTestId('order-detail-note'));
+});
+
+it('shows both lines of a till customer note', async () => {
+  const note = 'Leave at the door\nRing twice';
+  const sheet = await till(ada, address, note);
+  expect(sheet.getByTestId('order-detail-note-text').textContent).toBe(note);
 });
 
 it('uses the email as the till customer name without repeating it', async () => {
@@ -105,7 +113,7 @@ it('C1: the till Customer block groups initials, billing address and note', asyn
   expect(within(block).getByTestId('order-detail-customer-avatar').textContent).toBe('AL');
   expect(within(block).getByTestId('order-detail-billing').textContent).toBe(`Billing address${address}`);
   expect(text.mock.calls.find(([props]) => props.children === 'Billing address')?.[0].className?.split(/\s+/)).toContain('uppercase');
-  expect(within(block).getByTestId('order-detail-note').textContent).toBe('Customer note: Gift wrap');
+  expect(within(block).getByTestId('order-detail-note-text').textContent).toBe('Gift wrap');
 });
 
 it('C2: notices precede Items and the till customer follows Payment', async () => {
@@ -156,7 +164,7 @@ it('C7: the store sheet has no Customer block without a customer or billing', as
 
 it('C9: a store order note shows in its Customer block, even for a guest without billing', async () => {
   const block = within((await store(null, '—', 'Gift wrap')).getByTestId('store-order-detail-customer'));
-  expect(block.getByTestId('store-order-detail-note').textContent).toBe('Customer note: Gift wrap');
+  expect(block.getByTestId('store-order-detail-note-text').textContent).toBe('Gift wrap');
   expect(block.getByTestId('store-order-detail-customer-avatar').textContent).toBe('GU');
   expect(block.getByText('Guest')).toBeTruthy();
 });
