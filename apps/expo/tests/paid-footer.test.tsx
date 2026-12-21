@@ -98,8 +98,11 @@ describe('PaidFooter', () => {
     render(<PaidFooter printedLabel="Printed to Counter" print={print} newSale={vi.fn()} />);
     fireEvent.click(printButton());
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
+    expect(within(printButton()).getByTestId('paid-print-loading')).toBeTruthy();
+    expect(within(printButton()).getByText('Print receipt')).toBeTruthy();
     expect(printButton().getAttribute('aria-disabled')).toBe('true');
     await act(async () => { finish(); });
+    expect(screen.queryByTestId('paid-print-loading')).toBeNull();
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
     expect(screen.getByRole('button', { name: 'Print again' }).getAttribute('aria-disabled')).not.toBe('true');
   });
@@ -123,8 +126,13 @@ describe('PaidFooter', () => {
   });
 
   it.each([{ code: 'ERR_PRINT_INCOMPLETE' }, new Error('Printing did not complete')])('returns to idle when the iOS dialog closes (%o)', async (error) => {
-    render(<PaidFooter printedLabel="Sent to the print dialog" print={() => Promise.reject(error)} newSale={vi.fn()} />);
-    await act(async () => { fireEvent.click(printButton()); });
+    let cancel!: () => void;
+    const print = () => new Promise<void>((_resolve, reject) => { cancel = () => reject(error); });
+    render(<PaidFooter printedLabel="Sent to the print dialog" print={print} newSale={vi.fn()} />);
+    fireEvent.click(printButton());
+    expect(screen.getByTestId('paid-print-loading')).toBeTruthy();
+    await act(async () => { cancel(); });
+    expect(screen.queryByTestId('paid-print-loading')).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     expect(screen.queryByTestId('paid-print-done')).toBeNull();
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
@@ -288,6 +296,7 @@ describe('PaidFooter', () => {
     const { print } = mount();
     fireEvent.click(printButton());
     expect(print).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('paid-print-loading')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Print again' })).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
@@ -310,8 +319,10 @@ describe('PaidFooter', () => {
     await act(async () => { fireEvent.click(printButton()); });
     expect(print).toHaveBeenCalledTimes(1);
     expect(printButton().getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('paid-print-loading')).toBeTruthy();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     await act(async () => { fail(new Error('no dialog')); });
+    expect(screen.queryByTestId('paid-print-loading')).toBeNull();
     expect(screen.getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
   });
@@ -427,7 +438,9 @@ describe('PaidFooter', () => {
     const autoPrint = new Promise<void>((resolve) => { finish = resolve; });
     render(<PaidFooter autoPrint={autoPrint} print={vi.fn()} newSale={vi.fn()} />);
     expect(printButton().getAttribute('aria-disabled')).toBe('true');
+    expect(within(printButton()).getByTestId('paid-print-loading')).toBeTruthy();
     await act(async () => { finish(); });
+    expect(screen.queryByTestId('paid-print-loading')).toBeNull();
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
   });
@@ -475,6 +488,7 @@ describe('PaidFooter', () => {
     fireEvent.click(pdfButton());
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(screen.getByTestId('paid-download-pdf-loading')).toBeTruthy();
+    expect(screen.queryByTestId('paid-print-loading')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).toBe('true');
     await act(async () => { finish(); });
     expect(screen.queryByTestId('paid-download-pdf-loading')).toBeNull();
