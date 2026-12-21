@@ -897,6 +897,7 @@ describe('ReportsScreen', () => {
       const dialog = within(await screen.findByRole('dialog'));
       expect(dialog.getByTestId('report-sheet-title').textContent).toBe('Orders');
       expect(dialog.getByTestId('report-sheet-tick').getAttribute('aria-checked')).toBe('false');
+      expect(screen.getByTestId('reports-scroll').style.display).not.toBe('none');
     });
   });
 
