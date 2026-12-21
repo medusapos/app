@@ -308,6 +308,36 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
 
+  it('opens the refund form in a full-height right-hand panel with the order reference', async () => {
+    render(sheet());
+    const form = await openModal();
+    expect(classes(screen.getByTestId('refund-modal'))).toEqual(expect.arrayContaining(['right-0', 'h-full', 'max-w-[640px]']));
+    expect(form.getByText('Refund Order #1001')).toBeTruthy();
+  });
+
+  it.each(['refund-cancel', 'refund-modal-dismiss'])('%s closes the idle refund panel', async (button) => {
+    render(sheet());
+    const form = await openModal();
+    fireEvent.click(form.getByTestId(button));
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+  });
+
+  it('stays open on the X and Escape while the refund is being sent', async () => {
+    let answer = () => {};
+    send.mockImplementation((batch) => new Promise((resolve) => { answer = () => resolve(applied(batch)); }));
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    fireEvent.click(form.getByTestId('refund-modal-dismiss'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('refund-modal')).toBeTruthy();
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+  });
+
   it('C2: one unit of a two-unit line sends quantity 1 at its price, to cash, with the trimmed reason, and closes on applied', async () => {
     send.mockImplementation(async (batch) => applied(batch));
     render(sheet({ store: twoUnits }));

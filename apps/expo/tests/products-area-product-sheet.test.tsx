@@ -140,15 +140,50 @@ it('shows the owning product and its JSON without editing, even when the table c
   expect(productEdit.update).not.toHaveBeenCalled();
 });
 
-it('opens the parent product but gives its expanded variation rows no open button', () => {
+it.each([
+  [1024, 'popover'], [390, 'popover'], [1024, 'list'], [390, 'list'],
+] as const)('opens separate product and variation sheets at width %i with variations set to %s', (width, variations) => {
+  setWindowWidth(width, width === 390 ? 844 : 768);
+  localStorage.setItem(`medusapos.product-settings.${session.baseUrl}`, JSON.stringify({ variations }));
   mount();
-  press('product-variations-p4');
-  for (const id of ['v4a', 'v4b']) {
-    expect(screen.getByTestId(`product-row-${id}`)).toBeTruthy();
-    expect(screen.queryByTestId(`product-open-${id}`)).toBeNull();
-  }
   press('product-open-p4');
   expect(within(screen.getByTestId(sheetId)).getByText('Edit E2E product 4')).toBeTruthy();
+  press(`${sheetId}-close`);
+  press('product-variations-p4');
+  const row = within(screen.getByTestId(width === 390 ? 'product-list-row-v4b' : 'product-row-v4b'));
+  const button = row.getByRole('button', { name: 'Open variation' });
+  expect(button).toBe(row.getByTestId('product-open-v4b'));
+  fireEvent.click(button);
+  const sheet = within(screen.getByTestId(sheetId));
+  expect(sheet.getByText('Edit E2E product 4 · B')).toBeTruthy();
+  expect(within(sheet.getByTestId(`${sheetId}-readonly-sku`)).getByText('E2E-4B')).toBeTruthy();
+  const price = sheet.getByTestId(`${sheetId}-row-basePrice`).textContent;
+  expect(price).toContain('25');
+  expect(price).not.toContain('20');
+  press(`${sheetId}-tabs-tab-json`);
+  const json = within(sheet.getByTestId(`${sheetId}-tabs-json`));
+  fireEvent.click(json.getByRole('button', { name: 'variants, 1 item' }));
+  press(`${sheetId}-tabs-json-toggle-root.variants.0`);
+  expect(json.getByText('"v4b"')).toBeTruthy();
+  expect(json.queryByText('"v4a"')).toBeNull();
+  press(`${sheetId}-close`);
+  if (variations === 'list') press('products-place-back');
+  press('product-open-p4');
+  const parent = within(screen.getByTestId(sheetId));
+  expect(parent.getByText('Edit E2E product 4')).toBeTruthy();
+  expect(within(parent.getByTestId(`${sheetId}-readonly-sku`)).getByText('E2E-4')).toBeTruthy();
+});
+
+it('closes the sheet when only the open variation leaves and stays closed when it returns', () => {
+  mount();
+  press('product-variations-p4');
+  press('product-open-v4b');
+  expect(within(screen.getByTestId(sheetId)).getByText('Edit E2E product 4 · B')).toBeTruthy();
+  const [p1, p4] = products;
+  act(() => publishCatalogue(sale({ products: [p1, { ...p4, variants: [p4.variants[0]] }], pullState: 'syncing' })));
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  act(() => publishCatalogue(sale()));
+  expect(screen.queryByTestId(sheetId)).toBeNull();
 });
 
 it('closes the sheet when its product leaves the catalogue and stays closed when it returns', () => {

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles } from '../helpers';
+import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -1324,6 +1324,24 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-refunds-card-0-date')).toHaveText(/ago$/);
     await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
   } },
+  // 27a: v2's refund sheet: a full-height panel on the right. Nothing is refunded here.
+  { id: '10.3.18', title: 'Refund panel', state: "Refund on a synced till sale: the form in a full-height right-hand panel, one unit chosen, its buttons in view (v2 orders/refund.tsx)", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await expectSalesSynced(page);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const refund = page.getByTestId('order-detail-sheet').getByTestId('order-detail-refund');
+    await expect(refund).toBeVisible({ timeout: 15_000 });
+    await refund.click();
+    const panel = page.getByTestId('refund-modal');
+    await panel.getByTestId(/^refund-qty-/).first().getByText('+').click();
+    await expect(panel.getByTestId('refund-submit')).toBeInViewport({ ratio: 1 });
+    const box = (await panel.boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    expect(box.width).toBeLessThanOrEqual(640);
+    expect(Math.round(box.x + box.width)).toBe(width);
+    expect(Math.round(box.height)).toBe(height);
+  } },
   // 22t: v2's reprint of an unsynced sale says so on the slip, as its paid screen does (receipt/use-receipt-document.ts).
   { id: '10.3.12', title: 'Orders reprint, awaiting store', state: "A sale paid offline, reopened from Orders and reprinted: the slip says Awaiting store, not yet confirmed", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07f')!.reach(page, size);
@@ -1807,6 +1825,18 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
+  } },
+  // 27d: v2 opens a variation's own sheet from its row's chevron (products/table/rows.tsx).
+  { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the read-only sheet named for the variation, with its own SKU and price",
+    reach: async (page) => {
+    const variantId = await variantIdBySku(await adminToken(), 'E2E-4B');
+    await openArea(page, 'Products');
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await page.getByTestId(`product-open-${variantId}`).click();
+    const sheet = page.getByTestId('product-edit-sheet');
+    await expect(sheet.getByText(/^Edit E2E product 4 · /)).toBeVisible();
+    await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
+    expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
   { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
