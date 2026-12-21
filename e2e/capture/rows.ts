@@ -1542,6 +1542,27 @@ export const rows: CaptureRow[] = [
     await page.reload();
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   } },
+  // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
+  // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
+  { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {
+    const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-1&fields=id,product_id')).variants;
+    const { product_categories: categories } = await admin('GET', '/admin/product-categories?limit=50&fields=id,name');
+    const id = (name: string) => categories.find((category: { name: string }) => category.name === name).id;
+    await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: id('Drinks') }, { id: id('Food') }], metadata: { capture_category: '1' } });
+    await page.getByTestId('catalogue-sync').click();
+    await openArea(page, 'Products');
+    const cell = page.getByTestId(`product-category-${variant.id}-${id('Food')}`);
+    await expect(page.getByTestId(`product-row-${variant.id}`)).toContainText('Drinks, Food');
+    await cell.click();
+    await expect(page.getByTestId('filter-chip-category')).toHaveText('Food');
+    await expect(page.getByTestId(`product-row-${variant.id}`)).toBeVisible();
+  }, after: async (page) => {
+    const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-1&fields=id,product_id')).variants;
+    const { product_categories: categories } = await admin('GET', '/admin/product-categories?limit=50&fields=id,name');
+    const drinks = categories.find((category: { name: string }) => category.name === 'Drinks').id;
+    await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: drinks }], metadata: { capture_category: '' } });
+    await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
@@ -2041,7 +2062,51 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('coupons-settings-sheet')).toBeVisible();
   } },
   { id: '32d', title: 'Coupons phone rows', state: 'Coupons area on a phone', reach: openCoupons },
+  // AUDIT 32 paging (contract 33): 150 extra codes, the first 100 with Load more, then a search past row 100.
+  { id: '32e', title: 'Coupons paged', state: 'Coupons with 152 codes, the first 100 and Load more', only: ['tablet'], reach: async (page, size) => {
+    await seedPageCoupons();
+    await openCoupons(page, size);
+    await expect(page.getByTestId('coupons-count')).toHaveText('Showing 100 of 152');
+    await page.getByTestId('coupons-load-more').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('coupons-load-more')).toBeVisible();
+  }, after: dropPageCoupons },
+  { id: '32f', title: 'Coupons search past 100', state: 'Coupons searched by the server to codes past row 100', only: ['tablet'], reach: async (page, size) => {
+    await seedPageCoupons();
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-search').fill('WINTER-14');
+    await expect(page.getByTestId('coupons-count')).toHaveText(/^Showing \d+ of \d+$/);
+    await expect(page.getByTestId('coupon-row-WINTER-145')).toBeVisible();
+  }, after: dropPageCoupons },
 ];
+
+const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);
+
+async function pageCouponIds() {
+  const headers = { Authorization: `Bearer ${await adminToken()}` };
+  const response = await fetch(`${backend}/admin/promotions?limit=1000&fields=id,code`, { headers });
+  if (!response.ok) throw new Error(`promotion list: ${response.status}`);
+  const { promotions } = (await response.json()) as { promotions: { id: string; code: string }[] };
+  return promotions.filter(promotion => PAGE_CODES.includes(promotion.code));
+}
+
+async function seedPageCoupons() {
+  const have = new Set((await pageCouponIds()).map(promotion => promotion.code));
+  const headers = { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' };
+  for (const code of PAGE_CODES.filter(code => !have.has(code))) {
+    const response = await fetch(`${backend}/admin/promotions`, { method: 'POST', headers,
+      body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+        application_method: { type: 'percentage', value: 5, target_type: 'items', allocation: 'across' } }) });
+    if (!response.ok) throw new Error(`promotion ${code}: ${response.status}`);
+  }
+}
+
+async function dropPageCoupons() {
+  const headers = { Authorization: `Bearer ${await adminToken()}` };
+  for (const { id } of await pageCouponIds()) {
+    const response = await fetch(`${backend}/admin/promotions/${id}`, { method: 'DELETE', headers });
+    if (!response.ok) throw new Error(`promotion delete: ${response.status}`);
+  }
+}
 
 async function openCoupons(page: Page, size: Size) {
     const codes = [['SAVE10', { type: 'percentage', value: 10 }], ['FLAT5', { type: 'fixed', value: 5, currency_code: 'eur' }]] as const;
