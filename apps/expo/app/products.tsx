@@ -37,7 +37,7 @@ import {
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
 } from '../lib/products-area';
-import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns, type ProductsAreaColumn } from '../lib/products-area-columns';
+import { DEFAULT_PRODUCTS_AREA_COLUMNS, useProductsAreaColumns } from '../lib/products-area-columns';
 import { useProductSettings } from '../lib/product-settings';
 import { useProductCollections } from '../lib/product-collections';
 import { useEditProducts } from '../lib/product-edit-permission';
@@ -330,14 +330,13 @@ export default function ProductsAreaScreen() {
     if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
     closeProduct();
   }, [openProductId, openDoc, restoring, ready, closeProduct]);
-  // The Product column always shows; the rest follow the settings sheet, in the order its drag handles set; the › Open product column is always last.
-  const tableColumns = useMemo(() => columns.order.flatMap((orderId) => COLUMNS.filter(({ id }) => id === orderId)).filter(({ id }) =>
-    id === 'name' || columns.settings[id as ProductsAreaColumn]).concat({
-    id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
-    render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
-      testID={`product-open-${row.id}`} accessibilityLabel="Open product"
-      onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id))}><ChevronRightIcon size={16} /></IconButton>,
-  }), [columns.order, columns.settings, owners, openProduct]);
+  const tableColumns = useMemo(() => columns.order.filter((id) => columns.settings[id])
+    .flatMap<ProductTableColumn<ProductAreaItem>>((orderId) => orderId === 'actions' ? {
+      id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
+      render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
+        testID={`product-open-${row.id}`} accessibilityLabel="Open product"
+        onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id))}><ChevronRightIcon size={16} /></IconButton>,
+    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, owners, openProduct]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;

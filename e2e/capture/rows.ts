@@ -1685,6 +1685,18 @@ export const rows: CaptureRow[] = [
     await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: drinks }], metadata: { capture_category: '' } });
     await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
   } },
+  // 22w: every column has a switch, Product and Actions too; Product's display switches go away with it (v2 columns-form).
+  { id: '12.33', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-name').click();
+    await page.getByTestId('products-settings-column-actions').click();
+    await expect(page.getByTestId('products-settings-product-sku')).toHaveCount(0);
+    await expect(page.getByTestId('product-table-head-name')).toHaveCount(0);
+    await expect(page.getByTestId('product-table-head-actions')).toHaveCount(0);
+  }, after: async (page) => {
+    await page.getByTestId('products-settings-restore').click();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
