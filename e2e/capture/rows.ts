@@ -1217,7 +1217,7 @@ export const rows: CaptureRow[] = [
     await cart(page, size);
     await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
     await page.getByTestId('customer-dropdown-search').fill(email);
-    await page.getByRole('button', { name: new RegExp(email) }).click();
+    await page.getByLabel(`Adelaide Wilhelmina Theodora Wolfeschlegelsteinhausenbergerdorff-Lovelace, ${email}`, { exact: true }).click();
     await sellBySku(page, [], 'exact');
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
