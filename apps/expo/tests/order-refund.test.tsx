@@ -303,6 +303,7 @@ describe('Refund in the Orders sheet (#569)', () => {
     expect(await screen.findByTestId('order-detail-refund')).toBeTruthy();
     // Row 1: with no refunds the sheet shows no Net Payment, Refund row or Refunds section.
     expect(screen.queryByTestId('order-detail-net-payment')).toBeNull();
+    expect(screen.queryByTestId('order-detail-net-payment-refund')).toBeNull();
     expect(screen.queryByTestId('order-detail-refunded')).toBeNull();
     expect(screen.queryByTestId('order-refunds')).toBeNull();
   });
@@ -471,6 +472,9 @@ describe('Refund in the Orders sheet (#569)', () => {
     const local: PosOrder = { ...order, payments: [{ ...order.payments[0], amountMinor: 2400 }, failed] };
     render(sheet({ store: { ...twoUnits, refunds: [unitRefund('refund_01')] }, local }));
     expect((await screen.findByTestId('order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
+    const deduction = screen.getByTestId('order-detail-net-payment-refund').textContent;
+    expect(deduction).toBe(`−${money(1200)}`);
+    expect(deduction).toBe(screen.getByTestId('order-detail-refunded').textContent);
     expect(screen.queryByTestId('order-detail-paid-in-full')).toBeNull();
     expect(screen.getByTestId('order-detail-net-payment').textContent).toBe(money(1200));
     expect(screen.getByTestId('order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);

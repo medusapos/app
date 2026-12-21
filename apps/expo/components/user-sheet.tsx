@@ -66,7 +66,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
   return <>
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
-      description={[session.email !== displayName && session.email, storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
+      description={[storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
       signedInAt={signedInAt ? Date.parse(signedInAt) : undefined}
       salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
       drawer={!boundRegisterId ? undefined : drawerOpen ? {

@@ -175,6 +175,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const attention = useMemo(() => needsAttention(orders, { stuckCommandIds: state.stuck?.commandIds }), [orders, state.stuck]);
   // Without the store, the table is this till's own sales, as before Orders went store-wide.
   const fallback = store.failure !== null;
+  const lastScrollY = useRef(0);
+  const requestedFor = useRef<typeof store.orders | null>(null);
   const attentionRows = useMemo<OrdersRow[]>(() => attention.map((order) => ({
     kind: 'local', key: order.id, order,
     storeId: fallback ? undefined : store.orders.find((listed) => listed.clientOrderId === order.id)?.id,
@@ -234,7 +236,18 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         pillIcon={orderPillIcon}
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>
-    <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4">
+    <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4"
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        const previousY = lastScrollY.current;
+        lastScrollY.current = contentOffset.y;
+        if (contentOffset.y <= previousY || fallback || !store.hasMore || store.loading) return;
+        const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
+        if (remaining > layoutMeasurement.height * 0.1 || requestedFor.current === store.orders) return;
+        // More scroll events can arrive before loading renders. Each page supplies a new list.
+        requestedFor.current = store.orders;
+        store.loadMore();
+      }}>
       <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatPaidDate} />
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
