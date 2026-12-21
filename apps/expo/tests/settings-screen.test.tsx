@@ -502,12 +502,12 @@ describe('SettingsScreen', () => {
     expect(screen.queryByTestId('settings-scanner-camera')).toBeNull();
   });
 
-  async function mountScannerTest(settings: Partial<typeof DEFAULT_SCANNER_SETTINGS> = {}) {
+  async function mountScannerTest(settings: Partial<typeof DEFAULT_SCANNER_SETTINGS> = {}, target?: HTMLElement) {
     params.section = 'scanner';
     saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, ...settings });
     await mount();
     vi.useFakeTimers();
-    const field = screen.getByLabelText('Keypress Event');
+    const field = target ?? document.body;
     return (keys: readonly string[], gap = 10) => {
       for (const key of keys) {
         vi.setSystemTime(Date.now() + gap);
@@ -515,6 +515,45 @@ describe('SettingsScreen', () => {
       }
     };
   }
+
+  it('detects a scan on the page without focusing the read-only Keypress Event field', async () => {
+    const press = await mountScannerTest({ prefix: '#', suffix: '!' }, document.body);
+    press([...'#ABC!', 'Enter']);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → ABC');
+    const field = screen.getByLabelText('Keypress Event') as HTMLInputElement;
+    expect(field.value).toBe('#ABC!↵');
+    fireEvent.keyDown(document.body, { key: 'X', repeat: true });
+    expect(field.value).toBe('#ABC!↵');
+    expect(field.readOnly).toBe(true);
+    expect(screen.getByText('Scan a barcode with this page open.')).toBeTruthy();
+  });
+
+  it('ignores keys in the scanner prefix input but detects the same burst on the page', async () => {
+    const press = await mountScannerTest();
+    const prefix = screen.getByLabelText('Barcode Scanner Prefix');
+    const keys = [...'E2E12345', 'Enter'];
+    for (const key of keys) {
+      vi.setSystemTime(Date.now() + 10);
+      fireEvent.keyDown(prefix, { key });
+    }
+    expect(screen.queryByTestId('barcode-test-headline')).toBeNull();
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('');
+    press(keys);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → E2E12345');
+  });
+
+  it('removes its page key listener when the scanner section unmounts', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    params.section = 'scanner';
+    const view = await mount();
+    const added = add.mock.calls.filter(([type, , options]) => type === 'keydown' && options === true).map(([, handler]) => handler);
+    expect(added).toHaveLength(1);
+    view.unmount();
+    expect(remove.mock.calls.some(([type, handler, options]) => type === 'keydown' && handler === added[0] && options === true)).toBe(true);
+    add.mockRestore();
+    remove.mockRestore();
+  });
 
   it('shows the stripped barcode and charts every captured key including Enter', async () => {
     const press = await mountScannerTest({ prefix: '#', suffix: '!' });
@@ -695,7 +734,7 @@ describe('SettingsScreen', () => {
   it('shows help text for the test field', async () => {
     const press = await mountScannerTest();
     press([...'ABC', 'Enter']);
-    expect(screen.getByText('Click or tap here, then scan a barcode.')).toBeTruthy();
+    expect(screen.getByText('Scan a barcode with this page open.')).toBeTruthy();
     expect(screen.queryByText('Counts as a scan')).toBeNull();
   });
 
