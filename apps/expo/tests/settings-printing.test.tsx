@@ -380,9 +380,12 @@ describe('Settings › Printing › Printers', () => {
     vi.mocked(printTestPage).mockReturnValueOnce(new Promise<void>((resolve) => { settle = resolve; }));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-system-test-print')); });
     expect(screen.getByTestId('settings-printer-system-test-print').getAttribute('aria-disabled')).toBe('true');
+    expect(within(screen.getByTestId('settings-printer-system')).getByText('Print dialog · built-in')).toBeTruthy();
+    expect(within(screen.getByRole('button', { name: 'Test print Print dialog' })).getByTestId('settings-printer-system-test-print-loading')).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-system-test-print')); });
     expect(printTestPage).toHaveBeenCalledTimes(3);
     await act(async () => { settle(); });
+    expect(screen.queryByTestId('settings-printer-system-test-print-loading')).toBeNull();
     expect(screen.getByTestId('settings-printer-system-test-print').getAttribute('aria-disabled')).not.toBe('true');
     expect(screen.getByTestId('settings-printer-system-print-status').textContent).toBe('Sent to Print dialog');
   });
@@ -392,6 +395,15 @@ describe('Settings › Printing › Printers', () => {
     params.section = 'printing';
     await mount();
     expect(within(screen.getByTestId('settings-printers')).getByTestId('settings-printer-system-test-print')).toBeTruthy();
+    const row = within(screen.getByTestId('settings-printer-system'));
+    const line = row.getByTestId('settings-printer-system-icon').parentElement!;
+    const button = row.getByTestId('settings-printer-system-test-print');
+    expect(within(line).getByText('Print dialog · built-in')).toBeTruthy();
+    expect(line.contains(button)).toBe(false);
+    expect(follows(line, button)).toBe(true);
+    vi.mocked(printTestPage).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(button); });
+    expect(printTestPage).toHaveBeenCalledWith(BUILT_IN_PRINTER, expect.stringContaining('Test print'));
   });
 
   it('on a native till gives the built-in printer its Test print', async () => {
@@ -431,14 +443,54 @@ describe('Settings › Printing › Printers, network printers', () => {
   }
   const saved = async () => (await printers.find().exec()).map((doc) => doc.toJSON() as PrinterProfile).filter((doc) => !doc.isBuiltIn);
 
+  it.each([true, false])('shows network printer details with autoOpenDrawer=%s', async (autoOpenDrawer) => {
+    const { port, ...base } = { ...counter, autoOpenDrawer, isDefault: false };
+    await printers.bulkInsert([
+      { ...base, port: 8008 },
+      { ...base, id: 'star', vendor: 'star', port },
+      { ...base, id: 'generic', vendor: 'generic', port },
+      { ...base, id: 'no-port' },
+    ]);
+    const group = within(await openPrinting());
+    const hint = autoOpenDrawer ? ' · Opens cash drawer' : '';
+    expect(within(await group.findByTestId('settings-printer-counter')).getByText(`10.0.0.5:8008 · Epson${hint}`)).toBeTruthy();
+    expect(within(group.getByTestId('settings-printer-star')).getByText(`10.0.0.5:9100 · Star${hint}`)).toBeTruthy();
+    expect(within(group.getByTestId('settings-printer-generic')).getByText(`10.0.0.5:9100${hint}`)).toBeTruthy();
+    expect(within(group.getByTestId('settings-printer-no-port')).getByText(`10.0.0.5 · Epson${hint}`)).toBeTruthy();
+  });
+
+  it('on a phone keeps Default beside the address and puts the printer actions below them', async () => {
+    await printers.insert(counter);
+    setWindowWidth(390, 844);
+    params.section = 'printing';
+    await mount();
+    const row = within(await screen.findByTestId('settings-printer-counter'));
+    const line = row.getByTestId('settings-printer-counter-icon').parentElement!;
+    expect(within(line).getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
+    expect(within(line).getByTestId('settings-printer-counter-default')).toBeTruthy();
+    expect(within(line).queryByTestId('settings-printer-counter-test-print')).toBeNull();
+    const actions = line.nextElementSibling!;
+    expect(classes(actions)).toEqual(expect.arrayContaining(['flex-row', 'justify-end', 'gap-3']));
+    for (const id of ['test-print', 'edit', 'menu']) {
+      const button = row.getByTestId(`settings-printer-counter-${id}`);
+      expect(actions.contains(button)).toBe(true);
+      expect(follows(line, button)).toBe(true);
+    }
+  });
+
   it('shows the default badge on the default network printer, beside its printer details', async () => {
     await printers.insert(counter);
     const group = within(await openPrinting());
     const row = within(await group.findByTestId('settings-printer-counter'));
     expect(row.getByTestId('settings-printer-counter-default')).toBeTruthy();
     expect(group.queryByTestId('settings-printer-system-default')).toBeNull();
-    expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
+    expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     expect(row.getByTestId('settings-printer-counter-icon')).toBeTruthy();
+    const line = within(row.getByTestId('settings-printer-counter-icon').parentElement!);
+    expect(line.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
+    for (const id of ['test-print', 'edit', 'menu']) {
+      expect(line.getByTestId(`settings-printer-counter-${id}`)).toBeTruthy();
+    }
   });
 
   it('keeps the default badge on the built-in printer when the network printer is not default', async () => {
@@ -528,7 +580,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(profile).toMatchObject({ name: 'Counter', connectionType: 'network', vendor: 'epson', address: '10.0.0.5', port: 9100,
       language: 'esc-pos', autoOpenDrawer: true, drawerConnector: 'pin2', isDefault: false });
     const row = within(await screen.findByTestId(`settings-printer-${profile!.id}`));
-    expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
+    expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     expect(row.getByRole('button', { name: 'More actions for Counter' })).toBeTruthy();
     expect(screen.getByTestId('settings-printers-note').textContent)
       .toBe('Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.');
@@ -585,7 +637,7 @@ describe('Settings › Printing › Printers, network printers', () => {
     await printers.insert(counter);
     await openPrinting();
     const row = within(await screen.findByTestId('settings-printer-counter'));
-    expect(row.getByText('Epson · 10.0.0.5 · Opens cash drawer')).toBeTruthy();
+    expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     const edit = row.getByRole('button', { name: 'Edit Counter' });
     expect(edit).toBe(row.getByTestId('settings-printer-counter-edit'));
     expect(edit.textContent).toBe('Edit');
@@ -655,6 +707,24 @@ describe('Settings › Printing › Printers, network printers', () => {
     fireEvent.click(screen.getByTestId('settings-printer-counter-menu'));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-copy-report')); });
     expect(JSON.parse(writeText.mock.calls[0]![0]).lastTest).toEqual({ status: 'failed', message: NETWORK_PRINT_FAILED });
+  });
+
+  it.each(['success', 'failure'])('shows a loader only on the tested printer until %s', async (outcome) => {
+    await printers.bulkInsert([counter, { ...counter, id: 'kitchen', name: 'Kitchen', isDefault: false }]);
+    const group = within(await openPrinting());
+    let settle!: () => void;
+    vi.mocked(printTestReceipt).mockReturnValueOnce(new Promise<void>((resolve, reject) => {
+      settle = outcome === 'success' ? resolve : () => reject(new Error('unreachable'));
+    }));
+    const button = await group.findByRole('button', { name: 'Test print Kitchen' });
+    expect(group.getByRole('button', { name: 'Test print Counter' })).toBeTruthy();
+    await act(async () => { fireEvent.click(button); });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(group.getByRole('button', { name: 'Test print Kitchen' }).textContent).toBe('Test print');
+    const loader = within(button).getByTestId('settings-printer-kitchen-test-print-loading');
+    expect(group.getAllByTestId(/-test-print-loading$/)).toEqual([loader]);
+    await act(async () => { settle(); });
+    expect(group.queryByTestId(/-test-print-loading$/)).toBeNull();
   });
 
   it('Test print sends the sample receipt to the network printer and says how it went', async () => {

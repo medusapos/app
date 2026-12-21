@@ -622,11 +622,11 @@ describe('ProductsAreaScreen', () => {
       expect(screen.getByTestId('product-table-head-actions').style.width).toBe('56px');
     });
 
-    it('keeps the image column 64px wide, also after the name column resizes', () => {
+    it('keeps the image column 96px wide, also after the name column resizes', () => {
       sessionState.session = session;
       publishCatalogue(sale());
       mount();
-      expect(screen.getByTestId('product-table-head-image').style.width).toBe('64px');
+      expect(screen.getByTestId('product-table-head-image').style.width).toBe('96px');
       const width = 120;
       act(() => {
         for (const head of screen.getAllByTestId(/^product-table-head-/)) {
@@ -636,7 +636,7 @@ describe('ProductsAreaScreen', () => {
       });
       fireEvent.keyDown(screen.getByTestId('product-table-resize-name'), { key: 'ArrowRight' });
       const imageHead = screen.getByTestId('product-table-head-image');
-      expect(imageHead.style.width).toBe('64px');
+      expect(imageHead.style.width).toBe('96px');
       expect(imageHead.style.flex).toBe('');
     });
 
@@ -1476,6 +1476,19 @@ describe('on a phone', () => {
     expect(getComputedStyle(singleVariantLabel).whiteSpace).toBe('nowrap');
   });
 
+  it('P4: keeps product and variation photos cropped to 40px squares', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ traits: { ...traits, getImageUrl: () => 'https://store.test/photo.jpg' } }));
+    mount();
+    openP4();
+    for (const id of ['v1', 'p4', 'v4a']) {
+      const photo = screen.getByTestId(`product-image-${id}`);
+      expect(photo.style.width).toBe('40px');
+      expect(photo.style.height).toBe('40px');
+      expect(getComputedStyle(photo.firstElementChild!).backgroundSize).toBe('cover');
+    }
+  });
+
   // v2's phone row starts with the product's image tile while the Image column is on (its default).
   it('starts each row with the image tile, a plain one for a product with no image', () => {
     sessionState.session = session;
@@ -1758,6 +1771,37 @@ describe('variation sub-rows', () => {
     fireEvent.click(toggle());
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(rowIds()).toEqual(['v1', 'p4']);
+  });
+
+  it('P1: shows the whole photo across the cell at 80px high', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ traits: { ...traits, getImageUrl: () => 'https://store.test/photo.jpg' } }));
+    mount();
+    for (const id of ['v1', 'p4']) {
+      const photo = screen.getByTestId(`product-image-${id}`);
+      expect(photo.style.width).toBe('100%');
+      expect(photo.style.height).toBe('80px');
+      expect(getComputedStyle(photo.firstElementChild!).backgroundSize).toBe('contain');
+    }
+  });
+
+  it('P2: fills the cell with an 80px high tile when there is no photo', () => {
+    show();
+    const tile = screen.getByTestId('product-image-placeholder-v1');
+    expect(tile.style.height).toBe('80px');
+    expect(tile.style.width).toBe('100%');
+  });
+
+  it('P3: indents the 80px high variation tile inside the image cell', () => {
+    show();
+    press('product-image-toggle-p4');
+    const tile = screen.getByTestId('product-image-placeholder-v4a');
+    expect(tile.style.height).toBe('80px');
+    // react-native-web drops Tailwind classes from the DOM. Read the wrapping View's props.
+    const box = tile.parentElement!;
+    const key = Object.keys(box).find((name) => name.startsWith('__reactFiber$'))!;
+    type Fiber = { memoizedProps: { className?: string }; return: Fiber };
+    expect((box as unknown as Record<string, Fiber>)[key].return.memoizedProps.className).toBe('pl-3');
   });
 
   it("p4's image opens and closes its variation rows", () => {

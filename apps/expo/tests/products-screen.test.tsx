@@ -4180,7 +4180,8 @@ describe('ProductsScreen user sheet opened from an area', () => {
   // At 360 wide the gate opening is visible: openGate selects the Cart tab.
   it('from an area, Switch register goes back to the sale before the gate; from the sale\'s avatar it does not', async () => {
     const fixture = openRegisterFixture();
-    vi.mocked(useRegister).mockReturnValue({ ...fixture, register: { ...fixture.register, session: null } });
+    vi.mocked(useRegister).mockReturnValue({ ...fixture, register: { ...fixture.register, session: null },
+      registers: [{ id: 'register-1', name: 'Register 1' }, { id: 'register-2', name: 'Register 2' }] });
     setWindowWidth(360);
     const openFromArea = await mountWithAreaAvatar();
     fireEvent.click(tab(/^Products/));

@@ -51,7 +51,7 @@ async function addPrinter(page: Page, before?: () => Promise<void>) {
   await form.getByTestId('printer-form-save').click();
   await expect(page.getByTestId('printer-dialog')).toHaveCount(0);
   const row = page.locator('[data-testid^="settings-printer-"]').filter({ hasText: 'Counter' }).first();
-  await expect(row).toContainText('Epson · 127.0.0.1 · Opens cash drawer');
+  await expect(row).toContainText('127.0.0.1:9100 · Epson · Opens cash drawer');
   return row;
 }
 
