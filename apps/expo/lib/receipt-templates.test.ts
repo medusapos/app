@@ -11,10 +11,10 @@ const store = { name: 'Test shop', address: '1 High Street', currency: 'EUR' };
 describe('RECEIPT_TEMPLATES', () => {
   it('lists Standard, both thermal templates, then Gift', () => {
     expect(RECEIPT_TEMPLATES).toEqual([
-      { id: 'standard', name: 'Standard Receipt', tag: 'Sales' },
+      { id: 'standard', name: 'Standard Receipt', tag: 'HTML' },
       { id: 'thermal-80mm', name: 'Thermal Receipt (80mm)', tag: 'Thermal 80mm', paper: '80mm', page: true },
       { id: 'thermal-58mm', name: 'Thermal Receipt (58mm)', tag: 'Thermal 58mm', paper: '58mm', page: true },
-      { id: 'gift', name: 'Gift Receipt', tag: 'Gift', page: true },
+      { id: 'gift', name: 'Gift Receipt', tag: 'HTML', page: true },
     ]);
   });
 });
