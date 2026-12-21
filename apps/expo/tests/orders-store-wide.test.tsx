@@ -12,7 +12,7 @@ import { REGISTER_ID_KEY, type Session } from '../lib/session';
 import { saveTillName } from '../lib/till-name';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useNetworkOnline } from '../lib/use-network-online';
-import { formatDate, formatPaidDate } from '../lib/format-date';
+import { formatDate, formatOrderDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
 import { orderRowFilterStatus } from '../lib/order-filters';
@@ -406,7 +406,7 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(cell('order_2', 'status')).toBe('On hold');
     expect(cell('order_2', 'number')).toBe('#1002');
     expect(cell('order_2', 'customer')).toBe('Ada Lovelace');
-    expect(cell('order_2', 'date')).toBe(formatPaidDate(newer.placedAt));
+    expect(cell('order_2', 'date')).toBe(formatOrderDate(newer.placedAt));
     expect(cell('order_2', 'cashier')).toBe('—');
     expect(cell('order_2', 'payment')).toBe('Card reader');
     expect(cell('order_2', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
@@ -439,9 +439,7 @@ describe('Orders lists the whole store (row 10)', () => {
     }
     expect(screen.getByTestId(`orders-row-${web.id}-createdVia`).firstChild).toBeNull();
     expect(screen.queryByTestId(`orders-row-${web.id}-pos`)).toBeNull();
-    expect(cell(mine.id, 'date')).toBe(formatPaidDate(mine.createdAt));
-    expect(cell(other.id, 'date')).toBe(formatPaidDate(other.placedAt));
-    expect(cell(web.id, 'date')).toBe(formatPaidDate(web.placedAt));
+    expect([cell(mine.id, 'date'), cell(other.id, 'date'), cell(web.id, 'date')]).toStrictEqual([formatOrderDate(mine.createdAt), formatOrderDate(other.placedAt), formatOrderDate(web.placedAt)]);
   });
 
   it('keeps the POS badge when Date Created is hidden', async () => {
@@ -1476,6 +1474,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     const today = screen.getByTestId('orders-row-day-2026-11-25');
     expect(within(today).getByRole('heading').textContent).toBe('Today');
     expect(within(screen.getByTestId('orders-row-day-2026-11-24')).getByRole('heading').textContent).toBe('Yesterday');
+    expect(cell('order_2', 'date')).toMatch(/^Yesterday · /);
     expect(within(today).queryByRole('button')).toBeNull();
     expect(screen.getAllByText('Today', { exact: true })).toHaveLength(1);
     expect(screen.getAllByText('Yesterday', { exact: true })).toHaveLength(1);
@@ -1491,7 +1490,7 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(screen.getByRole('alert').textContent).toBe(ORDERS_OFFLINE_TEXT);
     expect(layout([today.id, older.id])).toEqual(['day-2026-11-25', today.id, 'day-2026-11-20', older.id]);
     expect(within(screen.getByTestId('orders-row-day-2026-11-20')).getByRole('heading').textContent)
-      .toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(2026, 10, 20, 10, 0)));
+      .toBe(new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(2026, 10, 20, 10, 0)));
     expect(cell(today.id, 'billing')).toBe('—');
     expect(billingFetch).not.toHaveBeenCalled();
   });
@@ -1635,8 +1634,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(cell('order_1', 'dateModified')).toBe('');
     await act(async () => { reads[0]!(billingAnswer([{ id: 'order_1', updated_at: first }, { id: 'order_2', updated_at: second }])); });
     await settle();
-    expect(cell('order_1', 'dateModified')).toBe(formatPaidDate(first));
-    expect(cell('order_2', 'dateModified')).toBe(formatPaidDate(second));
+    expect([cell('order_1', 'dateModified'), cell('order_2', 'dateModified')]).toStrictEqual([formatOrderDate(first), formatOrderDate(second)]);
     expect(screen.getByTestId('orders-row-order_1-dateModified').getAttribute('data-class'))
       .toBe(screen.getByTestId('orders-row-order_1-date').getAttribute('data-class'));
   });
@@ -1650,7 +1648,7 @@ describe('Order Settings (row 10.1)', () => {
     billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_9', updated_at: updated }]));
     saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, dateModified: true });
     await mount();
-    expect(cell(mine.id, 'dateModified')).toBe(formatPaidDate(updated));
+    expect(cell(mine.id, 'dateModified')).toBe(formatOrderDate(updated));
     expect(cell(unsent.id, 'dateModified')).toBe('');
   });
 
@@ -1666,8 +1664,7 @@ describe('Order Settings (row 10.1)', () => {
     await settle();
     await act(async () => { reads[1]!(billingAnswer([{ id: 'order_1', updated_at: second }])); });
     await settle();
-    expect(cell('order_1', 'dateModified')).toBe(formatPaidDate(second));
-    expect(cell('order_2', 'dateModified')).toBe(formatPaidDate(first));
+    expect([cell('order_1', 'dateModified'), cell('order_2', 'dateModified')]).toStrictEqual([formatOrderDate(second), formatOrderDate(first)]);
   });
 
   it('M5: pressing Date Modified keeps the current sort and sends no new read', async () => {

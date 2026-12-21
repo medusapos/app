@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDayHeader, formatPaidDate, formatReceiptDate, formatRefundAge, formatShortDay } from './format-date';
+import { formatDate, formatDayHeader, formatOrderDate, formatReceiptDate, formatRefundAge, formatShortDay } from './format-date';
 
 describe('formatDate', () => {
   it('formats a valid date in the local locale', () => {
@@ -50,37 +50,6 @@ describe('formatRefundAge', () => {
 const time = (date: Date) => new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date);
 const day = (date: Date) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 
-describe('formatPaidDate', () => {
-  it('reads Today and the short time for an order placed today', () => {
-    const order = new Date(2026, 10, 18, 7, 30);
-    expect(formatPaidDate(order.toISOString(), new Date(2026, 10, 18, 15, 0))).toBe(`Today · ${time(order)}`);
-  });
-  it('reads the medium date and short time for an order placed yesterday', () => {
-    const order = new Date(2026, 10, 17, 7, 30);
-    const text = formatPaidDate(order.toISOString(), new Date(2026, 10, 18, 15, 0));
-    expect(text).toBe(`${day(order)} · ${time(order)}`);
-    expect(text.startsWith('Today')).toBe(false);
-  });
-  it('does not read Today for an order just before midnight seen just after', () => {
-    const order = new Date(2026, 10, 17, 23, 59);
-    expect(formatPaidDate(order.toISOString(), new Date(2026, 10, 18, 0, 1))).toBe(`${day(order)} · ${time(order)}`);
-  });
-  it('reads Today for an order just after midnight seen late the same day', () => {
-    const order = new Date(2026, 10, 18, 0, 1);
-    expect(formatPaidDate(order.toISOString(), new Date(2026, 10, 18, 23, 59))).toBe(`Today · ${time(order)}`);
-  });
-  it('does not read Today for the same day and month a year earlier', () => {
-    const order = new Date(2025, 10, 18, 7, 30);
-    expect(formatPaidDate(order.toISOString(), new Date(2026, 10, 18, 15, 0))).toBe(`${day(order)} · ${time(order)}`);
-  });
-  it.each([undefined, null, ''])('returns an empty string for %s', (value) => {
-    expect(formatPaidDate(value)).toBe('');
-  });
-  it('preserves an invalid value', () => {
-    expect(formatPaidDate('corrupt date')).toBe('corrupt date');
-  });
-});
-
 describe('formatReceiptDate', () => {
   it('reads the medium date and short time, never Today', () => {
     const date = new Date();
@@ -99,6 +68,9 @@ describe('formatReceiptDate', () => {
 describe('formatShortDay', () => {
   const now = new Date(2026, 10, 25, 0, 1);
 
+  it.each([now, new Date(2026, 10, 24, 12), new Date(2026, 10, 24, 23, 59), new Date(2026, 10, 23), new Date(2025, 10, 25)])('formatOrderDate for %s', (date) => {
+    expect(formatOrderDate(date.toISOString(), now)).toBe(`${formatShortDay(date.toISOString(), now)} · ${time(date)}`);
+  });
   it('reads Today just after midnight when seen late the same local day', () => {
     expect(formatShortDay(now.toISOString(), new Date(2026, 10, 25, 23, 59))).toBe('Today');
   });
@@ -113,13 +85,16 @@ describe('formatShortDay', () => {
   });
   it.each([undefined, null, ''])('returns an empty string for %s', (value) => {
     expect(formatShortDay(value, now)).toBe('');
+    expect(formatOrderDate(value, now)).toBe('');
   });
   it('preserves an invalid value', () => {
     expect(formatShortDay('corrupt date', now)).toBe('corrupt date');
+    expect(formatOrderDate('corrupt date', now)).toBe('corrupt date');
   });
 });
 
 describe('formatDayHeader', () => {
+  const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format;
   it('reads Today for any time of the local day', () => {
     const now = new Date(2026, 10, 25, 15, 0);
     expect(formatDayHeader(new Date(2026, 10, 25, 0, 0).toISOString(), now)).toBe('Today');
@@ -130,7 +105,7 @@ describe('formatDayHeader', () => {
     expect(formatDayHeader(new Date(2026, 10, 24, 23, 59).toISOString(), now)).toBe('Yesterday');
     expect(formatDayHeader(new Date(2026, 10, 24, 0, 0).toISOString(), now)).toBe('Yesterday');
   });
-  it('reads the medium date two days back', () => {
+  it('reads the full weekday and date two days back', () => {
     const order = new Date(2026, 10, 23, 23, 59);
     expect(formatDayHeader(order.toISOString(), new Date(2026, 10, 25, 0, 1))).toBe(day(order));
   });

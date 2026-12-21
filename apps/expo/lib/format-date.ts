@@ -17,18 +17,6 @@ export function formatReceiptDate(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-/** The paid screen's summary, as v2: `Today · 10:28` for an order on the device's local day, else `Nov 17, 2026 · 7:30 AM`. */
-export function formatPaidDate(value: string | null | undefined, now: Date = new Date()): string {
-  const date = parse(value);
-  if (typeof date === 'string') return date;
-  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date);
-  const today = date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-  const day = today ? 'Today' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
-  return `${day} · ${time}`;
-}
-
 /** Refund ages as in v2's orders/view/sections/refunds.tsx and hooks/use-date-format.tsx. */
 export function formatRefundAge(value: string | null | undefined, now: Date = new Date()): string {
   const date = parse(value);
@@ -55,10 +43,17 @@ function parseRelativeDay(value: string | null | undefined, now: Date): Date | s
   return date;
 }
 
-/** The Orders table's day header, as v2: `Today`, `Yesterday` (the previous local calendar day), else the medium date. */
+/** An order's date in Orders, as v2: `Today · 10:28`, `Yesterday · 10:28`, else the short weekday date and time. */
+export function formatOrderDate(value: string | null | undefined, now: Date = new Date()): string {
+  const date = parse(value);
+  if (typeof date === 'string') return date;
+  return `${formatShortDay(value, now)} · ${new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date)}`;
+}
+
+/** The Orders table's day header, as v2: `Today`, `Yesterday` (the previous local calendar day), else the full weekday and date. */
 export function formatDayHeader(value: string | null | undefined, now: Date = new Date()): string {
   const day = parseRelativeDay(value, now);
-  return typeof day === 'string' ? day : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(day);
+  return typeof day === 'string' ? day : new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(day);
 }
 
 /** The short day label from v2's Customers table, with no time and no year. */
