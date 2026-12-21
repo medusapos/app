@@ -1531,6 +1531,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
   } },
+  { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('products-search').fill('E2E-1');
+    await area.getByRole('button', { name: 'Filter by In Stock' }).first().click();
+    await expect(area.getByTestId('product-filter-bar')).toContainText('In Stock');
+    await expect(area.getByTestId('products-search')).toHaveValue('E2E-1');
+  }, after: async (page) => {
+    await page.reload();
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
