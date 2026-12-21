@@ -10,7 +10,7 @@ FeatureFlag.setFlag('rbac', true)
 medusaIntegrationTestRunner({
   cwd: path.resolve(__dirname, '../plugin-app'), env: { MEDUSA_FF_RBAC: 'true' },
   testSuite: ({ api, getContainer }) => {
-    const { db, command, send, result, row, ledger, resolve, sell, refund, medusa, paidOut, snapshot, adminRefund, never } =
+    const { db, command, send, result, row, ledger, resolve, baseline, sell, refund, medusa, paidOut, snapshot, adminRefund, never } =
       moneyNotSentHarness({ api, getContainer })
     type Sale = Awaited<ReturnType<typeof sell>>
     type Item = ReturnType<typeof refund>
@@ -223,6 +223,37 @@ medusaIntegrationTestRunner({
       await resolve(item.id, 'resume')
       expect((await ledger(item.id)).needs_admin_reason).toMatchObject({ step: 'refund', reason: 'money_unconfirmed' })
       await checkResend(sale, item, 0, 0, 'needs_admin', 'money_unconfirmed')
+    })
+
+    it('I17 completes a refund whose ids are all recorded but never marked applied, even with a refused provider', async () => {
+      const sale = await sell(3, 400, 800), item = refund(sale), original = await result(item)
+      expect(original.status).toBe('applied')
+      await interrupt(item)
+      expect(await row(item.id)).toMatchObject({ status: 'in_progress', medusa_refunds: [{ refundId: expect.any(String) }] })
+      expect(sale.system).toBeDefined()
+      expect(await db()('payment').whereIn('id', sale.ids).update({ provider_id: 'pp_stripe_stripe' })).toBe(sale.ids.length)
+      const paid = await paidOut(sale), refunds = await medusa(sale)
+      await resolve(item.id, 'resume')
+      const entry = await ledger(item.id)
+      expect(entry.needs_admin_reason).toBeNull()
+      expect(entry.result).toEqual(original)
+      expect(await paidOut(sale)).toBe(paid)
+      expect(await medusa(sale)).toEqual(refunds)
+      expect((await row(item.id)).status).toBe('applied')
+      await checkResend(sale, item, 400, 1, 'applied')
+    })
+
+    it('I18 parks an unstarted card refund after a partial repayment without paying again', async () => {
+      const sale = await sell(), item = await interrupt(await failedReceive(sale)), id = await adminRefund(sale, 2)
+      await baseline(sale.orderId, id)
+      const paid = await paidOut(sale), refunds = await medusa(sale)
+      await resolve(item.id, 'resume')
+      expect(await row(item.id)).toMatchObject({ status: 'needs_admin', money_started_at: null,
+        medusa_refunds: [{ paymentId: sale.cards[0].id, startedAt: null, refundId: null }] })
+      expect(await ledger(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund',
+        message: expect.stringContaining(`Medusa refund ${id} was recorded after a refund on this order went unpaid`) } })
+      expect(await paidOut(sale)).toBe(paid)
+      expect(await medusa(sale)).toEqual(refunds)
     })
 
     it('I16 re-parks a busy refund and pays once when the order lock is free', async () => {
