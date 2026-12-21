@@ -8,7 +8,7 @@ import {
   PlusIcon, PrinterIcon,
   Input, type OrderNoteSheetProps,
 } from '@tallyui/components';
-import { ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/core';
+import { formatMoney, ORDER_META_KEY_MAX, ORDER_META_MAX, ORDER_NOTE_MAX } from '@tallyui/core';
 import type { SentOrder } from '@tallyui/pos';
 import { formatReceiptDate } from '../lib/format-date';
 import { nativePrintHtml } from '../lib/native-print';
@@ -78,7 +78,12 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent side="right" testID="cart-note-sheet" dataSet={{ side: edge }} className={"flex-col gap-4 " + sheetEdgeClass(edge, rail)}>
       <View className="flex-row items-center justify-between">
-        <DialogTitle>Order details</DialogTitle>
+        <View className="min-w-0 flex-1">
+          <DialogTitle>{receipt ? 'Receipt' : 'Order details'}</DialogTitle>
+          {receipt && order.balanceDueMinor > 0 ? <Text testID="cart-receipt-not-paid" className="text-warning-text">
+            Not paid · {formatMoney({ amount: order.balanceDueMinor, currency: order.currency })} due
+          </Text> : null}
+        </View>
         <IconButton testID="cart-note-x" accessibilityLabel="Close" className="h-11 w-11" onPress={() => onOpenChange(false)}>
           <View className="text-foreground"><XIcon size={24} /></View>
         </IconButton>
