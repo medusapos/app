@@ -4,6 +4,7 @@ import { Button, Loader, Text } from '@tallyui/components';
 import type { PrinterProfile } from '@tallyui/pos';
 import { nativePrintHtml } from '../lib/native-print';
 import { isPrintCancelled, printFailureText } from '../lib/print-failure';
+import { PrintFailedToast } from './print-failed-toast';
 import { printerLabel } from './receipt-pickers';
 import { SALE_DONE_TOAST_MS, SaleDoneToast } from './sale-done-toast';
 
@@ -116,10 +117,16 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     {doneFirst ? null : doneButton}
     {notice}
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
-    {pdf === 'done' ? <View pointerEvents="box-none" className="absolute inset-x-0 bottom-full items-center px-2 pb-2">
-      <SaleDoneToast text="PDF downloaded" testID="paid-pdf-done" />
+    {pdf === 'done' || typeof status === 'object' ? <View pointerEvents="box-none" className="absolute inset-x-0 bottom-full items-center gap-2 px-2 pb-2">
+      {pdf === 'done' ? <SaleDoneToast text="PDF downloaded" testID="paid-pdf-done" /> : null}
+      {typeof status === 'object' ? <PrintFailedToast text={status.failure} retry={null}
+        testIDs={{ toast: 'paid-print-failed', description: 'paid-print-status', close: 'paid-print-failed-close' }}
+        close={() => {
+          if (job.current.status !== status) return;
+          job.current.status = 'idle';
+          setStatus('idle');
+        }} /> : null}
     </View> : null}
-    {typeof status === 'object' ? <Text testID="paid-print-status" className="w-full text-sm text-destructive">{status.failure}</Text> : null}
     {!onPrintDone && printedLabel && status === 'done' ? <Text testID="paid-print-done" className="w-full text-sm text-muted-foreground">{printedLabel}</Text> : null}
   </View>;
 }
