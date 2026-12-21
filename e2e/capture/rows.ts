@@ -707,6 +707,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-side-right').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  { id: '05a.4', title: 'Add Discount, Coupon tab offline', state: 'Coupon tab with the network off: "New coupon" is grey, the pointer rests on it and shows the reason', keepPointer: true, reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
+    await page.getByTestId('add-discount-kind-coupon').click();
+    const add = page.getByTestId('add-coupon-new');
+    await expect(add).toBeEnabled();
+    await page.waitForLoadState('networkidle');
+    await page.context().setOffline(true);
+    await expect(add).toBeDisabled();
+    await add.hover({ force: true });
+    await expect(page.getByText('Coupons are created when the store is reachable').filter({ visible: true }).first()).toBeVisible();
+  } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -738,6 +752,13 @@ export const rows: CaptureRow[] = [
     await grip.scrollIntoViewIfNeeded();
     await expect(grip).toBeInViewport();
   } },
+  { id: '05d.3', title: 'Cart settings, Price off', state: 'Columns section with Price turned off: its On Sale switch is gone, Qty and Name keep theirs', reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-column-price').click();
+    await expect(page.getByTestId('cart-settings-column-price-onSale')).toHaveCount(0);
+    await page.getByTestId('cart-settings-column-price').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.getByTestId('cart-settings-column-price').click(); } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
@@ -1076,6 +1097,22 @@ export const rows: CaptureRow[] = [
     await count.click();
     await expect(list.getByTestId(/^open-orders-row-.*-state$/).first()).toHaveText('On the till');
     await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/min$/, { timeout: 130_000 });
+  } },
+  { id: '08.4', title: 'Open orders list, stale orders', state: "The list with a sale of three products on the till and the clock an hour on: every product is named, and the orders an hour old or more have an amber clock and age", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '08.3')!.reach(page, size);
+    const list = page.getByTestId('open-orders-list');
+    await list.getByTestId(/^open-orders-row-.*-total$/).first().click();
+    await expect(list).toHaveCount(0);
+    for (const sku of ['E2E-1', 'E2E-2', 'E2E-3']) {
+      if (phone(size)) await productsTab(page).click();
+      await add(page, sku);
+      await cart(page, size);
+    }
+    // Only this page's clock moves; the next row loads a new page.
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; });
+    await page.getByTestId('open-orders-count').click();
+    await expect(list.getByTestId(/^open-orders-row-.*-items$/).first()).toContainText('3 items · ');
+    await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/^1 h/);
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
@@ -2236,6 +2273,21 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('closures-cashier-menu')).toHaveCount(0);
     await expect(page.getByTestId('closures-cashier-remove')).toBeVisible();
   } },
+  { id: '13b.12', title: 'Closure history, a page failed', state: 'Load more failed: the closures loaded stay, with the message and Retry alone', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    // The store answers the first page as holding more, and fails the next one.
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      if (new URL(route.request().url()).searchParams.has('before')) return route.fulfill({ status: 500, json: {} });
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, json: { ...await answer.json(), more: true } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('earlier-closures-more').click();
+    await expect(page.getByTestId('earlier-closures-error')).toBeVisible();
+    await expect(page.getByTestId('earlier-closures-more')).toHaveCount(0);
+    await page.getByTestId('earlier-closures-retry').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();
@@ -2719,10 +2771,11 @@ export const rows: CaptureRow[] = [
   } },
   // AUDIT 32: the read-only Coupons area (Medusa Admin makes the codes), with a percentage and a fixed code.
   { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: openCoupons },
-  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has', reach: async (page, size) => {
+  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has: the filters stay', reach: async (page, size) => {
     await openCoupons(page, size);
     await page.getByTestId('coupons-search').fill('ZZZ');
     await expect(page.getByTestId('coupons-clear-search')).toBeVisible();
+    await expect(page.getByTestId('coupons-filters')).toBeVisible();
   } },
   { id: '32b', title: 'Coupons Discount Type', state: 'Coupons with the Discount Type menu open', reach: async (page, size) => {
     await openCoupons(page, size);
@@ -2758,6 +2811,21 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-search').fill('SAVE');
     await expect(page.getByTestId('coupons-searching-line')).toBeVisible();
   }, after: (page) => page.unroute(/\/tally\/v1\/promotions\?.*q=/) },
+  { id: '32h', title: 'Coupons columns moved', state: 'Code dragged above Active in Coupon Settings: the table shows Code first', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-settings-button').click();
+    const code = page.getByTestId('coupons-settings-drag-code');
+    const from = await code.boundingBox();
+    const to = await page.getByTestId('coupons-settings-drag-active').boundingBox();
+    if (!from || !to) throw new Error('drag handles not laid out');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.getByTestId(/^coupons-settings-drag-/).first()).toHaveAttribute('data-testid', 'coupons-settings-drag-code');
+    await page.getByTestId('coupons-settings-close').click();
+    await expect(page.getByTestId('coupons-table').getByRole('columnheader').first()).toHaveText('Code');
+  }, after: (page) => page.evaluate((key) => localStorage.removeItem(key), `medusapos.coupon-column-order.${backend.replace(/\/+$/, '')}`) },
 ];
 
 const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);

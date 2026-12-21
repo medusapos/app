@@ -149,6 +149,7 @@ function CouponsList({ session }: { session: Session }) {
   </>);
   const scroller = <ScrollView testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}>
     <CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
+      order={columns.order}
       onFilterType={type => setFilters(current => ({ ...current, type }))}
       onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
     {hasMore && <View className="items-center gap-2 py-2">
@@ -174,7 +175,7 @@ function CouponsList({ session }: { session: Session }) {
       <CouponColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>
-    {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} showStatus={allCodes} /></View>}
+    {list.state === 'ready' && (loaded.length > 0 || list.query !== '') && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} showStatus={allCodes} /></View>}
     {phone ? (hasMore ? table : body ?? table) : <Card testID="coupons-table-card" className="mx-4 flex-1 overflow-hidden">{table}</Card>}
     {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
       <View className="flex-1 flex-row items-center gap-2">

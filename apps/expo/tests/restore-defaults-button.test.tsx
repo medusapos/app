@@ -12,7 +12,7 @@ import { ProductSettingsButton } from '../components/product-settings';
 import { ProductsAreaColumnsButton } from '../components/products-area-columns-settings';
 import { RestoreDefaultsButton } from '../components/restore-defaults-button';
 import { DEFAULT_CART_SETTINGS } from '../lib/cart-settings';
-import { DEFAULT_COUPON_COLUMNS } from '../lib/coupon-columns';
+import { DEFAULT_COUPON_COLUMNS, DEFAULT_COUPON_COLUMN_ORDER } from '../lib/coupon-columns';
 import { DEFAULT_CUSTOMER_COLUMNS, DEFAULT_CUSTOMER_COLUMN_ORDER } from '../lib/customer-columns';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER } from '../lib/order-columns';
 import { DEFAULT_PRINTING_SETTINGS } from '../lib/printing-settings';
@@ -57,7 +57,7 @@ it('uses an outline with a destructive border, not destructive text', () => {
 const actions = { save: vi.fn(), reset: vi.fn() };
 it.each([
   ['cart', <CartSettingsButton {...actions} settings={DEFAULT_CART_SETTINGS} printing={{ settings: DEFAULT_PRINTING_SETTINGS, save: vi.fn() }} />],
-  ['coupons', <CouponColumnsButton {...actions} settings={DEFAULT_COUPON_COLUMNS} />],
+  ['coupons', <CouponColumnsButton {...actions} settings={DEFAULT_COUPON_COLUMNS} order={DEFAULT_COUPON_COLUMN_ORDER} saveOrder={vi.fn()} />],
   ['customers', <CustomerColumnsButton {...actions} settings={DEFAULT_CUSTOMER_COLUMNS} order={DEFAULT_CUSTOMER_COLUMN_ORDER} saveOrder={vi.fn()} />],
   ['orders', <OrderColumnsButton {...actions} settings={DEFAULT_ORDER_COLUMNS} order={DEFAULT_ORDER_COLUMN_ORDER} saveOrder={vi.fn()} />],
   ['products', <ProductsAreaColumnsButton {...actions} settings={DEFAULT_PRODUCTS_AREA_COLUMNS} order={DEFAULT_PRODUCTS_AREA_COLUMN_ORDER}

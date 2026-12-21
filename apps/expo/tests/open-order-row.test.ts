@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markUnfinished, openOrderAge, openOrderState } from '../lib/open-order-row';
+import { isOpenOrderStale, markUnfinished, openOrderAge, openOrderItems, openOrderState } from '../lib/open-order-row';
 
 it('marks only matching unfinished drafts and preserves sale order', () => {
   const sales = ['ordinary', 'restarted', 'other'].map(id => ({
@@ -13,6 +13,33 @@ it('marks only matching unfinished drafts and preserves sale order', () => {
     expect(marked[index]).toBe(sales[index]);
     expect(marked[index]).not.toHaveProperty('unfinished');
   }
+});
+
+describe('openOrderItems', () => {
+  const shirt = { name: 'Shirt', quantity: 1 };
+  const hats = { name: 'Hat', quantity: 2 };
+  const tea = { name: 'Tea', quantity: 0.5 };
+
+  it('counts entries for the prefix and shows only quantities other than one', () => {
+    expect(openOrderItems({ lines: [shirt], itemCount: 1 })).toBe('Shirt');
+    expect(openOrderItems({ lines: [shirt, hats], itemCount: 3 })).toBe('Shirt, Hat ×2');
+    expect(openOrderItems({ lines: [shirt, hats, tea], itemCount: 3.5 })).toBe('3 items · Shirt, Hat ×2, Tea ×0.5');
+  });
+
+  it.each([{ lines: undefined }, { lines: [] }])('uses the first item and count for %j', ({ lines }) => {
+    expect(openOrderItems({ lines, itemCount: 1, firstItem: 'Shirt' })).toBe('Shirt');
+    expect(openOrderItems({ lines, itemCount: 3, firstItem: 'Shirt' })).toBe('3 items · Shirt');
+  });
+});
+
+describe('isOpenOrderStale', () => {
+  const nowMs = Date.parse('2026-01-01T12:00:00Z');
+  it.each([
+    ['2026-01-01T11:01:00Z', false], ['2026-01-01T11:00:00Z', true],
+    [undefined, false], ['invalid', false],
+  ] as const)('for start %s returns %s', (since, expected) => {
+    expect(isOpenOrderStale(since, nowMs)).toBe(expected);
+  });
 });
 
 describe('openOrderAge', () => {
