@@ -79,6 +79,7 @@ const sheetEdit: ProductEditController = {
 const StockEditing = createContext(false);
 const ProductCategories = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
+const ProductStockFilter = createContext<(status: StockLevel['status']) => void>(() => {});
 
 function CategoriesCell({ row }: { row: ProductAreaItem }) {
   const { names, select } = useContext(ProductCategories);
@@ -101,6 +102,18 @@ function StockCell({ row }: { row: ProductAreaItem }) {
   const text = <Text className="tabular-nums" testID={`product-stock-${row.id}`}>{row.stock}</Text>;
   return edit && stockEdit && row.kind === 'variant' && row.stock !== STOCK_STATUS_LABELS[row.stockStatus]
     ? <EditableStockCount row={row} edit={edit} readOnly={text} /> : text;
+}
+
+// As in v2's status-filter-cell.tsx, pressing a known status filters the table to it.
+function StockStatusCell({ row }: { row: ProductAreaItem }) {
+  const select = useContext(ProductStockFilter);
+  const option = PRODUCTS_STOCK_FILTER_OPTIONS.find((item) => item.value === row.stockStatus);
+  const badge = <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
+    <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
+    <Text className={row.stockStatus === 'unknown' ? 'text-muted-foreground' : undefined}>{STOCK_STATUS_LABELS[row.stockStatus]}</Text>
+  </View>;
+  return option ? <Pressable testID={`product-stock-filter-${row.id}`} role="button"
+    accessibilityLabel={`Filter by ${option.label}`} onPress={() => select(row.stockStatus)}>{badge}</Pressable> : badge;
 }
 
 // v2's Regular price: greyed beside a sale price, as v2's demo; an input on a variant row while the user may edit it.
@@ -164,10 +177,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   { id: 'barcode', header: 'Barcode', flex: 1.5, sortValue: (row) => row.barcode, render: (row) => <Text>{row.barcode}</Text> },
   { id: 'stock', header: 'Stock', align: 'right', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
   { id: 'stockStatus', header: 'Stock status', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
-    <View className="flex-row items-center gap-1.5" testID={`product-stock-status-${row.id}`}>
-      <View className={`h-2 w-2 rounded-full ${STOCK_STATUS_DOTS[row.stockStatus]}`} />
-      <Text className={row.stockStatus === 'unknown' ? 'text-muted-foreground' : undefined}>{STOCK_STATUS_LABELS[row.stockStatus]}</Text>
-    </View> },
+    <StockStatusCell row={row} /> },
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
@@ -452,6 +462,7 @@ export default function ProductsAreaScreen() {
   return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
+  <ProductStockFilter.Provider value={(status) => setStockStatus(status)}>
   <ProductEditing.Provider value={edit}>
   <StockEditing.Provider value={stockEdit}>
   <View className="flex-1 bg-background" role="main" aria-label="Products">
@@ -541,5 +552,5 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></ProductEditing.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
+  </View></StockEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
 }

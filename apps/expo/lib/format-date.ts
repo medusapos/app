@@ -29,6 +29,20 @@ export function formatPaidDate(value: string | null | undefined, now: Date = new
   return `${day} · ${time}`;
 }
 
+/** Refund ages as in v2's orders/view/sections/refunds.tsx and hooks/use-date-format.tsx. */
+export function formatRefundAge(value: string | null | undefined, now: Date = new Date()): string {
+  const date = parse(value);
+  if (typeof date === 'string') return date;
+  const diff = now.getTime() - date.getTime();
+  if (diff < -60_000 || diff >= 24 * 3_600_000) {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(date);
+  }
+  if (diff < 60_000) return 'less than a minute ago';
+  const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
+  if (diff < 3_600_000) return relative.format(-Math.floor(diff / 60_000), 'minute');
+  return `about ${relative.format(-Math.round(diff / 3_600_000), 'hour')}`;
+}
+
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
