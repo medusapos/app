@@ -75,7 +75,8 @@ beforeEach(() => {
   }, refresh: () => {} });
   vi.mocked(useReplicatedProducts).mockReturnValue({ products: [], state: 'synced', error: null, lastSyncedAt: null,
     stockOverlay: undefined, lastStockCheckAt: null, reconcileStock: vi.fn(), unlisted: undefined, pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn() });
-  vi.mocked(useRegister).mockReturnValue(openRegisterFixture());
+  vi.mocked(useRegister).mockReturnValue({ ...openRegisterFixture(),
+    registers: [{ id: 'register-1', name: 'Register 1' }, { id: 'register-2', name: 'Register 2' }] });
   vi.mocked(useParkedSales).mockReturnValue({ parked: [], discard: vi.fn(), discardWithApproval: vi.fn() });
   vi.mocked(useOutboxContext).mockReturnValue({ orders: {} as never, state: { pending: 0, sending: false }, recent: [],
     savesInFlight: 0, stuckCommandIds: [], record: vi.fn(), flush: vi.fn(), requeue: vi.fn(), discard: vi.fn(), markAttentionHandled: vi.fn(), cancelOnStore: vi.fn(), payRestOnStore: vi.fn(), reverseOnStore: vi.fn(), isStored: vi.fn() });
@@ -243,6 +244,21 @@ it('shows no opening time for a closed session', async () => {
   await mount(); open();
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe('Test shop · Register 1');
   expect(screen.queryByTestId('cashier-sheet-drawer-opener')).toBeNull();
+});
+
+it('omits the only register from the header and drawer and hides Switch while the session is open', async () => {
+  seedSignIn();
+  const fixture = openRegisterFixture();
+  vi.mocked(useRegister).mockReturnValue({ ...fixture, registers: [{ id: 'register-1', name: 'Register 1' }],
+    register: { ...fixture.register, session: { ...OPEN_SESSION, opened_by: 'admin@store.test' } } });
+  await mount('Alex Smith'); open();
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`admin@store.test · Test shop · since ${signedInAt} · 1 h 28 m`);
+  const drawer = screen.getByTestId('cashier-sheet-drawer');
+  expect(drawer.textContent).not.toContain('Register 1');
+  expect(within(drawer).getByText('€100.00')).toBeTruthy();
+  expect(within(drawer).getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`opened ${openedAt} by`);
+  expect(within(drawer).getByText('AS')).toBeTruthy();
+  expect(screen.queryByTestId('cashier-sheet-register')).toBeNull();
 });
 
 it('shows when and by whom the drawer was opened, naming the signed-in opener', async () => {
@@ -482,6 +498,7 @@ it.each([0, 1])('signs out without a session with %i parked sales', async (count
 });
 
 it.each(['confirm', 'cancel'])('hands the open till to the next cashier: %s', async (action) => {
+  vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registers: [{ id: 'register-1', name: 'Register 1' }] });
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
   expect(screen.queryByTestId('cashier-sheet')).toBeNull();
@@ -661,6 +678,8 @@ it('allows hand-over online but requires the open register to close before switc
 
 it('shows the bound register with Switch disabled while its session is open', async () => {
   await mount(); open();
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe('Test shop · Register 1');
+  expect(screen.getByTestId('cashier-sheet-drawer-opener').textContent).toBe(`Register 1 · opened ${openedAt}`);
   const row = within(screen.getByTestId('cashier-sheet-register'));
   expect(row.getByText('Register')).toBeTruthy();
   expect(row.getByText('Register 1')).toBeTruthy();
