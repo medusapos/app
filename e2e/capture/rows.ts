@@ -2486,6 +2486,12 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('settings-scale').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('scale-choice-auto')).toBeVisible();
   } },
+  { id: '15g.3', title: 'Settings, theme: Fonts', state: 'Settings › Theme scrolled to Fonts: each choice with its text, number and total faces (Aa, 12.50, Total)', reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await page.getByTestId('settings-font').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('font-preview-instrument-total')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+  } },
   { id: '15h', title: 'Store health', state: 'Store health, database', reach: async (page, size) => {
     await healthArea(page, size, 'database');
     await expect(page.getByTestId('settings-health-ready-title')).toHaveText('Ready to sell');
