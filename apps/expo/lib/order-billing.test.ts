@@ -83,11 +83,26 @@ describe('loadOrderRowDetails', () => {
     const { billing, kinds } = await loadOrderRowDetails(context, ['order_1', 'order 2&x']);
     expect(fetch).toHaveBeenCalledExactlyOnceWith('https://store.test/admin/orders?id[]=order_1&id[]=order%202%26x&limit=2'
       + '&fields=id,billing_address.address_1,billing_address.address_2,billing_address.city,billing_address.province,'
-      + 'billing_address.postal_code,billing_address.country_code,shipping_address.address_1,shipping_address.address_2,'
+      + 'billing_address.postal_code,billing_address.country_code,billing_address.phone,shipping_address.address_1,shipping_address.address_2,'
       + 'shipping_address.city,shipping_address.province,shipping_address.postal_code,shipping_address.country_code,metadata,payment_collections.payments.id,'
       + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
+  });
+
+  it('P4: reads customer billing phones and excludes the store phone on till sales', async () => {
+    const shipping_address = { address_1: 'Store St 1' };
+    const billing_address = { ...shipping_address, phone: ' 123 ' };
+    const metadata = { tally_client_id: 'sale1' };
+    const orders = [
+      { id: 'web', billing_address, shipping_address },
+      { id: 'guest', billing_address, shipping_address, metadata },
+      { id: 'customer', billing_address, shipping_address, metadata: { ...metadata, tally_customer_billing: { phone: ' 456 ' } } },
+      { id: 'blank', billing_address, metadata: { ...metadata, tally_customer_billing: { phone: '  ' } } },
+    ];
+    const { context } = contextWith(json({ orders }));
+    const { phones } = await loadOrderRowDetails(context, orders.map(order => order.id));
+    expect([...phones]).toEqual([['web', '123'], ['guest', null], ['customer', '456'], ['blank', null]]);
   });
 
   it('maps each answered order to its formatted address, an order without one to null, and leaves out the rest', async () => {
@@ -178,7 +193,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
+      phones: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderPhone, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 import { storeOrderTillKinds } from './order-billing';
 
@@ -260,6 +260,15 @@ describe('orderBillingCell', () => {
     expect(orderBillingCell(local(sale(['cash'], { customer: null })), billing)).toBe('—');
     expect(orderBillingCell(local(sale(['cash'], { customer: { id: 'c1', name: 'Ada' } })), new Map())).toBe('—');
   });
+});
+
+it('P5: orderPhone prefers the till billing phone and otherwise uses the store order id', () => {
+  const phones = new Map<string, string | null>([['order_1', '123'], ['order_2', null]]);
+  const customer = { id: 'c1', billing: { phone: ' 456 ' } };
+  expect(orderPhone(local(sale(['cash'], { customer }), 'order_1'), phones)).toBe('456');
+  expect(orderPhone(local(sale(['cash'], { customer: null }), 'order_1'), phones)).toBe('123');
+  expect(orderPhone(store(storeOrder('order_1')), phones)).toBe('123');
+  expect(orderPhone(store(storeOrder('order_2')), phones)).toBeUndefined();
 });
 
 describe('orderShippingCell', () => {
