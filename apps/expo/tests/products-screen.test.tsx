@@ -1766,6 +1766,65 @@ describe('ProductsScreen cart settings', () => {
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('saves 20 from the quick discount keypad on Done', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
+    for (const key of ['2', '0', 'done']) fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${key}`));
+    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−20%');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([20, 10, 15]);
+  });
+
+  it('replaces the held discount with the first digit and removes an emptied key on Done', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-2'));
+    const field = screen.getByLabelText('Quick discount 2') as HTMLInputElement;
+    fireEvent.click(screen.getByTestId('cart-settings-discount-keypad-key-7'));
+    expect(field.value).toBe('7');
+    fireEvent.click(screen.getByTestId('cart-settings-discount-keypad-key-backspace'));
+    expect(field.value).toBe('');
+    fireEvent.click(screen.getByTestId('cart-settings-discount-keypad-key-done'));
+    expect(screen.getByTestId('cart-settings-discount-2').textContent).toBe('−15%');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 15]);
+  });
+
+  it('refuses 101 from the quick discount keypad and keeps the stored value', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
+    for (const key of ['1', '0', '1', 'done']) fireEvent.click(screen.getByTestId(`cart-settings-discount-keypad-key-${key}`));
+    expect(screen.getByRole('alert').textContent).toBe('Enter a whole percentage above 0 and up to 100');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 15]);
+  });
+
+  it('discards the keypad edit on Escape and leaves Cart Settings open', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-keypad-key-9'));
+    fireEvent.keyDown(screen.getByLabelText('Quick discount 1'), { key: 'Escape' });
+    expect(screen.queryByTestId('cart-settings-discount-keypad')).toBeNull();
+    expect(screen.getByTestId('cart-settings-sheet')).toBeTruthy();
+    expect(screen.getByTestId('cart-settings-discount-1').textContent).toBe('−5%');
+    expect(loadCartSettings(localStorage, 'https://store.test').quickDiscounts).toEqual([5, 10, 15]);
+  });
+
+  it('keeps focus in the quick discount field on a keypad press', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('cart-settings-button'));
+    fireEvent.click(screen.getByTestId('cart-settings-discount-1'));
+    const field = screen.getByLabelText('Quick discount 1');
+    expect(document.activeElement).toBe(field);
+    fireEvent.pointerDown(field);
+    fireEvent.click(field);
+    const digit = screen.getByTestId('cart-settings-discount-keypad-key-2');
+    expect(fireEvent.pointerDown(digit)).toBe(false);
+    expect(fireEvent.mouseDown(digit)).toBe(false);
+    fireEvent.click(digit);
+    expect(document.activeElement).toBe(field);
+  });
+
   it('a typed 0 empties a quick discount key', async () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));

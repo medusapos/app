@@ -745,6 +745,47 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-settings-column-price-onSale')).toHaveCount(0);
     await page.getByTestId('cart-settings-column-price').scrollIntoViewIfNeeded();
   }, after: async (page) => { await page.getByTestId('cart-settings-column-price').click(); } },
+  { id: '05d.4', title: 'Cart settings, quick discount keypad', state: 'The second quick discount pressed: its field, with the keypad open at it and 12 pressed on it', reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-settings-button').click();
+    const key = (n: number) => page.getByTestId(`cart-settings-discount-${n}`);
+    const pad = page.getByTestId('cart-settings-discount-keypad');
+    const press = async (...names: string[]) => { for (const name of names) await page.getByTestId(`cart-settings-discount-keypad-key-${name}`).click(); };
+    const field = (n: number) => page.getByLabel(`Quick discount ${n}`, { exact: true });
+    // Real clicks: the field keeps the focus, so blur does not save at the first digit.
+    await key(1).click();
+    await press('2', '0');
+    await expect(field(1)).toHaveValue('20');
+    await expect(field(1)).toBeFocused();
+    // Escape drops the edit and closes the keypad alone.
+    await page.keyboard.press('Escape');
+    await expect(pad).toHaveCount(0);
+    await expect(page.getByTestId('cart-settings-sheet')).toBeVisible();
+    await expect(key(1)).toHaveText('−5%');
+    // Done saves; so does a press elsewhere in the sheet.
+    await key(1).click();
+    await press('8', 'done');
+    await expect(pad).toHaveCount(0);
+    await expect(key(1)).toHaveText('−8%');
+    await key(3).click();
+    await press('3', '0');
+    await page.getByTestId('cart-settings-discounts-help').click();
+    await expect(pad).toHaveCount(0);
+    await expect(key(3)).toHaveText('−30%');
+    // Another key saves the open one and opens itself; a press on the field leaves the keypad open.
+    await key(1).click();
+    await press('6');
+    await key(2).click();
+    await expect(key(1)).toHaveText('−6%');
+    await field(2).click();
+    await press('1', '2');
+    await expect(field(2)).toHaveValue('12');
+    await expect(pad).toBeVisible();
+  }, after: async (page) => {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('cart-settings-restore').click();
+    await expect(page.getByTestId('cart-settings-discount-1')).toHaveText('−5%');
+  } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
