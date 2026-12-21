@@ -800,6 +800,14 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-restore').click();
     await expect(page.getByTestId('cart-settings-discount-1')).toHaveText('−5%');
   } },
+  { id: '05a.5', title: 'Order details, draft receipt', state: 'Print pressed in Order details on an unpaid sale: the heading reads Receipt, with the amount still due under it (v2 receipt modal)', reach: async (page, size) => {
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-foot-more').click();
+    await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+    await page.getByTestId('cart-note-print').click();
+    await expect(page.getByTestId('cart-receipt-not-paid')).toHaveText(/^Not paid · €\d+\.\d{2} due$/);
+  } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
