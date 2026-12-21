@@ -923,7 +923,7 @@ describe('orders on a phone (row 10.5)', () => {
     expect(row.textContent).not.toContain('Main St 5');
     fireEvent.click(within(row).getByRole('button', { name: `Open order ${orderReference(order)}` }));
     const sheet = within(await screen.findByTestId('order-detail-sheet'));
-    expect(sheet.getByTestId('order-detail-billing').textContent).toBe('Billing addressMain St 5, Berlin, DE');
+    expect(sheet.getByTestId('order-detail-billing').textContent).toBe('Billing addressMain St 5\nBerlin\nDE');
     expect(sheet.getByTestId('order-detail-meta').textContent).toMatch(/ · ann@store\.test · $/);
   });
 });

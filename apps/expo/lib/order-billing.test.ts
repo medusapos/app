@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type SyncContext } from '@tallyui/core';
-import { formatOrderAddress, loadOrderRowDetails, storeOrderTenderedChange, storeOrderTillKinds } from './order-billing';
+import { formatOrderAddress, loadOrderRowDetails, orderAddressLines, sameOrderAddress, storeOrderTenderedChange, storeOrderTillKinds } from './order-billing';
 
 describe('formatOrderAddress', () => {
   it('joins street, city, state, postcode and the upper-case country, without name, company or phone', () => {
@@ -18,6 +18,29 @@ describe('formatOrderAddress', () => {
     expect(formatOrderAddress(undefined)).toBeNull();
     expect(formatOrderAddress(null)).toBeNull();
   });
+});
+
+it('VA1: prints the recipient, company and full address on eight lines', () => {
+  expect(orderAddressLines({ firstName: ' Ada ', lastName: ' Lovelace ', company: ' Engines ', address1: ' Main St 5 ',
+    address2: ' Floor 2 ', city: ' Berlin ', state: ' BE ', postcode: ' 10115 ', country: ' de ' }))
+    .toBe('Ada Lovelace\nEngines\nMain St 5\nFloor 2\nBerlin\nBE\n10115\nDE');
+});
+
+it('VA2: orders names by country, omits blanks and needs more than a phone or state', () => {
+  for (const country of ['jp', 'cn', 'tw']) {
+    expect(orderAddressLines({ firstName: 'Aki', lastName: 'Ito', company: ' ', country })).toBe('Ito Aki\n' + country.toUpperCase());
+  }
+  expect(orderAddressLines({ firstName: ' ', lastName: ' Ito ', city: ' ' })).toBe('Ito');
+  expect(orderAddressLines({ phone: '123' })).toBeNull();
+  expect(orderAddressLines({ state: 'BE' })).toBeNull();
+  expect(orderAddressLines({ firstName: ' ', address1: ' ', country: ' ' })).toBeNull();
+});
+
+it('VA3: compares only the trimmed, case-insensitive location fields', () => {
+  const billing = { firstName: 'Ada', company: 'Engines', address1: 'Main St', city: 'Berlin', country: 'de' };
+  expect(sameOrderAddress(billing, { firstName: 'Grace', company: 'Navy', address1: ' MAIN ST ', address2: ' ', city: 'berlin', country: 'DE' })).toBe(true);
+  expect(sameOrderAddress(billing, { ...billing, address1: 'Side St' })).toBe(false);
+  expect(sameOrderAddress({}, {})).toBe(true);
 });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -83,11 +106,34 @@ describe('loadOrderRowDetails', () => {
     const { billing, kinds } = await loadOrderRowDetails(context, ['order_1', 'order 2&x']);
     expect(fetch).toHaveBeenCalledExactlyOnceWith('https://store.test/admin/orders?id[]=order_1&id[]=order%202%26x&limit=2'
       + '&fields=id,billing_address.address_1,billing_address.address_2,billing_address.city,billing_address.province,'
-      + 'billing_address.postal_code,billing_address.country_code,billing_address.phone,shipping_address.address_1,shipping_address.address_2,'
-      + 'shipping_address.city,shipping_address.province,shipping_address.postal_code,shipping_address.country_code,metadata,payment_collections.payments.id,'
+      + 'billing_address.postal_code,billing_address.country_code,billing_address.first_name,billing_address.last_name,billing_address.company,'
+      + 'billing_address.phone,shipping_address.address_1,shipping_address.address_2,shipping_address.city,shipping_address.province,'
+      + 'shipping_address.postal_code,shipping_address.country_code,shipping_address.first_name,shipping_address.last_name,shipping_address.company,'
+      + 'metadata,payment_collections.payments.id,'
       + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
+  });
+
+  it('VA4: keeps recipients for the sheets, omits them from cells and excludes the till location', async () => {
+    const billing_address = { first_name: 'Ada', last_name: 'Lovelace', company: 'Engines', address_1: 'Main St' };
+    const shipping_address = { first_name: 'Grace', last_name: 'Hopper', company: 'Navy', address_1: 'Side St' };
+    const customer = { firstName: 'Aki', company: 'Books', city: 'Tokyo' };
+    const orders = [
+      { id: 'web', billing_address, shipping_address },
+      { id: 'till', billing_address, shipping_address, metadata: { tally_client_id: 'sale1', tally_customer_billing: customer, tally_customer_shipping: customer } },
+      { id: 'guest', billing_address, shipping_address: { address_1: 'Main St' }, metadata: { tally_client_id: 'sale2' } },
+    ];
+    const { context } = contextWith(json({ orders }));
+    const { addresses, billing, shipping } = await loadOrderRowDetails(context, orders.map(order => order.id));
+    expect(addresses.get('web')).toEqual({
+      billing: { firstName: 'Ada', lastName: 'Lovelace', company: 'Engines', address1: 'Main St' },
+      shipping: { firstName: 'Grace', lastName: 'Hopper', company: 'Navy', address1: 'Side St' },
+    });
+    expect(addresses.get('till')).toEqual({ billing: customer, shipping: customer });
+    expect(addresses.get('guest')).toEqual({ billing: null, shipping: null });
+    expect([...billing]).toEqual([['web', 'Main St'], ['till', 'Tokyo'], ['guest', null]]);
+    expect([...shipping]).toEqual([['web', 'Side St'], ['till', 'Tokyo'], ['guest', null]]);
   });
 
   it('P4: reads customer billing phones and excludes the store phone on till sales', async () => {
@@ -193,7 +239,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      phones: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
+      addresses: new Map(), phones: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 
