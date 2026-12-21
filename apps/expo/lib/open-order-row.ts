@@ -7,6 +7,16 @@ export function markUnfinished(sales: OpenSale[], parked: ReadonlyArray<Pick<Par
   return sales.map(sale => unfinishedIds.has(sale.id) ? { ...sale, unfinished: true } : sale);
 }
 
+export function openOrderItems({ lines, itemCount, firstItem }: Pick<OpenSale, 'lines' | 'itemCount' | 'firstItem'>): string {
+  if (!lines?.length) return itemCount >= 3 ? `${itemCount} items · ${firstItem}` : firstItem ?? '';
+  const items = lines.map(({ name, quantity }) => quantity === 1 ? name : `${name} ×${quantity}`).join(', ');
+  return lines.length >= 3 ? `${lines.length} items · ${items}` : items;
+}
+
+export function isOpenOrderStale(since: string | undefined, nowMs: number): boolean {
+  return since !== undefined && nowMs - Date.parse(since) >= 60 * 60_000;
+}
+
 /** Show time since the sale was opened (else since it was parked) in whole units; with neither, 'now'. */
 export function openOrderAge(since: string | undefined, nowMs: number): string | undefined {
   if (since === undefined) return 'now';

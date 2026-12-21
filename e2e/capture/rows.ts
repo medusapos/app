@@ -1077,6 +1077,22 @@ export const rows: CaptureRow[] = [
     await expect(list.getByTestId(/^open-orders-row-.*-state$/).first()).toHaveText('On the till');
     await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/min$/, { timeout: 130_000 });
   } },
+  { id: '08.4', title: 'Open orders list, stale orders', state: "The list with a sale of three products on the till and the clock an hour on: every product is named, and the orders an hour old or more have an amber clock and age", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '08.3')!.reach(page, size);
+    const list = page.getByTestId('open-orders-list');
+    await list.getByTestId(/^open-orders-row-.*-total$/).first().click();
+    await expect(list).toHaveCount(0);
+    for (const sku of ['E2E-1', 'E2E-2', 'E2E-3']) {
+      if (phone(size)) await productsTab(page).click();
+      await add(page, sku);
+      await cart(page, size);
+    }
+    // Only this page's clock moves; the next row loads a new page.
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; });
+    await page.getByTestId('open-orders-count').click();
+    await expect(list.getByTestId(/^open-orders-row-.*-items$/).first()).toContainText('3 items · ');
+    await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/^1 h/);
+  } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
     await settings(page, size, 'store');

@@ -20,9 +20,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
 function classes(node: Element): string[] {
-  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
   while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
   return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
 }
@@ -40,6 +43,33 @@ it('reserves the same bar inset without highlighting a non-current order', () =>
   expect(row.getAttribute('aria-selected')).toBe('false');
   expect(classes(row)).toEqual(expect.arrayContaining(['border-l-2', 'border-l-transparent', 'pl-2.5']));
   expect(classes(row)).not.toContain('bg-muted');
+});
+
+it('lists the sale lines in order with their quantities', () => {
+  const sale = { ...sales[0], itemCount: 3, firstItem: 'Shirt',
+    lines: [{ name: 'Shirt', quantity: 2 }, { name: 'Hat', quantity: 1 }] };
+  render(<OpenOrdersList sales={[sale]} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByTestId('open-orders-row-guest-items').textContent).toBe('Shirt ×2, Hat');
+});
+
+it('marks the clock and age stale at the hour tick while the state stays muted', () => {
+  const sale = { ...sales[0], openedAt: '2026-01-01T11:01:00Z' };
+  render(<OpenOrdersList sales={[sale]} currency="EUR" onSelect={vi.fn()} onClose={vi.fn()} />);
+  const age = screen.getByTestId('open-orders-row-guest-age');
+  const clock = age.previousElementSibling!;
+  const state = screen.getByTestId('open-orders-row-guest-state');
+  expect(age.textContent).toBe('59 min');
+  expect(clock.querySelector('svg')).toBeTruthy();
+  expect(classes(clock)).toContain('text-muted-foreground');
+  expect(classes(age)).toContain('text-muted-foreground');
+  expect(classes(age)).not.toContain('font-semibold');
+  expect(classes(state)).toContain('text-muted-foreground');
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(age.textContent).toBe('1 h');
+  expect(classes(clock)).toContain('text-warning-text');
+  expect(classes(age)).toEqual(expect.arrayContaining(['text-warning-text', 'font-semibold']));
+  expect(classes(state)).toContain('text-muted-foreground');
+  expect(classes(state)).not.toContain('text-warning-text');
 });
 
 it('shows initials, age and till state for each sale and updates the age after a minute', () => {
