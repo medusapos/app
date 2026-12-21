@@ -314,6 +314,31 @@ async function deleteSetupReportPrinter(page: Page) {
   await expect(setupReportPrinter(page)).toHaveCount(0);
 }
 
+/** Makes a €1.00 coupon in Medusa, signs in again so the till knows about coupons, and applies it to a sale of one E2E-1. */
+async function saleWithCoupon(page: Page, size: Size): Promise<string> {
+  const code = `E2E-SAVE-${Date.now()}`;
+  const response = await fetch(`${backend}/admin/promotions`, { method: 'POST',
+    headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+      application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' } }) });
+  if (!response.ok) throw new Error(`promotion: ${response.status}`);
+  // The stored session keeps no coupons capability, so after a reload the till offers no Coupon tab until a sign-in.
+  await signOut(page);
+  await signIn(page, 'Europe', false);
+  await add(page, 'E2E-1', 'E2E-1');
+  await cart(page, size);
+  await page.getByTestId('cart-add-menu').click();
+  await page.getByRole('menuitem', { name: 'Add Discount' }).click();
+  await page.getByTestId('add-discount-kind-coupon').click();
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-search-input').fill(code);
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-submit').click();
+  await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
+  await expect(page.getByTestId(`coupon-row-${code.toLowerCase()}`)).toBeVisible();
+  return code.toLowerCase();
+}
+
 export const rows: CaptureRow[] = [
   { id: '01', title: 'POS main, empty cart', state: 'Empty Sale', reach: async (page) => {
     await expect(tiles(page).first()).toBeVisible();
@@ -2432,26 +2457,20 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('tender-pane')).toBeVisible();
   } },
   { id: '18', title: 'Coupons', state: 'A €1.00 coupon applied', reach: async (page, size) => {
-    const code = `E2E-SAVE-${Date.now()}`;
-    const response = await fetch(`${backend}/admin/promotions`, { method: 'POST',
-      headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
-        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' } }) });
-    if (!response.ok) throw new Error(`promotion: ${response.status}`);
-    // The stored session keeps no coupons capability, so after a reload the till offers no Coupon tab until a sign-in.
-    await signOut(page);
-    await signIn(page, 'Europe', false);
-    await add(page, 'E2E-1', 'E2E-1');
-    await cart(page, size);
-    await page.getByTestId('cart-add-menu').click();
-    await page.getByRole('menuitem', { name: 'Add Discount' }).click();
-    await page.getByTestId('add-discount-kind-coupon').click();
-    await page.getByTestId('add-coupon-combobox').click();
-    await page.getByTestId('add-coupon-search-input').fill(code);
-    await page.getByTestId('add-coupon-combobox').click();
-    await page.getByTestId('add-coupon-submit').click();
-    await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
-    await expect(page.getByTestId(`coupon-row-${code.toLowerCase()}`)).toBeVisible();
+    await saleWithCoupon(page, size);
+  } },
+  { id: '18c', title: 'Coupons, at checkout', state: 'The summary beside the tender names the coupon and the 10% order discount with their amounts, without the ✕', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const code = await saleWithCoupon(page, size);
+    await discount(page, 'order', 'Percent', '10');
+    await expect(page.getByTestId('order-discount-row-0')).toBeVisible();
+    // Wait for the coupon's new price after the discount, then compare with the cart's own rows.
+    await expect(page.getByText('Checking coupon prices…')).toHaveCount(0);
+    const rows = [await page.getByTestId('order-discount-row-0').innerText(), await page.getByTestId(`coupon-row-${code}`).innerText()];
+    await page.getByTestId('cart-checkout').click();
+    const summary = page.getByTestId('tender-order-summary');
+    await expect(summary.getByTestId('order-discount-row-0')).toBeVisible();
+    expect([await summary.getByTestId('order-discount-row-0').innerText(), await summary.getByTestId(`coupon-row-${code}`).innerText()]).toEqual(rows);
+    await expect(summary.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
   } },
   { id: '18b', title: 'Coupons, Coupon tab', state: "Add Discount's Coupon tab with a typed code", reach: async (page, size) => {
     await signOut(page);
