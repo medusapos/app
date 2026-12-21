@@ -36,6 +36,7 @@ async function showSale(...payments: (PosOrder['payments'][number] & { status?: 
 
 it('cash sale with change shows Paid status, the tendered line and Paid in full', async () => {
   await showSale({ id: 'cash', method: 'cash', amountMinor: 1200, tenderedMinor: 2000, changeMinor: 800, status: 'captured' });
+  expect(screen.getByText('Payment')).toBeTruthy();
   expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
   expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(2000)} · change ${money(800)}`);
   expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');
@@ -45,11 +46,18 @@ it('cash sale with change shows Paid status, the tendered line and Paid in full'
 it('split sale draws each leg with its status, only the cash leg has a tendered line', async () => {
   await showSale({ id: 'card', method: 'external', amountMinor: 500 },
     { id: 'cash', method: 'cash', amountMinor: 700, tenderedMinor: 1000, changeMinor: 300 });
+  expect(screen.getByText('Payments')).toBeTruthy();
   expect(screen.getByTestId('order-detail-payment-card-status').textContent).toBe('Paid');
   expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
   expect(screen.queryByTestId('order-detail-payment-card-tendered')).toBeNull();
   expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(1000)} · change ${money(300)}`);
   expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');
+});
+
+it('keeps the Payment heading when a pay-back cuts one of two legs to zero', async () => {
+  await showSale({ id: 'card', method: 'external', amountMinor: 1200 },
+    { id: 'cash', method: 'cash', amountMinor: 0, paidBackMinor: 500 });
+  expect(screen.getByText('Payment')).toBeTruthy();
 });
 
 it('paid below the total draws no Paid in full', async () => {
@@ -60,6 +68,7 @@ it('paid below the total draws no Paid in full', async () => {
 it('a voided leg is struck through, reads Cancelled and does not count toward Paid in full', async () => {
   const voided = { id: 'card', method: 'external', amountMinor: 1200, status: 'voided' } as const;
   await showSale(voided, { id: 'cash', method: 'cash', amountMinor: 1200, status: 'captured' });
+  expect(screen.getByText('Payments')).toBeTruthy();
   expect(screen.getByTestId('order-detail-payment-card-label').style.textDecoration).toContain('line-through');
   expect(screen.getByTestId('order-detail-payment-card-amount').style.textDecoration).toContain('line-through');
   expect(screen.getByTestId('order-detail-payment-card-status').textContent).toBe('Cancelled');

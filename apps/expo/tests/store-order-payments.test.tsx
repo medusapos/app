@@ -27,11 +27,17 @@ afterEach(cleanup);
 describe('store order detail payments', () => {
   it('marks an exactly covered till order paid in full and shows its captured cash payment', async () => {
     const sheet = await openSheet();
+    expect(sheet.getByText('Payment')).toBeTruthy();
     const row = sheet.getByTestId('store-order-detail-payment-pay_cash');
     expect(row.textContent).toContain('Cash');
     expect(row.textContent).toContain(formatMoney({ amount: cash.amountMinor, currency: sale.currency }));
     expect(within(row).getByText('Paid')).toBeTruthy();
     expect(sheet.getByTestId('store-order-detail-paid-in-full').textContent).toBe('Paid in full');
+  });
+
+  it('keeps the Payment heading when there are no payments', async () => {
+    const sheet = await openSheet({ payments: [] });
+    expect(sheet.getByText('Payment')).toBeTruthy();
   });
 
   it('does not mark a till order paid in full while the store says it still needs payment', async () => {
@@ -71,6 +77,7 @@ describe('store order detail payments', () => {
 
   it('shows each tender with its own label and counts both toward the total', async () => {
     const sheet = await openSheet({ payments: [{ ...cash, amountMinor: 500 }, { method: 'card', kind: 'external', amountMinor: 700 }] });
+    expect(sheet.getByText('Payments')).toBeTruthy();
     const cashRow = within(sheet.getByTestId('store-order-detail-payment-pay_cash'));
     const cardRow = within(sheet.getByTestId('store-order-detail-payment-1'));
     expect(cashRow.getByText('Cash')).toBeTruthy();
