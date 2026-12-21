@@ -2199,6 +2199,11 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
     expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
+  { id: '12.38', title: 'Products, Product Settings tooltip', state: 'The Product Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Product Settings');
+  } },
   { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     const area = page.getByRole('main', { name: 'Products' });
