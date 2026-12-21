@@ -2534,6 +2534,18 @@ export const rows: CaptureRow[] = [
   }, after: async (page) => {
     await page.getByTestId('reports-orders-left-out-clear').click();
   } },
+  { id: '13.3.1', title: 'Reports Orders: counted footer', state: 'The Orders report with one order unticked: the footer reads "n of m counted · the numbers follow", as v2', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    const status = page.getByTestId('report-sheet-status');
+    await expect(status).toHaveText(/^(\d+) of \1 counted$/);
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(status).toHaveText(/^\d+ of \d+ counted · the numbers follow$/);
+  }, after: async (page) => {
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(page.getByTestId('report-sheet-status')).toHaveText(/^(\d+) of \1 counted$/);
+  } },
   { id: '13.4', title: 'Reports: failed export', state: 'The Orders report after an export the browser refused: "Export failed. Try again."', only: ['desktop', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
