@@ -249,7 +249,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
       <View testID="orders-table-frame" className={searching ? 'opacity-60' : undefined}>
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt}
-        sort={sort} onSortChange={setSort}
+        stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
         columns={columns.settings} order={columns.order}

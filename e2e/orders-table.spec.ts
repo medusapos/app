@@ -96,6 +96,28 @@ test('each row shows its Medusa order\'s billing address, under one Today header
   expect(headersAbove).toEqual([`orders-row-day-${today}`, `orders-row-day-${today}`]);
 });
 
+test('Orders keeps the headings visible and sortable at the bottom of the list', async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await openArea(page, 'Orders');
+  const table = page.getByTestId('orders-table');
+  await expect(table.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
+  const scroll = page.getByTestId('orders-scroll');
+  await scroll.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+
+  const total = table.getByRole('columnheader').filter({ hasText: 'Total' });
+  await expect(total).toBeVisible();
+  await expect(total).toBeInViewport();
+  const top = (await scroll.boundingBox())!.y;
+  expect(Math.abs((await total.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+
+  const status = table.getByRole('columnheader').filter({ hasText: 'Status' });
+  await expect(status).toHaveAttribute('aria-sort', 'none');
+  await status.getByRole('button', { name: 'Sort by Status' }).click();
+  await expect(status.getByTestId('orders-sort-status-asc')).toBeVisible();
+});
+
 test('ArrowDown moves to the second displayed order and Enter opens its sheet', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
