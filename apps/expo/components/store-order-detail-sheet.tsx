@@ -166,7 +166,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
-          <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
+          <Text className="text-xs font-semibold text-muted-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
             currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),

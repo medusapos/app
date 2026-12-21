@@ -121,6 +121,9 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
   const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
+  // TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero.
+  const visiblePayments = order && detailReceipt
+    ? order.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0)) : [];
   const refund = order && detailReceipt ? (detailReceipt.paidBack ? terminalRefundOwedMinor(order) : refundDueOf(order)) : 0;
   // The reprint names the same cashier as the sheet's meta line.
   const receipt = reprint && order ? buildReceiptDataFromPosOrder(order, {
@@ -178,9 +181,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={exactPaidMinor(order)} /> : null}
-          <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
-          {/* TallyUI pos-order/pay-back.ts:40: sentPayments omits legs cut to zero. */}
-          {order.payments.filter(leg => !(leg.amountMinor === 0 && (leg.paidBackMinor ?? 0) > 0)).map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
+          <Text className="text-xs font-semibold text-muted-foreground">{visiblePayments.length > 1 ? 'Payments' : 'Payment'}</Text>
+          {visiblePayments.map((payment: PosOrder['payments'][number] & { status?: PaymentLegStatus }) => <SummaryPaymentRow
             key={payment.id} currency={order.currency} testIDPrefix="order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id, label: paymentLabel(payment.method), amountMinor: payment.amountMinor,
               tenderedMinor: payment.tenderedMinor, changeMinor: legChangeShownMinor(payment), status: payment.status ?? 'captured' }}>

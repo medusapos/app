@@ -292,7 +292,7 @@ async function storeJson(page: Page, branch?: string) {
 }
 
 const setupReportPrinter = (page: Page) => page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-  .filter({ hasText: 'Kitchen' }).filter({ hasText: 'Epson · 192.168.1.61' });
+  .filter({ hasText: 'Kitchen' }).filter({ hasText: '192.168.1.61:9100 · Epson' });
 
 async function addSetupReportPrinter(page: Page) {
   await page.getByTestId('settings-add-printer').click();
@@ -1029,7 +1029,7 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
-  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Email Receipt, Download PDF, Print receipt and Back', only: ['tablet'], reach: async (page, size) => {
+  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Back, Email Receipt, Download PDF and Print receipt as the main button, last (v2 print-sheet.tsx)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
@@ -1037,6 +1037,12 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
     await sheet.getByTestId('order-detail-receipt').click();
     await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
+  } },
+  { id: '10.3e.3', title: 'Orders reprint, Print again', state: 'The same reprint after a print has been sent: its main button reads Print again (v2 print-sheet.tsx)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3e')!.reach(page, size);
+    await page.evaluate(() => { window.print = () => undefined; });
+    await page.getByTestId('order-detail-sheet').getByTestId('paid-print').click();
+    await expect(page.getByTestId('order-detail-sheet').getByRole('button', { name: 'Print again', exact: true })).toBeVisible();
   } },
   { id: '10.3e.1', title: 'Orders reprint, receipt sent', state: 'The reprint footer confirms the email address sent to', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3e')!.reach(page, size);
@@ -1750,6 +1756,21 @@ export const rows: CaptureRow[] = [
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
+  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    const undo = await picturesOn(page);
+    try {
+      await page.route('https://images.e2e.test/E2E-2.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="140"><rect width="60" height="140" fill="#dfe6ee"/><circle cx="30" cy="18" r="12" fill="#e8892b"/><circle cx="30" cy="122" r="12" fill="#2f8f6b"/></svg>' }));
+      await page.getByTestId('catalogue-sync').click();
+      for (const n of [2, 3, 5]) await expect(page.getByTestId(`product-tile-E2E product ${n}`).locator('img')).toBeVisible();
+      await openArea(page, 'Products');
+      await expect(page.getByTestId(/^product-image-(?!placeholder|toggle)/)).toHaveCount(3);
+    } finally {
+      await undo();
+    }
+  } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
   { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {
@@ -2030,16 +2051,15 @@ export const rows: CaptureRow[] = [
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     await expect(row).toBeVisible();
     const rowId = await row.getAttribute('data-testid');
-    await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-edit`).click();
     await expect(form.getByTestId('printer-form-language-star-prnt')).toHaveAttribute('aria-pressed', 'true');
   }, after: async (page) => {
     await page.getByTestId('printer-dialog-close').click();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     const rowId = await row.getAttribute('data-testid');
     await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-delete`).click();
@@ -2098,7 +2118,11 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
-  skip('15e', 'Settings, customer display', 'gap, no section: no customer-facing display'),
+  { id: '15e', title: 'Settings, customer display', state: 'Settings › Customer Display scrolled to the Display page address with Copy URL and Open in browser', reach: async (page, size) => {
+    await settings(page, size, 'customer-display');
+    await page.getByTestId('display-page-url-open').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('display-page-url')).toContainText('/display?store=');
+  } },
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
   { id: '15f.1', title: 'Settings, barcode scanning: Sound', state: "Settings › Barcode Scanning, Play a sound on scan on, the Sound section's themes, volume and switches", only: ['tablet'], reach: async (page, size) => {
     await settings(page, size, 'scanner');
