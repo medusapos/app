@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ToggleGroupProps } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS } from '@tallyui/pos';
@@ -79,6 +79,21 @@ function openSheet() {
   expect(screen.getByTestId('product-row-p1')).toBeTruthy();
   fireEvent.click(screen.getByTestId('products-settings-button'));
 }
+
+it('shows Product Settings on hover and opens the sheet on press', async () => {
+  vi.useFakeTimers();
+  try {
+    render(<><ProductsAreaScreen /><PortalHost /></>);
+    const button = screen.getByTestId('products-settings-button');
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Product Settings');
+    fireEvent.click(button);
+    expect(screen.getByTestId('products-settings-sheet')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('D1 lists Date Created and Date Modified off, and adds their headers before Open product when enabled', () => {
   openSheet();

@@ -1,15 +1,24 @@
-import { deriveStuckRecords, matchesPresetFilters, presetFilters, type LogEntry } from '@tallyui/pos';
+import { deriveStuckRecords, hasActor, matchesPresetFilters, presetFilters, type LogEntry } from '@tallyui/pos';
 import type { KeptLogEntry } from './logging';
 import { matchesWords } from './search-words';
 
 /** The Health view's presets, including per-record sync outcomes. */
 export type LogsPill = 'all' | 'actions' | 'errors' | 'sync';
 
+export type LogKind = 'error' | 'warn' | 'action' | 'debug' | 'sync' | 'info';
+
+export function logKind(entry: LogEntry): LogKind {
+  if (entry.level === 'error' || entry.level === 'warn') return entry.level;
+  if (hasActor(entry)) return 'action';
+  if (entry.level === 'debug') return 'debug';
+  return entry.syncRecord ? 'sync' : 'info';
+}
+
 /** Select kept entries by preset, level and search text, newest first. */
-export function filterLogs(entries: readonly LogEntry[], pill: LogsPill, query: string, level: LogEntry['level'] | null = null): LogEntry[] {
+export function filterLogs(entries: readonly LogEntry[], pill: LogsPill, query: string, level: LogKind | null = null): LogEntry[] {
   const filters = pill === 'sync' ? null : presetFilters(pill, false);
   return entries.filter(entry => (filters ? matchesPresetFilters(entry, filters) : !!entry.syncRecord) &&
-    (level === null || entry.level === level) &&
+    (level === null || logKind(entry) === level) &&
     matchesWords(query, [entry.message, entry.scope, entry.syncRecord?.code, entry.syncRecord?.reason])).reverse();
 }
 

@@ -12,6 +12,19 @@ function fakeStorage(initial: Record<string, string> = {}) {
 }
 
 describe('theme-choice', () => {
+  it.each([
+    [fakeStorage(), true],
+    [null, false],
+    [{ ...fakeStorage(), setItem: () => { throw new Error('denied'); } }, false],
+  ] as const)('reports the write result and notifies on choice (case %#)', (storage, written) => {
+    expect(saveThemeChoice(storage, 'dark')).toBe(written);
+    const listener = vi.fn(), unsubscribe = subscribeThemeChoice(listener);
+    try {
+      expect(chooseTheme(storage, 'dark')).toBe(written);
+      expect(listener).toHaveBeenCalledExactlyOnceWith('dark');
+    } finally { unsubscribe(); }
+  });
+
   it('offers ten choices in v2 order', () => {
     expect(THEME_CHOICES).toEqual(['system', 'light', 'dark', 'ocean', 'sunset', 'monochrome', 'paper', 'warm', 'bold', 'market']);
   });
