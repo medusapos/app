@@ -34,7 +34,8 @@ export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
-type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: CouponListing[]; count: number; truncated: boolean };
+type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } |
+  { state: 'ready'; coupons: CouponListing[]; count: number; truncated: boolean; nextOffset: number; exhausted: boolean };
 
 // v2's read-only Coupons area lists all store codes on contract 17 and till-usable codes on older plugins.
 export default function CouponsScreen() {
@@ -95,27 +96,32 @@ function CouponsList({ session }: { session: Session }) {
     setRefreshing(list.state === 'ready');
     setMore('idle');
     setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
-    const result = paged ? readCouponPage(session, contract, { q: pageQuery, offset: 0 }) : readCouponListing(session, contract);
+    const result = paged
+      ? readCouponPage(session, contract, { q: pageQuery, offset: 0 }).then(page =>
+        page && { ...page, exhausted: page.nextOffset === page.offset })
+      : readCouponListing(session, contract).then(listing =>
+        listing && { ...listing, count: listing.coupons.length, nextOffset: listing.coupons.length, exhausted: true });
     result.then((answer) => {
       if (current !== request.current) return;
       setRefreshing(false);
-      setList(answer ? { state: 'ready', count: answer.coupons.length, ...answer } : { state: 'error' });
+      setList(answer ? { state: 'ready', ...answer } : { state: 'error' });
     });
     return () => { ++request.current; };
   }, [contract, session, reads, paged, pageQuery]);
 
   const readAgain = (q = serverQuery) => { setPageQuery(q); setReads((count) => count + 1); };
   const loaded = list.state === 'ready' ? list.coupons : [];
-  const hasMore = paged && list.state === 'ready' && loaded.length < list.count;
+  const hasMore = paged && list.state === 'ready' && !list.exhausted && list.nextOffset < list.count;
   const loadMore = async () => {
-    if (!paged) return;
+    if (!paged || list.state !== 'ready') return;
     const current = ++request.current;
     setMore('loading');
-    const page = await readCouponPage(session, contract, { q: needle, offset: loaded.length });
+    const page = await readCouponPage(session, contract, { q: needle, offset: list.nextOffset });
     if (current !== request.current) return;
     if (!page) { setMore('error'); return; }
     const ids = new Set(loaded.map(coupon => coupon.id));
-    setList({ state: 'ready', ...page, coupons: loaded.concat(page.coupons.filter(coupon => !ids.has(coupon.id))) });
+    setList({ state: 'ready', ...page, exhausted: page.nextOffset === page.offset,
+      coupons: loaded.concat(page.coupons.filter(coupon => !ids.has(coupon.id))) });
     setMore('idle');
   };
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;

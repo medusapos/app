@@ -133,6 +133,25 @@ describe('CouponsScreen', () => {
       expect(screen.queryByTestId('coupons-load-more')).toBeNull();
     });
 
+    it('C1 loads from offset 100 after dropping a malformed row on the first page', async () => {
+      await mount(() => page([null, ...coupons.slice(1, 100)], 150), () => page(coupons.slice(100), 150, 100));
+      expect(rows()).toHaveLength(99);
+      expect(footer()).toBe('Showing 99 of 150');
+      fireEvent.click(more());
+      await settle();
+      expect(urls()).toEqual([url + '0', url + '100']);
+      expect(rows()).toEqual(coupons.slice(1).map(coupon => `coupon-row-${coupon.code}`));
+      expect(screen.queryByTestId('coupons-load-more')).toBeNull();
+    });
+
+    it('C2 hides Load more after an empty second page even when the count is still 150', async () => {
+      await mount(first, () => page([], 150, 100));
+      fireEvent.click(more());
+      await settle();
+      expect(footer()).toBe('Showing 100 of 150');
+      expect(screen.queryByTestId('coupons-load-more')).toBeNull();
+    });
+
     it('S2 waits 300 ms after the last edit and keeps the server matches without a local search', async () => {
       await mount(() => page([inactive]), () => page([coupons[0]], 1, 0, true));
       vi.useFakeTimers();

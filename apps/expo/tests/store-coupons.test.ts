@@ -107,7 +107,15 @@ it('A2 readCouponPage requests 100 codes and sends only a nonblank trimmed, enco
 it('A3 readCouponPage keeps the page metadata and only valid listing rows', async () => {
   const fetchImpl = reply({ ...page, offset: 100, coupons: [coupon, listed, { ...listed, usage: {} }, { ...listed, value: '10' }] });
   expect(await readCouponPage(session, 34, { q: '', offset: 100 }, fetchImpl))
-    .toStrictEqual({ coupons: [listed], count: 150, offset: 100, truncated: true });
+    .toStrictEqual({ coupons: [listed], count: 150, offset: 100, nextOffset: 104, truncated: true });
+});
+
+it('S1 readCouponPage advances past all three raw rows even when one is malformed', async () => {
+  const second = { ...listed, id: 'promo_2', code: 'SECOND' };
+  const fetchImpl = reply({ ...page, offset: 100, coupons: [listed, coupon, second] });
+  const result = await readCouponPage(session, 33, { q: '', offset: 100 }, fetchImpl);
+  expect(result?.coupons).toStrictEqual([listed, second]);
+  expect(result?.nextOffset).toBe(103);
 });
 
 it.each([{ count: undefined }, { count: -1 }, { count: 1.5 }, { offset: undefined }, { offset: -1 }, { offset: 0.1 },
