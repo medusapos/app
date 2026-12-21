@@ -34,3 +34,9 @@ It needs:
 ## Register contract 4
 
 - The server counts a closure's unsynced sales itself: it lists the session's sales by `tally_session_id` against the closure's `orderIds`, and order intake records its refusals per client id, so a refused sale is not mistaken for an unsynced one. This closes the limit of ADR 0023's 2026-11-23 cross-check. It ships with the next change that needs a register contract version anyway (desk, 2026-11-23).
+
+## Pay now, ship later
+
+A sale paid at the till whose goods are shipped later. Not a select on the
+sale: it is a feature that needs its own ADR first (desk, 2026-12-20,
+ruling 8). Not started.
