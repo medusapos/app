@@ -11,7 +11,7 @@ import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type 
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { isOrderSortField, type OrderSort } from '../lib/order-sort';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRowDate, orderShippingCell, ordersTableCells, storeOrderSoldTotalMinor, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRegisterId, orderRowDate, orderShippingCell, ordersTableCells, storeOrderSoldTotalMinor, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 import { NoteIcon } from './cart-note';
@@ -56,6 +56,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onHandled, onReceipt, onReceiptStore, onReopen, onResume,
   onFilterCustomer,
   onFilterStatus,
+  onFilterRegister,
   cashierNames,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
@@ -81,6 +82,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   onReceiptStore?: (order: StoreOrder) => void;
   onFilterCustomer?: (customerId: string) => void;
   onFilterStatus?: (status: string) => void;
+  onFilterRegister?: (registerId: string) => void;
 }) {
   const items = useMemo<OrdersRow[]>(() => rows ?? (orders ?? []).map((order) => ({ kind: 'local', key: order.id, order })),
     [rows, orders]);
@@ -352,7 +354,15 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
               case 'register': {
                 const text = cellText(orderRegisterCell(item, registers, registerLabel));
-                return <TableCell key={id} testID={`${row}-register`} className={columnClass[id]}><Text numberOfLines={1} className={muted(text)}>{text}</Text></TableCell>;
+                const registerId = orderRegisterId(item, registers);
+                return <TableCell key={id} testID={`${row}-register`} className={columnClass[id]}>
+                  {onFilterRegister && registerId && text && text !== '—' ? <Pressable testID={`${row}-register-chip`}
+                    accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                    accessibilityLabel={`Filter orders by ${text}`} className="max-w-full self-start rounded-full border border-border px-2"
+                    onPress={(event) => { event.stopPropagation?.(); onFilterRegister(registerId); }}>
+                    <Text numberOfLines={1} className="text-foreground">{text}</Text>
+                  </Pressable> : <Text numberOfLines={1} className={muted(text)}>{text}</Text>}
+                </TableCell>;
               }
               case 'payment': return <TableCell key={id} testID={`${row}-payment`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.payment)}>{cells.payment}</Text></TableCell>;
               case 'receipt': return <TableCell key={id} testID={`${row}-receipt`} className={columnClass[id]}>

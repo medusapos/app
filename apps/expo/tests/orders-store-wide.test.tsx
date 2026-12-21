@@ -296,6 +296,91 @@ describe('Orders footer and Offline mark (AUDIT 18)', () => {
   });
 });
 
+describe('Orders Register chips', () => {
+  const capabilities = { orderCreate: 1, pluginContract: 3 };
+  const other = { id: 'order_1', metadata: { tally_register_id: 'device-123456' } };
+  beforeEach(() => {
+    sessionState.session = { ...sessionState.session!, capabilities };
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, register: true });
+    listOrders.mockResolvedValue(page([storeOrder(1)]));
+    billingFetch.mockResolvedValue(billingAnswer([other]));
+  });
+
+  it('R1: filters by the full register id without opening the store order', async () => {
+    await mount();
+    const chip = screen.getByTestId('orders-row-order_1-register-chip');
+    expect(chip.textContent).toBe('Till 123456');
+    expect(chip.getAttribute('aria-label')).toBe('Filter orders by Till 123456');
+    fireEvent.click(chip);
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, registerId: 'device-123456' });
+    expect(screen.getByTestId('order-filter-register').textContent).toBe('Till 123456');
+    expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+
+  it("R2: this till's unsent sale selects its name and leaves just one option", async () => {
+    saveTillName(localStorage, context.baseUrl, 'Front counter');
+    const mine = { ...sale('Red hat', 'pending'), registerId: 'till-a' };
+    withSales(mine);
+    await mount();
+    fireEvent.click(screen.getByTestId(`orders-row-${mine.id}-register-chip`));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, registerId: 'till-a' });
+    expect(screen.queryByTestId('order-detail-sheet')).toBeNull();
+    expect(screen.getByTestId('order-filter-register').textContent).toBe('Front counter');
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['Front counter']);
+  });
+
+  it('R3: lists this till first, restores the other till on return and drops it on clear', async () => {
+    const view = await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-register-chip'));
+    await settle();
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['This till', 'Till 123456']);
+    view.unmount();
+    listOrders.mockClear().mockResolvedValue(page([]));
+    await mount();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities }, { page: 1, perPage: 25, registerId: 'device-123456' });
+    expect(screen.getByTestId('order-filter-register').textContent).toBe('Till 123456');
+    fireEvent.click(screen.getByTestId('order-filter-register-remove'));
+    await settle();
+    fireEvent.click(screen.getByTestId('order-filter-register'));
+    expect(within(screen.getByTestId('order-filter-register-menu')).getAllByTestId(/^order-filter-register-/)
+      .map(item => item.textContent)).toEqual(['This till']);
+  });
+
+  it('R4: shows plain text while details load and when the order has no register', async () => {
+    const reads = holdBilling();
+    await mount();
+    expect(cell('order_1', 'register')).toBe('');
+    expect(screen.queryByTestId('orders-row-order_1-register-chip')).toBeNull();
+    await act(async () => { reads[0]!(billingAnswer([{ id: 'order_1' }])); });
+    await settle();
+    expect(cell('order_1', 'register')).toBe('—');
+    expect(screen.queryByTestId('orders-row-order_1-register-chip')).toBeNull();
+  });
+
+  it('R4: shows a plain register label without connector support', async () => {
+    connector.orderFilters = ['status'];
+    await mount();
+    expect(cell('order_1', 'register')).toBe('Till 123456');
+    expect(screen.queryByTestId('orders-row-order_1-register-chip')).toBeNull();
+  });
+
+  it('R5: keeps the selected status when filtering by register', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-status-chip'));
+    await settle();
+    fireEvent.click(screen.getByTestId('orders-row-order_1-register-chip'));
+    await settle();
+    expect(listOrders).toHaveBeenLastCalledWith({ ...context, capabilities },
+      { page: 1, perPage: 25, status: 'completed', registerId: 'device-123456' });
+  });
+});
+
 describe('Orders lists the whole store (row 10)', () => {
   it('saves the tapped sort for this store and restores it on remount', async () => {
     listOrders.mockResolvedValue(page([storeOrder(1)]));

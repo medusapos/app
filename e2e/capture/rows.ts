@@ -1395,6 +1395,20 @@ export const rows: CaptureRow[] = [
     await button.click();
     await expect(page.getByTestId('store-order-detail-sheet').getByTestId('store-order-receipt-view')).toBeVisible();
   }, after: clearOrderColumns },
+  { id: '10.13.7', title: 'Orders, Register chip pressed', state: "Orders with Register on and this till's chip pressed: the Register pill carries the till's name and the list is its sales (v2 orders Register cell)", only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    await page.getByTestId('orders-settings-column-register').click();
+    await expect(page.getByTestId('orders-settings-column-register')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
+    const chip = page.locator('[data-testid^="orders-row-"][data-testid$="-register-chip"]').first();
+    const till = await chip.innerText();
+    await chip.click();
+    await expect(page.getByTestId('order-filter-register')).toHaveText(till);
+    await expect(chip).toBeVisible();
+  }, after: clearOrderColumns },
   // 22l: v2's Total column has a Payment Method sub-option, off at first (initial-settings.json, orders/cells/total.tsx).
   { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: a Total label with an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
