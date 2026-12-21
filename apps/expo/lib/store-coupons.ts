@@ -38,13 +38,14 @@ export async function readCouponListing(session: Pick<Session, 'baseUrl' | 'toke
 
 export async function readCouponPage(session: Pick<Session, 'baseUrl' | 'token'>, pluginContract: number,
   { q, offset }: { q: string; offset: number }, fetchImpl = globalThis.fetch, timeoutMs = 5000):
-  Promise<{ coupons: CouponListing[]; count: number; offset: number; truncated: boolean } | null> {
+  Promise<{ coupons: CouponListing[]; count: number; offset: number; nextOffset: number; truncated: boolean } | null> {
   if (pluginContract < COUPON_PAGE_PLUGIN_CONTRACT) return null;
   const query = () => `?all=true&limit=100&offset=${offset}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`;
   const body = await readCouponEnvelope(session, query, fetchImpl, timeoutMs);
   if (!body || typeof body.count !== 'number' || !Number.isInteger(body.count) || body.count < 0 ||
     typeof body.offset !== 'number' || !Number.isInteger(body.offset) || body.offset < 0) return null;
-  return { coupons: listingRows(body.coupons), count: body.count, offset: body.offset, truncated: body.truncated };
+  return { coupons: listingRows(body.coupons), count: body.count, offset: body.offset,
+    nextOffset: body.offset + body.coupons.length, truncated: body.truncated };
 }
 
 function listingRows(rows: unknown[]): CouponListing[] {
