@@ -1835,6 +1835,23 @@ export const rows: CaptureRow[] = [
       await page.unroute(customers);
     }
   } },
+  { id: '11.13', title: 'Customers, sorted by ID', state: 'Customers with the ID column on, sorted by it from its heading: the arrow on ID, lowest first', only: ['desktop', 'tablet'], reach: async (page) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const ids: string[] = [];
+    for (const name of ['ada', 'ben', 'cal']) ids.push(await customer(`${name}-${tag}@example.com`));
+    const key = `medusapos.customer-columns.${backend.replace(/\/+$/, '')}`;
+    await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ avatar: true, id: true, firstName: true,
+      lastName: true, email: true, billing: false, shipping: false, createdAt: false })), key);
+    try {
+      await page.reload();
+      await openArea(page, 'Customers');
+      await page.getByTestId('customers-search').fill(tag);
+      await expect(page.getByTestId(/^customer-row-/)).toHaveCount(3);
+      await page.getByTestId('customers-sort-id').click();
+      await expect(page.getByTestId('customers-sort-id-asc')).toBeVisible();
+      await expect(page.getByTestId(/^customer-row-/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
+    } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
+  } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Customers');
     await page.getByTestId('customers-settings-button').click();
