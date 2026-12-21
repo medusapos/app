@@ -801,6 +801,35 @@ export const rows: CaptureRow[] = [
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
   } },
+  // AUDIT 13: v2 keeps the open orders strip where Cart Settings puts it, on the paid screen too.
+  { id: '07.7', title: 'Paid, open orders at the top', state: 'Cart Settings Open orders position Top, one sale parked, then a cash sale: the strip sits under the paid column header, above the summary', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-open-orders-top').click();
+    await page.getByTestId('cart-settings-close').click();
+    const empty = page.getByTestId('cart-empty');
+    const again = page.getByText(/park it again/);
+    await add(page, 'E2E-2');
+    await expect(page.getByTestId(/^open-sale-tab-.*-who$/)).toHaveCount(1);
+    await page.getByTestId('new-sale-tab').click();
+    await expect(empty.or(again).first()).toBeVisible();
+    if (await again.isVisible()) await page.getByTestId('new-sale-tab').click();
+    await expect(empty).toBeVisible();
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    const strip = (await page.getByTestId('open-sale-tabs').boundingBox())!;
+    const summary = (await page.getByTestId('paid-summary').boundingBox())!;
+    expect(strip.y + strip.height).toBeLessThanOrEqual(summary.y + 1);
+  }, after: async (page) => {
+    // The setting outlasts the reload; later rows expect the strip at the bottom.
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-open-orders-bottom').click();
+    await page.getByTestId('cart-settings-close').click();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
