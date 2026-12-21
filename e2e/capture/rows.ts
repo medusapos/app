@@ -1155,6 +1155,16 @@ export const rows: CaptureRow[] = [
     await expect(list.getByTestId(/^open-orders-row-.*-items$/).first()).toContainText('3 items · ');
     await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/^1 h/);
   } },
+  { id: '08.5', title: 'Open orders list, tab pressed', state: 'The list open over the cart, then the first tab of the strip pressed: the list is closed and that sale is on the till (v2 cart/tabs)',
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '08.3')!.reach(page, size);
+    const list = page.getByTestId('open-orders-list');
+    await expect(list).toBeVisible();
+    const tab = page.getByTestId('open-sale-tabs').getByRole('tab').first();
+    await tab.click();
+    await expect(list).toHaveCount(0);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
     await settings(page, size, 'store');
