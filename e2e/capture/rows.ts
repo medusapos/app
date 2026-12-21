@@ -1711,6 +1711,7 @@ export const rows: CaptureRow[] = [
     await page.route(customersPage(url => Number(url.searchParams.get('offset')) > 0), () => {});
     await openArea(page, 'Customers');
     await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     const list = page.getByTestId('customers-list');
     await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
     await expect(page.getByTestId('customers-loading-more')).toBeVisible();
@@ -1723,6 +1724,7 @@ export const rows: CaptureRow[] = [
     await page.route(customersPage(url => !!url.searchParams.get('q')), () => {});
     await openArea(page, 'Customers');
     await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await page.waitForLoadState('networkidle'); // before the held request, which would keep it from ever coming
     await page.getByTestId('customers-search').fill('ada');
     await expect(page.getByTestId('customers-searching-line')).toBeVisible();
     await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
