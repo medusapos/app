@@ -1975,7 +1975,51 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('coupons-settings-sheet')).toBeVisible();
   } },
   { id: '32d', title: 'Coupons phone rows', state: 'Coupons area on a phone', reach: openCoupons },
+  // AUDIT 32 paging (contract 33): 150 extra codes, the first 100 with Load more, then a search past row 100.
+  { id: '32e', title: 'Coupons paged', state: 'Coupons with 152 codes, the first 100 and Load more', only: ['tablet'], reach: async (page, size) => {
+    await seedPageCoupons();
+    await openCoupons(page, size);
+    await expect(page.getByTestId('coupons-count')).toHaveText('Showing 100 of 152');
+    await page.getByTestId('coupons-load-more').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('coupons-load-more')).toBeVisible();
+  }, after: dropPageCoupons },
+  { id: '32f', title: 'Coupons search past 100', state: 'Coupons searched by the server to codes past row 100', only: ['tablet'], reach: async (page, size) => {
+    await seedPageCoupons();
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-search').fill('WINTER-14');
+    await expect(page.getByTestId('coupons-count')).toHaveText(/^Showing \d+ of \d+$/);
+    await expect(page.getByTestId('coupon-row-WINTER-145')).toBeVisible();
+  }, after: dropPageCoupons },
 ];
+
+const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);
+
+async function pageCouponIds() {
+  const headers = { Authorization: `Bearer ${await adminToken()}` };
+  const response = await fetch(`${backend}/admin/promotions?limit=1000&fields=id,code`, { headers });
+  if (!response.ok) throw new Error(`promotion list: ${response.status}`);
+  const { promotions } = (await response.json()) as { promotions: { id: string; code: string }[] };
+  return promotions.filter(promotion => PAGE_CODES.includes(promotion.code));
+}
+
+async function seedPageCoupons() {
+  const have = new Set((await pageCouponIds()).map(promotion => promotion.code));
+  const headers = { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' };
+  for (const code of PAGE_CODES.filter(code => !have.has(code))) {
+    const response = await fetch(`${backend}/admin/promotions`, { method: 'POST', headers,
+      body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+        application_method: { type: 'percentage', value: 5, target_type: 'items', allocation: 'across' } }) });
+    if (!response.ok) throw new Error(`promotion ${code}: ${response.status}`);
+  }
+}
+
+async function dropPageCoupons() {
+  const headers = { Authorization: `Bearer ${await adminToken()}` };
+  for (const { id } of await pageCouponIds()) {
+    const response = await fetch(`${backend}/admin/promotions/${id}`, { method: 'DELETE', headers });
+    if (!response.ok) throw new Error(`promotion delete: ${response.status}`);
+  }
+}
 
 async function openCoupons(page: Page, size: Size) {
     const codes = [['SAVE10', { type: 'percentage', value: 10 }], ['FLAT5', { type: 'fixed', value: 5, currency_code: 'eur' }]] as const;
