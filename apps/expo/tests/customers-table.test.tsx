@@ -37,6 +37,14 @@ const sortHeader = (field: string) => screen.getByTestId(`customers-sort-${field
 const ariaSort = (field: string) => sortHeader(field).closest('[aria-sort]')?.getAttribute('aria-sort');
 
 describe('CustomersTable', () => {
+  it('pins the wide heading row with its last-name sort button at the top', () => {
+    render(<CustomersTable customers={[ada]} />);
+    const row = screen.getAllByRole('columnheader')[0].closest<HTMLElement>('[role="row"]')!;
+    expect(getComputedStyle(row).position).toBe('sticky');
+    expect(getComputedStyle(row).top).toBe('0px');
+    expect(within(row).getByRole('button', { name: 'Sort by Last name' })).toBe(sortHeader('lastName'));
+  });
+
   it('keeps the heads and shows emptyState under them when there are no rows', () => {
     render(<CustomersTable customers={[]} emptyState={<span>No customers</span>} />);
     const table = within(screen.getByTestId('customers-table'));

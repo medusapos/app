@@ -110,7 +110,9 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         else setConfirm({ kind: 'signOut' });
       }} />}
     {confirm && !signOutLocked && <SwitchConfirm layout="footer" kind={confirm.kind} warnings={switchWarnings({ kind: confirm.kind, ...warningInput })}
-      targetName={confirm.targetName} registerName={registerName || undefined}
+      targetName={confirm.targetName}
+      // As v2's switch-confirm.tsx:139: a hand-over names the drawer that stays open only while one is open.
+      registerName={confirm.kind === 'cashier' && !drawerOpen ? undefined : registerName || undefined}
       amount={confirm.kind === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
       onConfirm={signOut} onCancel={() => setConfirm(null)}
       onPrintHandover={confirm.kind === 'cashier' && canPrintHtml() && registerSession?.status === 'open' && !register.blind

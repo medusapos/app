@@ -6,6 +6,7 @@ import { useFontType } from '@tallyui/components';
 import { AppFontProvider } from '../components/font-choice';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
+import * as fontChoice from '../lib/font-choice';
 import { chooseFont, FONT_CHOICES, FONT_LABELS, subscribeFontChoice } from '../lib/font-choice';
 import SettingsScreen from '../app/settings';
 
@@ -96,6 +97,43 @@ describe('SettingsScreen Font section', () => {
     } finally { unsubscribe(); }
   });
 
+  it('loads all preview families once in a single call when opened', async () => {
+    const load = vi.spyOn(fontChoice, 'loadFontFaces');
+    await mount();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect([...load.mock.calls[0][0]].sort()).toEqual([
+      'DM Sans', 'Fraunces', 'Instrument Serif', 'JetBrains Mono', 'Manrope', 'Space Grotesk',
+    ]);
+  });
+
+  it('previews the body, number and total faces, including italic display faces', async () => {
+    await mount();
+    for (const [id, body, num, display, italic] of [
+      ['instrument', 'DM Sans', 'JetBrains Mono', 'Instrument Serif', true],
+      ['manrope', 'Manrope', 'Manrope', 'Manrope', false],
+    ] as const) {
+      const row = screen.getByTestId(`font-samples-${id}`);
+      expect(row.getAttribute('aria-hidden')).toBe('true');
+      const sample = within(row).getByTestId(`font-preview-${id}`);
+      const number = within(row).getByTestId(`font-preview-${id}-number`);
+      const total = within(row).getByTestId(`font-preview-${id}-total`);
+      expect(sample.textContent).toBe('Aa');
+      expect(sample.style.fontFamily).toContain(body);
+      expect(number.textContent).toBe('12.50');
+      expect(number.style.fontFamily).toContain(num);
+      expect(total.textContent).toBe('Total');
+      expect(total.style.fontFamily).toContain(display);
+      // React Native Web leaves the utility classes off the DOM.
+      type Fiber = { memoizedProps?: { className?: string }; return: Fiber | null };
+      const key = Object.keys(total).find((name) => name.startsWith('__reactFiber$'))!;
+      let fiber = (total as unknown as Record<string, Fiber>)[key].return;
+      while (fiber && !fiber.memoizedProps?.className) fiber = fiber.return;
+      const classes = fiber?.memoizedProps?.className?.split(/\s+/);
+      expect(classes).toContain('font-semibold');
+      expect(classes?.includes('italic')).toBe(italic);
+    }
+  });
+
   it('previews Manrope in its own face and System without a family even with a font applied', async () => {
     localStorage.setItem('medusapos.font', 'grotesk');
     await mount(<AppFontProvider><SettingsScreen /><FontProbe /></AppFontProvider>);
@@ -104,6 +142,8 @@ describe('SettingsScreen Font section', () => {
     expect(screen.getByTestId('font-preview-manrope').style.fontFamily).toContain('Manrope');
     expect(screen.getByTestId('font-preview-system').textContent).toBe('Aa');
     expect(screen.getByTestId('font-preview-system').style.fontFamily).toBe('');
+    expect(screen.getByTestId('font-preview-system-number').style.fontFamily).toBe('');
+    expect(screen.getByTestId('font-preview-system-total').style.fontFamily).toBe('');
   });
 });
 

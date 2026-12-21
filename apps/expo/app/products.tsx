@@ -1,5 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
@@ -52,14 +53,25 @@ import { useDeviceScans } from '../lib/use-device-scans';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
-// The row's product thumbnail, or a plain tile of the same size when the product has none.
+// The row's thumbnail, or v2's product-image-placeholder when the photo is missing or fails.
 function ProductThumb({ row, phone }: { row: Pick<ProductAreaRow, 'id' | 'name' | 'imageUrl'>; phone?: boolean }) {
+  const { imageUrl } = row;
+  const [failed, setFailed] = useState<string | null>(null);
+  const onError = useCallback(() => setFailed(imageUrl ?? null), [imageUrl]);
   const style = phone ? { width: 40, height: 40 } : { width: '100%' as const, height: 80 };
-  return row.imageUrl
-    ? <Image.Root source={{ uri: row.imageUrl }} alt={row.name} contentFit={phone ? 'cover' : 'contain'}
+  return imageUrl && imageUrl !== failed
+    ? <Image.Root source={{ uri: imageUrl }} onError={onError} alt={row.name} contentFit={phone ? 'cover' : 'contain'}
       className={phone ? 'rounded border border-border' : 'rounded'} style={style} testID={`product-image-${row.id}`} />
-    : <View className="rounded border border-border bg-muted" style={style}
-      testID={`product-image-placeholder-${row.id}`} />;
+    : <View className="overflow-hidden rounded border border-border" style={style}
+      testID={`product-image-placeholder-${row.id}`} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width="100%" height="100%" viewBox="0 0 150 150" preserveAspectRatio="xMidYMid slice">
+        <Rect width={150} height={150} fill="#e5e7eb" />
+        <Rect x={38} y={42} width={74} height={66} rx={5} fill="none" stroke="#9ca3af" strokeWidth={6} />
+        <Circle cx={61} cy={64} r={7} fill="#9ca3af" />
+        <Path d="m43 99 22-22 15 15 11-11 16 18" fill="none" stroke="#9ca3af" strokeWidth={6}
+          strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    </View>;
 }
 
 type ProductItem = Extract<ProductAreaItem, { kind: 'product' }>;
@@ -211,7 +223,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
 
 // v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
 const PHONE_BREAKPOINT = 768;
-// The table's default order, so both layouts list rows alike.
+// The first order of the table and the phone rows, which share the saved sort.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
 const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === field && sortValue !== undefined);
 
@@ -434,10 +446,8 @@ export default function ProductsAreaScreen() {
     const variantIds = new Set(place.variants.map(({ id }) => id));
     return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
   }, [items, narrowed, place]);
-  const phoneItems = useMemo(() => !phone ? [] : place ? productAreaPlaceItems(narrowed, place, NAME_SORT, valueOf)
-    : productAreaItems(items, products, NAME_SORT, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, isOpen, stockStatus]);
-  const tableItems = useMemo(() => phone ? [] : place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
-    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, sort, isOpen, stockStatus]);
+  const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
+    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, products, sort, isOpen, stockStatus]);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -549,7 +559,7 @@ export default function ProductsAreaScreen() {
     </View> : null}
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
-    {ready && phone ? <ProductList testID="products-list" items={phoneItems} emptyState={emptyState} {...filters}
+    {ready && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
       renderItem={(item: ProductAreaItem) => {
         if (item.kind === 'product') return <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />;
         const variation = variationIds.has(item.id);
@@ -558,7 +568,7 @@ export default function ProductsAreaScreen() {
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
-      <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
+      <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
         resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
@@ -572,7 +582,7 @@ export default function ProductsAreaScreen() {
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
       In place: the product's variants left, of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
-      <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING((phone ? phoneItems : tableItems).length, place.variants.length)
+      <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
         : PRODUCTS_SHOWING(items.length, rows.length)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
