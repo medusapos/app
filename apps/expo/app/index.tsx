@@ -1071,7 +1071,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       <View className="text-foreground"><XIcon size={24} /></View>
     </IconButton>}
   </View>);
-  const paidSummaryColumn = paidColumnHeader && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="w-96 self-stretch" style={{ paddingTop: topInset }}>
+  const paidSummaryColumn = paidColumnHeader && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="flex-1 self-stretch" style={{ paddingTop: topInset }}>
     <View testID="paid-column-header" className="flex-row flex-wrap items-center gap-x-2 border-b border-border pl-4 py-2 min-h-16">
       <View className="min-w-0 max-w-full flex-row items-center"><FrameMenuButton />
         <Text numberOfLines={1} className="min-w-0 flex-shrink text-base font-semibold text-foreground">{headerTitle}</Text>
@@ -1150,10 +1150,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         registerName={registerName ?? undefined}
         onVoid={voidOffered ? () => setVoidOpen(true) : undefined} />
       <EarlierSaleNote saving={sale.saving} receipt={sale.stage.kind === 'receipt'} />
-      {sale.stage.kind === 'receipt' ? !phone ? <View testID="paid-layout" className="flex-1 flex-row">
-        {paidReceipt}
-        {paidSummaryColumn}
-      </View> : paidReceipt :
+      {sale.stage.kind === 'receipt' ? !phone ? <ResizableSplit testID="paid-layout" direction={cartSettings.settings.cartSide === 'left' ? 'row-reverse' : 'row'}
+        start={paidReceipt} end={paidSummaryColumn} ratio={splitRatio} onRatioChange={changeSplitRatio} minStart={MIN_PANE_WIDTH} minEnd={MIN_PANE_WIDTH} />
+      : paidReceipt :
         <View dataSet={{ print: 'hide' }} className="flex-1 bg-background">
           {/* The header and toast already say Offline (v2 off-1, row 93). */}
           {settingsStatus ? <View testID="till-settings-notice" className="flex-row items-start gap-2 rounded-md border border-warning bg-warning/15 p-3">

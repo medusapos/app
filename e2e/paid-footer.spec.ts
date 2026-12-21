@@ -73,6 +73,8 @@ test('the paid footer is one bar along the bottom of the left pane, and the ✕ 
   await expect(page.getByTestId('user-menu')).toBeHidden();
   await expect(page.getByTestId('paid-summary')).toBeHidden();
   await expect(page.getByTestId('paid-receipt')).toBeVisible();
+  // The split keeps the summary's share on screen only: on paper the receipt's pane fills the page.
+  expect((await box(page, 'paid-pane')).width).toBeGreaterThanOrEqual(1020);
   await page.emulateMedia({ media: 'screen' });
 
   // Phone: the bar may wrap, but it is in view without scrolling and nothing overflows sideways.
