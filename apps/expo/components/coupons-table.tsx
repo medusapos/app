@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { ChevronRightIcon, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
-import { COUPON_COLUMNS, DEFAULT_COUPON_COLUMNS, type CouponColumnSettings } from '../lib/coupon-columns';
+import { COUPON_COLUMNS, DEFAULT_COUPON_COLUMNS, DEFAULT_COUPON_COLUMN_ORDER, type CouponColumn, type CouponColumnSettings } from '../lib/coupon-columns';
 import { couponStatus } from '../lib/coupon-status';
 import { formatShortDay } from '../lib/format-date';
 import type { CouponListing, StoreCoupon } from '../lib/store-coupons';
@@ -37,7 +37,8 @@ export function couponUsage({ usage }: CouponListing): string {
 }
 
 // Rows keep the route's order (by code).
-export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen, onFilterType, emptyState }: {
+export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, order = DEFAULT_COUPON_COLUMN_ORDER, onOpen, onFilterType, emptyState }: {
+  order?: CouponColumn[];
   emptyState?: ReactNode;
   onFilterType?: (type: StoreCoupon['type']) => void;
   coupons: CouponListing[]; columns?: CouponColumnSettings; onOpen?: (coupon: CouponListing) => void;
@@ -67,14 +68,17 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
     </View>;
   })}</View>;
   const sizes = width < WIDE_TABLE_MIN_WIDTH ? COMPACT : WIDE;
+  const visible = order.filter((id) => id === 'code' || columns[id]);
   const sticky = Platform.OS === 'web' && width >= 768;
   const table = (
     <Table testID="coupons-table" className={sizes.table}>
       <TableHeader style={sticky ? { display: 'contents' } : undefined}>
       <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
-        {COUPON_COLUMNS.filter(({ id }) => id === 'code' || columns[id]).map(({ id, label }) => <TableHead key={id} className={sizes[id]}>
-          <TableText className={id === 'amount' || id === 'usage' ? 'text-right' : undefined}>{label}</TableText>
+        {visible.map((id) => <TableHead key={id} className={sizes[id]}>
+          <TableText className={id === 'amount' || id === 'usage' ? 'text-right' : undefined}>
+            {COUPON_COLUMNS.find((column) => column.id === id)!.label}
+          </TableText>
         </TableHead>)}
         {onOpen && coupons.some(coupon => coupon.id !== null) && <TableHead className={sizes.open} />}
       </TableRow></TableHeader>
@@ -83,28 +87,30 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
         const typeLabel = couponTypeLabel(coupon);
         const link = openLink(coupon);
         return <TableRow key={coupon.code} testID={`coupon-row-${coupon.code}`}>
-          {columns.active && <TableCell testID={`${cell}-active`} className={sizes.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>}
-          <TableCell testID={`${cell}-code`} className={sizes.code}><Text className="text-foreground">{coupon.code}</Text></TableCell>
-          {columns.amount && <TableCell testID={`${cell}-amount`} className={sizes.amount}>
-            <Text className="text-right tabular-nums text-foreground">{couponAmount(coupon)}</Text>
-          </TableCell>}
-          {columns.type && <TableCell testID={`${cell}-type`} className={sizes.type}>
-            {onFilterType ? <Pressable testID={`${cell}-type-chip`}
-              accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
-              accessibilityLabel={`Filter coupons by ${typeLabel}`} className="max-w-full self-start rounded-full border border-border px-2"
-              onPress={(event) => { event.stopPropagation?.(); onFilterType(coupon.type); }}>
-              <Text numberOfLines={1} className="text-foreground">{typeLabel}</Text>
-            </Pressable> : <Text className="text-foreground">{typeLabel}</Text>}
-          </TableCell>}
-          {columns.description && <TableCell testID={`${cell}-description`} className={sizes.description}>
-            <Text className="text-foreground">{coupon.label ?? ''}</Text>
-          </TableCell>}
-          {columns.usage && <TableCell testID={`${cell}-usage`} className={sizes.usage}>
-            <Text className="text-right tabular-nums text-foreground">{couponUsage(coupon)}</Text>
-          </TableCell>}
-          {columns.expires && <TableCell testID={`${cell}-expires`} className={sizes.expires}>
-            <Text className="text-foreground">{coupon.endsAt === null ? '' : formatShortDay(coupon.endsAt)}</Text>
-          </TableCell>}
+          {visible.map((id) => { switch (id) {
+            case 'active': return <TableCell key={id} testID={`${cell}-active`} className={sizes.active}><StatusBadge {...couponStatus(coupon)} /></TableCell>;
+            case 'code': return <TableCell key={id} testID={`${cell}-code`} className={sizes.code}><Text className="text-foreground">{coupon.code}</Text></TableCell>;
+            case 'amount': return <TableCell key={id} testID={`${cell}-amount`} className={sizes.amount}>
+              <Text className="text-right tabular-nums text-foreground">{couponAmount(coupon)}</Text>
+            </TableCell>;
+            case 'type': return <TableCell key={id} testID={`${cell}-type`} className={sizes.type}>
+              {onFilterType ? <Pressable testID={`${cell}-type-chip`}
+                accessibilityRole={Platform.OS === 'web' ? undefined : 'button'} focusable={Platform.OS === 'web' ? false : undefined}
+                accessibilityLabel={`Filter coupons by ${typeLabel}`} className="max-w-full self-start rounded-full border border-border px-2"
+                onPress={(event) => { event.stopPropagation?.(); onFilterType(coupon.type); }}>
+                <Text numberOfLines={1} className="text-foreground">{typeLabel}</Text>
+              </Pressable> : <Text className="text-foreground">{typeLabel}</Text>}
+            </TableCell>;
+            case 'description': return <TableCell key={id} testID={`${cell}-description`} className={sizes.description}>
+              <Text className="text-foreground">{coupon.label ?? ''}</Text>
+            </TableCell>;
+            case 'usage': return <TableCell key={id} testID={`${cell}-usage`} className={sizes.usage}>
+              <Text className="text-right tabular-nums text-foreground">{couponUsage(coupon)}</Text>
+            </TableCell>;
+            case 'expires': return <TableCell key={id} testID={`${cell}-expires`} className={sizes.expires}>
+              <Text className="text-foreground">{coupon.endsAt === null ? '' : formatShortDay(coupon.endsAt)}</Text>
+            </TableCell>;
+          } })}
           {link && <TableCell className={`${sizes.open} items-center`}>{link}</TableCell>}
         </TableRow>;
       })}</TableBody>
