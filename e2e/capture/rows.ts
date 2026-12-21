@@ -1835,6 +1835,19 @@ export const rows: CaptureRow[] = [
       await page.unroute(customers);
     }
   } },
+  { id: '11.7', title: 'Add customer, optional details', state: 'Add Customer from Customers: no Company field, and Company first of the three add buttons', reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-company').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('customer-add-shipping')).toBeVisible();
+  } },
+  { id: '11.7.1', title: 'Add customer, Company added', state: 'Add Customer after pressing Company: the empty Company field among the names, and two add buttons left', only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-company').click();
+    await expect(page.getByTestId('customer-add-company')).toHaveCount(0);
+    await page.getByText('Company', { exact: true }).scrollIntoViewIfNeeded();
+  } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Customers');
     await page.getByTestId('customers-settings-button').click();
