@@ -238,6 +238,8 @@ it('leads a cash sale with change with v2\'s tick, change heading and paid · te
   await complete();
   expect(screen.getByTestId('paid-change-figure').textContent).toBe('Change €6.00');
   expect(screen.getByTestId('paid-change-tendered').textContent).toBe('Paid €24.00 · tendered €30.00 in cash');
+  // A line that wraps on a phone stays under the tick, as v2's.
+  for (const id of ['paid-change-figure', 'paid-change-tendered']) expect(screen.getByTestId(id).dataset.class).toContain('text-center');
   expect(screen.getByTestId('paid-change-tick')).toBeTruthy();
   expect(screen.getByTestId('paid-change-due').textContent).not.toContain('Change Due');
 }, 15000);

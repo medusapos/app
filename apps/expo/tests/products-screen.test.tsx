@@ -410,6 +410,75 @@ describe('ProductsScreen catalogue', () => {
       expect(screen.queryByTestId('email-sent-toast')).toBeNull();
     });
 
+    describe('Send when online on an offline paid sale', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => false });
+        act(() => { window.dispatchEvent(new Event('offline')); });
+        fireEvent.click(screen.getByTestId('receipt-email-open'));
+        fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+        fireEvent.click(screen.getByText('Send when online'));
+      });
+      afterEach(() => { Reflect.deleteProperty(window.navigator, 'onLine'); });
+
+      it('shows both toast lines for the toast duration and keeps the queued footer', () => {
+        const toast = within(screen.getByTestId('email-queued-toast'));
+        expect(toast.getByText('Receipt email queued')).toBeTruthy();
+        expect(toast.getByText('It will send as soon as this device can reach your store.')).toBeTruthy();
+        const footer = 'Receipt to buyer@example.com is queued and sent when the till is online.';
+        expect(screen.getByTestId('receipt-email-queued').textContent).toBe(footer);
+        act(() => { vi.advanceTimersByTime(SALE_DONE_TOAST_MS - 1); });
+        expect(screen.getByTestId('email-queued-toast')).toBeTruthy();
+        act(() => { vi.advanceTimersByTime(1); });
+        expect(screen.queryByTestId('email-queued-toast')).toBeNull();
+        expect(screen.getByTestId('receipt-email-queued').textContent).toBe(footer);
+      });
+
+      it('clears the toast on reopen, shows it again on Send and clears it on New sale', () => {
+        expect(screen.getByTestId('email-queued-toast')).toBeTruthy();
+        fireEvent.click(screen.getByTestId('receipt-email-open'));
+        expect(screen.queryByTestId('email-queued-toast')).toBeNull();
+        fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+        fireEvent.click(screen.getByTestId('receipt-email-send'));
+        expect(screen.getByTestId('email-queued-toast')).toBeTruthy();
+        fireEvent.click(screen.getByTestId('paid-new-sale'));
+        expect(screen.queryByTestId('email-queued-toast')).toBeNull();
+      });
+
+      it('shows only the footer when mounting with a previously queued receipt', async () => {
+        const paidSale = vi.mocked(useSale).mock.results.at(-1)!.value;
+        cleanup();
+        vi.mocked(useSale).mockReturnValue(paidSale);
+        try {
+          await mount();
+          expect(screen.getByTestId('receipt-email-queued').textContent).toContain('Receipt to buyer@example.com is queued');
+          expect(screen.queryByTestId('email-queued-toast')).toBeNull();
+        } finally { vi.mocked(useSale).mockReset(); }
+      });
+
+      it('replaces the queued toast with a sent footer and no sent toast on delivery', async () => {
+        expect(screen.getByTestId('email-queued-toast')).toBeTruthy();
+        Reflect.deleteProperty(window.navigator, 'onLine');
+        await act(async () => { window.dispatchEvent(new Event('online')); });
+        expect(screen.queryByTestId('email-queued-toast')).toBeNull();
+        expect(screen.getByTestId('receipt-email-sent').textContent).toBe('Receipt sent to buyer@example.com.');
+        expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+      });
+    });
+
+    it('shows the queued toast after a retryable failure while online', async () => {
+      vi.useFakeTimers();
+      vi.mocked(receiptEmail.emailReceipt).mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+      fireEvent.click(screen.getByTestId('receipt-email-open'));
+      fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+      await act(async () => { fireEvent.click(screen.getByTestId('receipt-email-send')); });
+      expect(receiptEmail.emailReceipt).toHaveBeenCalledOnce();
+      const toast = within(screen.getByTestId('email-queued-toast'));
+      expect(toast.getByText('Receipt email queued')).toBeTruthy();
+      expect(toast.getByText('It will send as soon as this device can reach your store.')).toBeTruthy();
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+    });
+
     it("a drain that sends another sale's queued receipt shows nothing on this sale", async () => {
       const other = { ...savedSale(), id: 'other-sale', serverRefs: { orderId: 'order_other', totalMinor: 1200 } };
       const outbox = useOutboxContext();

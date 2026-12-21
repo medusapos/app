@@ -157,13 +157,16 @@ describe('Settings › Printing › Receipt templates', () => {
     const rows = templateIds.map((id) => within(group).getByTestId(`settings-receipt-template-${id}`));
     expect(rows.slice(1).every((row, index) => follows(rows[index]!, row))).toBe(true);
     const expected = [
-      ['Standard Receipt', 'Sales'], ['Thermal Receipt (80mm)', 'Thermal 80mm'], ['Thermal Receipt (58mm)', 'Thermal 58mm'],
-      ['Gift Receipt', 'Gift'],
+      ['Standard Receipt', 'HTML'], ['Thermal Receipt (80mm)', 'Thermal 80mm'], ['Thermal Receipt (58mm)', 'Thermal 58mm'],
+      ['Gift Receipt', 'HTML'],
     ];
     rows.forEach((row, i) => {
-      expect(within(row).getByText(expected[i]![0]!)).toBeTruthy();
-      expect(within(row).getByText(expected[i]![1]!)).toBeTruthy();
-      expect(within(row).getByTestId(`settings-receipt-template-${templateIds[i]}-printer`).textContent).toBe('Auto — Print dialog');
+      const badge = within(row).getByTestId(`settings-receipt-template-${templateIds[i]}-format`);
+      expect(badge.textContent).toBe(expected[i]![1]);
+      expect(within(row).getByText(expected[i]![0]!).nextElementSibling).toBe(badge);
+      const actions = row.lastElementChild as HTMLElement;
+      expect(actions.contains(badge)).toBe(false);
+      expect(within(actions).getByTestId(`settings-receipt-template-${templateIds[i]}-printer`).textContent).toBe('Auto — Print dialog');
     });
     for (const id of templateIds) expect(screen.queryByTestId(`settings-receipt-template-${id}-actions`)).toBeNull();
     expect(screen.queryByTestId('settings-receipt-template-standard-preview')).toBeNull();
@@ -172,25 +175,26 @@ describe('Settings › Printing › Receipt templates', () => {
     expect(screen.getByTestId('settings-receipt-template-thermal-58mm-preview').textContent).toBe('Preview');
   });
 
-  it("on a phone puts each template's tag, printer and Preview on a line below its name", async () => {
+  it("on a phone keeps each tag beside its name with the printer and Preview below", async () => {
     setWindowWidth(390, 844);
     params.section = 'printing';
     await mount();
     const expected = [
-      ['Standard Receipt', 'Sales'], ['Thermal Receipt (80mm)', 'Thermal 80mm'], ['Thermal Receipt (58mm)', 'Thermal 58mm'],
-      ['Gift Receipt', 'Gift'],
+      ['Standard Receipt', 'HTML'], ['Thermal Receipt (80mm)', 'Thermal 80mm'], ['Thermal Receipt (58mm)', 'Thermal 58mm'],
+      ['Gift Receipt', 'HTML'],
     ];
     const rows = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}`));
     const actions = templateIds.map((id) => screen.getByTestId(`settings-receipt-template-${id}-actions`));
     templateIds.forEach((id, i) => {
       const [name, tag] = expected[i]!;
-      expect(within(rows[i]!).getByText(name!)).toBeTruthy();
+      const badge = within(rows[i]!).getByTestId(`settings-receipt-template-${id}-format`);
+      expect(badge.textContent).toBe(tag);
+      expect(within(rows[i]!).getByText(name!).nextElementSibling).toBe(badge);
       expect(within(rows[i]!).queryByTestId(`settings-receipt-template-${id}-printer`)).toBeNull();
-      expect(within(rows[i]!).queryByText(tag!)).toBeNull();
       expect(follows(rows[i]!, actions[i]!)).toBe(true);
       expect(rows[i]!.contains(actions[i]!)).toBe(false);
       if (i > 0) expect(follows(actions[i - 1]!, rows[i]!)).toBe(true);
-      expect(within(actions[i]!).getByText(tag!)).toBeTruthy();
+      expect(within(actions[i]!).queryByText(tag!)).toBeNull();
       expect(within(actions[i]!).getByTestId(`settings-receipt-template-${id}-printer`).textContent).toBe('Auto — Print dialog');
       const preview = within(actions[i]!).queryByTestId(`settings-receipt-template-${id}-preview`);
       if (id === 'standard') expect(preview).toBeNull();
