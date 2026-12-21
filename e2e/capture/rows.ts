@@ -1531,6 +1531,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
   } },
+  { id: '12.32', title: 'Products, sorted by Stock', state: 'Products area sorted by Stock from its heading, lowest count first, by number (v2 products table stock sort)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-stock').click();
+    await expect(area.getByTestId('product-table-sort-stock-asc')).toBeVisible();
+  }, after: async (page) => {
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');

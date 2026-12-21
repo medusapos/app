@@ -148,11 +148,12 @@ afterEach(() => {
 });
 
 describe('ProductsAreaScreen', () => {
+  const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
+
   describe('date columns', () => {
     const newer = '2021-06-02T12:05:00Z';
     const older = '2021-06-02T13:04:00+01:00';
     const modified = '2022-10-10T12:00:00Z';
-    const order = () => screen.getAllByTestId(/^product-row-/).map((row) => row.getAttribute('data-testid'));
 
     beforeEach(() => {
       localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ dateCreated: true, dateModified: true }));
@@ -207,11 +208,47 @@ describe('ProductsAreaScreen', () => {
   });
 
   it('opens on Product, A to Z when the stored sort names a column that cannot sort', () => {
-    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'stock', dir: 'desc' }));
+    localStorage.setItem('medusapos.products-sort.https://store.test', JSON.stringify({ field: 'tags', dir: 'desc' }));
     sessionState.session = session;
     publishCatalogue(sale());
     mount();
     expect(screen.getByTestId('product-table-sort-name-asc')).toBeTruthy();
+  });
+
+  it('N1 sorts Stock ascending by number: 200 before 1,000', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [
+      { ...products[0], variants: [{ ...products[0].variants[0], stock: { status: 'in_stock', quantity: 1000 } }] },
+      { ...products[1], variants: [{ ...products[1].variants[0], stock: { status: 'in_stock', quantity: 200 } }] },
+    ] }));
+    mount();
+    press('product-table-sort-stock');
+    expect(screen.getByTestId('product-table-sort-stock-asc')).toBeTruthy();
+    expect(order()).toEqual(['product-row-v4a', 'product-row-v1']);
+  });
+
+  it('N2 sorts Price descending by number on the second press: 1,000.00 before 200.00', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [
+      { ...products[0], variants: [{ ...products[0].variants[0], prices: eur(20000) }] },
+      { ...products[1], variants: [{ ...products[1].variants[0], prices: eur(100000) }] },
+    ] }));
+    mount();
+    press('product-table-sort-price');
+    press('product-table-sort-price');
+    expect(order()).toEqual(['product-row-v4a', 'product-row-v1']);
+  });
+
+  it('N3 sorts a product by its lowest price and keeps its variants directly below it', () => {
+    sessionState.session = session;
+    publishCatalogue(sale({ products: [
+      { ...products[0], variants: [{ ...products[0].variants[0], prices: eur(2100) }] },
+      { ...products[1], variants: [products[1].variants[1], products[1].variants[0]] },
+    ] }));
+    mount();
+    press('product-variations-p4');
+    press('product-table-sort-price');
+    expect(order()).toEqual(['product-row-p4', 'product-row-v4a', 'product-row-v4b', 'product-row-v1']);
   });
 
   it('shows the Offline mark before the search while offline', () => {
