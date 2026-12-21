@@ -4,7 +4,7 @@ import { createRxDatabase, randomToken, type RxDatabase } from 'rxdb';
 import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RefundModal } from '@tallyui/components';
+import { RefundForm } from '@tallyui/components';
 import { formatMoney, type OrderRefundEnvelope, type StoreOrder } from '@tallyui/core';
 import {
   addPosRefundCollection, createOrderBuilder, finalizeOrder, refundTaxOf, type PosOrder, type PosRefundCollection,
@@ -27,7 +27,7 @@ vi.mock('../lib/register-context', async (original) => ({
 }));
 vi.mock('@tallyui/components', async (original) => {
   const components = await original<typeof import('@tallyui/components')>();
-  return { ...components, RefundModal: vi.fn(components.RefundModal) };
+  return { ...components, RefundForm: vi.fn(components.RefundForm) };
 });
 
 const capabilities = (pluginContract: number) => ({ orderCreate: 1, orderRefund: 2, pluginContract });
@@ -105,7 +105,7 @@ describe('Till refund quotes', () => {
 
   it('U1 contract 27 sends the local remainder and omits tax without quote props or requests', async () => {
     const form = await select(27, withRemainder);
-    const props = vi.mocked(RefundModal).mock.lastCall![0];
+    const props = vi.mocked(RefundForm).mock.lastCall![0];
     for (const prop of ['quote', 'onSelectionChange', 'onRetry']) expect(props).not.toHaveProperty(prop);
     expect(form.getByTestId('refund-rounding').textContent).toBe(money(-1));
     expect(form.getByTestId('refund-total').textContent).toBe(money(1189));
