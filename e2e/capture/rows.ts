@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles } from '../helpers';
+import { captureCommands, chipsSeed, completeSale, expectSalesSynced, openRegister, productTiles, variantIdBySku } from '../helpers';
 import { addE2E1, adminToken, backend, cartTab, closeOrderDetail, closeStoreRegister, confirmOfflineTake, createAdminCustomer, createStoreOnlyOrder, discount, inventoryLevel, openArea, openRegisterPanel, openStoreRegister, placeWebOrder, productsTab, refundInModal, sellBySku, setInventoryLevel, signIn, storeRegister, submitStoreClosure, wedgeScan } from '../helpers';
 
 export type Size = 'desktop' | 'tablet' | 'phone';
@@ -1804,6 +1804,18 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
+  } },
+  // 27d: v2 opens a variation's own sheet from its row's chevron (products/table/rows.tsx).
+  { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the read-only sheet named for the variation, with its own SKU and price",
+    reach: async (page) => {
+    const variantId = await variantIdBySku(await adminToken(), 'E2E-4B');
+    await openArea(page, 'Products');
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await page.getByTestId(`product-open-${variantId}`).click();
+    const sheet = page.getByTestId('product-edit-sheet');
+    await expect(sheet.getByText(/^Edit E2E product 4 · /)).toBeVisible();
+    await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
+    expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
   { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');

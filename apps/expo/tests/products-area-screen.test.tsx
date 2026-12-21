@@ -1550,13 +1550,14 @@ describe('on a phone', () => {
     }
   });
 
-  it('rows are not press targets and only top-level rows carry an Open product button', () => {
+  it('rows are not press targets and each carries a button to open its product or variation', () => {
     sessionState.session = session;
     publishCatalogue(sale());
     mount();
     openP4();
     expect(listRows()).toHaveLength(4);
-    for (const [id, buttons] of Object.entries({ v1: ['product-open-v1'], p4: ['product-variations-p4', 'product-open-p4'], v4a: [], v4b: [] })) {
+    for (const [id, buttons] of Object.entries({ v1: ['product-open-v1'], p4: ['product-variations-p4', 'product-open-p4'],
+      v4a: ['product-open-v4a'], v4b: ['product-open-v4b'] })) {
       const row = screen.getByTestId(`product-list-row-${id}`);
       expect(row.closest('button, [role="button"]')).toBeNull();
       expect(within(row).queryAllByRole('button').map((button) => button.getAttribute('data-testid'))).toEqual(buttons);

@@ -10,8 +10,9 @@ import { setWindowWidth } from './window-width';
 
 const session = { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' };
 let productId: string | string[] | undefined;
+let variantId: string | string[] | undefined;
 vi.mock('expo-router', () => ({ Stack: { Screen: () => null }, usePathname: () => '/products',
-  useLocalSearchParams: () => ({ productId }), router: { setParams: vi.fn() } }));
+  useLocalSearchParams: () => ({ productId, variantId }), router: { setParams: vi.fn() } }));
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session }) }));
 vi.mock('../components/till-catalogue-gate', () => ({ StoreSettingsGate: () => null }));
 vi.mock('../lib/use-replicated-products', () => ({ useReplicatedProducts: vi.fn() }));
@@ -33,6 +34,7 @@ const sheet = () => within(screen.getByTestId(sheetId));
 
 beforeEach(() => {
   productId = undefined;
+  variantId = undefined;
   setWindowWidth(1024, 768);
   const data = new Map([[`medusapos.product-settings.${session.baseUrl}`, JSON.stringify({ variations: 'popover' })]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => data.get(key) ?? null,
@@ -64,6 +66,85 @@ it.each([1024, 390])('uses the owning product id for a variant at width %i', (wi
   press('product-open-v1');
   expect(router.setParams).toHaveBeenCalledWith({ productId: 'p1' });
   expect(sheet().getByText('Edit E2E product 1')).toBeTruthy();
+});
+
+it('sets both ids on opening a variation and clears both on close', () => {
+  publish();
+  mount();
+  press('product-variations-p4');
+  press('product-open-v4b');
+  expect(sheet().getByText('Edit E2E product 4 · B')).toBeTruthy();
+  press(`${sheetId}-close`);
+  press('product-open-v1');
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([
+    [{ productId: 'p4', variantId: 'v4b' }], [{ productId: undefined, variantId: undefined }], [{ productId: 'p1' }],
+  ]);
+});
+
+it('restores a variation and clears both ids if its product leaves', () => {
+  productId = 'p4';
+  variantId = 'v4b';
+  publish();
+  mount();
+  expect(sheet().getByText('Edit E2E product 4 · B')).toBeTruthy();
+  publish([p1], 'syncing');
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined, variantId: undefined }]]);
+  publish();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
+const withoutB = { ...p4, variants: [p4.variants[0]] };
+it.each(['connecting', 'syncing'] as const)('waits for a variation while %s even with its product present', (state) => {
+  productId = 'p4';
+  variantId = 'v4b';
+  mount();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  publish([p1, withoutB], state);
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(router.setParams).not.toHaveBeenCalled();
+  publish([p1, p4], state);
+  expect(sheet().getByText('Edit E2E product 4 · B')).toBeTruthy();
+});
+
+it('drops both ids when the requested variation is missing', () => {
+  productId = 'p4';
+  variantId = 'v4b';
+  publish([p1, withoutB]);
+  mount();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined, variantId: undefined }]]);
+  publish();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
+it('clears the awaited variation when the cashier opens a product', () => {
+  productId = 'p4';
+  variantId = 'v4b';
+  publish([p1, withoutB], 'syncing');
+  mount();
+  press('product-open-v1');
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: 'p1', variantId: undefined }]]);
+  publish();
+  expect(sheet().getByText('Edit E2E product 1')).toBeTruthy();
+});
+
+it.each([{ id: '' }, { id: ['v4b'] }])('ignores an empty or array variation id ($id)', ({ id }) => {
+  productId = 'p4';
+  variantId = id;
+  publish();
+  mount();
+  expect(sheet().getByText('Edit E2E product 4')).toBeTruthy();
+  press(`${sheetId}-close`);
+  expect(vi.mocked(router.setParams).mock.calls).toStrictEqual([[{ productId: undefined }]]);
+});
+
+it('opens nothing for a variation id alone', () => {
+  variantId = 'v4b';
+  publish();
+  mount();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  expect(router.setParams).not.toHaveBeenCalled();
 });
 
 it('waits for the first catalogue before restoring a product', () => {
