@@ -199,7 +199,7 @@ it("shows v2's Regular price and Sale price columns when their switches go on, a
   expect(screen.getByTestId('product-regular-price-p2').textContent).toBe('€2.50');
   expect(screen.getByTestId('product-sale-price-p2').textContent).toBe('€2.00');
   expect(screen.getByTestId('product-regular-price-p1').textContent).toBe('€3.00');
-  expect(screen.getByTestId('product-sale-price-p1').textContent).toBe('');
+  expect(screen.getByTestId('product-sale-price-p1').textContent).toBe('–');
   expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toMatchObject({ regularPrice: true, salePrice: true });
 });
 
