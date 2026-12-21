@@ -1018,7 +1018,7 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
-  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Email Receipt, Download PDF, Print receipt and Back', only: ['tablet'], reach: async (page, size) => {
+  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Back, Email Receipt, Download PDF and Print receipt as the main button, last (v2 print-sheet.tsx)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
@@ -1026,6 +1026,12 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
     await sheet.getByTestId('order-detail-receipt').click();
     await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
+  } },
+  { id: '10.3e.3', title: 'Orders reprint, Print again', state: 'The same reprint after a print has been sent: its main button reads Print again (v2 print-sheet.tsx)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3e')!.reach(page, size);
+    await page.evaluate(() => { window.print = () => undefined; });
+    await page.getByTestId('order-detail-sheet').getByTestId('paid-print').click();
+    await expect(page.getByTestId('order-detail-sheet').getByRole('button', { name: 'Print again', exact: true })).toBeVisible();
   } },
   { id: '10.3e.1', title: 'Orders reprint, receipt sent', state: 'The reprint footer confirms the email address sent to', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3e')!.reach(page, size);
