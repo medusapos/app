@@ -1,5 +1,5 @@
 import { Fragment, useContext, useRef, useState } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -20,6 +20,7 @@ import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 import { version } from '../package.json';
 
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
+const PHONE_BREAKPOINT = 600;
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
@@ -50,6 +51,7 @@ const networkLine = (profile: PrinterProfile) => [
 // Receipts still go through the print dialog; a network printer opens the cash drawer.
 export function PrintersGroup({ session }: { session: Session }) {
   const flat = useContext(SettingsFlatContext);
+  const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
   const web = Platform.OS === 'web';
   const networkable = web || Platform.OS === 'ios';
   const android = Platform.OS === 'android';
@@ -144,17 +146,10 @@ export function PrintersGroup({ session }: { session: Session }) {
       const network = networkable && !profile.isBuiltIn && profile.connectionType === 'network';
       const printable = (dialog && profile.connectionType === 'system') || network;
       const subtitle = profile.isBuiltIn ? 'Print dialog · built-in' : profile.connectionType === 'network' ? networkLine(profile) : undefined;
-      return <Fragment key={profile.id}>
-        <View testID={id} className={`flex-row items-center gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>
-          <View testID={`${id}-icon`} className="h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            {profile.connectionType === 'system' ? <MonitorIcon size={20} /> : <PrinterIcon size={20} />}
-          </View>
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text numberOfLines={1} className="text-sm font-medium text-foreground">{profile.name}</Text>
-            {subtitle ? <Text numberOfLines={1} className="text-xs text-muted-foreground">{subtitle}</Text> : null}
-          </View>
-          <View className="max-w-[65%] flex-row flex-wrap items-center justify-end gap-3">
-            {profile === defaultProfile ? <Badge variant="secondary" label="Default" testID={`${id}-default`} /> : null}
+      const badge = profile === defaultProfile ? <Badge variant="secondary" label="Default" testID={`${id}-default`} /> : null;
+      const actions =
+          <View className={`flex-row flex-wrap items-center justify-end gap-3${phone ? '' : ' max-w-[65%]'}`}>
+            {phone ? null : badge}
             {printable ? <Button variant="outline" size="sm" testID={`${id}-test-print`} accessibilityLabel={`Test print ${profile.name}`}
               disabled={status[profile.id] === 'printing'} onPress={() => testPrint(profile)}>
               {status[profile.id] === 'printing' ? <Loader size="sm" testID={`${id}-test-print-loading`} /> : null}
@@ -165,7 +160,7 @@ export function PrintersGroup({ session }: { session: Session }) {
             {network ? <Button variant="outline" size="sm" testID={`${id}-edit`} accessibilityLabel={`Edit ${profile.name}`} onPress={() => openForm(profile)}>
               <View className="text-foreground"><PencilIcon size={16} /></View><Text>Edit</Text>
             </Button> : null}
-            {networkable && networkRows.length > 0 ? <View className="w-9">{network && <DropdownMenu>
+            {network || (!phone && networkable && networkRows.length > 0) ? <View className="w-9">{network && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton size="sm" testID={`${id}-menu`} accessibilityLabel={`More actions for ${profile.name}`}>
                   <View className="text-muted-foreground"><MoreVerticalIcon size={16} /></View>
@@ -182,7 +177,20 @@ export function PrintersGroup({ session }: { session: Session }) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>}</View> : null}
+          </View>;
+      return <Fragment key={profile.id}>
+        <View testID={id} className={`gap-3 px-4 py-3${!flat && index > 0 ? ' border-t border-border' : ''}`}>
+          <View className="flex-row items-center gap-3">
+            <View testID={`${id}-icon`} className="h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              {profile.connectionType === 'system' ? <MonitorIcon size={20} /> : <PrinterIcon size={20} />}
+            </View>
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text numberOfLines={1} className="text-sm font-medium text-foreground">{profile.name}</Text>
+              {subtitle ? <Text numberOfLines={1} className="text-xs text-muted-foreground">{subtitle}</Text> : null}
+            </View>
+            {phone ? badge : actions}
           </View>
+          {phone ? actions : null}
         </View>
         {reportStatus[profile.id] ? <Text testID={`${id}-report-status`} className="px-4 pb-4 text-sm text-muted-foreground">
           {reportStatus[profile.id]}

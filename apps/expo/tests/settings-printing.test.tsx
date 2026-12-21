@@ -395,6 +395,15 @@ describe('Settings › Printing › Printers', () => {
     params.section = 'printing';
     await mount();
     expect(within(screen.getByTestId('settings-printers')).getByTestId('settings-printer-system-test-print')).toBeTruthy();
+    const row = within(screen.getByTestId('settings-printer-system'));
+    const line = row.getByTestId('settings-printer-system-icon').parentElement!;
+    const button = row.getByTestId('settings-printer-system-test-print');
+    expect(within(line).getByText('Print dialog · built-in')).toBeTruthy();
+    expect(line.contains(button)).toBe(false);
+    expect(follows(line, button)).toBe(true);
+    vi.mocked(printTestPage).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(button); });
+    expect(printTestPage).toHaveBeenCalledWith(BUILT_IN_PRINTER, expect.stringContaining('Test print'));
   });
 
   it('on a native till gives the built-in printer its Test print', async () => {
@@ -450,6 +459,25 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(within(group.getByTestId('settings-printer-no-port')).getByText(`10.0.0.5 · Epson${hint}`)).toBeTruthy();
   });
 
+  it('on a phone keeps Default beside the address and puts the printer actions below them', async () => {
+    await printers.insert(counter);
+    setWindowWidth(390, 844);
+    params.section = 'printing';
+    await mount();
+    const row = within(await screen.findByTestId('settings-printer-counter'));
+    const line = row.getByTestId('settings-printer-counter-icon').parentElement!;
+    expect(within(line).getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
+    expect(within(line).getByTestId('settings-printer-counter-default')).toBeTruthy();
+    expect(within(line).queryByTestId('settings-printer-counter-test-print')).toBeNull();
+    const actions = line.nextElementSibling!;
+    expect(classes(actions)).toEqual(expect.arrayContaining(['flex-row', 'justify-end', 'gap-3']));
+    for (const id of ['test-print', 'edit', 'menu']) {
+      const button = row.getByTestId(`settings-printer-counter-${id}`);
+      expect(actions.contains(button)).toBe(true);
+      expect(follows(line, button)).toBe(true);
+    }
+  });
+
   it('shows the default badge on the default network printer, beside its printer details', async () => {
     await printers.insert(counter);
     const group = within(await openPrinting());
@@ -458,6 +486,11 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(group.queryByTestId('settings-printer-system-default')).toBeNull();
     expect(row.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
     expect(row.getByTestId('settings-printer-counter-icon')).toBeTruthy();
+    const line = within(row.getByTestId('settings-printer-counter-icon').parentElement!);
+    expect(line.getByText('10.0.0.5:9100 · Epson · Opens cash drawer')).toBeTruthy();
+    for (const id of ['test-print', 'edit', 'menu']) {
+      expect(line.getByTestId(`settings-printer-counter-${id}`)).toBeTruthy();
+    }
   });
 
   it('keeps the default badge on the built-in printer when the network printer is not default', async () => {
