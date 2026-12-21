@@ -11,7 +11,7 @@ type Leg = { method: string; amountMinor: number; clientPaymentId?: string; refe
 type Sale = { clientOrderId: string; totalMinor: number; payments: Leg[] };
 type Collect = { clientPaymentId: string; amountMinor: number; currency: string; readerId: string };
 type Mock = { collects: Collect[]; statuses: URLSearchParams[]; cancels: { clientPaymentId: string; paymentIntentId: string }[]; requests: string[];
-  undo: () => Promise<void> };
+  lockToDefault: boolean; undo: () => Promise<void> };
 
 let token: string;
 let level: Awaited<ReturnType<typeof inventoryLevel>>;
@@ -35,7 +35,7 @@ const readers = {
 async function storeTerminal(page: Page, { currency = ['eur'], lockToDefault = false, hold = false } = {}): Promise<Mock> {
   const info = (url: URL) => url.pathname.endsWith('/tally/v1/info');
   const terminal = (url: URL) => url.pathname.includes('/tally/v1/terminal/');
-  const mock: Mock = { collects: [], statuses: [], cancels: [], requests: [],
+  const mock: Mock = { collects: [], statuses: [], cancels: [], requests: [], lockToDefault,
     // unroute would auto-continue /info during route.fetch(), so the later route.fulfill() would throw (#1229).
     undo: async () => { await page.unrouteAll({ behavior: 'wait' }); } };
   await page.route(info, async (route) => {
@@ -49,7 +49,7 @@ async function storeTerminal(page: Page, { currency = ['eur'], lockToDefault = f
     const path = url.pathname.split('/tally/v1/terminal/')[1];
     mock.requests.push(path);
     const intent = 'pi_e2e_1';
-    if (path === 'readers') return route.fulfill({ json: { ...readers, lockToDefault } });
+    if (path === 'readers') return route.fulfill({ json: { ...readers, lockToDefault: mock.lockToDefault } });
     if (path === 'collect') {
       mock.collects.push(request.postDataJSON() as Collect);
       return route.fulfill({ json: { ok: true, paymentIntentId: intent, state: 'pending' } });
@@ -178,8 +178,8 @@ test('Settings › Card readers: Use this reader, Selected, Set by the store', a
   expect(Object.entries(await page.evaluate(() => ({ ...localStorage })))
     .filter(([key]) => key.startsWith('medusapos.card-reader.'))).toEqual([[expect.any(String), 'tmr_back']]);
 
-  await mock.undo();
-  await storeTerminal(page, { lockToDefault: true });
+  // The routes stay in place: taking them off and adding them again just before the reload aborted it (#1361).
+  mock.lockToDefault = true;
   await page.reload();
   await cardReaders(page);
   await expect(page.getByTestId('settings-card-reader-tmr_front-state')).toHaveText('Set by the store');

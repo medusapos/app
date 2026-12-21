@@ -18,22 +18,22 @@ export function couponDiscountMinor(order: Order): number {
 }
 
 /** Applied coupons, repricing status and removal refusals under Subtotal. */
-export function AppliedCoupons({ sale }: { sale: Sale }): JSX.Element | null {
+export function AppliedCoupons({ sale, readOnly = false }: { sale: Sale; readOnly?: boolean }): JSX.Element | null {
   const [message, setMessage] = useState<string | null>(null);
   // #1009: a refusal belongs to the coupons it was shown for; a change of the applied codes or amounts clears it.
   const coupons = JSON.stringify(sale.order.display.coupons?.map(({ code, amountMinor }) => [code, amountMinor]) ?? []);
   const [messageCoupons, setMessageCoupons] = useState(coupons);
   if (messageCoupons !== coupons) { setMessageCoupons(coupons); setMessage(null); }
-  if (!sale.order.display.coupons?.length && !sale.couponsRepricing && !sale.order.couponPricesStale && message === null) return null;
+  if (!sale.order.display.coupons?.length && (readOnly || (!sale.couponsRepricing && !sale.order.couponPricesStale && message === null))) return null;
   return <View testID="applied-coupons" className="gap-2">
     {sale.order.display.coupons?.map(({ code, amountMinor }) => <View key={code} testID={`coupon-row-${code}`} className="flex-row items-center justify-between gap-2">
       <DiscountChip label={code.toUpperCase()} removeLabel={`Remove coupon ${code.toUpperCase()}`}
-        onRemove={() => setMessage(sale.removeCoupon(code))} />
+        onRemove={readOnly ? undefined : () => setMessage(sale.removeCoupon(code))} />
       <Text className="text-foreground shrink-0">−{formatMoney({ amount: amountMinor, currency: sale.order.currency })}</Text>
     </View>)}
-    {sale.couponsRepricing ? <Text className="text-muted-foreground">Checking coupon prices…</Text> : null}
-    {sale.order.couponPricesStale && !sale.couponsRepricing ? <Button variant="outline" testID="coupon-reprice"
+    {!readOnly && sale.couponsRepricing ? <Text className="text-muted-foreground">Checking coupon prices…</Text> : null}
+    {!readOnly && sale.order.couponPricesStale && !sale.couponsRepricing ? <Button variant="outline" testID="coupon-reprice"
       onPress={() => { void sale.repriceCoupons(); }}><Text>Check coupons again</Text></Button> : null}
-    {message !== null ? <Text accessibilityRole="alert" className="text-destructive">{message}</Text> : null}
+    {!readOnly && message !== null ? <Text accessibilityRole="alert" className="text-destructive">{message}</Text> : null}
   </View>;
 }
