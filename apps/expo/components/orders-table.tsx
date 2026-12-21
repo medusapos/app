@@ -230,7 +230,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   };
   // The phone's rows run edge to edge under the screen's padding, with a divider under each, as Products' phone list.
   // As in v2's orders/row.tsx, the customer shares the number's line and the amounts sit beside the chevron.
-  if (phone) return <View testID={testID} className="-mx-4">{groups.map((group) => <Fragment key={group.day ?? ''}>
+  if (phone) return <View testID={testID} className="-mx-4" {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>
+  {groups.map((group) => <Fragment key={group.day ?? ''}>
     {group.day ? <View testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50 px-4 py-2">
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
     </View> : null}
@@ -238,9 +239,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       const { row, cells, statusBadge, notices, open } = line(item);
       const note = orderNoteCell(item, notes);
       const refunded = orderRefundedCell(item);
+      const focused = keys?.focusId === item.key;
       return <Fragment key={item.key}>
         <View testID={row} className={notices ? undefined : 'border-b border-border'}>
-          <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="border-b-0 px-4 py-3"
+          <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`}
+            {...(keys && { dataSet: { orderRow: item.key }, tabIndex: focused ? 0 : -1,
+              onFocus: () => keys.focusFrom(item.key), ref: (node: View | null) => keys.focusRow(item.key, node) })}
+            onPress={open} className={`border-b-0 px-4 py-3${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}`}
             bodyClassName="gap-1" trailing={<View className="flex-row items-center gap-2">
               <View>
                 <Text testID={`${row}-total`} className="text-right tabular-nums text-foreground">{cells.total}</Text>

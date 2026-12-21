@@ -141,8 +141,8 @@ test('scrolling to the end of Orders loads the next page without a press', async
   await expect(page.getByTestId('orders-table').getByRole('button', { name: /^Open order / })).toHaveCount(6);
 });
 
-test('ArrowDown moves to the second displayed order and Enter opens its sheet', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+for (const phone of [false, true]) test(`ArrowDown moves to the second displayed order and Enter opens its sheet${phone ? ' on a phone' : ''}`, async ({ page }) => {
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 800 });
   await signIn(page);
   await openArea(page, 'Orders');
   const table = page.getByTestId('orders-table');
