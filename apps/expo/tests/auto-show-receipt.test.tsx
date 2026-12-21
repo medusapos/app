@@ -175,6 +175,15 @@ it('keeps On Sale off while Price is hidden and when it is shown again', async (
   expect(screen.getByTestId('cart-settings-column-price-onSale').getAttribute('aria-checked')).toBe('false');
 });
 
+it('keeps the nested switches of columns that saved settings do not name', async () => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, columns: {} });
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  for (const id of ['quantity-split', 'name-sku', 'price-onSale']) {
+    expect(screen.getByTestId(`cart-settings-column-${id}`)).toBeTruthy();
+  }
+});
+
 it('shows the receipt after checkout by default', async () => {
   await mount();
   await sellShirt();
