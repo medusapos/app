@@ -869,6 +869,13 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
+  { id: '07z.1', title: 'Paid receipt at its smallest zoom', state: 'Paid screen after a cash sale, the preview zoomed out as far as it goes: 10%, Zoom out disabled (v2 stops at 10%)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+    for (let i = 0; i < 12 && await zoomOut.isEnabled(); i++) await zoomOut.click();
+    await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('10%');
+    await expect(zoomOut).toBeDisabled();
+  } },
   { id: '07p', title: 'Orders in print, paid sale waiting', state: 'Orders printed (print media) while a cash sale waits on the paid screen (r2)', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
     await openArea(page, 'Orders');
