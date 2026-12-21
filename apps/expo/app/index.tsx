@@ -896,6 +896,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       {/* ml-auto keeps this group at the right with or without the chip; shrink-0 so a long name never pushes it off. */}
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
+          cartSide={cartSettings.settings.cartSide} phone={phone}
           readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} storeBaseUrl={session.baseUrl} />
         <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
