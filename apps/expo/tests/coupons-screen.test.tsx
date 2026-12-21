@@ -466,11 +466,18 @@ describe('CouponsScreen', () => {
       expect(open).toHaveBeenCalledWith('https://store.test/app/promotions/promo_1', '_blank', 'noopener,noreferrer');
     });
 
-    it('A1 opens promotion creation from the ready list', async () => {
+    it('A1 shows Add coupon in Medusa Admin on hover and opens promotion creation on press from the ready list', async () => {
       const open = vi.spyOn(window, 'open').mockImplementation(() => null);
       await mount(() => json(listBody([save10])));
       expect(screen.getByTestId('coupons-list')).toBeTruthy();
-      fireEvent.click(screen.getByTestId('coupons-add'));
+      const button = screen.getByTestId('coupons-add');
+      vi.useFakeTimers();
+      try {
+        fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+        await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+        expect(screen.getByRole('tooltip').textContent).toBe('Add coupon in Medusa Admin');
+        fireEvent.click(button);
+      } finally { vi.useRealTimers(); }
       expect(open).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledWith(`${sessionState.session!.baseUrl}/app/promotions/create`, '_blank', 'noopener,noreferrer');
     });

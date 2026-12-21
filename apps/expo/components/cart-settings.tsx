@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { createRef, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Input, Label, Select, SelectContent, SelectItem,
+import { BackspaceIcon, Button, CheckIcon, createSvgIcon, Dialog, DialogContent, DialogTitle, DIGIT_ROWS, IconButton, Input,
+  Keypad, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem,
   SelectTrigger, SelectValue, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
 import type { CartColumnId } from '@tallyui/components';
 import { CART_COLUMN_SHOWN, QUICK_DISCOUNT_SLOTS, cartColumnOrder, type CartSortItems, type useCartSettings } from '../lib/cart-settings';
@@ -35,6 +36,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   const rail = useFrameRail();
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
+  const replaceOnDigit = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Enter and then blur both land here; the second call finds no key open and does nothing.
   function commit() {
@@ -52,6 +54,13 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
   }
   function edit(i: number) {
     commit(); setDraft(String(settings.quickDiscounts[i] ?? '')); setEditing(i);
+    replaceOnDigit.current = true;
+  }
+  function pressDigitKey(key: string) {
+    if (key === 'done') return commit();
+    if (key === 'backspace') setDraft(draft.slice(0, -1));
+    else if (replaceOnDigit.current || draft.length < 3) setDraft(replaceOnDigit.current ? key : draft + key);
+    replaceOnDigit.current = false;
   }
   function onReset() {
     reset(); setEditing(null); setError(null);
@@ -99,17 +108,34 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         <Text>Quick Discounts</Text>
         {/* v2's joined row (cart-8): a tapped key becomes its field in the same cell. */}
         <View testID="cart-settings-discounts" className="flex-row items-stretch rounded-md border border-input overflow-hidden">
-          {Array.from({ length: QUICK_DISCOUNT_SLOTS }, (_, i) => settings.quickDiscounts[i]).map((value, i) => <View key={i} className={`flex-1 min-h-11${i > 0 ? ' border-l border-input' : ''}`}>
-            {editing === i
-            ? <Input className="flex-1 rounded-none border-0"><Input.Field accessibilityLabel={`Quick discount ${i + 1}`}
-                keyboardType="number-pad" autoFocus selectTextOnFocus value={draft} onChangeText={setDraft}
-                onSubmitEditing={commit} onBlur={commit} /></Input>
-            : <Pressable testID={`cart-settings-discount-${i + 1}`} accessibilityRole="button"
-                accessibilityLabel={value === undefined ? `Add quick discount ${i + 1}` : `Edit quick discount ${i + 1} (${value}%)`} onPress={() => edit(i)}
-                className="px-3 py-2 items-center justify-center flex-1 bg-card">
-                {value !== undefined && <Text className="text-primary">{`−${value}%`}</Text>}
-              </Pressable>}
-          </View>)}
+          {Array.from({ length: QUICK_DISCOUNT_SLOTS }, (_, i) => settings.quickDiscounts[i]).map((value, i) => {
+            // TallyUI measures after the press, when the button has already become a field. Anchor to the persistent cell.
+            const trigger = Platform.OS === 'web' ? createRef<View & { open(): void }>() : null;
+            const cell = <View key={i} className={`flex-1 min-h-11${i > 0 ? ' border-l border-input' : ''}`}>
+              {editing === i
+              ? <Input className="flex-1 rounded-none border-0"><Input.Field accessibilityLabel={`Quick discount ${i + 1}`}
+                  keyboardType="number-pad" autoFocus selectTextOnFocus value={draft}
+                  onChangeText={(text) => { replaceOnDigit.current = false; setDraft(text); }}
+                  onKeyPress={Platform.OS === 'web' ? ({ nativeEvent }) => { if (nativeEvent.key === 'Escape') setEditing(null); } : undefined}
+                  onSubmitEditing={commit} onBlur={commit} /></Input>
+              : <Pressable testID={`cart-settings-discount-${i + 1}`} accessibilityRole="button"
+                  accessibilityLabel={value === undefined ? `Add quick discount ${i + 1}` : `Edit quick discount ${i + 1} (${value}%)`}
+                  onPress={() => trigger ? trigger.current?.open() : edit(i)}
+                  className="px-3 py-2 items-center justify-center flex-1 bg-card">
+                  {value !== undefined && <Text className="text-primary">{`−${value}%`}</Text>}
+                </Pressable>}
+            </View>;
+            if (!trigger) return cell;
+            return <Popover key={i} open={editing === i} onOpenChange={(next) => next ? edit(i) : commit()}>
+              <PopoverTrigger asChild role="presentation" ref={trigger}>{cell}</PopoverTrigger>
+              <PopoverContent focusable={false} onEscapeKeyDown={(event) => { event.preventDefault(); setEditing(null); }}
+                onPointerDown={(event) => event.preventDefault()} {...{ onMouseDown: (event: React.MouseEvent) => event.preventDefault() }}>
+                <Keypad face="cell" testID="cart-settings-discount-keypad" onPress={pressDigitKey}
+                  rows={[...DIGIT_ROWS, [{ name: 'backspace', label: 'Backspace', icon: BackspaceIcon },
+                    { name: '0', label: '0' }, { name: 'done', label: 'Done', icon: CheckIcon }]]} />
+              </PopoverContent>
+            </Popover>;
+          })}
         </View>
         <Text testID="cart-settings-discounts-help" className="text-muted-foreground">{settings.quickDiscounts.length === 0
           ? 'No quick keys. The price keypad shows the digits only.' : 'As the cashier sees them on the price keypad. Tap a key to change it.'}</Text>

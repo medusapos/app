@@ -177,6 +177,16 @@ describe('reportPanel', () => {
   }) as unknown as PosOrder);
   const ids = orders.map((order) => order.id);
 
+  it('names each order’s cashier only on screen, using Unknown for an unresolved or absent reference', () => {
+    const result = reportPanel('orders', {
+      figures: figures(), ctx, today, cashierName: (id) => id === 'ann@x.test' ? 'Ann' : undefined,
+      orders: [{ ...orders[0], cashierRef: 'ann@x.test' }, { ...orders[1], cashierRef: 'missing' }, orders[2]],
+    });
+    expect(result.rowCashiers).toEqual(['Ann', 'Unknown', 'Unknown']);
+    expect(JSON.stringify(result.table)).not.toMatch(/cashier|Ann|Unknown/i);
+    expect(reportPanelCsv(result)).not.toMatch(/cashier|Ann|Unknown/i);
+  });
+
   it('lists the 60 most recent orders on screen and exports and prints all 61 in order', () => {
     const result = panel('orders', figures(), orders);
     const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

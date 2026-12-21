@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
-import { Button, Card, ExternalLinkIcon, IconButton, PlusIcon, SearchIcon, SearchInput, Text as ButtonText } from '@tallyui/components';
+import { Button, Card, ExternalLinkIcon, IconButton, PlusIcon, SearchIcon, SearchInput, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger } from '@tallyui/components';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { AppText as Text } from '../components/app-text';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
@@ -170,8 +170,13 @@ function CouponsList({ session }: { session: Session }) {
       <OfflineMark testID="coupons-offline" />
       <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search coupons"
         accessibilityLabel="Search coupons" testID="coupons-search" />
-      <IconButton testID="coupons-add" accessibilityLabel="Add coupon in Medusa Admin"
-        onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl, 'promotionsCreate'))}><PlusIcon /></IconButton>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton testID="coupons-add" accessibilityLabel="Add coupon in Medusa Admin"
+            onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl, 'promotionsCreate'))}><PlusIcon /></IconButton>
+        </TooltipTrigger>
+        <TooltipContent><ButtonText>Add coupon in Medusa Admin</ButtonText></TooltipContent>
+      </Tooltip>
       <CouponColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>

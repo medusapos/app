@@ -13,7 +13,7 @@ const closedByOf = (rows: ClosureHistoryEntry[]) => [...new Set(rows.flatMap((ro
 export function EarlierClosures({ session, registerId, today, ctx, registerName, cashierNames, localClosures = [], onOpen, onOpenStore,
   online = true,
   hideIds, quietWhenEmpty, onRecount, onCorrections, correctionCounts,
-  from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows }: {
+  from, to = dayBefore(today), cashierId = null, heading = 'Earlier closures', onCashiers, onCount, onRows, onMore }: {
   session: Session; registerId: string; today: string; ctx: ClosureContext; registerName: string; cashierNames: Record<string, string>;
   localClosures?: Closure[]; onOpen?: (opened: { closure: Closure; frozen: boolean }) => void;
   onOpenStore?: (storeClosureId: string, row: ClosureHistoryEntry, local: Closure | null) => void;
@@ -27,6 +27,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   onCount?: (count: number) => void;
   /** Told the loaded rows whenever they change (Closures' stat cards). */
   onRows?: (rows: ClosureHistoryEntry[]) => void;
+  onMore?: (more: boolean) => void;
 }) {
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [pageRows, setRows] = useState(emptyRows);
@@ -45,7 +46,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
   const fetchedRows = matches ? pageRows : emptyRows;
   const rows = hideIds ? fetchedRows.filter((row) => !hideIds.includes(row.closureId)) : fetchedRows;
   const error = matches ? pageError : null;
-  const more = matches && pageMore && error?.code !== 'forbidden';
+  const more = online && matches && pageMore && error?.code !== 'forbidden';
 
   async function load(before?: number) {
     const id = ++request.current;
@@ -84,6 +85,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     onCount?.(rows.length);
     onRows?.(rows);
   }, [fetchedRows, JSON.stringify(hideIds)]);
+  useLayoutEffect(() => { onMore?.(more); }, [more, onMore]);
   useEffect(() => {
     onCorrections?.(Object.fromEntries(fetchedRows.flatMap((row) => row.correctionsCount === undefined ? [] : [[row.closureId, row.correctionsCount]])));
   }, [fetchedRows, onCorrections]);
@@ -126,7 +128,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     {!online ? <Text testID="earlier-closures-offline" className="text-muted-foreground">Unavailable offline</Text> : <>
     {!loading && rows.length === 0 && !error ? <Text testID="earlier-closures-empty" className="text-foreground">
       {heading === null ? 'No closures in this period' : 'No earlier closures'}</Text> : null}
-    {more ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
+    {more && !error ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
       className="min-h-11 items-center justify-center rounded-md px-4 border border-border"
       onPress={() => void load(fetchedRows[fetchedRows.length - 1].number)}>
       <Text className="text-foreground">{loading ? 'Loading…' : 'Load more'}</Text>

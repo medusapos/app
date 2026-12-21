@@ -2,7 +2,7 @@
 // @ts-expect-error no @types/react-dom in this Expo/React Native app
 import { createPortal } from 'react-dom';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
 import type { Closure } from '@tallyui/pos';
@@ -43,7 +43,12 @@ vi.mock('../lib/closure-print', async (importOriginal) => ({
 vi.mock('../components/app-frame', async (importOriginal) => ({
   ...await importOriginal<typeof import('../components/app-frame')>(), useFrameMenu: vi.fn(() => undefined),
 }));
-// react-native-web drops className without NativeWind, so the app's Text echoes it as data-class for the colour check.
+// react-native-web drops className without NativeWind, so echo it for layout and colour checks.
+vi.mock('react-native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-native')>();
+  return { ...actual, View: (props: ComponentProps<typeof actual.View>) =>
+    <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
+});
 vi.mock('../components/app-text', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../components/app-text')>();
   const { forwardRef } = await import('react');
@@ -208,6 +213,9 @@ describe('Closures stat cards', () => {
     await screen.findByTestId('closure-row-c1');
     const figures = ['discrepancy', 'sessions', 'cash-open', 'activity', 'cash-close']
       .map((id) => screen.getByTestId(`closures-stat-${id}`));
+    expect(screen.getByTestId('closures-stats').getAttribute('data-class')).toBe('flex-row border-b border-border');
+    expect(figures[0].getAttribute('data-class')).toBe('flex-1 gap-0.5 p-3');
+    for (const cell of figures.slice(1)) expect(cell.getAttribute('data-class')).toBe('flex-1 gap-0.5 p-3 border-l border-border');
     for (let index = 1; index < figures.length; index++) expect(follows(figures[index - 1], figures[index])).toBe(true);
     expect(value('discrepancy').getAttribute('data-class')).toContain('text-2xl');
     expect(value('discrepancy').getAttribute('data-class')).toContain('text-destructive');
@@ -314,11 +322,30 @@ describe('Closures stat cards', () => {
     expect(detail('cash-close')).toBe('2 counts');
   });
 
-  it('a phone keeps today\'s layout, without the cards', async () => {
+  it('a phone wraps the figures above the tabs without a list card', async () => {
     vi.mocked(useFrameMenu).mockReturnValue(() => {});
     await mountClosures();
-    expect(screen.getByTestId('closures-tabs')).toBeTruthy();
-    expect(screen.queryByTestId('closures-stats')).toBeNull();
+    const stats = screen.getByTestId('closures-stats');
+    expect(follows(screen.getByTestId('closures-filters'), stats)).toBe(true);
+    expect(follows(stats, screen.getByTestId('closures-tabs'))).toBe(true);
     expect(screen.queryByTestId('closures-card')).toBeNull();
+    expect(stats.getAttribute('data-class')).toContain('flex-wrap');
+    expect(screen.getByTestId('closures-stat-discrepancy').getAttribute('data-class')).toBe('w-full gap-0.5 p-3');
+    for (const id of ['sessions', 'activity']) {
+      expect(screen.getByTestId(`closures-stat-${id}`).getAttribute('data-class')).toBe('w-1/2 gap-0.5 p-3 border-t border-border border-r');
+    }
+    for (const id of ['cash-open', 'cash-close']) {
+      expect(screen.getByTestId(`closures-stat-${id}`).getAttribute('data-class')).toBe('w-1/2 gap-0.5 p-3 border-t border-border');
+    }
+  });
+
+  it('a phone shows dashes and no details offline', async () => {
+    vi.mocked(useFrameMenu).mockReturnValue(() => {});
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await mountClosures();
+    for (const id of ['discrepancy', 'sessions', 'cash-open', 'activity', 'cash-close']) {
+      expect(value(id).textContent).toBe('—');
+      expect(detail(id)).toBe('');
+    }
   });
 });
