@@ -48,6 +48,41 @@ describe('PaidFooter', () => {
   const printButton = () => screen.getByRole('button', { name: 'Print receipt' });
   beforeEach(() => { vi.mocked(printSalePage).mockReset(); });
 
+  it('reports false on mount', () => {
+    const onPrintDone = vi.fn();
+    render(<PaidFooter print={vi.fn()} newSale={vi.fn()} onPrintDone={onPrintDone} />);
+    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+  });
+
+  it('reports a successful print without showing the destination in the footer', async () => {
+    const onPrintDone = vi.fn();
+    render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.resolve()} newSale={vi.fn()} onPrintDone={onPrintDone} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(onPrintDone).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
+  });
+
+  it('reports false on unmount after a successful print', async () => {
+    const onPrintDone = vi.fn();
+    const { unmount } = render(<PaidFooter printedLabel="Printed to Counter" print={() => Promise.resolve()}
+      newSale={vi.fn()} onPrintDone={onPrintDone} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(onPrintDone).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+  });
+
+  it('reports false when a network print fails', async () => {
+    const onPrintDone = vi.fn();
+    const print = () => Promise.reject(new NetworkPrintError(new Error('offline')));
+    render(<PaidFooter printedLabel="Printed to Counter" print={print} newSale={vi.fn()} onPrintDone={onPrintDone} />);
+    await act(async () => {
+      fireEvent.click(printButton());
+      onPrintDone.mockClear();
+    });
+    expect(onPrintDone).toHaveBeenLastCalledWith(false);
+  });
+
   it('says where a plain print went and offers Print again', () => {
     render(<PaidFooter printedLabel="Sent to the print dialog" print={vi.fn()} newSale={vi.fn()} />);
     expect(screen.queryByTestId('paid-print-done')).toBeNull();

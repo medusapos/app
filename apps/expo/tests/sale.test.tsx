@@ -492,7 +492,20 @@ describe('the paid screen network receipt', () => {
     await completeSale('external');
     await act(async () => { click('Print receipt'); });
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    expect(within(screen.getByTestId('paid-footer')).queryByTestId('paid-print-done')).toBeNull();
+    expect(screen.getAllByTestId('paid-print-done')).toHaveLength(1);
+    expect(within(screen.getByTestId('paid-scroll')).getByTestId('paid-print-done')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
+  });
+
+  it('clears the print destination when switching from Counter to the print dialog', async () => {
+    saveReceiptPrinter(localStorage, session.baseUrl, 'thermal-80mm', 'counter');
+    await completeSale('external');
+    await act(async () => { click('Print receipt'); });
+    expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
+    fireEvent.click(screen.getByTestId('receipt-printer-select'));
+    fireEvent.click(await screen.findByTestId('receipt-printer-option-system'));
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
   });
 
   it('says Sent to the print dialog after a Standard print and offers Print again', async () => {
@@ -504,6 +517,9 @@ describe('the paid screen network receipt', () => {
     expect(dialog).toHaveBeenCalledTimes(1);
     expect(eposCalls()).toHaveLength(0);
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Sent to the print dialog');
+    expect(within(screen.getByTestId('paid-footer')).queryByTestId('paid-print-done')).toBeNull();
+    expect(screen.getAllByTestId('paid-print-done')).toHaveLength(1);
+    expect(within(screen.getByTestId('paid-scroll')).getByTestId('paid-print-done')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });
 
