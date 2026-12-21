@@ -47,6 +47,7 @@ import { useProductTypes } from '../lib/product-types';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
+import { countScanMatches } from '../lib/scan-code';
 import { playScanFeedback } from '../lib/scan-feedback';
 import { useScannerSettings } from '../lib/scanner-settings';
 import { useDeviceScans } from '../lib/use-device-scans';
@@ -284,7 +285,8 @@ export default function ProductsAreaScreen() {
   const onScan = (code: string) => {
     playScanFeedback(scannerSettings, 'success');
     setSearch(code);
-    scanToast.show({ kind: 'scanned', code, count: filterProductAreaRows(chipRows, code).length });
+    const count = ready ? countScanMatches(catalogueEntries([...ready.products], ready.traits), code) : 0;
+    scanToast.show({ kind: 'scanned', code, count });
   };
   const onTooShort = (code: string) => scanToast.show({ kind: 'too-short', code, minChars: scannerSettings.minChars });
   const onSearchKeyPress = useWedgeScanField(scannerSettings, onScan, onTooShort);
