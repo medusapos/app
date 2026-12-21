@@ -2,19 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { loadColumnOrder } from './column-order';
 import type { SessionStorage } from './session';
 
-export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'customerShipping' | 'billing' | 'shipping' | 'note' | 'date' | 'cashier' | 'register' | 'payment' | 'receipt';
+export type OrderColumn = 'status' | 'number' | 'customer' | 'customerBilling' | 'customerShipping' | 'billing' | 'shipping' | 'note' | 'date' | 'createdVia' | 'cashier' | 'register' | 'payment' | 'receipt';
 export const ORDER_COLUMNS: { id: OrderColumn; label: string; parent?: OrderColumn }[] = [
   { id: 'status', label: 'Status' }, { id: 'number', label: 'Order Number' }, { id: 'customer', label: 'Customer' },
   { id: 'customerBilling', label: 'Billing Address', parent: 'customer' }, { id: 'customerShipping', label: 'Shipping Address', parent: 'customer' },
   { id: 'billing', label: 'Billing Address' },
   { id: 'shipping', label: 'Shipping Address' }, { id: 'note', label: 'Customer Note' },
-  { id: 'date', label: 'Date Created' }, { id: 'cashier', label: 'Cashier' }, { id: 'register', label: 'Register' },
+  { id: 'date', label: 'Date Created' }, { id: 'createdVia', label: 'Created Via' }, { id: 'cashier', label: 'Cashier' }, { id: 'register', label: 'Register' },
   { id: 'payment', label: 'Payment Method' }, { id: 'receipt', label: 'Receipt' },
 ];
 export type OrderColumnSettings = Record<OrderColumn, boolean>;
 // v2 shows Billing Address and Customer Note by default, but neither address under Customer.
 export const DEFAULT_ORDER_COLUMNS: OrderColumnSettings = {
-  status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, note: true, date: true, cashier: true, payment: true,
+  status: true, number: true, customer: true, customerBilling: false, customerShipping: false, billing: true, note: true, date: true, createdVia: true, cashier: true, payment: true,
   // v2 has Shipping Address, Register and Receipt off at first.
   shipping: false, register: false, receipt: false,
 };

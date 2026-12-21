@@ -77,7 +77,7 @@ describe('Customer editor: Country search', () => {
 describe('Products: Regular price', () => {
   checkFace(<EditableRegularPrice row={{ kind: 'variant', id: 'v1', sub: false, label: 'Shirt', name: 'Shirt',
     sku: '', barcode: '', price: '€10.00', regularPrice: '€10.00', salePrice: '', onSale: false,
-    createdAt: '', updatedAt: '',
+    createdAt: '', updatedAt: '', stockValue: undefined, priceValue: 10,
     stock: '', stockStatus: 'unknown', categories: '', categoryIds: [], tagIds: [], collectionId: null, type: '', attributes: '' }}
     edit={{ targetOf: () => ({ productId: 'p1', variantId: 'v1' }), stateOf: () => ({ phase: 'idle', snapshot: null, notice: null }),
       open: vi.fn(), commit: vi.fn(), dismiss: vi.fn() }} readOnly={null} />,

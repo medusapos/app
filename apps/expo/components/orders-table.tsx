@@ -6,7 +6,7 @@ import {
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { sortProducts, storeOrderLeft, adminRejected, type PosOrder, type UseOrderOutboxResult } from '@tallyui/pos';
-import { formatDayHeader } from '../lib/format-date';
+import { formatDayHeader, formatShortDay } from '../lib/format-date';
 import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type OrderColumnSettings, type OrderedColumn } from '../lib/order-columns';
 import { orderStatusBadge } from '../lib/order-detail';
 import { MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
@@ -24,13 +24,13 @@ const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const WIDE_CLASSES = {
   status: 'flex-[1.6]', number: 'flex-1', customer: 'flex-1',
   billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
-  date: 'flex-1', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
+  date: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
   total: 'flex-1 items-end tabular-nums', receipt: 'w-20 flex-none items-center', chevron: 'w-10 flex-none items-end',
 };
 const COMPACT_CLASSES = {
   status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] px-2', customer: 'flex-[1.2] px-2',
   billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
-  date: 'flex-[1.5] px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
+  date: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
   total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-20 flex-none items-center px-2', chevron: 'w-10 flex-none items-end px-2',
 };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
@@ -220,6 +220,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     </View>;
   };
   // The phone's rows run edge to edge under the screen's padding, with a divider under each, as Products' phone list.
+  // As in v2's orders/row.tsx, the customer shares the number's line and the amounts sit beside the chevron.
   if (phone) return <View testID={testID} className="-mx-4">{groups.map((group) => <Fragment key={group.day ?? ''}>
     {group.day ? <View testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50 px-4 py-2">
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
@@ -227,21 +228,27 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     {group.rows.map((item) => {
       const { row, cells, statusBadge, notices, open } = line(item);
       const note = orderNoteCell(item, notes);
+      const refunded = orderRefundedCell(item);
       return <Fragment key={item.key}>
         <View testID={row} className={notices ? undefined : 'border-b border-border'}>
           <ListRow accessibilityRole="button" accessibilityLabel={`Open order ${cells.number}`} onPress={open} className="border-b-0 px-4 py-3"
-            bodyClassName="gap-1" trailing={<View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>}>
-            <View className="flex-row items-center gap-3">
-              <Text testID={`${row}-number`} numberOfLines={1} className="min-w-0 flex-1 text-foreground">{cells.number}</Text>
+            bodyClassName="gap-1" trailing={<View className="flex-row items-center gap-2">
+              <View>
+                <Text testID={`${row}-total`} className="text-right tabular-nums text-foreground">{cells.total}</Text>
+                {refunded !== '' && <Text testID={`${row}-refunded`} className="text-right tabular-nums text-sm text-destructive-text">{refunded}</Text>}
+              </View>
+              <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
+            </View>}>
+            <View className="flex-row items-center gap-1">
+              <Text testID={`${row}-number`} numberOfLines={1} className="text-foreground">{cells.number}</Text>
+              <Text testID={`${row}-customer`} numberOfLines={1} className="min-w-0 shrink text-foreground">{`\u00a0· ${cells.customer}`}</Text>
               {note !== '' && note !== '—' ? <View testID={`${row}-note-icon`} accessibilityLabel="Customer note" className="text-muted-foreground"><NoteIcon size={16} /></View> : null}
-              <Text testID={`${row}-total`} className="text-right tabular-nums text-foreground">{cells.total}</Text>
             </View>
             <View className="flex-row items-center gap-2">
               <View testID={`${row}-status`}>{statusBadge}</View>
               <View className="min-w-0 flex-1 flex-row">
-                <Text testID={`${row}-customer`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{cells.customer}</Text>
                 <Text numberOfLines={1} className="shrink-0 text-sm text-muted-foreground">
-                  {'\u00a0· '}<Text testID={`${row}-date`}>{formatDate(cells.date)}</Text></Text>
+                  {'\u00a0· '}<Text testID={`${row}-date`}>{formatShortDay(cells.date)}</Text></Text>
                 {cells.payment !== '—' ? <Text testID={`${row}-payment`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{`\u00a0· ${cells.payment}`}</Text> : null}
               </View>
             </View>
@@ -261,7 +268,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <TableHeader><TableRow>
         {visible.map((field) => {
           const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
-          if (field === 'note') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
+          if (field === 'note' || field === 'createdVia') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
           const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
           if (!active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
           const dir = active.field === field ? active.dir : null;
@@ -331,10 +338,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 </TableCell>;
               }
               case 'date': return <TableCell key={id} testID={`${row}-date`} className={columnClass[id]}>
-                <View className="flex-row items-center justify-between gap-2">
-                  <Text className="text-foreground">{formatDate(cells.date)}</Text>
-                  {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
-                </View>
+                <Text className="text-foreground">{formatDate(cells.date)}</Text>
+              </TableCell>;
+              case 'createdVia': return <TableCell key={id} testID={`${row}-createdVia`} className={columnClass.createdVia}>
+                {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
               </TableCell>;
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
               case 'register': {

@@ -770,6 +770,19 @@ export const rows: CaptureRow[] = [
     await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await expect(page.getByTestId('paid-summary-title')).toBeVisible();
   } },
+  { id: '07.4', title: 'Paid, PDF downloaded', state: 'Paid screen after a cash sale and Download PDF: the passing "PDF downloaded" toast above the footer (v2 receipt.pdf_downloaded)', only: ['tablet'], reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    const download = page.waitForEvent('download');
+    await page.getByTestId('paid-download-pdf').click();
+    await download;
+    await expect(page.getByTestId('paid-pdf-done')).toBeVisible();
+    await expect(page.getByTestId('paid-download-pdf-loading')).toHaveCount(0);
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -1261,6 +1274,35 @@ export const rows: CaptureRow[] = [
     expect(await row.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect(await page.getByTestId('orders-scroll').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   } },
+  { id: '10.5r', title: 'Phone Orders row, refunded with a note', state: "A till sale with a note, refunded, on a 390 px phone: number · customer and the note icon, then status, short day and payment; the total over the refund at the chevron (v2 orders/row.tsx)", only: ['tablet'], reach: async (page, size) => {
+    // Sold and refunded on the tablet (its cart has the note menu and the refund modal), then shot at the phone's width.
+    const token = await adminToken();
+    const start = await inventoryLevel(token, 'E2E-2');
+    const sheet = page.getByTestId('order-detail-sheet');
+    try {
+      await add(page, 'E2E-2');
+      await page.getByTestId('cart-foot-more').click();
+      await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+      await page.getByPlaceholder('Order note', { exact: true }).fill('Gift wrap, please');
+      await page.getByTestId('cart-note-close').click();
+      await cart(page, size);
+      await sellBySku(page, [], 'exact');
+      await expectSalesSynced(page);
+      await openArea(page, 'Orders');
+      await page.getByRole('button', { name: /^Open order / }).first().click();
+      await expect(sheet.getByTestId('order-detail-refund')).toBeVisible({ timeout: 15_000 });
+      await sheet.getByTestId('order-detail-refund').click();
+      await refundInModal(page, { reason: 'Strap too small' });
+      await closeOrderDetail(page);
+    } finally {
+      const now = await inventoryLevel(token, 'E2E-2');
+      if (now.stockedQuantity !== start.stockedQuantity) await setInventoryLevel(token, start.inventoryItemId, start.locationId, start.stockedQuantity);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const refunded = page.getByTestId('orders-table').getByTestId(/^orders-row-[^-]+.*-refunded$/).first();
+    await expect(refunded).toHaveText(/^−/, { timeout: 15_000 });
+    await expect(page.getByTestId('orders-table').getByTestId(/-note-icon$/).first()).toBeVisible();
+  }, after: async (page) => { await page.setViewportSize({ width: 1024, height: 768 }); } },
   { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address and Customer Note both read “—”.',
     only: ['tablet'], reach: async (page, size) => {
     const token = await adminToken();
@@ -1545,6 +1587,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
+  } },
+  { id: '12.32', title: 'Products, sorted by Stock', state: 'Products area sorted by Stock from its heading, lowest count first, by number (v2 products table stock sort)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-stock').click();
+    await expect(area.getByTestId('product-table-sort-stock-asc')).toBeVisible();
+  }, after: async (page) => {
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.

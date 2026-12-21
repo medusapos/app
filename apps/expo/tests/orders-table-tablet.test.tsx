@@ -210,7 +210,7 @@ it.each([
   const heads = screen.getAllByRole('columnheader');
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
-    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]',
+    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'w-[46px]',
     'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-20', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);
@@ -318,7 +318,7 @@ it('the wide table sits in the card and is not a sideways scroll', () => {
 it('a phone row has no chip and no card', () => {
   setWindowWidth(390, 844);
   renderTable(vi.fn());
-  expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
+  expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('\u00a0· Ada Lovelace');
   expect(screen.queryByTestId('orders-row-one-customer-chip')).toBeNull();
   expect(screen.queryByTestId('orders-card')).toBeNull();
   expect(screen.queryAllByTestId(/-note$/)).toHaveLength(0);
