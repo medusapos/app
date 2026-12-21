@@ -694,6 +694,7 @@ export const rows: CaptureRow[] = [
     await page.context().setOffline(true);
     await expect(add).toBeDisabled();
     await add.hover({ force: true });
+    await expect(page.getByText('Coupons are created when the store is reachable').filter({ visible: true }).first()).toBeVisible();
   } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
