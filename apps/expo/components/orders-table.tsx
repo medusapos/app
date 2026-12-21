@@ -333,13 +333,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   onPress={(event) => { event.stopPropagation?.(); onFilterCustomer(customerId); }}>
                   <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>
                 </Pressable> : <Text numberOfLines={1} className="text-foreground">{cells.customer}</Text>}
-                {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground" numberOfLines={2}>{address}</Text>}
-                {shippingAddress !== '' && <Text testID={`${row}-customer-shipping`} className="text-sm text-muted-foreground" numberOfLines={2}>{shippingAddress}</Text>}
+                {columns.customerBilling && address !== '' && <Text testID={`${row}-customer-billing`} className="text-sm text-muted-foreground">{address}</Text>}
+                {shippingAddress !== '' && <Text testID={`${row}-customer-shipping`} className="text-sm text-muted-foreground">{shippingAddress}</Text>}
               </TableCell>;
-              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className={columnClass[id]}><Text numberOfLines={2} className={muted(billingText)}>{billingText}</Text></TableCell>;
+              case 'billing': return <TableCell key={id} testID={`${row}-billing`} className={columnClass[id]}><Text className={muted(billingText)}>{billingText}</Text></TableCell>;
               case 'shipping': {
                 const text = cellText(orderShippingCell(item, shipping));
-                return <TableCell key={id} testID={`${row}-shipping`} className={columnClass[id]}><Text numberOfLines={2} className={muted(text)}>{text}</Text></TableCell>;
+                return <TableCell key={id} testID={`${row}-shipping`} className={columnClass[id]}><Text className={muted(text)}>{text}</Text></TableCell>;
               }
               case 'note': {
                 const note = orderNoteCell(item, notes);

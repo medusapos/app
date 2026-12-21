@@ -1751,6 +1751,13 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('orders-sort-date').click();
     await expect(page.getByTestId('orders-sort-date-desc')).toBeVisible();
   } },
+  { id: '10.3.8.1', title: 'Orders: a long billing address in full', state: 'Orders with a web order whose billing address runs long (street, apartment, city, postcode): the Billing Address cell shows all of it, wrapped, no two-line cut (v2 or-1)', only: ['tablet', 'desktop'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
+      { first_name: 'Grace', last_name: 'Hopper', company: 'Hopper Systems', address_1: '127 Long Meadow Boulevard', address_2: 'Apartment 12B, Building C, Fourth Floor', city: 'Copenhagen', postal_code: '2100', country_code: 'dk' });
+    await openArea(page, 'Orders');
+    const row = page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`);
+    await expect(row.getByTestId(`orders-row-${order.id}-billing`)).toContainText(/Fourth Floor.*Copenhagen.*2100/);
+  } },
   { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address reads “—” and Customer Note shows no icon.',
     only: ['tablet'], reach: async (page, size) => {
     const token = await adminToken();
