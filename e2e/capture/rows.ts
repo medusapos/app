@@ -1926,6 +1926,28 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
   } },
+  // 26d: v2's header line is the store, the register and since when; a named cashier's login email is not on the sheet.
+  { id: '14b.name', title: 'User menu, named cashier', state: "User sheet of a cashier with a name: the store and since when under it, no login email (v2 user-sheet)", only: ['tablet'], reach: async (page) => {
+    const email = await page.evaluate(() => {
+      const stored = localStorage.getItem('medusapos.session')!;
+      localStorage.setItem('capture.session', stored);
+      const session = JSON.parse(stored);
+      localStorage.setItem('medusapos.session', JSON.stringify({ ...session, name: 'Sam Rivera' }));
+      return session.email as string;
+    });
+    await page.reload();
+    await page.getByTestId('user-menu').click();
+    const sheet = page.getByTestId('cashier-sheet');
+    await expect(sheet.getByText('Sam Rivera', { exact: true })).toBeVisible();
+    await expect(sheet.getByTestId('cashier-sheet-description')).not.toContainText(email);
+  }, after: async (page) => {
+    await page.evaluate(() => {
+      const stored = localStorage.getItem('capture.session');
+      if (stored) localStorage.setItem('medusapos.session', stored);
+      localStorage.removeItem('capture.session');
+    });
+    await page.reload();
+  } },
   { id: '14b.offline', title: 'User menu, offline', state: 'User sheet open while offline', reach: async (page) => {
     await page.context().setOffline(true);
     await expect(headerState(page)).toHaveText('Offline');
