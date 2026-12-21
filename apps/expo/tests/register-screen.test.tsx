@@ -25,6 +25,7 @@ import * as scanFeedback from '../lib/scan-feedback';
 import { DEFAULT_SCANNER_SETTINGS, saveScannerSettings } from '../lib/scanner-settings';
 import { saveSession } from '../lib/session';
 import { SessionProvider, useSession } from '../lib/session-context';
+import { SHIFT_TICK_MS } from '../lib/shift-duration';
 import { fetchStoreSettings, saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { openTestRegister } from './register-fixture';
@@ -502,6 +503,39 @@ describe('the register on the sale screen', () => {
     const cashier = signedIn.session!;
     expect(description.split(' · ').pop()).toBe('Ann Archer');
     expect(description).toBe([settings.storeName, `open since ${since}`, duration, cashier.name || cashier.email].join(' · '));
+  });
+
+  it('updates the shift age without losing the counted amount and stops ticking on cancel', async () => {
+    const session = await openTestRegister(store.orders, baseUrl);
+    await mount();
+    await screen.findByRole('button', { name: 'Open register panel' });
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const intervals = vi.spyOn(globalThis, 'setInterval');
+    const cleared = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      vi.setSystemTime(Date.parse(session.opened_at_gmt) + 5 * 60_000);
+      const before = vi.getTimerCount();
+      const count = await startCount();
+      expect(count.getByTestId('count-description').textContent!.split(' · ')[2]).toBe('5 m');
+      fireEvent.change(count.getByTestId('count-amount'), { target: { value: '90.00' } });
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(screen.getByTestId('count-description').textContent!.split(' · ')[2]).toBe('6 m');
+      expect((screen.getByTestId('count-amount') as HTMLInputElement).value).toBe('90.00');
+      expect(vi.getTimerCount()).toBe(before + 1);
+      const tick = intervals.mock.calls.findIndex(([, ms]) => ms === SHIFT_TICK_MS);
+      const id = intervals.mock.results[tick].value;
+      expect(cleared).not.toHaveBeenCalledWith(id);
+      await act(async () => { fireEvent.click(count.getByTestId('count-cancel')); });
+      await waitFor(() => expect(screen.queryByTestId('register-count')).toBeNull());
+      expect(cleared).toHaveBeenCalledWith(id);
+      // Returning to the cart starts the open-sale tabs' own interval.
+      cleanup();
+      expect(vi.getTimerCount()).toBe(before);
+    } finally {
+      intervals.mockRestore();
+      cleared.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('returns to selling with the session open when the cashier cancels the count', async () => {

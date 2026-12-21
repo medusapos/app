@@ -1166,6 +1166,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('register-panel').getByTestId('register-panel-close').click();
     await expect(page.getByTestId('register-count')).toBeVisible();
   } },
+  { id: '09e.1', title: 'Count, the shift goes on', state: 'The count screen left open for an hour: the shift age has moved on and the counted amount is still there', only: ['tablet', 'phone'], reach: async (page) => {
+    await openRegisterPanel(page);
+    await page.getByTestId('register-panel').getByTestId('register-panel-close').click();
+    await page.getByTestId('count-amount').fill('90.00');
+    const before = await page.getByTestId('count-description').textContent();
+    // Only this page's clock moves; the next row loads a new page.
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; });
+    await expect(page.getByTestId('count-description')).not.toHaveText(before!, { timeout: 20_000 });
+    await expect(page.getByTestId('count-description')).toContainText(/1 h/);
+    await expect(page.getByTestId('count-amount')).toHaveValue('90.00');
+  }, after: async (page) => {
+    await page.getByRole('button', { name: 'Back to selling', exact: true }).click();
+    await expect(page.getByTestId('register-count')).toHaveCount(0);
+  } },
   { id: '09f', title: 'Closure (Z)', state: 'Closure sheet after closing', reach: async (page) => {
     await closeRegister(page, false);
   } },
