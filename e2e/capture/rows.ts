@@ -1425,6 +1425,16 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
     await expect(page.getByTestId('products-place-options')).toBeVisible();
   } },
+  // 22a: v2 closes the product in place when the search changes (products.tsx drill.search); restoring it does not reopen.
+  { id: '12.24.1', title: 'Products, search closes the product in place', state: 'Products area: E2E product 4 opened in place, then E2E-1 typed in the search: the list of matching products shows, with no Products back link or option chips (v2 p1-1).',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+    await expect(page.getByTestId('products-place')).toBeVisible();
+    await page.getByRole('main', { name: 'Products' }).getByTestId('products-search').fill('E2E-1');
+    await expect(page.getByTestId('products-place')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open product', exact: true }).first()).toBeVisible();
+  } },
   { id: '12.25', title: 'Products settings, Variations', state: 'Products area Product Settings open: the joined Variations control above Columns',
     only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Products');

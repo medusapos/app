@@ -349,12 +349,16 @@ export default function ProductsAreaScreen() {
   const inPlace = productSettings.variations === 'list';
   // The product open in place, for this visit only; one gone from the catalogue shows the list again.
   const [placeId, setPlaceId] = useState<string | null>(null);
+  const [placeSearch, setPlaceSearch] = useState('');
   // v2's option filters in place belong to this product visit.
   const [placeOptions, setPlaceOptions] = useState<Record<string, string>>({});
-  const openPlace = useCallback((id: string | null, options: Record<string, string> = {}) => {
+  const openPlace = useCallback((id: string | null, options?: Record<string, string>) => {
     setPlaceId(id);
-    setPlaceOptions(options);
-  }, []);
+    setPlaceSearch(options ? '' : search);
+    setPlaceOptions(options ?? {});
+  }, [search]);
+  // v2: a search change closes the product in place; restoring it does not reopen it.
+  if (placeId !== null && search !== placeSearch) openPlace(null);
   const place = useMemo(() => inPlace && placeId ? products.find((product) => product.id === placeId) ?? null : null,
     [inPlace, placeId, products]);
   // On web, v2's Esc goes back as the Products link does.
