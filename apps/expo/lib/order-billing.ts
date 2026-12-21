@@ -1,7 +1,7 @@
 import { ConnectorUnauthorizedError, CustomerServiceError, type OrderAddress, type PaymentMethodKind, type SyncContext } from '@tallyui/core';
 import { mapAddress } from './customer-billing';
 
-// The address fields the Billing Address cell shows; the name, company and phone are neither read nor shown.
+// The Billing Address cell omits name and company. Phone is read separately for the Customer block only.
 const BILLING_FIELDS = ['address_1', 'address_2', 'city', 'province', 'postal_code', 'country_code'];
 
 /** The Orders table's Billing Address: street, city, state, postcode and country, joined; null when nothing is left. */
@@ -35,20 +35,21 @@ export function storeOrderTenderedChange(order: unknown): StoreOrderTenderedChan
   return isFigure(tenderedMinor) && isFigure(changeMinor) ? { tenderedMinor, changeMinor } : null;
 }
 
-/** The store orders' formatted billing addresses, tender kinds, notes and cashier refs by id: null for none; absent when not answered.
+/** The store orders' formatted billing addresses, phones, tender kinds, notes and cashier refs by id: null for none; absent when not answered.
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
 export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const billing = new Map<string, string | null>();
   const editable = new Map<string, { billing: boolean; shipping: boolean }>();
   const kinds = new Map<string, readonly PaymentMethodKind[] | null>();
   const notes = new Map<string, string | null>();
+  const phones = new Map<string, string | null>();
   const shipping = new Map<string, string | null>();
   const registers = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
-  if (ids.length === 0) return { billing, editable, kinds, notes, shipping, registers, cashiers, tendered };
+  if (ids.length === 0) return { billing, editable, kinds, notes, phones, shipping, registers, cashiers, tendered };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
-  const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), ...BILLING_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
+  const fields = ['id', ...BILLING_FIELDS.map((field) => `billing_address.${field}`), 'billing_address.phone', ...BILLING_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
     'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
   let response: Response;
   try {
@@ -73,8 +74,10 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     const register = order.metadata?.tally_register_id;
     registers.set(order.id, typeof register === 'string' ? register.trim() || null : null);
     const customerBilling = order.metadata?.tally_customer_billing;
+    let phone: unknown;
     if (customerBilling && typeof customerBilling === 'object' && !Array.isArray(customerBilling)) {
       billing.set(order.id, formatOrderAddress(customerBilling as OrderAddress));
+      phone = (customerBilling as OrderAddress).phone;
     } else {
       // Customer billing identical to the store's address also shows “—” on a till sale.
       const storeBilling = order.metadata?.tally_client_id != null && BILLING_FIELDS.every(field => {
@@ -83,7 +86,9 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
         return field === 'country_code' ? bill.toUpperCase() === ship.toUpperCase() : bill === ship;
       });
       billing.set(order.id, !storeBilling && stored && typeof stored === 'object' ? formatOrderAddress(mapAddress(stored)) : null);
+      phone = storeBilling ? null : stored?.phone;
     }
+    phones.set(order.id, typeof phone === 'string' ? phone.trim() || null : null);
     const customerShipping = order.metadata?.tally_customer_shipping;
     editable.set(order.id, { billing: customerBilling == null, shipping: order.metadata?.tally_client_id == null && customerShipping == null });
     shipping.set(order.id, customerShipping && typeof customerShipping === 'object' && !Array.isArray(customerShipping)
@@ -91,5 +96,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
       : order.metadata?.tally_client_id == null && order.shipping_address && typeof order.shipping_address === 'object'
         ? formatOrderAddress(mapAddress(order.shipping_address)) : null);
   }
-  return { billing, editable, kinds, notes, shipping, registers, cashiers, tendered };
+  return { billing, editable, kinds, notes, phones, shipping, registers, cashiers, tendered };
 }
