@@ -110,14 +110,20 @@ export function CartNoteSheet({ open, onOpenChange, value, onChangeText, cartSid
               {customFields ? <View testID="order-form-custom-fields-row" dataSet={formLayout} className={formRowClass}>
                 <Label nativeID="order-custom-fields-label" className={phone ? undefined : 'w-32'}>Custom fields</Label>
                 <View testID="order-custom-fields" className={phone ? 'gap-2' : 'flex-1 gap-2'}>
-                {customFields.entries.map((entry, index) => entry.key.startsWith('_') ? null :
-                  <View key={entry.key} className="flex-row items-center gap-2">
+                {customFields.entries.map((entry, index) => {
+                  if (entry.key.startsWith('_')) return null;
+                  const keyAndValue = <>
                     <Text className="flex-1" testID={`order-custom-field-key-${index}`}>{entry.key}</Text>
                     <Input className="flex-1" disabled={customFields.readOnly}><Input.Field testID={`order-custom-field-value-${index}`} accessibilityLabel={entry.key} aria-disabled={customFields.readOnly}
                       value={entry.value} maxLength={ORDER_NOTE_MAX} onChangeText={(text) => customFields.onSet(entry.key, text)} /></Input>
+                  </>;
+                  return <View key={entry.key} testID={`order-custom-field-row-${index}`} dataSet={formLayout}
+                    className={phone ? 'flex-col items-start gap-2' : 'flex-row items-center gap-2'}>
+                    {phone ? <View className="w-full flex-row items-center gap-2">{keyAndValue}</View> : keyAndValue}
                     {customFields.readOnly ? null : <Button variant="ghost" testID={`order-custom-field-remove-${index}`} accessibilityLabel={`Remove ${entry.key}`}
                       onPress={() => customFields.onSet(entry.key, null)}><Text>Remove</Text></Button>}
-                  </View>)}
+                  </View>;
+                })}
                 {customFields.readOnly ? <Text testID="order-custom-fields-read-only" className="text-sm text-muted-foreground">Custom fields can't change once payment has started.</Text>
                 : draft !== null ? <View className="gap-2" testID="order-custom-field-new">
                   <Input><Input.Field testID="order-custom-field-new-key" accessibilityLabel="New field key" placeholder="Key" maxLength={ORDER_META_KEY_MAX}
