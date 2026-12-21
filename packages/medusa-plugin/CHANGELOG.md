@@ -4,7 +4,14 @@
 
 ### Added
 
+- **`GET /tally/v1/permissions`** now reports whether Medusa lets this login read and update orders in `permissions.editOrders` (plugin contract 31).
 - **`tally-refunds unbaseline <commandId> <medusaRefundId> <who> <reason words...>`** removes one wrong entry from an order's refund baselines (#1497). Use it when a parked till refund's own money was recorded as a refund made outside the till, so that `apply` refuses it. It sends no money, keeps a copy of the removed entry with your name and reason, and prints the `apply` command to run next. If you followed "Check after upgrading" in 0.8.0 and left a refund parked because no command could remove its entry, this is that command. See "Removing a wrong baseline" in the README.
+
+### Fixed
+
+- **`tally-ledger-resolve <commandId> resume` and `move`, and the till's retry of an interrupted refund,** could pay a customer who had been paid back another way while the refund was parked (#1501). They now make the check that `resume money-not-sent` makes. If a refund made since in Medusa Admin, in the Stripe Dashboard or at the till may have been the repayment, or Stripe can't be read, the goods are received, nothing is paid and the refund parks at step `refund` with a message that names what it found. A refund you recorded with `baseline … hand-made` and then resumed used to be paid on top; it now parks. See "Paying a parked refund again" in the README.
+- **`resume money-not-sent`** made no such check on an order with no till card payment. Now it does, and it refuses without writing anything.
+- **`tally-refunds unbaseline`** asked for a manual correction when the returned goods hadn't been received. Run `resume` first instead: it receives the goods without paying.
 
 ## 0.8.0 — 2026-12-20
 

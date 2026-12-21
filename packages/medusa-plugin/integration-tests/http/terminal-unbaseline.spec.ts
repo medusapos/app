@@ -263,7 +263,7 @@ medusaIntegrationTestRunner({
       const { sale, id, refundId } = await cash()
       await db()('tally_refund').where({ command_id: id }).update({ received_at: null })
       await refused(sale, () => remove(id, refundId),
-        `Refund ${(await row(id)).id} has not been received. If Medusa refund ${refundId} paid for it, do not use resume because it would pay again. This needs a manual correction`)
+        `Refund ${(await row(id)).id} has not been received. If Medusa refund ${refundId} paid for it, run tally-ledger-resolve ${id} resume first: it receives the goods and parks again without paying. Then run this command again`)
     })
 
     it('U7 refuses a hand-made refund 61 seconds older than the row', async () => {

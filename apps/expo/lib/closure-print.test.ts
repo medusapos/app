@@ -6,7 +6,7 @@ import {
   type Closure, type ClosureContext, type RegisterSession, type SalesFigures,
 } from '@tallyui/pos';
 import {
-  closureReportHtml, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
+  closureReportHtml, netSalesDisplay, printHtml, printSalesSummary, printXReport, salesSummaryHtml, xReportHtml, PRINT_FAILED, PRINT_FRAME_ID,
   SUMMARY_PRINT_FAILED, X_PRINT_FAILED, type SalesSummaryInput,
   handoverSlipHtml, printHandoverSlip, HANDOVER_PRINT_FAILED,
 } from './closure-print';
@@ -45,6 +45,11 @@ const makeDocument = (overrides: Partial<Closure> = {}, ctx = context) => buildC
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 const breakdowns = row().breakdowns;
 
+it('formats net sales by subtracting positive refunds from sales', () => {
+  expect(netSalesDisplay(row(), context)).toBe('€200.00');
+  expect(netSalesDisplay(row({ period_refunds_total_minor: 0 }), context)).toBe('€250.00');
+});
+
 describe('closureReportHtml', () => {
   const row = (scope: ParentNode, label: string) => Array.from(scope.querySelectorAll('tr'))
     .find((tr) => tr.querySelector('th')?.textContent === label)?.querySelector('td')?.textContent;
@@ -64,7 +69,8 @@ describe('closureReportHtml', () => {
     expect(row(totals, 'Refunds')).toBe('€50.00');
     const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
     expect(labels[labels.indexOf('Sales') + 1]).toBe('Refunds');
-    expect(row(totals, 'Opening float')).toBe('€100.00');
+    expect(row(totals, 'Opening float')).toBeUndefined();
+    expect(row(page.querySelector('section.opening-float')!, 'Counted')).toBe('€100.00');
     expect(page.querySelector('footer')?.textContent).toBe(`Printed ${formatClosureDate(context.printedAt, context).datetime}`);
   });
 
@@ -72,6 +78,52 @@ describe('closureReportHtml', () => {
     const doc = makeDocument({ period_refunds_total_minor: 0 });
     const totals = parse(closureReportHtml(doc)).querySelector('main > table.rows')!;
     expect(row(totals, 'Refunds')).toBeUndefined();
+    const withNet = parse(closureReportHtml(doc, { netSalesDisplay: '€250.00' })).querySelector('main > table.rows')!;
+    expect(row(withNet, 'Net sales')).toBe('€250.00');
+  });
+
+  it('prints net sales immediately after refunds only when supplied', () => {
+    const doc = makeDocument();
+    const totals = parse(closureReportHtml(doc, { netSalesDisplay: '€200.00' })).querySelector('main > table.rows')!;
+    const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
+    expect(labels[labels.indexOf('Refunds') + 1]).toBe('Net sales');
+    expect(row(totals, 'Net sales')).toBe('€200.00');
+    expect(row(parse(closureReportHtml(doc)), 'Net sales')).toBeUndefined();
+    expect(row(parse(closureReportHtml(doc, { netSalesDisplay: '' })), 'Net sales')).toBeUndefined();
+  });
+
+  it('prints the opening float and signed variance only with a known expectation', () => {
+    const opening_float = { expected_minor: 10000, counted_minor: 5000, variance_minor: -5000 };
+    const page = parse(closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, opening_float } })));
+    const float = page.querySelector('main > table.rows + section.opening-float')!;
+    expect(float.querySelector('h3')?.textContent).toBe('Opening float');
+    expect(Array.from(float.querySelectorAll('tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent)))
+      .toEqual([['Expected', '€100.00'], ['Counted', '€50.00'], ['Variance', '€-50.00']]);
+    const unknown = makeDocument({ breakdowns: { ...breakdowns, opening_float: { counted_minor: 5000 } } });
+    expect(Array.from(parse(closureReportHtml(unknown)).querySelectorAll<HTMLTableRowElement>('section.opening-float tr'),
+      (tr) => Array.from(tr.cells, (cell) => cell.textContent))).toEqual([['Counted', '€50.00']]);
+  });
+
+  it('prints tax rates between tenders and movements only when present', () => {
+    const page = parse(closureReportHtml(makeDocument()));
+    const rates = page.querySelector('section.tender + section.tax-rates')!;
+    expect(rates.querySelector('h3')?.textContent).toBe('Tax rates');
+    expect(rates.nextElementSibling?.className).toBe('movements');
+    expect(Array.from(rates.querySelectorAll('thead th'), (cell) => cell.textContent)).toEqual(['Tax rate', 'Net', 'Tax', 'Gross']);
+    expect(Array.from(rates.querySelectorAll<HTMLTableRowElement>('tbody tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent)))
+      .toEqual([['VAT 20%', '€166.67', '€33.33', '€200.00']]);
+    const empty = makeDocument({ breakdowns: { ...breakdowns, tax_rates: {} } });
+    expect(parse(closureReportHtml(empty)).querySelector('section.tax-rates')).toBeNull();
+  });
+
+  it('prints perpetual totals only when has_perpetual is true', () => {
+    const doc = makeDocument();
+    const totals = parse(closureReportHtml(doc)).querySelector('section.movements + section.perpetual')!;
+    expect(totals.querySelector('h3')?.textContent).toBe('Perpetual totals');
+    expect(Array.from(totals.querySelectorAll('tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent)))
+      .toEqual([['Perpetual sales', '€5250.00'], ['Perpetual refunds', '€250.00']]);
+    doc.closure.has_perpetual = false;
+    expect(parse(closureReportHtml(doc)).querySelector('section.perpetual')).toBeNull();
   });
 
   it('prints sales and refunds before the count for each matching tender', () => {
@@ -123,9 +175,16 @@ describe('closureReportHtml', () => {
   it('prints paid in / out, the unsynced warning and the approver', () => {
     const page = parse(closureReportHtml(makeDocument()));
     expect(page.querySelector('section.movements h3')?.textContent).toBe('Paid in / out');
-    expect(row(page.querySelector('section.movements')!, 'Paid out')).toBe('€5.00 · Petty cash · undone');
+    expect(row(page.querySelector('section.movements')!, '10:00 · Paid out')).toBe('€5.00 · Petty cash · undone');
     expect(page.querySelector('p.warning')?.textContent).toBe('2 sales not sent yet · €12.00');
     expect(page.querySelector('p.approved')?.textContent).toBe('Approved by Alex');
+  });
+
+  it('prints just the movement type when the time is empty', () => {
+    const doc = makeDocument();
+    doc.closure.breakdowns.movements[0].created_at.time = '';
+    const page = parse(closureReportHtml(doc));
+    expect(row(page.querySelector('section.movements')!, 'Paid out')).toBe('€5.00 · Petty cash · undone');
   });
 
   it('says "1 sale" for a single unsynced sale', () => {
@@ -177,7 +236,8 @@ describe('closureReportHtml', () => {
     const totals = page.querySelector('main > table.rows')!;
     const unassigned = z.refund_tax_unassigned!;
     const labels = Array.from(totals.querySelectorAll('th'), (cell) => cell.textContent);
-    expect(labels.slice(labels.indexOf('Sales'))).toEqual(['Sales', 'Refunds', 'Cash rounding', unassigned.name, 'Opening float']);
+    expect(labels.slice(labels.indexOf('Sales'))).toEqual(['Sales', 'Refunds', 'Cash rounding', unassigned.name]);
+    expect(page.querySelector('main > table.rows + section.opening-float h3')?.textContent).toBe('Opening float');
     expect(row(totals, unassigned.name)).toBe(unassigned.amount_display);
     const late = page.querySelector('section.movements + section.late-refunds[data-testid="z-late-refunds"]')!;
     expect(late.querySelector('h3')?.textContent).toBe('Late refunds');
@@ -191,6 +251,7 @@ describe('closureReportHtml', () => {
       [second.name, second.amount_display],
     ]);
     expect(late.querySelector('p.note')?.textContent).toBe(LATE_REFUND_NOTE);
+    expect(page.querySelector('section.late-refunds + section.perpetual + p.note')?.textContent).toBe(TAX_ROUNDING_MIXED_NOTE);
     expect(Array.from(page.querySelectorAll('main > p.note'), (p) => p.textContent))
       .toEqual([TAX_ROUNDING_MIXED_NOTE, TAX_STORE_PAID_NOTE, REFUND_TAX_NOTE]);
     const cards = z.cards_to_check!;
@@ -225,13 +286,15 @@ describe('closureReportHtml', () => {
     const address = 'A & B "Ltd"';
     const reason = "<script>alert(1)</script>'";
     const movements = [{ id: 'm1', type: 'paid_out', amountMinor: 500, reason, created_at_gmt: '2026-09-11T10:00:00Z', voided_by: 'v1' }];
-    const html = closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, movements } }, { ...context, store: { name, address } }));
+    const tax_rates = { vat: { name, net_minor: 16667, tax_minor: 3333, gross_minor: 20000 } };
+    const html = closureReportHtml(makeDocument({ breakdowns: { ...breakdowns, movements, tax_rates } }, { ...context, store: { name, address } }));
     const page = parse(html);
     expect(page.querySelector('img')).toBeNull();
     expect(page.querySelector('script')).toBeNull();
     expect(page.querySelector('h1')?.textContent).toBe(name);
     expect(page.querySelector('header p')?.textContent).toBe(address);
-    expect(row(page.querySelector('section.movements')!, 'Paid out')).toBe(`€5.00 · ${reason} · undone`);
+    expect(page.querySelector('section.tax-rates tbody tr > :first-child')?.textContent).toBe(name);
+    expect(row(page.querySelector('section.movements')!, '10:00 · Paid out')).toBe(`€5.00 · ${reason} · undone`);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<script');
   });
@@ -269,11 +332,25 @@ describe('xReportHtml', () => {
     expect(row(page, 'Register')).toBe('Main register');
     expect(row(page, 'Opened')).toBe(formatClosureDate('2026-09-11T08:00:00Z', { timezone: 'UTC', locale: 'en-GB' }).datetime);
     expect(row(page, 'Sales')).toBe('3 sales');
-    expect(row(page, 'Opening float')).toBe('€100.00');
+    expect(row(page.querySelector('main > table.rows')!, 'Opening float')).toBeUndefined();
+    expect(row(page.querySelector('section.opening-float')!, 'Counted')).toBe('€100.00');
     expect(page.querySelector('main.x-report')).not.toBeNull();
   });
 
-  it('prints expected per tender and no count, variance or closure number', () => {
+  it('prints the opening float with expected and signed variance when known, otherwise counted alone', () => {
+    const current = session({ expected_float_minor: 10000, counted_float_minor: 5000, opening_variance_minor: -5000 });
+    const page = parse(xReportHtml(buildXReportDocument(current, xContext), 3));
+    const float = page.querySelector('main > table.rows + section.opening-float')!;
+    expect(float.querySelector('h3')?.textContent).toBe('Opening float');
+    expect(Array.from(float.querySelectorAll('tr'), (tr) => Array.from(tr.cells, (cell) => cell.textContent)))
+      .toEqual([['Expected', '€100.00'], ['Counted', '€50.00'], ['Variance', '€-50.00']]);
+    const unknown = session({ expected_float_minor: null, counted_float_minor: 5000 });
+    const counted = parse(xReportHtml(buildXReportDocument(unknown, xContext), 3));
+    expect(Array.from(counted.querySelectorAll<HTMLTableRowElement>('section.opening-float tr'),
+      (tr) => Array.from(tr.cells, (cell) => cell.textContent))).toEqual([['Counted', '€50.00']]);
+  });
+
+  it('prints expected per tender and no tender count, tender variance or closure number', () => {
     const html = xReportHtml(buildXReportDocument(session(), xContext), 3);
     const page = parse(html);
     const tenders = Array.from(page.querySelectorAll('section.tender'));
@@ -281,7 +358,10 @@ describe('xReportHtml', () => {
     expect(tenders.map((tender) => tender.querySelector('h3')?.textContent)).toEqual(['Cash', 'Card']);
     expect(row(tenders[0], 'Expected')).toBe('€180.00');
     expect(row(tenders[1], 'Expected')).toBe('€120.00');
-    for (const label of ['Counted', 'Variance', 'Closed']) expect(row(page, label)).toBeUndefined();
+    for (const tender of tenders) {
+      for (const label of ['Counted', 'Variance']) expect(row(tender, label)).toBeUndefined();
+    }
+    expect(row(page, 'Closed')).toBeUndefined();
     expect(html).not.toContain('Closure #');
   });
 

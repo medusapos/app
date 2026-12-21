@@ -117,7 +117,7 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     expect(detail.metadata.tally_pos_totals.settlement.cashRoundingMinor).toBe(rounding);
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
 
-    // Close Register 1: the drawer holds the float and the rounded cash; the Z report's Cash rounding row follows Sales.
+    // Close Register 1: the drawer holds the float and the rounded cash; the Z report's Cash rounding row follows Net sales (Sales minus Refunds, v2's closure-document net_sales).
     await openRegisterPanel(page);
     const panel = page.getByTestId('register-panel');
     await expect(panel.getByTestId('register-panel-expected').getByText(/\d/)).toHaveText(eur(10000 + rounded));
@@ -128,10 +128,13 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     const closureSheet = page.getByTestId('closure-sheet');
     await expect(closureSheet.getByTestId('closure-title')).toHaveText(/^Closure #\d+ written$/);
     await closureSheet.getByTestId('closure-print').click();
-    // Tender sections repeat the Sales row, so the first one is the period's.
-    const afterSales = page.frameLocator('#closure-print-frame').locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr[1]');
-    await expect(afterSales.locator('th')).toHaveText('Cash rounding');
-    await expect(afterSales.locator('td')).toHaveText(eur(rounding));
+    // Tender sections repeat the Sales row, so the first one is the period's; with no refunds, Net sales comes next.
+    const frame = page.frameLocator('#closure-print-frame');
+    const afterSales = frame.locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr[1]');
+    await expect(afterSales.locator('th')).toHaveText('Net sales');
+    const afterNet = frame.locator('xpath=(//tr[th[normalize-space()="Net sales"]])[1]/following-sibling::tr[1]');
+    await expect(afterNet.locator('th')).toHaveText('Cash rounding');
+    await expect(afterNet.locator('td')).toHaveText(eur(rounding));
     await closureSheet.getByTestId('closure-done').click();
     await expect(closureSheet).toHaveCount(0);
 

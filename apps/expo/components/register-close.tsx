@@ -6,7 +6,7 @@ import { formatMoney, minorUnitDigits, moneyFromDecimalString } from '@tallyui/c
 import { buildClosureDocument, closureFigures, ENGLISH_CLOSURE_LABELS, minorToDecimal, type Closure, type ClosureContext, type useRegisterSession } from '@tallyui/pos';
 import { APPROVAL_TIMEOUT_MS, ApprovalError, rememberApprover, requestApproval, requestStoreApproval, type Approval } from '../lib/approval';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
-import { closureReportHtml, printHtml, PRINT_FAILED } from '../lib/closure-print';
+import { closureReportHtml, netSalesDisplay, printHtml, PRINT_FAILED } from '../lib/closure-print';
 import { nativePrintHtml } from '../lib/native-print';
 import { paymentMethodLabel } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
@@ -178,7 +178,8 @@ export function canPrintHtml(): boolean {
 }
 
 export function printClosure(closure: Closure, currency: string, store: { name: string; address?: string }): Promise<void> {
-  return printHtml(closureReportHtml(buildClosureDocument(closure, closureContext(currency, store))));
+  const context = closureContext(currency, store);
+  return printHtml(closureReportHtml(buildClosureDocument(closure, context), { netSalesDisplay: netSalesDisplay(closure, context) }));
 }
 
 const Row = ({ label, value, testID }: { label: string; value: ReactNode; testID?: string }) =>

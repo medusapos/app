@@ -25,3 +25,21 @@ export async function mayApproveVariance(container: MedusaContainer, userId: unk
 export async function mayEditProducts(container: MedusaContainer, userId: unknown): Promise<boolean> {
   return hasTallyPosPermission(container, userId, 'edit_products')
 }
+
+export async function mayEditOrders(container: MedusaContainer, userId: unknown): Promise<boolean> {
+  try {
+    if (typeof userId !== 'string' || userId.length === 0) return false
+    if (!container.resolve<IFlagRouter>(ContainerRegistrationKeys.FEATURE_FLAG_ROUTER).isFeatureEnabled('rbac')) return true
+    // Read the user's live roles because the JWT can contain stale roles.
+    const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: 'user', fields: ['rbac_roles.id'], filters: { id: userId },
+    })
+    const roles = data[0]?.rbac_roles?.map(role => role.id) ?? []
+    return roles.length > 0 && await hasPermission({ roles, container, actions: [
+      { resource: 'order', operation: 'read' },
+      { resource: 'order', operation: 'update' },
+    ] })
+  } catch {
+    return false
+  }
+}
