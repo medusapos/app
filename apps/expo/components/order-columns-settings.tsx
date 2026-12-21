@@ -41,21 +41,6 @@ export function OrderColumnsButton({ settings, save, reset, order, saveOrder }: 
               })}
             </View>;
           })}
-          <View testID="orders-settings-total" className="gap-4">
-            <View className="flex-row items-center gap-3">
-              <View className="w-[16px]" />
-              <View className="h-6 w-11" />
-              <Label>Total</Label>
-            </View>
-            {ORDER_COLUMNS.filter(({ parent }) => parent === 'total').map(({ id, label }) => {
-              const testID = `orders-settings-column-${id}`;
-              return <View key={id} className="flex-row items-center gap-3 pl-9">
-                <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]}
-                  onCheckedChange={(on) => save({ ...settings, [id]: on })} />
-                <Label nativeID={`${testID}-label`}>{label}</Label>
-              </View>;
-            })}
-          </View>
         </ScrollView>
         <View className="flex-row justify-between gap-2">
           <RestoreDefaultsButton testID="orders-settings-restore" onPress={reset} />

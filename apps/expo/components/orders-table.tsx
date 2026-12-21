@@ -264,12 +264,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       </Fragment>;
     })}
   </Fragment>)}</View>;
-  const visible: (OrderedColumn | 'total')[] = order.filter((id) => columns[id]);
-  // Ignore a trailing Actions column when placing Total before a final Receipt.
-  let totalIndex = visible.length;
-  if (visible[totalIndex - 1] === 'actions') totalIndex--;
-  if (visible[totalIndex - 1] === 'receipt') totalIndex--;
-  visible.splice(totalIndex, 0, 'total');
+  const visible = order.filter((id) => columns[id]);
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
   return <Card testID={`${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
@@ -279,7 +274,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((field) => {
-          const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
+          const label = ORDER_COLUMNS.find((column) => column.id === field)!.label;
           if (field === 'note' || field === 'createdVia' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
           const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
           if (!active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
