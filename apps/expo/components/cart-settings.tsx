@@ -137,13 +137,14 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         <Text>Columns</Text>
         {order.map((column) => {
           const moving = drag?.id === column;
+          const shown = settings.columns[column]?.show ?? CART_COLUMN_SHOWN[column];
           return <View key={column} className={`gap-4${moving ? ' bg-card' : ''}`}
             style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
             onLayout={({ nativeEvent }) => { boxes.current[column] = nativeEvent.layout; }}>
-            {COLUMN_ROWS.filter(([group]) => group === column).map(([, flag, label]) => {
+            {COLUMN_ROWS.filter(([group, flag]) => group === column && (flag === 'show' || shown)).map(([, flag, label]) => {
               const id = `cart-settings-column-${column}${flag === 'show' ? '' : `-${flag}`}`;
               const value = (settings.columns[column] as Record<string, boolean | undefined> | undefined)?.[flag];
-              const checked = value ?? (flag === 'show' ? CART_COLUMN_SHOWN[column] : flag === 'onSale');
+              const checked = flag === 'show' ? shown : value ?? (flag === 'onSale');
               return <View key={id} className={`flex-row items-center gap-2${flag === 'show' ? '' : ' pl-12'}`}>
                 {flag === 'show' && <View testID={`cart-settings-drag-${column}`} accessibilityLabel={`Drag to move ${label}`}
                   className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}

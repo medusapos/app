@@ -738,6 +738,13 @@ export const rows: CaptureRow[] = [
     await grip.scrollIntoViewIfNeeded();
     await expect(grip).toBeInViewport();
   } },
+  { id: '05d.3', title: 'Cart settings, Price off', state: 'Columns section with Price turned off: its On Sale switch is gone, Qty and Name keep theirs', reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-column-price').click();
+    await expect(page.getByTestId('cart-settings-column-price-onSale')).toHaveCount(0);
+    await page.getByTestId('cart-settings-column-price').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.getByTestId('cart-settings-column-price').click(); } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
