@@ -63,14 +63,15 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const kinds = new Map<string, readonly PaymentMethodKind[] | null>();
   const notes = new Map<string, string | null>();
   const phones = new Map<string, string | null>();
+  const modified = new Map<string, string | null>();
   const shipping = new Map<string, string | null>();
   const registers = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
-  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, shipping, registers, cashiers, tendered };
+  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...ADDRESS_FIELDS.map((field) => `billing_address.${field}`), 'billing_address.phone', ...ADDRESS_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
-    'payment_collections.payments.id', 'payment_collections.payments.canceled_at'].join(',');
+    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'updated_at'].join(',');
   let response: Response;
   try {
     response = await (context.fetch ?? fetch)(`${context.baseUrl}/admin/orders?${query}&limit=${ids.length}&fields=${fields}`,
@@ -81,7 +82,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const body = await response.json();
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
-  for (const order of body.orders as { id?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
+  for (const order of body.orders as { id?: unknown; updated_at?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
     metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_billing?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
@@ -89,6 +90,8 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     tendered.set(order.id, storeOrderTenderedChange(order));
     const note = order.metadata?.tally_note;
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
+    const updated = order.updated_at;
+    modified.set(order.id, typeof updated === 'string' && Number.isFinite(Date.parse(updated)) ? updated : null);
     const cashier = order.metadata?.tally_cashier_ref;
     cashiers.set(order.id, typeof cashier === 'string' ? cashier.trim() || null : null);
     const register = order.metadata?.tally_register_id;
@@ -118,5 +121,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     billing.set(order.id, formatOrderAddress(billingAddress));
     shipping.set(order.id, formatOrderAddress(shippingAddress));
   }
-  return { addresses, billing, editable, kinds, notes, phones, shipping, registers, cashiers, tendered };
+  return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered };
 }

@@ -110,6 +110,7 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
       try { result = print(); } catch (error) { result = Promise.reject(error); }
       trackPrint(result);
     }}>
+      {status === 'printing' ? <Loader size="sm" testID="paid-print-loading" /> : null}
       <Text>{(printPrimary || printedLabel) && printed ? 'Print again' : 'Print receipt'}</Text>
     </Button>
     {doneFirst ? null : doneButton}

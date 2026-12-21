@@ -110,7 +110,7 @@ describe('loadOrderRowDetails', () => {
       + 'billing_address.phone,shipping_address.address_1,shipping_address.address_2,shipping_address.city,shipping_address.province,'
       + 'shipping_address.postal_code,shipping_address.country_code,shipping_address.first_name,shipping_address.last_name,shipping_address.company,'
       + 'metadata,payment_collections.payments.id,'
-      + 'payment_collections.payments.canceled_at', { headers: { Authorization: 'Bearer t' }, signal });
+      + 'payment_collections.payments.canceled_at,updated_at', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
   });
@@ -134,6 +134,15 @@ describe('loadOrderRowDetails', () => {
     expect(addresses.get('guest')).toEqual({ billing: null, shipping: null });
     expect([...billing]).toEqual([['web', 'Main St'], ['till', 'Tokyo'], ['guest', null]]);
     expect([...shipping]).toEqual([['web', 'Side St'], ['till', 'Tokyo'], ['guest', null]]);
+  });
+
+  it('M1: maps valid modification dates by id and records null for missing or malformed dates', async () => {
+    const updated = '2026-11-25T10:15:00.000Z';
+    const orders = [{ id: 'web', updated_at: updated }, { id: 'missing' },
+      { id: 'invalid', updated_at: 'not a date' }, { id: 'number', updated_at: 123 }];
+    const { context } = contextWith(json({ orders }));
+    const { modified } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...modified]).toEqual([['web', updated], ['missing', null], ['invalid', null], ['number', null]]);
   });
 
   it('P4: reads customer billing phones and excludes the store phone on till sales', async () => {
@@ -239,7 +248,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      addresses: new Map(), phones: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
+      addresses: new Map(), phones: new Map(), modified: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

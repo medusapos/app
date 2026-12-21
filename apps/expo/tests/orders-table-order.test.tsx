@@ -79,7 +79,7 @@ it('a Receipt dragged away from last stays where it was put, and Total stays bef
 });
 
 it('round-trips the order per store and resets both order and switches', () => {
-  const order: OrderedColumn[] = ['receipt', 'date', 'createdVia', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'shipping'];
+  const order: OrderedColumn[] = ['receipt', 'date', 'dateModified', 'createdVia', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'shipping'];
   const mount = (url: string) => renderHook(() => useOrderColumns(window.sessionStorage, url));
   const first = mount('https://a.test');
   act(() => { first.result.current.saveOrder(order); first.result.current.save({ ...DEFAULT_ORDER_COLUMNS, date: false }); });
@@ -108,16 +108,16 @@ it('a column choice and order saved before Receipt existed load with Receipt off
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment']));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, createdVia: true, register: false, receipt: false, totalPayment: false });
-  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'createdVia', 'cashier', 'register', 'payment', 'receipt']);
+  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, dateModified: false, createdVia: true, register: false, receipt: false, totalPayment: false });
+  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt']);
 });
 
-it('inserts Created Via after Date Created in an order saved before Created Via existed', () => {
+it('inserts Date Modified and Created Via after Date Created in an order saved before Created Via existed', () => {
   const url = 'https://before-created-via.test';
   const saved = ['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt'];
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(saved));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.order).toEqual(['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'createdVia', 'cashier', 'register', 'payment', 'receipt']);
+  expect(result.current.order).toEqual(['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt']);
 });
 
 it('restores the Customer Note head after its switch is turned off', () => {
