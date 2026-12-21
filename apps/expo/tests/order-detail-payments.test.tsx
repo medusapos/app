@@ -9,6 +9,12 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
 
+vi.mock('react-native', async (original) => {
+  const actual = await original<typeof import('react-native')>();
+  return { ...actual, Text: (props: import('react-native').TextProps) =>
+    <actual.Text {...props} {...{ dataSet: { class: props.className } }} /> };
+});
+
 beforeEach(() => {
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -37,6 +43,7 @@ async function showSale(...payments: (PosOrder['payments'][number] & { status?: 
 it('cash sale with change shows Paid status, the tendered line and Paid in full', async () => {
   await showSale({ id: 'cash', method: 'cash', amountMinor: 1200, tenderedMinor: 2000, changeMinor: 800, status: 'captured' });
   expect(screen.getByText('Payment')).toBeTruthy();
+  expect(screen.getByText('Cash').getAttribute('data-class')).not.toContain('font-semibold');
   expect(screen.getByTestId('order-detail-payment-cash-status').textContent).toBe('Paid');
   expect(screen.getByTestId('order-detail-payment-cash-tendered').textContent).toBe(`Tendered ${money(2000)} · change ${money(800)}`);
   expect(screen.getByTestId('order-detail-paid-in-full').textContent).toBe('Paid in full');

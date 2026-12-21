@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 // Smallest size a cashier can pick, in percent.
-export const RECEIPT_ZOOM_MIN = 50;
+export const RECEIPT_ZOOM_MIN = 10;
 // Largest size a cashier can pick, in percent.
 export const RECEIPT_ZOOM_MAX = 200;
 // Distance between manual zoom stops, in percentage points.
