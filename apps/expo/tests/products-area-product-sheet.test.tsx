@@ -109,6 +109,44 @@ it('opens the owning product sheet from each top-level phone row', () => {
   }
 });
 
+it.each([['v1', 'E2E product 1'], ['p4', 'E2E product 4']])('opens the product sheet from the name in phone row %s', (id, name) => {
+  setWindowWidth(390, 844);
+  mount();
+  const row = within(screen.getByTestId(`product-list-row-${id}`));
+  fireEvent.click(row.getByText(name));
+  expect(within(screen.getByTestId(sheetId)).getByText(`Edit ${name}`)).toBeTruthy();
+  expect(row.getByTestId(`product-row-press-${id}`).tabIndex).toBe(-1);
+});
+
+it('expands phone variations without opening the sheet, then opens the variation from its name', () => {
+  setWindowWidth(390, 844);
+  mount();
+  press('product-variations-p4');
+  const row = within(screen.getByTestId('product-list-row-v4b'));
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  fireEvent.click(row.getByText('B'));
+  const sheet = within(screen.getByTestId(sheetId));
+  expect(sheet.getByText('Edit E2E product 4 · B')).toBeTruthy();
+  expect(within(sheet.getByTestId(`${sheetId}-readonly-sku`)).getByText('E2E-4B')).toBeTruthy();
+  const price = sheet.getByTestId(`${sheetId}-row-basePrice`).textContent;
+  expect(price).toContain('25');
+  expect(price).not.toContain('20');
+});
+
+it('filters variations from a phone row option chip without opening the sheet', () => {
+  setWindowWidth(390, 844);
+  const product = products[1];
+  mount(sale({ products: [{ ...product, options: [{ id: 'size', title: 'Size' }],
+    variants: product.variants.map((variant) => ({ ...variant, options: [{ option_id: 'size', value: variant.title }] })) }] }));
+  press('product-variations-p4');
+  press('product-p4-option-size');
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+  press('product-p4-option-size-value-B');
+  expect(screen.queryByTestId('product-list-row-v4a')).toBeNull();
+  expect(screen.getByTestId('product-list-row-v4b')).toBeTruthy();
+  expect(screen.queryByTestId(sheetId)).toBeNull();
+});
+
 it('shows the override label rather than its key in the Tax row', () => {
   mount(sale({ traits: { ...medusaProductTraits, getTaxClass: () => 'override:txr_red' },
     taxClasses: [{ id: 'override:txr_red', label: 'Reduced' }] }));

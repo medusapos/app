@@ -2134,6 +2134,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('products-list')).toBeVisible();
     await expect(page.getByTestId('products-settings-button')).toBeVisible();
   } },
+  // AUDIT 30: v2's phone row opens the product from a press anywhere on it, not only the chevron.
+  { id: '12.42', title: 'Products, phone row press', state: 'Products area on a phone: E2E product 1 pressed on its name, its product sheet open (v2 p1-2)', only: ['phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-list').getByText('E2E product 1', { exact: true }).click();
+    await expect(page.getByTestId('product-edit-sheet').getByText('Edit E2E product 1', { exact: true })).toBeVisible();
+  } },
   { id: '12.22', title: 'Products, phone settings', state: 'Product Settings open on a phone: Image, Variations, Restore and Close', only: ['phone'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
