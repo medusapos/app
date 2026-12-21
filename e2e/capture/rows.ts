@@ -801,6 +801,14 @@ export const rows: CaptureRow[] = [
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
   } },
+  // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
+  { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await page.getByTestId('receipt-template-option-thermal-80mm').click();
+    await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
+    await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
