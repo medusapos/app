@@ -5,6 +5,7 @@ import { Activity, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaidFooter, paidPrintedLabel, PRINT_AND_NEW_SALE_LABEL } from '../components/paid-footer';
 import { thermalPaidPage } from '../components/receipt-pickers';
+import { SALE_DONE_TOAST_MS } from '../components/sale-done-toast';
 import { NetworkPrintError } from '../lib/print-failure';
 import { printSalePage } from '../lib/receipt-templates';
 
@@ -20,7 +21,7 @@ vi.mock('../lib/receipt-templates', async (importOriginal) => ({
   printSalePage: vi.fn(),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('paidPrintedLabel', () => {
   it('names a network printer that confirmed the print', () => {
@@ -427,18 +428,30 @@ describe('PaidFooter', () => {
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
   });
 
-  it('Download PDF says PDF downloaded only once the file is made', async () => {
+  it('Download PDF shows progress and restarts the toast after a second download', async () => {
+    vi.useFakeTimers();
     let finish!: () => void;
     const downloadPdf = () => new Promise<void>((resolve) => { finish = resolve; });
     render(<PaidFooter downloadPdf={downloadPdf} print={vi.fn()} newSale={vi.fn()} />);
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     fireEvent.click(pdfButton());
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
+    expect(screen.getByTestId('paid-download-pdf-loading')).toBeTruthy();
     expect(pdfButton().getAttribute('aria-disabled')).toBe('true');
     await act(async () => { finish(); });
+    expect(screen.queryByTestId('paid-download-pdf-loading')).toBeNull();
     expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');
+    act(() => { vi.advanceTimersByTime(SALE_DONE_TOAST_MS - 1); });
+    expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
     fireEvent.click(pdfButton());
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
+    expect(screen.getByTestId('paid-download-pdf-loading')).toBeTruthy();
+    await act(async () => { finish(); });
+    expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
+    act(() => { vi.advanceTimersByTime(SALE_DONE_TOAST_MS - 1); });
+    expect(screen.getByTestId('paid-pdf-done').textContent).toBe('PDF downloaded');
+    act(() => { vi.advanceTimersByTime(1); });
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
   });
 
@@ -452,6 +465,7 @@ describe('PaidFooter', () => {
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
     expect(screen.getByTestId('paid-new-sale').getAttribute('aria-disabled')).not.toBe('true');
     await act(async () => { fail(new Error('canvas')); });
+    expect(screen.queryByTestId('paid-download-pdf-loading')).toBeNull();
     expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
@@ -467,6 +481,7 @@ describe('PaidFooter', () => {
     render(<PaidFooter downloadPdf={downloadPdf} print={vi.fn()} newSale={vi.fn()} />);
     await act(async () => { fireEvent.click(pdfButton()); });
     expect(downloadPdf).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('paid-download-pdf-loading')).toBeNull();
     expect(screen.getByTestId('paid-pdf-status').textContent).toBe("Couldn't make the PDF. Try again.");
     expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
     expect(pdfButton().getAttribute('aria-disabled')).not.toBe('true');

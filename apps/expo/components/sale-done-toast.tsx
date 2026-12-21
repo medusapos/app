@@ -39,8 +39,8 @@ export function useSaleDoneToast(recent: readonly Pick<PosOrder, 'id' | 'serverR
   return { text, watch, clear };
 }
 
-export function SaleDoneToast({ text }: { text: string }) {
-  return <Toast testID="sale-done-toast" accessibilityLiveRegion="polite"
+export function SaleDoneToast({ text, testID = 'sale-done-toast' }: { text: string; testID?: string }) {
+  return <Toast testID={testID} accessibilityLiveRegion="polite"
     className="max-w-md gap-3 border-success bg-background p-3">
     <View pointerEvents="none" className="absolute inset-0 bg-success/15" />
     <View className="text-success"><CheckCircleIcon size={24} /></View>

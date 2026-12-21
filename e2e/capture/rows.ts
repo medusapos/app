@@ -770,6 +770,19 @@ export const rows: CaptureRow[] = [
     await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await expect(page.getByTestId('paid-summary-title')).toBeVisible();
   } },
+  { id: '07.4', title: 'Paid, PDF downloaded', state: 'Paid screen after a cash sale and Download PDF: the passing "PDF downloaded" toast above the footer (v2 receipt.pdf_downloaded)', only: ['tablet'], reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    const download = page.waitForEvent('download');
+    await page.getByTestId('paid-download-pdf').click();
+    await download;
+    await expect(page.getByTestId('paid-pdf-done')).toBeVisible();
+    await expect(page.getByTestId('paid-download-pdf-loading')).toHaveCount(0);
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
