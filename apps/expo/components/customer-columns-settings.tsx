@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Circle, Line } from 'react-native-svg';
-import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
+import { Button, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { CUSTOMER_COLUMNS, type useCustomerColumns } from '../lib/customer-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { RestoreDefaultsButton } from './restore-defaults-button';
@@ -18,7 +18,12 @@ export function CustomerColumnsButton({ settings, save, reset, order, saveOrder 
   const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   const shown = CUSTOMER_COLUMNS.filter(({ id }) => id !== 'actions' && settings[id]).length;
   return <>
-    <IconButton testID="customers-settings-button" accessibilityLabel="Customer settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <IconButton testID="customers-settings-button" accessibilityLabel="Customer settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
+      </TooltipTrigger>
+      <TooltipContent><Text>Customer Settings</Text></TooltipContent>
+    </Tooltip>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="customers-settings-sheet" className="flex-col gap-4">
         <View className="flex-row items-center justify-between">

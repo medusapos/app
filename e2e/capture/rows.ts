@@ -1835,6 +1835,16 @@ export const rows: CaptureRow[] = [
       await page.unroute(customers);
     }
   } },
+  { id: '11.9', title: 'Customers, Add tooltip', state: 'The add button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Add new customer');
+  } },
+  { id: '11.9.1', title: 'Customers, Customer Settings tooltip', state: 'The Customer Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Customer Settings');
+  } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Customers');
     await page.getByTestId('customers-settings-button').click();

@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, XIcon } from '@tallyui/components';
+import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
@@ -191,8 +191,13 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setQuery(text);
       }} placeholder="Search customers"
         accessibilityLabel="Search customers" testID="customers-search" autoFocus />
-      {connector.createCustomer && <IconButton testID="customers-add" accessibilityLabel="Add customer"
-        onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>}
+      {connector.createCustomer && <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton testID="customers-add" accessibilityLabel="Add customer"
+            onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>
+        </TooltipTrigger>
+        <TooltipContent><ButtonText>Add new customer</ButtonText></TooltipContent>
+      </Tooltip>}
       <CustomerColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>);
