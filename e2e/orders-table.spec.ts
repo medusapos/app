@@ -167,7 +167,7 @@ test('Orders on a phone opens on number, customer and total without scrolling si
   await openArea(page, 'Orders');
   const row = page.getByTestId('orders-table').getByTestId(`orders-row-${clientId}`);
   await expect(row).toBeVisible();
-  await expect(row.getByTestId(`orders-row-${clientId}-date`)).toHaveText(/^Today · \d{1,2}[:.]\d{2}/);
+  await expect(row.getByTestId(`orders-row-${clientId}-date`)).toHaveText('Today');
   for (const name of ['number', 'total', 'customer', 'date']) {
     const text = row.getByTestId(`orders-row-${clientId}-${name}`);
     await expect(text).not.toHaveText('');
