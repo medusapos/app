@@ -168,7 +168,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       <Text testID="closures-export-error" accessibilityRole="alert">Export failed. Try again.</Text> : null}
   </>;
   const list = <>
-    <ClosuresTabs value={tab} onChange={setTab} count={stats.sessions} />
+    <ClosuresTabs value={tab} onChange={setTab} count={!online && showsEarlier ? null : stats.sessions} />
     {tab === 'open' ? openRow ? <ClosureTable testID="closures-table" rowTestID={(id) => `closure-row-${id}`} ctx={ctx}
       today={today} rows={[]} todayLead={openRow} /> : <Text testID="closures-open-empty">No open session</Text>
       : !showsToday ? null : shownRows.length === 0 && !(tab === 'all' && openRow) ? <Text testID="closures-empty">No closures yet today</Text>

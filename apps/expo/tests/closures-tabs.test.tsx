@@ -17,7 +17,9 @@ import { localDay } from '../lib/reports';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings } from '../lib/store-settings';
+import { useNetworkOnline } from '../lib/use-network-online';
 
+vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
@@ -44,6 +46,7 @@ let n = 0;
 let baseUrl: string;
 let store: Awaited<ReturnType<typeof openOrderStore>>;
 beforeEach(async () => {
+  vi.mocked(useNetworkOnline).mockReturnValue(true);
   baseUrl = `https://closures-tabs-${++n}.test`;
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -88,9 +91,10 @@ function closure(overrides: Partial<Closure> = {}): Closure {
 }
 async function mountClosures() {
   saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
-  render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+  const view = render(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
   fireEvent.click(await screen.findByTestId('register-strip-open-closures'));
   await screen.findByTestId('closures-view');
+  return view;
 }
 const follows = (first: HTMLElement, second: HTMLElement) =>
   !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -113,6 +117,31 @@ describe('Closures tabs and the open session row', () => {
     expect(screen.getByTestId('closures-count').textContent).toBe('2 sessions');
     expect(follows(screen.getByTestId('closures-filters'), screen.getByTestId('closures-tabs'))).toBe(true);
     expect(follows(screen.getByTestId('closures-tabs'), table)).toBe(true);
+  });
+
+  it('offline, All and Closed hide the count while Open counts the local session', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await mountClosures();
+    expect(screen.getByTestId('earlier-closures-offline')).toBeTruthy();
+    expect(screen.queryByTestId('closures-count')).toBeNull();
+    fireEvent.click(screen.getByTestId('closures-tab-closed'));
+    expect(screen.getByTestId('earlier-closures-offline')).toBeTruthy();
+    expect(screen.queryByTestId('closures-count')).toBeNull();
+    fireEvent.click(screen.getByTestId('closures-tab-open'));
+    expect(screen.queryByTestId('earlier-closures-offline')).toBeNull();
+    expect(screen.getByTestId('closures-count').textContent).toBe('1 session');
+  });
+
+  it('restores the count on All when the till comes back online', async () => {
+    vi.mocked(useNetworkOnline).mockReturnValue(false);
+    await registerCollections(store.orders).closures.insert(closure());
+    const view = await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    expect(screen.queryByTestId('closures-count')).toBeNull();
+    vi.mocked(useNetworkOnline).mockReturnValue(true);
+    view.rerender(<SessionProvider><ReportsScreen /><PortalHost /></SessionProvider>);
+    expect(screen.queryByTestId('earlier-closures-offline')).toBeNull();
+    expect(screen.getByTestId('closures-count').textContent).toBe('2 sessions');
   });
 
   it('Open shows only the open session, without Export CSV or earlier closures', async () => {

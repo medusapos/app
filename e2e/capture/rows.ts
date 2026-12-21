@@ -2094,6 +2094,15 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`earlier-closure-${closureId}-open`).click();
     await expect(page.getByTestId('closure-panel')).toBeVisible();
   } },
+  { id: '13b.11', title: 'Closure history, offline', state: 'Closures view with the network off: the tabs have no session count, as earlier closures need a connection', reach: async (page) => {
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await expect(page.getByTestId('closures-count')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.context().setOffline(true);
+    await expect(page.getByTestId('earlier-closures-offline')).toBeVisible();
+    await expect(page.getByTestId('closures-count')).toHaveCount(0);
+  } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();
