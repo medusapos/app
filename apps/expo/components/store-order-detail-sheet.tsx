@@ -129,14 +129,14 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
-      {sync === 'failed' && <Toast testID="store-order-sync-failed" accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
+      {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2"><Toast testID="store-order-sync-failed" accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
         <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
         <View className="text-warning"><WarningIcon size={24} /></View>
         <View className="flex-1">
           <ToastTitle className="text-foreground">Couldn't refresh this order.</ToastTitle>
           <ToastDescription className="text-foreground">The copy on this device is unchanged.</ToastDescription>
         </View>
-      </Toast>}
+      </Toast></View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
