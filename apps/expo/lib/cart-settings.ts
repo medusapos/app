@@ -5,7 +5,7 @@ import type { SessionStorage } from './session';
 export type CartSortItems = 'newest-bottom' | 'newest-top' | 'name' | 'price';
 export type CartSettings = {
   cartSide: 'left' | 'right'; openOrders: 'top' | 'bottom'; quickDiscounts: number[]; columns: CartColumnSettings;
-  autoShowReceipt: boolean; sortItems: CartSortItems;
+  completeOnPaid: boolean; autoShowReceipt: boolean; sortItems: CartSortItems;
 };
 
 // WCPOS 2 Cart Settings defaults (cart right, open orders at the bottom, quick discounts 5/10/15).
@@ -14,6 +14,8 @@ export const DEFAULT_CART_SETTINGS: CartSettings = {
   // Qty, Name, Price and Total show, with On Sale on; Image, SKU, Regular Price, Split and Name › SKU are off.
   columns: { quantity: { show: true, split: false }, image: { show: false }, name: { show: true, sku: false },
     sku: { show: false }, price: { show: true, onSale: true }, regularPrice: { show: false }, total: { show: true } },
+  // Desk ruling 22q (2026-12-21) keeps "Complete sale when paid" on by default.
+  completeOnPaid: true,
   // v2's "Automatically show receipt after checkout": on by default.
   autoShowReceipt: true,
   // v2's "Sort items" default since 2026-10-12: newest line first.
@@ -27,7 +29,7 @@ const isValidCartSide = (value: unknown) => value === 'left' || value === 'right
 const isValidOpenOrders = (value: unknown) => value === 'top' || value === 'bottom';
 const isValidQuickDiscounts = (values: unknown) => Array.isArray(values) && values.length <= QUICK_DISCOUNT_SLOTS
   && values.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
-const isValidBase = (v: unknown): v is Omit<CartSettings, 'columns' | 'autoShowReceipt' | 'sortItems'> => {
+const isValidBase = (v: unknown): v is Omit<CartSettings, 'columns' | 'completeOnPaid' | 'autoShowReceipt' | 'sortItems'> => {
   if (typeof v !== 'object' || v === null) return false;
   const { cartSide, openOrders, quickDiscounts } = v as CartSettings;
   return isValidCartSide(cartSide) && isValidOpenOrders(openOrders) && isValidQuickDiscounts(quickDiscounts);
@@ -67,9 +69,10 @@ export function loadCartSettings(storage: SessionStorage | null, baseUrl: string
   try {
     const value: unknown = JSON.parse(storage?.getItem(PREFIX + baseUrl) ?? 'null');
     if (!isValidBase(value)) return DEFAULT_CART_SETTINGS;
-    // Settings saved before the Columns section (or the auto-show switch, or Sort items) lack that field; they keep their other choices.
-    const { columns, autoShowReceipt, sortItems } = value as Partial<CartSettings>;
+    // Older settings keep their other choices when a column section, switch or sort setting is missing.
+    const { columns, completeOnPaid, autoShowReceipt, sortItems } = value as Partial<CartSettings>;
     return { ...value, columns: isValidColumns(columns) ? columns : DEFAULT_CART_SETTINGS.columns,
+      completeOnPaid: typeof completeOnPaid === 'boolean' ? completeOnPaid : DEFAULT_CART_SETTINGS.completeOnPaid,
       autoShowReceipt: typeof autoShowReceipt === 'boolean' ? autoShowReceipt : DEFAULT_CART_SETTINGS.autoShowReceipt,
       sortItems: isValidSortItems(sortItems) ? sortItems : DEFAULT_CART_SETTINGS.sortItems };
   } catch { return DEFAULT_CART_SETTINGS; }
@@ -80,6 +83,7 @@ export function saveCartSettings(storage: SessionStorage | null, baseUrl: string
   if (!isValidOpenOrders(settings.openOrders)) throw new Error('Open orders position is not valid.');
   if (!isValidQuickDiscounts(settings.quickDiscounts)) throw new Error('Enter a whole percentage above 0 and up to 100');
   if (!isValidColumns(settings.columns)) throw new Error('Cart columns are not valid.');
+  if (typeof settings.completeOnPaid !== 'boolean') throw new Error('Complete sale when paid must be on or off.');
   if (typeof settings.autoShowReceipt !== 'boolean') throw new Error('Auto show receipt must be on or off.');
   if (!isValidSortItems(settings.sortItems)) throw new Error('Sort items is not valid.');
   storage?.setItem(PREFIX + baseUrl, JSON.stringify(settings));

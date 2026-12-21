@@ -169,6 +169,16 @@ it('turns the switch off in Cart Settings, saves it, and then skips the receipt'
   expect(record).toHaveBeenCalledOnce();
 }, 15000);
 
+it('turns Complete sale when paid off in Cart Settings and saves only that switch', async () => {
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  expect(screen.getByTestId('cart-settings-complete-on-paid').getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByTestId('cart-settings-complete-on-paid'));
+  expect(screen.getByTestId('cart-settings-complete-on-paid').getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(screen.getByTestId('cart-settings-close'));
+  expect(loadCartSettings(localStorage, baseUrl)).toEqual({ ...DEFAULT_CART_SETTINGS, completeOnPaid: false });
+}, 15000);
+
 it('a till with auto-print on before the move still has it on: Cart Settings reads on and a checkout prints', async () => {
   savePrintingSettings(localStorage, baseUrl, { autoPrintReceipt: true });
   const print = vi.spyOn(window, 'print').mockImplementation(() => {});
