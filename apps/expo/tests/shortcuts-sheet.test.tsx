@@ -33,6 +33,25 @@ describe('ShortcutsSheet', () => {
     expect(screen.getByTestId('shortcuts-sheet-close')).toBeTruthy();
   });
 
+  it.each([
+    ['Checkout', 'P'],
+    ['Close a sheet', 'Esc'],
+  ])('shows muted key caps and a one-line label for %s', (label, key) => {
+    mount();
+    const cap = screen.getByText(key);
+    // React Native Web leaves className off the DOM, so read the nearest component's props.
+    type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+    for (const [node, expected] of [[cap.parentElement!, 'bg-muted'], [cap, 'text-muted-foreground']] as const) {
+      const name = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+      let fiber = (node as unknown as Record<string, Fiber>)[name].return;
+      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+      expect(fiber?.memoizedProps?.className?.split(/\s+/)).toContain(expected);
+    }
+    const style = getComputedStyle(screen.getByText(label));
+    expect(style.whiteSpace).toBe('nowrap');
+    expect(style.textOverflow).toBe('ellipsis');
+  });
+
   it('places the footer Close after the Escape row', () => {
     mount();
     const escape = screen.getByTestId('shortcuts-row-escape');
