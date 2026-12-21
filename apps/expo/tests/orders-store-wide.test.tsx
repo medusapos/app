@@ -1290,6 +1290,29 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(within(screen.getByTestId('store-order-detail-sheet')).getByText('Manual payment')).toBeTruthy();
   });
 
+  it('shows the line picture when the row read answers and an empty box on an order without one', async () => {
+    const reads = holdBilling();
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
+    await mount();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: 'Open order #1002' }));
+    await settle();
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(sheet.queryByTestId('order-detail-line-image-0')).toBeNull();
+    await act(async () => { reads[0]!(billingAnswer([
+      { id: 'order_2', items: [{ id: 'line_2', thumbnail: 'https://store.test/shirt.jpg' }] },
+      { id: 'order_1', items: [{ id: 'line_1', thumbnail: null }] },
+    ])); });
+    await settle();
+    expect(sheet.getByTestId('order-detail-line-image-0')).toBeTruthy();
+    fireEvent.click(sheet.getByTestId('order-detail-close'));
+    await settle();
+    fireEvent.click(within(screen.getByTestId('orders-row-order_1')).getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+    const plain = within(screen.getByTestId('store-order-detail-sheet'));
+    expect(plain.getByTestId('order-detail-line-thumb-0')).toBeTruthy();
+    expect(plain.queryByTestId('order-detail-line-image-0')).toBeNull();
+  });
+
   describe('another till\'s sale shows its one tender\'s Tendered · change, as the till\'s own sheet does', () => {
     const cash = { method: 'cash', amountMinor: 1500, tenderedMinor: 2000, changeMinor: 450 };
     const openWith = async (extra: Partial<StoreOrder>, entries: unknown[]) => {
