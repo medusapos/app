@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
   Avatar, avatarInitials, ChevronDownIcon, ChevronUpIcon, ListRow, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText,
 } from '@tallyui/components';
@@ -60,6 +60,7 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
       : <View key={customer.id} {...rowProps(customer)} className={className}>{leading}<View className="min-w-0 flex-1">{body}</View>{trailing}</View>;
   })}</View>;
   const visible = order.filter((id) => columns[id]);
+  const sticky = Platform.OS === 'web';
   const sortHead = (field: SortField, label: string, className?: string) => {
     const dir = activeSort?.field === field ? activeSort.dir : null;
     return <TableHead key={field} className={className} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
@@ -77,7 +78,9 @@ export function CustomersTable({ customers, onOpen, columns = DEFAULT_CUSTOMER_C
   };
   return (
     <Table testID="customers-table" className="w-full">
-      <TableHeader><TableRow>
+      <TableHeader style={sticky ? { display: 'contents' } : undefined}>
+      <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
+        style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((id) => { switch (id) {
           case 'avatar': return <TableHead key={id} className="w-16 flex-none" />;
           case 'id': return <TableHead key={id}><TableText numberOfLines={1}>ID</TableText></TableHead>;

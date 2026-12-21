@@ -15,6 +15,23 @@ export type CaptureRow = {
 };
 
 const phone = (size: Size) => size === 'phone';
+// Rows 11.5 and 11.6 need more customers than one page holds, and remove them again.
+const manyCustomers: string[] = [];
+async function sixtyCustomers() {
+  const token = await adminToken(), run = crypto.randomUUID().slice(0, 8);
+  for (let n = 1; n <= 60; n += 1) {
+    manyCustomers.push(await createAdminCustomer(token, `list-${n}-${run}@example.com`, 'Ada', `Lovelace ${String(n).padStart(2, '0')}`));
+  }
+}
+const customersPage = (held: (url: URL) => boolean) => (url: URL) => url.pathname.endsWith('/admin/customers') && held(url);
+async function dropSixty(page: Page) {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  const token = await adminToken();
+  for (const id of manyCustomers.splice(0)) {
+    const removed = await fetch(`${backend}/admin/customers/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    expect(removed.ok, await removed.clone().text()).toBeTruthy();
+  }
+}
 const search = (page: Page) => page.getByPlaceholder('Search products', { exact: true });
 const tiles = productTiles;
 const headerState = (page: Page) => page.getByTestId('header-register-state');
@@ -1689,6 +1706,27 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customers-search').fill('zzz-no-such-customer');
     await expect(page.getByTestId('customers-clear-search')).toBeVisible();
   } },
+  { id: '11.5', title: 'Customers, scrolled to the end while the next page loads', state: 'Sixty customers, scrolled to the end of the first fifty: the headings stay (desktop, tablet) and a small loader sits under the last row; page two held back (30d; v2 data-table list-footer)', reach: async (page) => {
+    await sixtyCustomers();
+    await page.route(customersPage(url => Number(url.searchParams.get('offset')) > 0), () => {});
+    await openArea(page, 'Customers');
+    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    const list = page.getByTestId('customers-list');
+    await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(page.getByTestId('customers-loading-more')).toBeVisible();
+    await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    const heading = page.getByTestId('customers-table').getByText('Email', { exact: true });
+    if (await heading.count()) expect((await heading.boundingBox())!.y).toBeLessThan((await list.boundingBox())!.y + 48);
+  }, after: dropSixty },
+  { id: '11.6', title: 'Customers, a changed search pending', state: 'A search typed over listed customers, its answer held back: the rows stay, dimmed, under a thin line (30d; v2 list-frame)', reach: async (page) => {
+    await sixtyCustomers();
+    await page.route(customersPage(url => !!url.searchParams.get('q')), () => {});
+    await openArea(page, 'Customers');
+    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+    await page.getByTestId('customers-search').fill('ada');
+    await expect(page.getByTestId('customers-searching-line')).toBeVisible();
+    await expect(page.getByTestId(/^customer-row-/)).toHaveCount(50);
+  }, after: dropSixty },
   { id: '11.10', title: 'Customers on a tablet, every column on', state: 'Customers with every column switched on, searched to one customer; the › inside the card', only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);

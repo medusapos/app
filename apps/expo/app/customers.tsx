@@ -3,7 +3,7 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, XIcon } from '@tallyui/components';
+import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
@@ -64,7 +64,8 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [{ customers, total }, setList] = useState<CustomerPage>({ customers: [] });
   const [message, setMessage] = useState<string | null>(connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
   const [page, setPage] = useState(1);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loading, setLoading] = useState<'more' | 'refresh' | 'search' | null>(null);
+  const searching = loading === 'search';
   const [pageError, setPageError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -75,7 +76,9 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const [restoreMessage, setRestoreMessage] = useState<string>(CUSTOMER_LOADING);
   const [tab, setTab] = useState('view');
   const request = useRef(0);
-  const keepListOnRead = useRef(false);
+  const keepListOnRead = useRef<'refresh' | 'search' | null>(null);
+  const lastScrollY = useRef(0);
+  const requestedFor = useRef<Customer[] | null>(null);
   const createdCustomer = useRef<Customer | null>(null);
   const columns = useCustomerColumns(defaultStorage(), session.baseUrl);
   const [sort, setSort] = useAreaSort(defaultStorage(), session.baseUrl, 'customers', DEFAULT_CUSTOMER_SORT, isCustomerSortField);
@@ -105,13 +108,14 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
 
   useEffect(() => {
     const current = ++request.current;
-    const refreshing = keepListOnRead.current;
-    keepListOnRead.current = false;
-    if (!refreshing) {
+    const keep = keepListOnRead.current;
+    keepListOnRead.current = null;
+    const pendingMessage = query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT;
+    if (!keep) {
       setList({ customers: [] });
-      setMessage(query.trim() ? SEARCHING_TEXT : connector.searchCustomersPage ? LOADING_CUSTOMERS_TEXT : SEARCH_HINT);
+      setMessage(pendingMessage);
     }
-    setLoadingMore(refreshing);
+    setLoading(keep);
     setPageError(null);
     setFailed(false);
     const searchCustomers = connector.searchCustomers;
@@ -123,13 +127,17 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
           : { customers: await searchCustomers(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE }) };
         if (current !== request.current) return;
         setPage(1);
-        setLoadingMore(false);
+        setLoading(null);
         setList(answer);
         setMessage(answer.customers.length ? null : query.trim() ? NO_MATCH_TEXT(query) : NO_CUSTOMERS_TEXT);
       } catch (error) {
         if (current !== request.current) return;
-        setLoadingMore(false);
+        setLoading(null);
         if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') {
+          if (keep === 'search') {
+            setList({ customers: [] });
+            setMessage(pendingMessage);
+          }
           onUnauthorized();
           return;
         }
@@ -142,9 +150,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   }, [connector, context, query, onUnauthorized, attempt]);
 
   async function loadMore() {
-    if (!connector.searchCustomersPage || loadingMore) return;
+    if (!connector.searchCustomersPage || loading) return;
     const current = request.current;
-    setLoadingMore(true);
+    requestedFor.current = customers;
+    setLoading('more');
     setPageError(null);
     try {
       const answer = await connector.searchCustomersPage(context, query.trim(), { limit: CUSTOMERS_PAGE_SIZE, page: page + 1 });
@@ -160,7 +169,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
       if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized();
       else setPageError(errorText(error));
     } finally {
-      if (current === request.current) setLoadingMore(false);
+      if (current === request.current) setLoading(null);
     }
   }
 
@@ -177,7 +186,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
   const toolbar = (
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
       <OfflineMark testID="customers-offline" />
-      <SearchInput className="flex-1" value={query} onChangeText={setQuery} placeholder="Search customers"
+      <SearchInput className="flex-1" value={query} onChangeText={(text) => {
+        keepListOnRead.current = !message && (text.trim() || connector.searchCustomersPage) ? 'search' : null;
+        setQuery(text);
+      }} placeholder="Search customers"
         accessibilityLabel="Search customers" testID="customers-search" autoFocus />
       {connector.createCustomer && <IconButton testID="customers-add" accessibilityLabel="Add customer"
         onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>}
@@ -201,7 +213,16 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         : <Text className="text-sm text-muted-foreground">{message}</Text>}
     </View>) : null;
   const list = (
-    <ScrollView testID="customers-list" className="flex-1">
+    <ScrollView testID="customers-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        const previousY = lastScrollY.current;
+        lastScrollY.current = contentOffset.y;
+        if (contentOffset.y <= previousY || !hasMore || loading || pageError) return;
+        const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
+        if (remaining > layoutMeasurement.height * 0.1 || requestedFor.current === customers) return;
+        loadMore();
+      }}>
       <CustomersTable sort={sort} onSortChange={setSort} customers={message ? [] : customers} emptyState={emptyState} columns={columns.settings} order={columns.order} onOpen={connector.updateCustomer ? (customer) => {
         createdCustomer.current = null;
         setRestoreId(null);
@@ -210,21 +231,23 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         router.setParams({ customerId: customer.id });
       } : undefined} />
       {(hasMore || !!pageError) && <View className="px-4 py-3">
+        {loading === 'more' && <Loader size="sm" className="self-center" testID="customers-loading-more" />}
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
-          disabled={loadingMore} onPress={loadMore}><ButtonText>Load more</ButtonText></Button>}
+          disabled={!!loading} onPress={loadMore}><ButtonText>Load more</ButtonText></Button>}
       </View>}
     </ScrollView>);
   return <View className="flex-1 bg-background" role="main" aria-label="Customers">
     {toolbar}
+    {searching && <View testID="customers-searching-line" className="h-0.5 bg-primary" />}
     {phone ? emptyState ?? list : <Card testID="customers-table-card" className="mx-4 flex-1 overflow-hidden">{list}</Card>}
     <View testID="customers-footer" className="flex-row items-center justify-end gap-1 px-4 py-2">
       {total !== undefined && <Text testID="customers-count" className="text-sm text-muted-foreground">
         {`Showing ${customers.length} of ${total}`}</Text>}
-      <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={loadingMore}
+      <CatalogueSyncButton testID="customers-refresh" accessibilityLabel="Refresh customers" syncing={loading === 'more' || loading === 'refresh'}
         menuTestIDs={{ sync: 'customers-sync-now', clear: 'customers-clear-refresh' }} onSync={() => {
         if (!connector.searchCustomersPage && !query.trim()) return;
-        keepListOnRead.current = !message || total !== undefined;
+        keepListOnRead.current = !message || total !== undefined ? 'refresh' : null;
         setAttempt((previous) => previous + 1);
       }} onClearAndRefresh={() => { setQuery(''); setAttempt((previous) => previous + 1); }} />
     </View>
