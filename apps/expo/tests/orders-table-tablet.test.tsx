@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreOrder } from '@tallyui/core';
 import type { PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
@@ -126,12 +126,29 @@ it("with Receipt on, a till sale's row has a printer button and a store order's 
   expect(screen.getByTestId('orders-row-one-receipt').childNodes).toHaveLength(0);
 });
 
-it('pressing the printer button reprints that sale and does not open the row', () => {
+it('hovering the printer button shows Receipt after 150 ms', () => {
+  vi.useFakeTimers();
+  try {
+    render(<OrdersTable {...receiptTable} onOpen={vi.fn()} onReceipt={vi.fn()} />);
+    render(<PortalHost />);
+    fireEvent.pointerEnter(screen.getByTestId('orders-row-local-receipt-button'), { pointerType: 'mouse' });
+    act(() => { vi.advanceTimersByTime(149); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Receipt');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('pressing the printer button reprints that sale and does not open the row or tooltip', () => {
   const onOpen = vi.fn(), onReceipt = vi.fn();
   render(<OrdersTable {...receiptTable} onOpen={onOpen} onReceipt={onReceipt} />);
+  render(<PortalHost />);
   fireEvent.click(screen.getByTestId('orders-row-local-receipt-button'));
   expect(onReceipt).toHaveBeenCalledExactlyOnceWith(local.id);
   expect(onOpen).not.toHaveBeenCalled();
+  expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
 it('with Receipt off there is no Receipt head and no printer button', () => {

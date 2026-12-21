@@ -1594,6 +1594,16 @@ describe('Order Settings (row 10.1)', () => {
   const heads = () => within(screen.getByTestId('orders-table')).getAllByRole('columnheader').map((head) => head.textContent);
   beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1)])); });
 
+  it('shows Order Settings on hover and opens the sheet on press', async () => {
+    await mount();
+    const button = screen.getByTestId('orders-settings-button');
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Order Settings');
+    fireEvent.click(button);
+    expect(screen.getByTestId('orders-settings-sheet')).toBeTruthy();
+  });
+
   it('lists the switches in order with Payment Method under Total, and hides and saves Cashier', async () => {
     await mount();
     open();
