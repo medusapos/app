@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { BackHandler, Platform } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -124,5 +124,6 @@ it('vibrates once when the sale is paid', async () => {
   expect(vibrate).not.toHaveBeenCalled();
   take();
   await screen.findByTestId('paid-close');
-  expect(vibrate).toHaveBeenCalledTimes(1);
+  // The effect that vibrates can run a moment after the paid screen is drawn.
+  await waitFor(() => expect(vibrate).toHaveBeenCalledTimes(1));
 });
