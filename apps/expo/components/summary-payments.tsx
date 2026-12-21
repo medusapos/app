@@ -6,6 +6,7 @@ import type { PaymentLegStatus } from '@tallyui/pos';
 
 export type SummaryPayment = {
   id: string; label: string; amountMinor: number;
+  time?: string;
   tenderedMinor?: number; changeMinor?: number;
   /** Shown beside the amount (ledger label and tone) only when given. */
   status?: PaymentLegStatus;
@@ -66,6 +67,8 @@ export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-p
             {payment.status === 'captured' && capturedLabel !== undefined ? capturedLabel : t(`pos_checkout.status_${payment.status}`)}</Text>
         </View>}
       </View>
+      {payment.time !== undefined && <Text testID={`${testID}-time`}
+        className="text-muted-foreground tabular-nums">{payment.time}</Text>}
       {payment.tenderedMinor !== undefined && <Text testID={`${testID}-tendered`} className="text-muted-foreground">
         {`Tendered ${money(payment.tenderedMinor)} · change ${money(payment.changeMinor ?? 0)}`}
       </Text>}
