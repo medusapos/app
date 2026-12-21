@@ -12,6 +12,19 @@ function fakeStorage(initial: Record<string, string> = {}) {
 }
 
 describe('scale-choice', () => {
+  it.each([
+    [fakeStorage(), true],
+    [null, false],
+    [{ ...fakeStorage(), setItem: () => { throw new Error('denied'); } }, false],
+  ] as const)('reports the write result and notifies on choice (case %#)', (storage, written) => {
+    expect(saveScaleChoice(storage, 'regular')).toBe(written);
+    const listener = vi.fn(), unsubscribe = subscribeScaleChoice(listener);
+    try {
+      expect(chooseScale(storage, 'regular')).toBe(written);
+      expect(listener).toHaveBeenCalledExactlyOnceWith('regular');
+    } finally { unsubscribe(); }
+  });
+
   it('offers four choices in v2 order and defaults to Auto', () => {
     expect(SCALE_CHOICES).toEqual(['auto', 'compact', 'regular', 'spacious']);
     expect(DEFAULT_SCALE_CHOICE).toBe('auto');

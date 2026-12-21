@@ -1159,6 +1159,16 @@ export const rows: CaptureRow[] = [
     await expect(list.getByTestId(/^open-orders-row-.*-items$/).first()).toContainText('3 items · ');
     await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/^1 h/);
   } },
+  { id: '08.5', title: 'Open orders list, tab pressed', state: 'The list open over the cart, then the first tab of the strip pressed: the list is closed and that sale is on the till (v2 cart/tabs)',
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '08.3')!.reach(page, size);
+    const list = page.getByTestId('open-orders-list');
+    await expect(list).toBeVisible();
+    const tab = page.getByTestId('open-sale-tabs').getByRole('tab').first();
+    await tab.click();
+    await expect(list).toHaveCount(0);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
     await settings(page, size, 'store');
@@ -2199,6 +2209,11 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('product-edit-sheet-readonly-sku')).toContainText('E2E-4B');
     expect(new URL(page.url()).searchParams.get('variantId')).toBe(variantId);
   } },
+  { id: '12.38', title: 'Products, Product Settings tooltip', state: 'The Product Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Product Settings');
+  } },
   { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     const area = page.getByRole('main', { name: 'Products' });
@@ -2498,6 +2513,22 @@ export const rows: CaptureRow[] = [
     await open.click();
     await expect(page.getByTestId('report-sheet-title')).toBeInViewport();
   } },
+  { id: '13.6', title: 'Reports: the orders checklist', state: 'The Orders report with one of two orders left out: its row is pale, and each row names its cashier', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-1');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    const rows = page.getByTestId('report-sheet-row');
+    await expect(rows.first()).toContainText(/\d{1,2}:\d{2}( [AP]M)? · \S/);
+    await expect(rows.first()).not.toContainText('Unknown');
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(page.getByTestId('report-sheet-left-out')).toHaveText('1 left out');
+    await expect(rows.first()).toHaveCSS('opacity', '0.5');
+    await expect(rows.nth(1)).toHaveCSS('opacity', '1');
+  }, after: async (page) => {
+    await page.getByTestId('report-sheet-close').click();
+    await page.getByTestId('reports-orders-left-out-clear').click();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
@@ -2631,6 +2662,21 @@ export const rows: CaptureRow[] = [
   skip('14e', 'Store health', 'N/A: WordPress/WooCommerce plugin health'),
   skip('14f', 'Support', 'N/A: WCPOS product support chat'),
   { id: '15a', title: 'Settings, general', state: 'Settings › General', reach: (page, size) => settings(page, size, 'store') },
+  { id: '15a.11', title: 'Settings, theme: saved', state: 'Settings › Theme just after a theme was chosen: Saved beside the current theme', reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-paper').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    // The mark leaves after 1.2 s, sooner than the shot; only this page's timer is longer.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 1200 ? 20_000 : ms)) as typeof window.setTimeout;
+    });
+    await page.getByTestId('theme-tile-paper').click();
+    await expect(page.getByTestId('saved-theme')).toHaveText('Saved');
+    // The theme change can remount the line while it is scrolled to.
+    await expect(() => page.getByTestId('settings-theme-current').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+  }, after: async (page) => {
+    await page.getByTestId('theme-tile-light').click();
+  } },
   { id: '15a.6', title: 'Settings, general: clear local data', state: 'Settings › General scrolled to its foot, Clear All Local Data', only: ['tablet', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'store');
     const row = page.getByTestId('settings-clear-local-data');
@@ -2853,6 +2899,27 @@ export const rows: CaptureRow[] = [
       await page.getByRole('button', { name: 'Show only error' }).first().click();
       await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('error ✕');
     }
+  } },
+  { id: '15h.10', title: 'Health area: logs, actions and syncs', state: 'Health › Logs with a cashier action, a sync, a notice, a warning and an error, each level under its own name', reach: async (page, size) => {
+    await page.evaluate(() => {
+      const add = (level: string, message: string, rest: object = {}) => ({ level, scope: 'sale', message, timestamp: Date.now(), ...rest });
+      const sync = (outcome: string, code?: string) => ({ syncRecord: { collection: 'pos_orders', recordId: code ?? 'one', outcome, code } });
+      localStorage.setItem('medusapos.logs', JSON.stringify([
+        add('info', 'Catalogue ready'),
+        add('info', 'Register opened', { actor: { id: 'cashier-1', name: 'Ada' } }),
+        add('info', 'Sale sent', sync('ok')),
+        add('warn', 'Sale not sent, trying again', sync('pending', 'store_unavailable')),
+        add('error', 'Sale refused by the store', sync('failed', 'insufficient_inventory')),
+      ]));
+    });
+    await page.reload();
+    await healthArea(page, size, 'logs');
+    const levels = page.getByTestId('settings-health-log-level');
+    for (const level of ['action', 'sync', 'info', 'warn', 'error']) await expect(levels.filter({ hasText: level }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Show only action' }).first().click();
+    await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('action ✕');
+    await expect(page.getByTestId('settings-health-log-line').first()).toContainText('Register opened');
+    await page.getByTestId('settings-health-logs-level-chip').click();
   } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
