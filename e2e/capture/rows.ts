@@ -801,6 +801,27 @@ export const rows: CaptureRow[] = [
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
   } },
+  // AUDIT 13: v2's paid column is the cart itself, read-only, with the cashier's columns and order (stilled-cart.tsx).
+  { id: '07.9', title: "Paid summary, the cashier's cart columns", state: 'Cart Settings with SKU and Subtotal on, Price off and Sort items by name, then a cash sale of E2E-2 and E2E-1: the paid summary shows the same columns, E2E product 1 first', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await page.getByTestId('cart-settings-button').click();
+    for (const switchId of ['sku', 'subtotal', 'price']) await page.getByTestId(`cart-settings-column-${switchId}`).click();
+    await page.getByTestId('cart-settings-sort-items').click();
+    await page.getByRole('option', { name: 'Name', exact: true }).click();
+    await page.getByTestId('cart-settings-close').click();
+    await add(page, 'E2E-2', 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await expect(page.getByTestId('paid-summary').getByRole('columnheader').filter({ hasText: 'Subtotal' })).toBeVisible();
+    await expect(page.getByTestId(/^paid-summary-line-/).first()).toContainText('E2E product 1');
+  }, after: async (page) => {
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-restore').click();
+    await page.getByTestId('cart-settings-close').click();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
