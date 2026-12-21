@@ -23,10 +23,11 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, printer
   const listed = receiptPrintersFor(templateId, printers);
   const printer = listed.find((profile) => profile.id === printerId) ?? listed[0];
   const row = (label: string, select: ReactNode) => <View className="flex-row items-center gap-4">
-    <Text className="w-20 text-sm text-muted-foreground">{label}</Text>
+    <Text className="w-32 shrink-0 text-sm text-muted-foreground">{label}</Text>
     <View className="flex-1">{select}</View>
   </View>;
-  return <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center gap-2 px-4">
+  // v2 (receipt-body.tsx PropertyList) runs the selects across the pane, edge to edge with the preview below (px-3).
+  return <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full gap-2 px-3">
     {row('Template', <Select value={{ value: template.id, label: template.name }}
       onValueChange={(option) => { if (option) onTemplateChange(option.value as ReceiptTemplateId); }}>
       <SelectTrigger testID="receipt-template-select" accessibilityLabel="Template"><SelectValue placeholder="Template" /></SelectTrigger>
