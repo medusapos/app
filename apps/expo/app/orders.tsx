@@ -234,7 +234,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       <RefundChecksBlock checks={refundChecks} onOpen={onOpenCheck} formatDate={formatPaidDate} />
       {attention.length > 0 ? <>
         <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">Needs attention</Text>
-        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
+        <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           onFilterStatus={onFilterStatus}
           columns={columns.settings} order={columns.order}
@@ -262,7 +262,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         paymentKinds={store.paymentKinds}
         registers={store.registers} registerLabel={registerLabel}
         cashierNames={cashierNames}
-        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} days
+        onOpenStore={onOpenStore} onReceiptStore={onReceiptStore} billing={store.billing} notes={store.notes} modified={store.modified} shipping={store.shipping} cashiers={store.cashiers} days
         // A refused first read signs the till out; it doesn't mean there are no orders.
         emptyState={firstLoad || (store.refused && !store.loaded) || refundChecks.length > 0 || attention.length > 0 ? undefined : narrowed ? <View className={`items-center gap-2${width < PHONE_BREAKPOINT ? ' py-12' : ''}`}>
           <SearchIcon size={32} className="text-muted-foreground" />

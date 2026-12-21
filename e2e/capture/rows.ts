@@ -1418,6 +1418,19 @@ export const rows: CaptureRow[] = [
     await button.click();
     await expect(page.getByTestId('store-order-detail-sheet').getByTestId('store-order-receipt-view')).toBeVisible();
   }, after: clearOrderColumns },
+  // 22n: v2's Date Modified column, off at first (initial-settings.json date_modified_gmt). The web order is saved again in
+  // Medusa, so its two dates can differ.
+  { id: '10.13.8', title: 'Orders, Date Modified column on', state: 'Date Modified turned on in Order Settings: the column after Date Created, in the same format, for a store order (v2 orders date cell)', only: ['tablet'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await admin('POST', `/admin/orders/${order.id}`, { metadata: { capture: 'modified' } });
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-dateModified');
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId(`orders-row-${order.id}-dateModified`)).not.toHaveText('');
+  }, after: clearOrderColumns },
   // 22l: v2's Total column has a Payment Method sub-option, off at first (initial-settings.json, orders/cells/total.tsx).
   { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: a Total label with an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
