@@ -46,10 +46,15 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
   const snapshotText = price ? inputText(price.amount, price.currency, format?.decimalSeparator || '.') : '';
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
+  const [focused, setFocused] = useState(false);
+  const notice = cell?.notice?.field === 'basePrice' ? cell.notice : null;
   useEffect(() => {
     setText(snapshotText);
     setError(undefined);
   }, [snapshot, format, snapshotText]);
+  useEffect(() => {
+    if (notice?.kind === 'refused') setText(snapshotText);
+  }, [notice, snapshotText]);
 
   if (!target || !cell) return <>{readOnly}</>;
   const commit = () => {
@@ -62,13 +67,13 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
     const money = fresh.basePrice && { amount: fresh.basePrice.amount, currency: fresh.basePrice.currency };
     return money ? formatMoney(money) ?? inputText(money.amount, money.currency) : 'this value';
   };
-  const notice = cell.notice?.field === 'basePrice' ? cell.notice : null;
+  const boxed = focused || cell.phase === 'reading' || cell.phase === 'saving';
   return <View className="items-end gap-1">
     {cell.phase === 'open' && !price ? <>
       {readOnly}
       <Text className="text-xs text-muted-foreground" testID={`product-edit-locked-${id}`}>Not editable from the till.</Text>
     </> : <InputField testID={`product-edit-basePrice-${id}`} accessibilityLabel="Regular price" inputMode="decimal"
-      className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'} ${STANDALONE_FIELD}`}
+      className={`w-full min-w-0 rounded-md border ${boxed ? 'border-border bg-background' : 'border-transparent bg-transparent'} px-2 py-1 text-right tabular-nums ${onSale ? 'text-muted-foreground' : 'text-foreground'} ${STANDALONE_FIELD}`}
       value={cell.phase === 'open' || cell.phase === 'saving' ? text : regularPrice}
       ref={input} onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;
@@ -78,7 +83,8 @@ export function EditableRegularPrice({ row, edit, readOnly }: {
         input.current?.blur();
         cancelling.current = false;
       }}
-      onFocus={() => edit.open(target, 'basePrice')} onBlur={() => { if (!cancelling.current) commit(); }} onSubmitEditing={commit}
+      onFocus={() => { setFocused(true); edit.open(target, 'basePrice'); }}
+      onBlur={() => { setFocused(false); if (!cancelling.current) commit(); }} onSubmitEditing={commit}
       onChangeText={(next) => { if (cell.phase === 'open') { setText(next); setError(undefined); } }} />}
     {cell.phase === 'reading' || cell.phase === 'saving' ? <ActivityIndicator size="small" testID={`product-edit-busy-${id}`} /> : null}
     {error ? <Text className="text-xs text-destructive" testID={`product-edit-error-${id}`}>{error}</Text> : null}

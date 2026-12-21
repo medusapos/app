@@ -15,7 +15,11 @@ export function EditableStockCount({ row, edit, readOnly }: {
   const [text, setText] = useState(''), [error, setError] = useState<string>();
   const input = useRef<TextInput>(null), cancelling = useRef(false);
   const snapshotText = String(stock?.quantity ?? '');
+  const notice = cell?.notice?.field === 'stockOnHand' ? cell.notice : null;
   useEffect(() => { setText(snapshotText); setError(undefined); }, [snapshot, snapshotText]);
+  useEffect(() => {
+    if (notice?.kind === 'refused') setText(snapshotText);
+  }, [notice, snapshotText]);
   if (!target || !cell || (cell.phase === 'open' && !stock)) return <>{readOnly}</>;
   const commit = () => {
     if (cell.phase !== 'open' || !stock) return;
@@ -23,7 +27,6 @@ export function EditableStockCount({ row, edit, readOnly }: {
     if (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(count)) setError('Enter a whole number of 0 or more.');
     else edit.commit(target, 'stockOnHand', count);
   };
-  const notice = cell.notice?.field === 'stockOnHand' ? cell.notice : null;
   return <View className="items-end gap-1">
     <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel="Stock" inputMode="numeric"
       className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-right tabular-nums text-foreground ${STANDALONE_FIELD}`}

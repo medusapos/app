@@ -213,8 +213,11 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text className="tabular-nums">{row.price}</Text> },
   // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
   { id: 'regularPrice', header: 'Regular price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
-  { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) =>
-    <Text className="tabular-nums" testID={`product-sale-price-${row.id}`}>{row.salePrice}</Text> },
+  { id: 'salePrice', header: 'Sale price', align: 'right', flex: 1, render: (row) => {
+    const missing = row.kind === 'variant' && !row.salePrice;
+    return <Text className={missing ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
+      testID={`product-sale-price-${row.id}`}>{missing ? '–' : row.salePrice}</Text>;
+  } },
   { id: 'dateCreated', header: 'Date Created', flex: 1.5, sortValue: (row) => Date.parse(row.createdAt), render: (row) =>
     <Text numberOfLines={1} testID={`product-created-${row.id}`}>{formatShortDay(row.createdAt)}</Text> },
   { id: 'dateModified', header: 'Date Modified', flex: 1.5, render: (row) =>
