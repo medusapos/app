@@ -15,15 +15,17 @@ import { setWindowWidth } from './window-width';
 
 let memory: ReturnType<typeof createMemoryDisplaySignalling>;
 let headers: Record<string, string>;
+let section: string | undefined;
 vi.mock('../lib/pos-connector', async (original) => ({ ...await original<typeof import('../lib/pos-connector')>(), authHeaders: () => headers,
   createPosConnector: () => ({ id: 'medusa', displaySignalling: memory.signalling, searchCustomers: vi.fn().mockResolvedValue([]) }) }));
 vi.mock('expo-router', () => ({ Redirect: () => null, router: { push: vi.fn() }, usePathname: () => '/settings',
-  useLocalSearchParams: () => ({}), Stack: { Screen: () => null } }));
+  useLocalSearchParams: () => ({ section }), Stack: { Screen: () => null } }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn().mockResolvedValue(true) }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
 
 const platform = Platform.OS;
 beforeEach(async () => {
+  section = undefined;
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
   sessionStorage.clear(); vi.stubGlobal('localStorage', sessionStorage);
@@ -51,6 +53,32 @@ it('SC-1: Customer display follows Card readers and one press shows a pairing co
 });
 
 const expectedDisplayUrl = `${window.location.origin}/display?store=https%3A%2F%2Fstore.test`;
+
+it.each([[1280, 'items-end'], [390, 'items-start']] as const)('aligns the display page address at %i px with %s', async (width, alignment) => {
+  section = 'customer-display';
+  setWindowWidth(width);
+  await mount(true);
+  const label = screen.getByText('Display page URL');
+  const url = screen.getByTestId('display-page-url');
+  const copy = screen.getByTestId('display-page-url-copy');
+  const open = screen.getByTestId('display-page-url-open');
+  expect(label.compareDocumentPosition(url.parentElement!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  // React Native Web leaves className off the DOM, so read the nearest component's props.
+  type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+  const [address, block, copyButton, openButton] = [url, url.parentElement!, copy, open].map(node => {
+    const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'))!;
+    const host = (node as unknown as Record<string, Fiber>)[key];
+    for (let fiber = host.return; fiber && typeof fiber.type !== 'string'; fiber = fiber.return) {
+      if (fiber.memoizedProps?.className) return fiber.memoizedProps.className.split(/\s+/);
+    }
+    throw new Error('Missing className');
+  });
+  expect(block).toContain(alignment);
+  expect(address).toEqual(expect.arrayContaining(['font-mono', 'text-xs']));
+  expect(copyButton).not.toContain('min-h-11');
+  expect(openButton).not.toContain('min-h-11');
+});
 
 it('SC-URL-1: the display page address prefills this store', async () => {
   await mount(true);

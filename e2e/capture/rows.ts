@@ -2078,7 +2078,11 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
-  skip('15e', 'Settings, customer display', 'gap, no section: no customer-facing display'),
+  { id: '15e', title: 'Settings, customer display', state: 'Settings › Customer Display scrolled to the Display page address with Copy URL and Open in browser', reach: async (page, size) => {
+    await settings(page, size, 'customer-display');
+    await page.getByTestId('display-page-url-open').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('display-page-url')).toContainText('/display?store=');
+  } },
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
   { id: '15f.1', title: 'Settings, barcode scanning: Sound', state: "Settings › Barcode Scanning, Play a sound on scan on, the Sound section's themes, volume and switches", only: ['tablet'], reach: async (page, size) => {
     await settings(page, size, 'scanner');
