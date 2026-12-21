@@ -91,6 +91,13 @@ export function orderBillingCell(row: OrdersRow, billing: ReadonlyMap<string, st
   return text === undefined ? '' : text ?? '—';
 }
 
+export function orderPhone(row: OrdersRow, phones: ReadonlyMap<string, string | null>): string | undefined {
+  const own = row.kind === 'local' ? row.order.customer?.billing?.phone?.trim() : undefined;
+  if (own) return own;
+  const storeId = row.kind === 'store' ? row.order.id : row.storeId;
+  return storeId === undefined ? undefined : phones.get(storeId) ?? undefined;
+}
+
 export function orderShippingCell(row: OrdersRow, shipping: ReadonlyMap<string, string | null>): string {
   const own = row.kind === 'local' ? formatOrderAddress(row.order.customer?.shipping) : null;
   if (own) return own;

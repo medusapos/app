@@ -1083,7 +1083,7 @@ export const rows: CaptureRow[] = [
     const created = await fetch(`${backend}/admin/customers/${id}/addresses`, { method: 'POST',
       headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ first_name: 'Ada', last_name: 'Lovelace', address_1: '1 Market St', city: 'Copenhagen',
-        country_code: 'dk', is_default_billing: true }) });
+        country_code: 'dk', phone: '+45 12 34 56 78', is_default_billing: true }) });
     expect(created.ok, await created.clone().text()).toBeTruthy();
     await add(page, 'E2E-1');
     await cart(page, size);
@@ -1096,6 +1096,7 @@ export const rows: CaptureRow[] = [
     const sheet = page.getByTestId('order-detail-sheet');
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('order-detail-customer')).toBeVisible();
+    await expect(sheet.getByTestId('order-detail-phone')).toHaveText('+45 12 34 56 78'); // 22s
   } },
   // 22e: v2 shows the customer note in a tinted panel after the name and email, above the addresses (orders/view/sections/customer.tsx).
   { id: '10.3.7.2', title: 'Order sheet Customer block, customer note', state: "A sale for Ada Lovelace with the order note 'Leave at the side door', the till sheet scrolled to her Customer block: the note panel sits under her name and email, above the billing address (22e; v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
@@ -1155,12 +1156,13 @@ export const rows: CaptureRow[] = [
   } },
   { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
-      { first_name: 'Grace', last_name: 'Hopper', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk' });
+      { first_name: 'Grace', last_name: 'Hopper', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk', phone: '+45 87 65 43 21' });
     await openArea(page, 'Orders');
     await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
     const sheet = page.getByTestId('store-order-detail-sheet');
     await sheet.getByTestId('store-order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('store-order-detail-customer')).toBeVisible();
+    await expect(sheet.getByTestId('store-order-detail-phone')).toHaveText('+45 87 65 43 21'); // 22s
   } },
   { id: '10.3.9', title: 'Order sheet meta line, till sale', state: `A till sale's Orders sheet: "Today · time · Store name · cashier" with the store name in the foreground colour and v2's POS badge at the line's end (v2 or-4)`, only: ['tablet'], reach: async (page) => {
     await sellBySku(page, ['E2E-1'], 10);
@@ -1619,6 +1621,21 @@ export const rows: CaptureRow[] = [
     for (const id of ['stockStatus', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']) await page.getByTestId(`products-settings-column-${id}`).click();
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
+  } },
+  // 22g: v2's variable-image.tsx opens a variable product's variation rows from its thumbnail (Expanded rows mode).
+  { id: '12.30', title: 'Products, image opens variations', state: "Products area in Expanded rows: E2E product 4's image pressed, its two variant rows listed under it (v2 p1-1)",
+    only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    await page.getByTestId(/^product-image-toggle-/).first().click();
+    await expect(page.getByTestId(/^product-image-toggle-/).first()).toHaveAttribute('aria-expanded', 'true');
+  }, after: async (page) => {
+    // Later Products rows open E2E product 4 in place, the default.
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
   } },
   { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
