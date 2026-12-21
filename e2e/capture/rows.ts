@@ -1210,6 +1210,23 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('order-detail-note-text')).toHaveText('Leave at the side door');
   } },
+  { id: '10.3.7.3', title: 'Order sheet Customer block, long name and email', state: 'A sale for a customer whose name and email are wider than the sheet: each stays on one line with an ellipsis (30c)', reach: async (page, size) => {
+    const email = `adelaide.wolfeschlegelsteinhausenbergerdorff.${crypto.randomUUID().slice(0, 8)}@a-very-long-company-name-indeed.example.com`;
+    await createAdminCustomer(await adminToken(), email, 'Adelaide Wilhelmina Theodora', 'Wolfeschlegelsteinhausenbergerdorff-Lovelace');
+    await add(page, 'E2E-1');
+    await cart(page, size);
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByRole('button', { name: new RegExp(email) }).click();
+    await sellBySku(page, [], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    const block = (await sheet.getByTestId('order-detail-customer').boundingBox())!, line = (await sheet.getByTestId('order-detail-customer-email').boundingBox())!;
+    expect(line.x + line.width).toBeLessThanOrEqual(block.x + block.width);
+    expect(line.height).toBeLessThan(24);
+  } },
   { id: '10.3.7.1', title: 'Order sheet Customer block, default customer', state: "A sale started on the Settings default customer, Ada Lovelace, the till sheet scrolled past Payment to her Customer block; its billing address is her own 1 Market St, Copenhagen, which the till read from Medusa when the sale started (ad1, #1001; v2 or-3)", only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);
@@ -1537,6 +1554,17 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
     await expect(page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first()).toBeVisible();
   }, after: clearOrderColumns },
+  // 30c: v2 names both icons on hover (orders/cells/receipt.tsx, orders/ui-settings).
+  { id: '10.13.11', title: 'Orders, Receipt tooltip', state: "The till sale's printer button hovered: the Receipt tooltip", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.13.1')!.reach(page, size);
+    await page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first().hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Receipt');
+  }, after: clearOrderColumns },
+  { id: '10.13.12', title: 'Orders, Order Settings tooltip', state: 'The Order Settings button hovered: its tooltip', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Order Settings');
+  } },
   { id: '10.13.2', title: 'Orders reprint from the Receipt column', state: "The till sale's printer button pressed: the sheet opens on the reprint, with Email Receipt, Download PDF, Print receipt and Back", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.13.1')!.reach(page, size);
     await page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first().click();
