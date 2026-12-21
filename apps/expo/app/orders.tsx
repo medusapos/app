@@ -150,7 +150,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     ? (id: string) => setFilters((current) => ({ ...current, customerId: id })) : undefined;
   const onFilterStatus = store.filterFields.includes('status')
     ? (status: string) => setFilters((current) => ({ ...current, status })) : undefined;
-  // The Register pill's one option is this till: its sales carry its device id (outbox-context.tsx), as tally_register_id.
+  const onFilterRegister = store.filterFields.includes('registerId')
+    ? (id: string) => setFilters((current) => ({ ...current, registerId: id })) : undefined;
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
   const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
   const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
@@ -161,9 +162,12 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
     const id = filters.customerId;
     const picked = id ? { value: id, label: local.customer.find(option => option.value === id)?.label ?? customerSearch.labelOf(id)
       ?? (customer?.value === id ? customer.label : id) } : undefined;
-    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked),
-      register: [{ value: registerId, label: tillName }] };
-  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, tillName]);
+    const register = [{ value: registerId, label: registerLabel(registerId) }];
+    if (filters.registerId && filters.registerId !== registerId) {
+      register.push({ value: filters.registerId, label: registerLabel(filters.registerId) });
+    }
+    return { ...local, customer: customerPillOptions(local.customer, customerSearch.query, customerSearch.found, picked), register };
+  }, [recent, store.orders, filters.customerId, customer, customerSearch.query, customerSearch.found, customerSearch.labelOf, registerId, registerLabel, filters.registerId]);
   const selected = options.customer.find(option => option.value === filters.customerId);
   if (selected?.value !== customer?.value || selected?.label !== customer?.label) setCustomer(selected);
   const orders = useMemo(() => filterOrders(recent, search, filters, 'device'), [recent, search, filters]);
@@ -209,8 +213,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   }, [openStore, restoreMissed, store.loading]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
+  const [storeSyncs, setStoreSyncs] = useState(0);
+  const currentStoreId = useRef(openStoreId);
+  useEffect(() => { currentStoreId.current = openStoreId; }, [openStoreId]);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
-  const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount);
+  const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount + storeSyncs);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -234,6 +241,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         <OrdersTable testID="orders-attention" rows={attentionRows} billing={store.billing} notes={store.notes} shipping={store.shipping} cashiers={store.cashiers} onRetry={requeue} stuck={state.stuck}
           onFilterCustomer={onFilterCustomer}
           onFilterStatus={onFilterStatus}
+          onFilterRegister={onFilterRegister}
           columns={columns.settings} order={columns.order}
           paymentKinds={store.paymentKinds}
           registers={store.registers} registerLabel={registerLabel}
@@ -255,6 +263,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
+        onFilterRegister={onFilterRegister}
         columns={columns.settings} order={columns.order}
         paymentKinds={store.paymentKinds}
         registers={store.registers} registerLabel={registerLabel}
@@ -293,6 +302,15 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
+      onSync={connector.getOrders ? async ({ id }) => {
+        const order = await store.refresh(id);
+        if (!order) return false;
+        if (currentStoreId.current === id) {
+          setCheckedOrder(order);
+          setStoreSyncs(n => n + 1);
+        }
+        return true;
+      } : undefined}
       edit={editOrders && openStore ? {
         connector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent },
         editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },

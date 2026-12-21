@@ -292,7 +292,7 @@ async function storeJson(page: Page, branch?: string) {
 }
 
 const setupReportPrinter = (page: Page) => page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-  .filter({ hasText: 'Kitchen' }).filter({ hasText: 'Epson · 192.168.1.61' });
+  .filter({ hasText: 'Kitchen' }).filter({ hasText: '192.168.1.61:9100 · Epson' });
 
 async function addSetupReportPrinter(page: Page) {
   await page.getByTestId('settings-add-printer').click();
@@ -793,6 +793,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
   } },
+  { id: '07e.9', title: 'Paid, email sent', state: 'Paid screen after a receipt email went straight out: the passing "Email sent" toast, no line in the footer (v2 receipt.email_sent)', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } }));
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-field').fill('buyer@example.com');
+    // Until the sale is synced the button queues the receipt ("Send when online"), which shows no toast.
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('email-sent-toast')).toHaveText('Email sent');
+    await expect(page.getByTestId('receipt-email-sent')).toHaveCount(0);
+  } },
   { id: '07f', title: 'Paid, offline (awaiting store)', state: 'Paid while offline: Awaiting store', reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');
@@ -1018,7 +1029,7 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
-  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Email Receipt, Download PDF, Print receipt and Back', only: ['tablet'], reach: async (page, size) => {
+  { id: '10.3e', title: 'Orders reprint, Email Receipt', state: 'A synced till receipt with Back, Email Receipt, Download PDF and Print receipt as the main button, last (v2 print-sheet.tsx)', only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
     await page.getByRole('button', { name: /^Open order / }).first().click();
@@ -1026,6 +1037,12 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByText('Completed', { exact: true })).toBeVisible();
     await sheet.getByTestId('order-detail-receipt').click();
     await expect(sheet.getByTestId('receipt-email-open')).toBeVisible();
+  } },
+  { id: '10.3e.3', title: 'Orders reprint, Print again', state: 'The same reprint after a print has been sent: its main button reads Print again (v2 print-sheet.tsx)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '10.3e')!.reach(page, size);
+    await page.evaluate(() => { window.print = () => undefined; });
+    await page.getByTestId('order-detail-sheet').getByTestId('paid-print').click();
+    await expect(page.getByTestId('order-detail-sheet').getByRole('button', { name: 'Print again', exact: true })).toBeVisible();
   } },
   { id: '10.3e.1', title: 'Orders reprint, receipt sent', state: 'The reprint footer confirms the email address sent to', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '10.3e')!.reach(page, size);
@@ -1177,6 +1194,27 @@ export const rows: CaptureRow[] = [
     const sheet = page.getByTestId('store-order-detail-sheet');
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
+  } },
+  { id: '10.3.14', title: 'Order sheet Sync, store order', state: 'A web order canceled in Medusa Admin while its sheet is open: Sync reads it again and the sheet turns to Cancelled (v2 orders View tab)', only: ['tablet', 'phone'], reach: async (page) => {
+    const token = await adminToken();
+    const order = await createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await expect(sheet.getByTestId('order-detail-status')).not.toHaveText(/cancel/i);
+    const canceled = await fetch(`${backend}/admin/orders/${order.id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    if (!canceled.ok) throw new Error(`cancel ${canceled.status}`);
+    await sheet.getByTestId('order-detail-sync').click();
+    await expect(sheet.getByTestId('order-detail-status')).toHaveText(/cancel/i);
+  } },
+  { id: '10.3.15', title: 'Order sheet Sync, store out of reach', state: "Sync pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 orders View tab)", only: ['tablet', 'phone'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    await page.route(`**/admin/orders/${order.id}?**`, (route) => route.abort());
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await sheet.getByTestId('order-detail-sync').click();
+    await expect(sheet.getByTestId('store-order-sync-failed')).toBeVisible();
   } },
   { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
@@ -1406,6 +1444,20 @@ export const rows: CaptureRow[] = [
     await expect(button).toBeVisible({ timeout: 30_000 });
     await button.click();
     await expect(page.getByTestId('store-order-detail-sheet').getByTestId('store-order-receipt-view')).toBeVisible();
+  }, after: clearOrderColumns },
+  { id: '10.13.7', title: 'Orders, Register chip pressed', state: "Orders with Register on and this till's chip pressed: the Register pill carries the till's name and the list is its sales (v2 orders Register cell)", only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    await page.getByTestId('orders-settings-column-register').click();
+    await expect(page.getByTestId('orders-settings-column-register')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
+    const chip = page.locator('[data-testid^="orders-row-"][data-testid$="-register-chip"]').first();
+    const till = await chip.innerText();
+    await chip.click();
+    await expect(page.getByTestId('order-filter-register')).toHaveText(till);
+    await expect(chip).toBeVisible();
   }, after: clearOrderColumns },
   // 22l: v2's Total column has a Payment Method sub-option, off at first (initial-settings.json, orders/cells/total.tsx).
   { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: a Total label with an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
@@ -1663,6 +1715,21 @@ export const rows: CaptureRow[] = [
     const area = page.getByRole('main', { name: 'Products' });
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
+  } },
+  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+    only: ['tablet', 'phone'], reach: async (page) => {
+    const undo = await picturesOn(page);
+    try {
+      await page.route('https://images.e2e.test/E2E-2.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="140"><rect width="60" height="140" fill="#dfe6ee"/><circle cx="30" cy="18" r="12" fill="#e8892b"/><circle cx="30" cy="122" r="12" fill="#2f8f6b"/></svg>' }));
+      await page.getByTestId('catalogue-sync').click();
+      for (const n of [2, 3, 5]) await expect(page.getByTestId(`product-tile-E2E product ${n}`).locator('img')).toBeVisible();
+      await openArea(page, 'Products');
+      await expect(page.getByTestId(/^product-image-(?!placeholder|toggle)/)).toHaveCount(3);
+    } finally {
+      await undo();
+    }
   } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
@@ -1955,16 +2022,15 @@ export const rows: CaptureRow[] = [
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     await expect(row).toBeVisible();
     const rowId = await row.getAttribute('data-testid');
-    await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-edit`).click();
     await expect(form.getByTestId('printer-form-language-star-prnt')).toHaveAttribute('aria-pressed', 'true');
   }, after: async (page) => {
     await page.getByTestId('printer-dialog-close').click();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     const rowId = await row.getAttribute('data-testid');
     await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-delete`).click();
@@ -2023,7 +2089,11 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
-  skip('15e', 'Settings, customer display', 'gap, no section: no customer-facing display'),
+  { id: '15e', title: 'Settings, customer display', state: 'Settings › Customer Display scrolled to the Display page address with Copy URL and Open in browser', reach: async (page, size) => {
+    await settings(page, size, 'customer-display');
+    await page.getByTestId('display-page-url-open').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('display-page-url')).toContainText('/display?store=');
+  } },
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
   { id: '15f.1', title: 'Settings, barcode scanning: Sound', state: "Settings › Barcode Scanning, Play a sound on scan on, the Sound section's themes, volume and switches", only: ['tablet'], reach: async (page, size) => {
     await settings(page, size, 'scanner');

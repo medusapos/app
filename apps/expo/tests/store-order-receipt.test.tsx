@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
@@ -8,6 +9,12 @@ import { printSalePage, saveReceiptTemplate } from '../lib/receipt-templates';
 import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
+
+vi.mock('@tallyui/components', async (original) => {
+  const actual = await original<typeof import('@tallyui/components')>();
+  return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
+    <actual.Button {...props} dataSet={{ ...props.dataSet, variant: props.variant ?? 'default' }} /> };
+});
 
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
@@ -107,8 +114,10 @@ describe("a store order's Receipt (as6, DEMO 10.3e)", () => {
     const receipt = await openReceipt();
     expect(receipt.getByTestId('receipt-template-select').textContent).toContain('Standard Receipt');
     expect(receipt.getByTestId('receipt-printer-select').textContent).toBe('Auto — Print dialog');
+    expect(receipt.getByTestId('paid-print').dataset.variant).toBe('default');
     fireEvent.click(receipt.getByRole('button', { name: 'Print receipt' }));
     expect(print).toHaveBeenCalledTimes(1);
+    expect(receipt.getByTestId('paid-print').textContent).toBe('Print again');
   });
 
   it('with Thermal 80mm saved, the reprint shows the thermal page of this order', async () => {

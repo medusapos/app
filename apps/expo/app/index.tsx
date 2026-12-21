@@ -32,7 +32,7 @@ import { AddQuickFilter } from '../components/add-quick-filter';
 import { AppliedCoupons, couponDiscountMinor, couponsEnabled } from '../components/coupon-field';
 import { CustomerAddressDialog } from '../components/customer-address-dialog';
 import { CustomerSavedToast, useCustomerSavedToast } from '../components/customer-saved-toast';
-import { SaleDoneToast, useSaleDoneToast } from '../components/sale-done-toast';
+import { SALE_DONE_TOAST_MS, SaleDoneToast, useSaleDoneToast } from '../components/sale-done-toast';
 import { PrintFailedToast, useFailedPrint } from '../components/print-failed-toast';
 import { NativeViewfinder, useNativeCameraPermission } from '../components/native-camera';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
@@ -940,9 +940,17 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidHeadline = sale.stage.kind === 'receipt';
   // The paid screen's pickers (and a thermal choice with them): in a browser, on a till with the OS print dialog, and on an iOS till with a network printer.
   const pickers = offersReceiptPickers(printers);
-  const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number } | null>(null);
+  const [sentReceipt, setSentReceipt] = useState<{ saleId: string; email: string; at: number; display: 'toast' | 'hidden' | 'footer' } | null>(null);
   // orders.findOne resolves the outbox PosOrder.id; the builder's sale.stage.order.id is a different id.
   const saleId = sale.stage.kind === 'receipt' ? sale.stage.posOrder.id : undefined;
+  useEffect(() => {
+    if (sentReceipt?.display !== 'toast') return;
+    // Keep the send time so an older queued or failed notice stays superseded.
+    const hide = () => setSentReceipt({ ...sentReceipt, display: 'hidden' });
+    if (sentReceipt.saleId !== saleId || pathname !== '/') return hide();
+    const timer = setTimeout(hide, SALE_DONE_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [sentReceipt, saleId, pathname]);
   usePaidHaptic(saleId);
   // The paid screen and Orders share this till's saved template for the store.
   const { templateId: receiptTemplateId, save: setReceiptTemplateId } = useReceiptTemplate(defaultStorage(), session.baseUrl, saleId);
@@ -957,17 +965,18 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       resolveOrderId: async (id) => (await orders?.findOne(id).exec())?.serverRefs?.orderId,
       send: (orderId, email) => connector.emailReceipt!(syncContext, orderId, email),
       onSent: (row) => {
-        if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, at: Date.now() });
+        if (row.saleId === currentSaleId.current) setSentReceipt({ saleId: row.saleId, email: row.email, at: Date.now(), display: 'footer' });
       },
     });
   const outcome = paidEmailNotice(emailQueue, saleId, sentReceipt);
+  const emailSentShown = outcome?.kind === 'sent' && sentReceipt?.display === 'toast';
   const notice = outcome?.kind === 'failed' ? <EmailReceiptFailed email={outcome.email} reason={outcome.reason!} />
     : outcome?.kind === 'queued' ? <EmailReceiptQueued email={outcome.email} />
-    : outcome?.kind === 'sent' ? <EmailReceiptSent email={outcome.email} /> : undefined;
+    : outcome?.kind === 'sent' && sentReceipt?.display === 'footer' ? <EmailReceiptSent email={outcome.email} /> : undefined;
   const emailReceipt = connector.emailReceipt && saleId !== undefined ? <EmailReceipt
     onSentChange={(sent) => {
       if (sent === null) setSentReceipt(null);
-      else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now() });
+      else if (!sent.queued) setSentReceipt({ saleId, email: sent.email, at: Date.now(), display: 'toast' });
     }}
     queue={(email, attempted) => {
       enqueueReceiptEmail(defaultStorage(), session.baseUrl, saleId, email, Date.now(), attempted);
@@ -1180,8 +1189,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
           {/* TallyUI's host-placed toast for a discard-and-pay-back (TU#1895). */}
           <PaidBackToast paidBack={sale.paidBack} />
         </View>}
-      {sale.stage.kind === 'receipt' && scanToastShown && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center px-2">
-        <ScanToast toast={scanToast.toast!} />
+      {sale.stage.kind === 'receipt' && (scanToastShown || emailSentShown) && <View pointerEvents="box-none" dataSet={{ print: 'hide' }} className="absolute inset-x-0 top-2 items-center gap-2 px-2">
+        {scanToastShown && <ScanToast toast={scanToast.toast!} />}
+        {emailSentShown && <SaleDoneToast testID="email-sent-toast" text="Email sent" />}
       </View>}
     </ConnectorProvider>
   );

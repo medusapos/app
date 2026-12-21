@@ -51,6 +51,8 @@ test('Receipt reprints the sale from its order detail, and a print shows only th
   await expect(total).toBeVisible();
   await receipt.getByRole('button', { name: 'Print receipt', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as Window & { __prints?: number }).__prints)).toBe(1);
+  const again = receipt.getByRole('button', { name: 'Print again', exact: true });
+  await expect(again).toBeVisible();
 
   // The open dialog hides the screen behind it from label queries, so the search is found by its placeholder.
   const search = page.getByPlaceholder('Search Orders', { exact: true });
@@ -61,7 +63,8 @@ test('Receipt reprints the sale from its order detail, and a print shows only th
   // No layout box: the screen behind the reprint collapses on the printed page, not just turns invisible.
   expect(await search.boundingBox()).toBeNull();
   expect(await receipt.boundingBox()).toMatchObject({ x: 0, y: 0 });
-  await expect(receipt.getByRole('button', { name: 'Print receipt', exact: true })).toBeHidden();
+  await expect(receipt.getByTestId('paid-print')).toHaveCount(1);
+  await expect(receipt.getByTestId('paid-print')).toBeHidden();
 
   await page.emulateMedia({ media: 'screen' });
   await receipt.getByRole('button', { name: 'Back', exact: true }).click();

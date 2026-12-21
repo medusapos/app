@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon } from '@tallyui/components';
+import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, OrderEditForm, Tabs, TabsContent, TabsList, TabsTrigger, Text, Toast, ToastDescription, ToastTitle, XIcon } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder, type SyncContext, type TallyConnector } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, useOrderEdit, type OrderEditFormRows, type PosOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
@@ -12,6 +12,7 @@ import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { storeOrderDetailFigures, storeOrderStatus } from '../lib/store-orders';
 import { loadCachedSettings } from '../lib/store-settings';
+import { WarningIcon } from './offline-toast';
 import { OrderCustomerBlock } from './order-detail-sheet';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
@@ -56,12 +57,12 @@ function EditView({ order, edit }: { order: StoreOrder; edit: StoreOrderEdit }) 
   </ScrollView>;
 }
 
-// An order only the store has, in the same right-hand sheet as the till's own sales. It has no Sync: the till didn't ring
-// it up. Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
+// An order only the store has, in the same right-hand sheet as the till's own sales.
+// Its Receipt reprints TallyUI's receipt of the store's copy, as the till's own sales do (as6).
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, onReopen, refundOrder, refunds, refundStamps, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, onReopen, onSync, refundOrder, refunds, refundStamps, edit }: {
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -77,6 +78,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   /** A till sale's one tender's tendered and change, from the same row read; drawn only under a single payment row. */
   tendered?: StoreOrderTenderedChange | null;
   onReopen?: (order: StoreOrder) => void;
+  onSync?: (order: StoreOrder) => Promise<boolean>;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
   refundOrder?: StoreOrder | null; refunds?: PosRefundCollection;
 }) {
@@ -84,6 +86,26 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   const [tab, setTab] = useState<'view' | 'edit' | 'json'>('view');
   const [reprint, setReprint] = useState(false);
   useEffect(() => { setTab('view'); setReprint(initialView === 'receipt'); }, [order?.id, initialView]);
+  const [sync, setSync] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const pending = useRef<Promise<boolean> | null>(null);
+  useEffect(() => {
+    setSync('idle');
+    return () => { pending.current = null; };
+  }, [order?.id, session?.baseUrl, session?.token]);
+  useEffect(() => {
+    if (sync !== 'failed') return;
+    const timer = setTimeout(() => setSync('idle'), 6_000);
+    return () => clearTimeout(timer);
+  }, [sync]);
+  const refresh = order && onSync ? async () => {
+    setSync('pending');
+    const read = onSync(order);
+    pending.current = read;
+    const refreshed = await read;
+    if (pending.current !== read) return;
+    pending.current = null;
+    setSync(refreshed ? 'idle' : 'failed');
+  } : undefined;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
   const ownPayment = !!order && !order.clientOrderId && (session?.capabilities?.pluginContract ?? 0) >= OWN_PAYMENT_REFUND_PLUGIN_CONTRACT;
   const refundable = (order?.clientOrderId || ownPayment) && refundOrder?.id === order?.id ? refundOrder : null;
@@ -107,6 +129,14 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
     : refusal === 'rounding_unknown' ? "This sale's cash rounding isn't known on this till. Refund it in Medusa Admin." : null;
   return <><Dialog open={order !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     {order ? <DialogContent side="right" testID="store-order-detail-sheet" className="flex-col p-0">
+      {sync === 'failed' && <View pointerEvents="box-none" className="absolute inset-x-0 top-2 z-10 items-center px-2"><Toast testID="store-order-sync-failed" accessibilityRole="alert" className="max-w-md gap-3 bg-background p-3 border-warning">
+        <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
+        <View className="text-warning"><WarningIcon size={24} /></View>
+        <View className="flex-1">
+          <ToastTitle className="text-foreground">Couldn't refresh this order.</ToastTitle>
+          <ToastDescription className="text-foreground">The copy on this device is unchanged.</ToastDescription>
+        </View>
+      </Toast></View>}
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
       <View className="flex-row items-center justify-end px-4 pt-4">
         <DialogTitle className="sr-only">{`Order #${order.reference}`}</DialogTitle>
@@ -136,7 +166,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         paymentSlot={<View className="gap-1">
           {refundedMinor !== null ? <NetPaymentRow testID="store-order-detail-net-payment" money={money} refundedMinor={refundedMinor}
             paidMinor={order.payments.reduce((total, payment) => total + payment.amountMinor, 0)} /> : null}
-          <Text className="text-xs font-semibold text-muted-foreground">Payment</Text>
+          <Text className="text-xs font-semibold text-muted-foreground">{order.payments.length > 1 ? 'Payments' : 'Payment'}</Text>
           {order.payments.map((payment, index) => order.clientOrderId ? <SummaryPaymentRow key={payment.id ?? index}
             currency={order.currency} testIDPrefix="store-order-detail-payment" capturedLabel="Paid"
             payment={{ id: payment.id ?? String(index), label: storeOrderPaymentLabel(order, payment, tillKinds),
@@ -157,6 +187,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         footerSlot={order.customer || (billing && billing !== '—') || note || taxIds?.length || phone ? <OrderCustomerBlock testID="store-order-detail"
           name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={taxIds} note={note} /> : undefined}
         onRefund={onRefund}
+        onSync={refresh} syncDisabled={sync === 'pending'}
         onClose={onClose}
         onReceipt={() => setReprint(true)} />
       </TabsContent>
