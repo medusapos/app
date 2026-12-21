@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { authHeaders } from '../lib/pos-connector';
-import { readCouponListing, readStoreCoupons } from '../lib/store-coupons';
+import { readCouponListing, readCouponPage, readStoreCoupons } from '../lib/store-coupons';
 
 const session = { baseUrl: 'https://store.test', token: 'jwt' };
 const coupon = { code: 'TEN', label: null, type: 'percentage', value: 10, currency: null, endsAt: null };
@@ -84,4 +84,41 @@ it('readCouponListing returns null on HTTP 500 and on a timeout', async () => {
   const pending = vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(() => {}));
   expect(await readCouponListing(session, 17, pending, 20)).toBeNull();
   expect(pending.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+});
+
+const firstPage = { q: '', offset: 0 };
+const page = { ...body, coupons: [listed], count: 150, offset: 0 };
+
+it('A1 readCouponPage skips the request below contract 33', async () => {
+  const fetchImpl = reply(page);
+  expect(await readCouponPage(session, 32, firstPage, fetchImpl)).toBeNull();
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+it('A2 readCouponPage requests 100 codes and sends only a nonblank trimmed, encoded query', async () => {
+  const blank = reply(page);
+  await readCouponPage(session, 33, { q: '   ', offset: 0 }, blank);
+  expect(blank).toHaveBeenCalledExactlyOnceWith('https://store.test/tally/v1/promotions?all=true&limit=100&offset=0', expect.anything());
+  const search = reply({ ...page, offset: 100 });
+  await readCouponPage(session, 33, { q: ' A & B+ ', offset: 100 }, search);
+  expect(search).toHaveBeenCalledExactlyOnceWith('https://store.test/tally/v1/promotions?all=true&limit=100&offset=100&q=A%20%26%20B%2B', expect.anything());
+});
+
+it('A3 readCouponPage keeps the page metadata and only valid listing rows', async () => {
+  const fetchImpl = reply({ ...page, offset: 100, coupons: [coupon, listed, { ...listed, usage: {} }, { ...listed, value: '10' }] });
+  expect(await readCouponPage(session, 34, { q: '', offset: 100 }, fetchImpl))
+    .toStrictEqual({ coupons: [listed], count: 150, offset: 100, truncated: true });
+});
+
+it.each([{ count: undefined }, { count: -1 }, { count: 1.5 }, { offset: undefined }, { offset: -1 }, { offset: 0.1 },
+  { limit: undefined }, { truncated: 0 }, { coupons: null }])('A4 readCouponPage rejects a bad envelope %j', async fields => {
+  expect(await readCouponPage(session, 33, firstPage, reply({ ...page, ...fields }))).toBeNull();
+});
+
+it('A4 readCouponPage returns null on HTTP failure, throw or timeout', async () => {
+  expect(await readCouponPage(session, 33, firstPage, reply(page, 500))).toBeNull();
+  const offline = vi.fn<typeof fetch>(() => { throw new Error('offline'); });
+  expect(await readCouponPage(session, 33, firstPage, offline)).toBeNull();
+  const pending = vi.fn<typeof fetch>().mockReturnValue(new Promise<Response>(() => {}));
+  expect(await readCouponPage(session, 33, firstPage, pending, 20)).toBeNull();
 });
