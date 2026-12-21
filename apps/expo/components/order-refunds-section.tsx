@@ -23,15 +23,19 @@ export function exactPaidMinor(order: { payments: readonly (PosOrder['payments']
     - (order.cashRoundings ?? []).reduce((total, rounding) => total + (counted.has(rounding.paymentId) ? rounding.minor : 0), 0);
 }
 
-/** v2's Net Payment, the sheet's first payment row: paid less refunded, never clamped. */
+/** v2's Net Payment: paid less refunded, never clamped. */
 export function NetPaymentRow({ testID, money, paidMinor, refundedMinor }: { testID: string; money: Money; paidMinor: number; refundedMinor: number }) {
-  return <View className="flex-row justify-between">
-    <Text className="text-sm font-bold text-foreground">Net Payment</Text>
-    <Text testID={testID} className="text-sm font-bold text-foreground">{signed(money, paidMinor - refundedMinor)}</Text>
-  </View>;
+  const hasRefund = refundedMinor > 0;
+  return <>
+    {hasRefund ? <RefundRow testID={`${testID}-refund`} money={money} refundedMinor={refundedMinor} /> : null}
+    <View className={`flex-row justify-between${hasRefund ? ' border-t border-border pt-2' : ''}`}>
+      <Text className="text-sm font-bold text-foreground">Net Payment</Text>
+      <Text testID={testID} className="text-sm font-bold text-foreground">{signed(money, paidMinor - refundedMinor)}</Text>
+    </View>
+  </>;
 }
 
-/** v2's red Refund row under the payments: the refunded total, negative. */
+/** v2's red Refund row: the refunded total, negative. */
 export function RefundRow({ testID, money, refundedMinor }: { testID: string; money: Money; refundedMinor: number }) {
   return <View className="flex-row justify-between">
     <Text className="text-sm text-destructive">Refund</Text>

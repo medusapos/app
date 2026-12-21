@@ -213,8 +213,16 @@ describe('OrderRefundsSection', () => {
     expect(text('order-refunds-card-1-amount')).toBe(`−${money(4500)}`);
   });
 
+  it('shows the paid amount without a Refund row when nothing was refunded', () => {
+    show(order([]), { refundedMinor: 0 });
+    expect(screen.queryByTestId('net-refund')).toBeNull();
+    expect(text('net')).toBe(money(9000));
+  });
+
   it('row 3b: two refunds leave Net at paid less both', () => {
     show(order([{ ...watch('refund_01', 1), amountMinor: 600 }, { ...watch('refund_02', 1), amountMinor: 1200 }], 9000), { refundedMinor: 1800 });
+    expect(text('net-refund')).toBe(`−${money(1800)}`);
+    expect(screen.getByTestId('net-refund').compareDocumentPosition(screen.getByTestId('net')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(text('net')).toBe(money(7200));
     expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(1800)}`);
   });
