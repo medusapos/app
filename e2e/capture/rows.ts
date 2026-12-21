@@ -2207,6 +2207,26 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('report-sheet')).toBeVisible();
     await expect(page.getByTestId('report-sheet-status')).toBeVisible();
   } },
+  { id: '13.3', title: 'Reports filters: an order left out', state: 'One order left out: the chip among the filter chips, the print button at the right end (a phone: its icon beside the period)', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    await page.getByTestId('report-sheet-tick').first().click();
+    await page.getByTestId('report-sheet-close').click();
+    await expect(page.getByTestId('sales-filters-chips').getByTestId('reports-orders-left-out')).toBeVisible();
+    await expect(page.getByTestId('sales-filters-actions').getByTestId('reports-print-summary')).toBeVisible();
+    await page.getByTestId('sales-filters').evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  }, after: async (page) => {
+    await page.getByTestId('reports-orders-left-out-clear').click();
+  } },
+  { id: '13.4', title: 'Reports: failed export', state: 'The Orders report after an export the browser refused: "Export failed. Try again."', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    await page.evaluate(() => { URL.createObjectURL = () => { throw new Error('capture'); }; });
+    await page.getByTestId('report-sheet-export').click();
+    await expect(page.getByTestId('report-sheet-export-error')).toBeVisible();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
