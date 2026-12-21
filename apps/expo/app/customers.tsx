@@ -230,7 +230,7 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setEditing(customer);
         router.setParams({ customerId: customer.id });
       } : undefined} />
-      {(hasMore || !!pageError) && <View className="px-4 py-3">
+      {(hasMore || !!pageError) && <View className="gap-2 px-4 py-3">
         {loading === 'more' && <Loader size="sm" className="self-center" testID="customers-loading-more" />}
         {pageError && <Text accessibilityRole="alert" className="text-sm text-muted-foreground">{pageError}</Text>}
         {hasMore && <Button variant="outline" className="self-center" testID="customers-load-more"
