@@ -53,13 +53,13 @@ vi.mock('@tallyui/pos', async (importOriginal) => ({
 }));
 
 const KEY = 'medusapos.products-area-columns.https://store.test';
-const IDS = ['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice',
-  'dateCreated', 'dateModified'] as const;
+const IDS = ['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice',
+  'dateCreated', 'dateModified', 'actions'] as const;
 const column = (id: string) => screen.getByTestId(`products-settings-column-${id}`);
 const LINES = [['sku', 'SKU'], ['barcode', 'Barcode'], ['attributes', 'Attributes']] as const;
 const subSwitch = (line: string) => screen.getByTestId(`products-settings-product-${line}`);
 // A head's text without the sort arrow the sorted column carries ("Product ▲").
-// The › Open product column always comes last and its header text is hidden.
+// The › Open product column's header text is hidden.
 const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent?.replace(/ [▲▼]$/, ''));
 
 // A fresh store per test; jsdom here has no localStorage of its own.
@@ -80,32 +80,58 @@ function openSheet() {
   fireEvent.click(screen.getByTestId('products-settings-button'));
 }
 
-it('D1 lists Date Created and Date Modified last and off, and adds their headers before Open product when enabled', () => {
+it('D1 lists Date Created and Date Modified off, and adds their headers before Open product when enabled', () => {
   openSheet();
   const sheet = screen.getByTestId('products-settings-sheet');
   expect(sheet.textContent).toContain('Product Settings');
-  expect(sheet.querySelectorAll('[role="switch"]')).toHaveLength(17);
+  expect(sheet.querySelectorAll('[role="switch"]')).toHaveLength(19);
   const labels = IDS.map((id) => document.getElementById(`products-settings-column-${id}-label`)?.textContent);
-  expect(labels).toEqual(['Image', 'ID', 'Type', 'SKU', 'Barcode', 'Stock', 'Stock status', 'Category', 'Tags', 'Price', 'Regular price', 'Sale price',
-    'Date Created', 'Date Modified']);
+  expect(labels).toEqual(['Image', 'ID', 'Product', 'Type', 'SKU', 'Barcode', 'Stock', 'Stock status', 'Category', 'Tags', 'Price', 'Regular price', 'Sale price',
+    'Date Created', 'Date Modified', 'Actions']);
   const off = ['id', 'type', 'sku', 'barcode', 'tags', 'dateCreated', 'dateModified'];
   for (const id of IDS) expect(column(id).getAttribute('aria-checked')).toBe(off.includes(id) ? 'false' : 'true');
-  // v2's order: ID, then the Product label with its SKU, Barcode and Attributes sub-switches (all off), then Type.
-  expect(screen.getByTestId('products-settings-product').textContent).toBe('Product');
-  expect(screen.getByTestId('products-settings-product').querySelector('[role="switch"]')).toBeNull();
+  expect(column('name').getAttribute('role')).toBe('switch');
+  expect(column('actions').getAttribute('role')).toBe('switch');
   for (const [line, label] of LINES) {
     expect(document.getElementById(`products-settings-product-${line}-label`)?.textContent).toBe(label);
     expect(subSwitch(line).getAttribute('aria-checked')).toBe('false');
   }
   const order = Array.from(sheet.querySelectorAll('[data-testid^="products-settings-column-"], [data-testid^="products-settings-product"]'))
     .map((node) => node.getAttribute('data-testid')!.replace('products-settings-', ''));
-  expect(order.slice(0, 7)).toEqual(['column-image', 'column-id', 'product', 'product-sku', 'product-barcode', 'product-attributes', 'column-type']);
-  expect(order.slice(-2)).toEqual(['column-dateCreated', 'column-dateModified']);
+  expect(order.slice(0, 7)).toEqual(['column-image', 'column-id', 'column-name', 'product-sku', 'product-barcode', 'product-attributes', 'column-type']);
+  expect(order.slice(-3)).toEqual(['column-dateCreated', 'column-dateModified', 'column-actions']);
   expect(heads().slice(-2)).toEqual(['Sale price', '']);
   fireEvent.click(column('dateCreated'));
   fireEvent.click(column('dateModified'));
   expect(heads().slice(-4)).toEqual(['Sale price', 'Date Created', 'Date Modified', '']);
   expect(screen.getAllByRole('columnheader').at(-1)?.getAttribute('aria-label')).toBe('Actions');
+});
+
+it('hides Product and its sub-switches together and keeps their choices', () => {
+  openSheet();
+  fireEvent.click(subSwitch('sku'));
+  fireEvent.click(column('name'));
+  expect(screen.queryByTestId('product-table-head-name')).toBeNull();
+  expect(screen.queryByTestId('product-line-sku-p1')).toBeNull();
+  expect(screen.getByTestId('product-row-p1').textContent).toContain('€3.00');
+  expect(screen.getByTestId('product-row-p2').textContent).toContain('€2.00');
+  for (const [line] of LINES) expect(screen.queryByTestId(`products-settings-product-${line}`)).toBeNull();
+  expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toEqual({ ...DEFAULT_PRODUCTS_AREA_COLUMNS, name: false, productSku: true });
+  fireEvent.click(column('name'));
+  expect(heads()).toContain('Product');
+  for (const [line] of LINES) expect(subSwitch(line).getAttribute('aria-checked')).toBe(String(line === 'sku'));
+  expect(screen.getByTestId('product-line-sku-p1').textContent).toBe('TEA-1');
+});
+
+it('hides and restores the Actions head and Open product buttons', () => {
+  openSheet();
+  fireEvent.click(column('actions'));
+  expect(screen.queryByTestId('product-table-head-actions')).toBeNull();
+  expect(screen.queryAllByTestId(/^product-open-/)).toHaveLength(0);
+  fireEvent.click(column('actions'));
+  expect(screen.getByTestId('product-table-head-actions').getAttribute('aria-label')).toBe('Actions');
+  expect(screen.getByTestId('product-open-p1')).toBeTruthy();
+  expect(screen.getByTestId('product-open-p2')).toBeTruthy();
 });
 
 it("shows v2's Type column right after Product when its switch goes on, each row's type, and saves the choice", () => {
@@ -281,13 +307,27 @@ it('draws a stored order in the table heads and in the sheet\'s Columns rows, ea
   localStorage.setItem(ORDER_KEY, JSON.stringify(order));
   openSheet();
   expect(heads()).toEqual(['Stock', '', 'Price', 'Product', 'Stock status', 'Category', 'Regular price', 'Sale price', '']);
-  expect(handles()).toEqual([...order, 'dateCreated', 'dateModified']);
+  expect(handles()).toEqual([...order, 'dateCreated', 'dateModified', 'actions']);
   expect(screen.getByTestId('products-settings-drag-name').getAttribute('aria-label')).toBe('Drag to move Product');
+  expect(screen.getByTestId('products-settings-drag-actions').getAttribute('aria-label')).toBe('Drag to move Actions');
   expect(screen.getByTestId('products-settings-drag-price').getAttribute('aria-label')).toBe('Drag to move Price');
-  // Product's block moves as one unit: its sub-switches still follow its label.
-  expect(screen.getByTestId('products-settings-product').compareDocumentPosition(subSwitch('sku')) & Node.DOCUMENT_POSITION_FOLLOWING)
+  // Product's block moves as one unit: its sub-switches still follow its switch.
+  expect(column('name').compareDocumentPosition(subSwitch('sku')) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   expect(subSwitch('attributes').compareDocumentPosition(column('type')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('draws Actions first in saved order and restores both Product and Actions with Actions last', () => {
+  localStorage.setItem(ORDER_KEY, JSON.stringify(['actions', ...IDS.slice(0, -1)]));
+  openSheet();
+  expect(screen.getAllByRole('columnheader')[0].getAttribute('aria-label')).toBe('Actions');
+  fireEvent.click(column('name'));
+  fireEvent.click(column('actions'));
+  fireEvent.click(screen.getByTestId('products-settings-restore'));
+  expect(column('name').getAttribute('aria-checked')).toBe('true');
+  expect(column('actions').getAttribute('aria-checked')).toBe('true');
+  expect(screen.getAllByRole('columnheader').at(-1)?.getAttribute('aria-label')).toBe('Actions');
+  expect(handles()).toEqual(IDS);
 });
 
 it("each Columns handle draws v2's six-dot grip", () => {
@@ -319,6 +359,6 @@ it('Restore Default Settings brings back the default head order and the default 
   fireEvent.click(screen.getByTestId('products-settings-restore'));
   expect(heads()).toEqual(['', 'Product', 'Stock', 'Stock status', 'Category', 'Price', 'Regular price', 'Sale price', '']);
   expect(handles()).toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice',
-    'salePrice', 'dateCreated', 'dateModified']);
+    'salePrice', 'dateCreated', 'dateModified', 'actions']);
   expect(JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
 });

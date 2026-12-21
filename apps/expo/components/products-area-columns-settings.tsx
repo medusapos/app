@@ -18,7 +18,7 @@ function SwitchRow({ testID, label, checked, onCheckedChange, className }: {
 }
 
 // v2's Products › Product Settings sheet: the Variations choice (the Sale's own setting, 'list' being Open in place and
-// 'popover' Expanded rows here), then which columns the table shows. The Product column always shows; its indented
+// 'popover' Expanded rows here), then which columns the table shows. When Product is on, its indented
 // sub-switches add lines under a variant row's name. Each Columns row's grip drags it to a new place (v2's order handles).
 // On a phone the sheet holds only Image, Variations, Restore and Close.
 export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOrder, phone = false, variations, onVariationsChange }:
@@ -48,9 +48,9 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
           </ToggleGroup>
           {!phone && <Text>Columns</Text>}
           {!phone && order.map((id) => {
-            const label = id === 'name' ? 'Product' : PRODUCTS_AREA_COLUMNS.find((column) => column.id === id)?.label ?? id;
+            const label = PRODUCTS_AREA_COLUMNS.find((column) => column.id === id)?.label ?? id;
             const moving = drag?.id === id;
-            // One draggable unit per column; v2's Product is a label with no switch, its sub-switches indented under it.
+            // Product's sub-switches move with its row.
             return <View key={id} className={`gap-4${moving ? ' bg-card' : ''}`}
               style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
               onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
@@ -61,11 +61,10 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
                   onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
                   <GripVerticalIcon size={16} />
                 </View>
-                {id === 'name' ? <View testID="products-settings-product" className="flex-row items-center gap-3"><View className="w-11" /><Label>Product</Label></View>
-                  : <SwitchRow testID={`products-settings-column-${id}`} label={label} checked={settings[id]}
-                    onCheckedChange={(on) => save({ ...settings, [id]: on })} />}
+                <SwitchRow testID={`products-settings-column-${id}`} label={label} checked={settings[id]}
+                  onCheckedChange={(on) => save({ ...settings, [id]: on })} />
               </View>
-              {id === 'name' ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="pl-9" label={line.label}
+              {id === 'name' && settings.name ? PRODUCTS_AREA_PRODUCT_LINES.map((line) => <SwitchRow key={line.id} className="pl-9" label={line.label}
                 testID={`products-settings-product-${line.id.slice('product'.length).toLowerCase()}`} checked={settings[line.id]}
                 onCheckedChange={(on) => save({ ...settings, [line.id]: on })} />) : null}
             </View>;

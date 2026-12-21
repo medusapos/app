@@ -49,9 +49,14 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
       amount={formatMoney({ amount: fee.amountMinor, currency: order.currency })!} />)}
     {receipt.shipping.map((shipping, index) => <OrderSummaryLine key={index} label={shipping.name}
       amount={formatMoney({ amount: shipping.amountMinor, currency: order.currency })!} />)}
-    {totals.taxLines.map((line, index) => <OrderSummaryLine key={index}
-      label={`${totals.taxInclusive ? 'incl. ' : ''}${taxLabel(line.ratePpm)}`}
-      amount={formatMoney({ amount: line.amountMinor, currency: order.currency })!} />)}
+    {totals.taxLines.map((line, index) => <View key={index} testID={`paid-summary-tax-${index}`}
+      className="flex-row items-center justify-between gap-1.5">
+      <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
+        <Text className="min-w-0 shrink text-sm text-muted-foreground">{taxLabel(line.ratePpm)}</Text>
+        <Text className="shrink-0 text-xs text-muted-foreground">{totals.taxInclusive ? 'Including tax' : 'Excluding tax'}</Text>
+      </View>
+      <Text className="shrink-0 text-sm">{formatMoney({ amount: line.amountMinor, currency: order.currency })!}</Text>
+    </View>)}
     {receipt.rounding && <OrderSummaryLine testID="paid-summary-rounding" label={receipt.rounding.name}
       amount={formatMoney({ amount: receipt.rounding.amountMinor, currency: order.currency })!} />}
     <SummaryPayments currency={order.currency} totalMinor={totals.totalMinor} paidMinor={paidMinor}

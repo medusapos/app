@@ -88,6 +88,25 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(screen.queryByTestId('receipt-email-open')).toBeNull();
   });
 
+  const warning = 'Awaiting store · not yet confirmed';
+  it('W1/W2: a pending reprint shows the warning before the store name until the sale is applied', async () => {
+    const order = sale();
+    const { rerender } = render(sheet({ ...order, syncStatus: 'pending' }, undefined, undefined, 'receipt'));
+    const text = (await screen.findByTestId('order-detail-receipt-view')).textContent!;
+    expect(text).toContain(warning);
+    expect(text.indexOf(warning)).toBeLessThan(text.indexOf('Default Store'));
+
+    rerender(sheet(order, undefined, undefined, 'receipt'));
+    expect(screen.getByTestId('order-detail-receipt-view').textContent).not.toContain(warning);
+  });
+
+  it.each(['applied', 'rejected'] as const)('W3: %s sales reprint without the warning', async (syncStatus) => {
+    render(sheet({ ...sale(), syncStatus }, undefined, undefined, 'receipt'));
+    const text = (await screen.findByTestId('order-detail-receipt-view')).textContent;
+    expect(text).toContain('Default Store');
+    expect(text).not.toContain(warning);
+  });
+
   const emailProps = () => ({ online: true, send: vi.fn(async () => {}), drain: vi.fn(), onUnauthorized: vi.fn() });
   it('initialView receipt opens straight into the reprint with the Email Receipt footer', async () => {
     render(sheet({ ...sale(), serverRefs: { orderId: 'order_123', totalMinor: 1200 } }, undefined, emailProps(), 'receipt'));

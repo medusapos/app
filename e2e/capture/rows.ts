@@ -753,18 +753,18 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await page.getByTestId('paid-print').click();
     await expect(page.getByTestId('paid-print-done')).toBeVisible();
   } },
   // AUDIT 13: v2 stilled-cart.tsx scrolls the paid summary under a fixed title and column heads (v2 j2-6).
-  { id: '07.3', title: 'Paid summary, long sale', state: 'Paid screen after a five-line cash sale, the summary scrolled to its end under the fixed title and column heads (v2 j2-6)', only: ['desktop', 'tablet'], reach: async (page, size) => {
+  { id: '07.3', title: 'Paid summary, long sale', state: 'Paid screen after a five-line cash sale, the summary scrolled to its end under the fixed title and column heads, the tax tag beside its rate (v2 j2-6)', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await add(page, 'E2E-1', 'E2E-2', 'E2E-3', 'E2E-4', 'E2E-5');
     await cart(page, size);
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     const scroll = page.getByTestId('paid-summary-scroll');
     await expect(scroll.getByTestId('paid-in-full')).toBeAttached();
     await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
@@ -792,6 +792,17 @@ export const rows: CaptureRow[] = [
     await completeSale(page);
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
+  } },
+  { id: '07e.9', title: 'Paid, email sent', state: 'Paid screen after a receipt email went straight out: the passing "Email sent" toast, no line in the footer (v2 receipt.email_sent)', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } }));
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-field').fill('buyer@example.com');
+    // Until the sale is synced the button queues the receipt ("Send when online"), which shows no toast.
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('email-sent-toast')).toHaveText('Email sent');
+    await expect(page.getByTestId('receipt-email-sent')).toHaveCount(0);
   } },
   { id: '07f', title: 'Paid, offline (awaiting store)', state: 'Paid while offline: Awaiting store', reach: async (page, size) => {
     await page.context().setOffline(true);
@@ -1178,7 +1189,7 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
   } },
-  { id: '10.3.12', title: 'Order sheet Sync, store order', state: 'A web order canceled in Medusa Admin while its sheet is open: Sync reads it again and the sheet turns to Cancelled (v2 orders View tab)', only: ['tablet', 'phone'], reach: async (page) => {
+  { id: '10.3.14', title: 'Order sheet Sync, store order', state: 'A web order canceled in Medusa Admin while its sheet is open: Sync reads it again and the sheet turns to Cancelled (v2 orders View tab)', only: ['tablet', 'phone'], reach: async (page) => {
     const token = await adminToken();
     const order = await createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
     await openArea(page, 'Orders');
@@ -1190,7 +1201,7 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail-sync').click();
     await expect(sheet.getByTestId('order-detail-status')).toHaveText(/cancel/i);
   } },
-  { id: '10.3.13', title: 'Order sheet Sync, store out of reach', state: "Sync pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 orders View tab)", only: ['tablet', 'phone'], reach: async (page) => {
+  { id: '10.3.15', title: 'Order sheet Sync, store out of reach', state: "Sync pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 orders View tab)", only: ['tablet', 'phone'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
     await openArea(page, 'Orders');
     await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
@@ -1233,6 +1244,16 @@ export const rows: CaptureRow[] = [
     // 22u: a refund made moments ago reads as v2's relative age.
     await expect(sheet.getByTestId('order-refunds-card-0-date')).toHaveText(/ago$/);
     await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
+  } },
+  // 22t: v2's reprint of an unsynced sale says so on the slip, as its paid screen does (receipt/use-receipt-document.ts).
+  { id: '10.3.12', title: 'Orders reprint, awaiting store', state: "A sale paid offline, reopened from Orders and reprinted: the slip says Awaiting store, not yet confirmed", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07f')!.reach(page, size);
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('order-detail-receipt-view')).toContainText('Awaiting store · not yet confirmed');
   } },
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
     // Till B opens register-1 at the store, so this till closes its own session first (as 13b.8) and B's is closed
@@ -1430,6 +1451,20 @@ export const rows: CaptureRow[] = [
     await toggle.click();
     await page.getByTestId('orders-settings-close').click();
     await expect(page.getByTestId(`orders-row-${order.id}-dateModified`)).not.toHaveText('');
+  }, after: clearOrderColumns },
+  { id: '10.13.7', title: 'Orders, Register chip pressed', state: "Orders with Register on and this till's chip pressed: the Register pill carries the till's name and the list is its sales (v2 orders Register cell)", only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    await page.getByTestId('orders-settings-column-register').click();
+    await expect(page.getByTestId('orders-settings-column-register')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
+    const chip = page.locator('[data-testid^="orders-row-"][data-testid$="-register-chip"]').first();
+    const till = await chip.innerText();
+    await chip.click();
+    await expect(page.getByTestId('order-filter-register')).toHaveText(till);
+    await expect(chip).toBeVisible();
   }, after: clearOrderColumns },
   // 22l: v2's Total column has a Payment Method sub-option, off at first (initial-settings.json, orders/cells/total.tsx).
   { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: a Total label with an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
@@ -1708,6 +1743,18 @@ export const rows: CaptureRow[] = [
     const drinks = categories.find((category: { name: string }) => category.name === 'Drinks').id;
     await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: drinks }], metadata: { capture_category: '' } });
     await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
+  } },
+  // 22w: every column has a switch, Product and Actions too; Product's display switches go away with it (v2 columns-form).
+  { id: '12.33', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-column-name').click();
+    await page.getByTestId('products-settings-column-actions').click();
+    await expect(page.getByTestId('products-settings-product-sku')).toHaveCount(0);
+    await expect(page.getByTestId('product-table-head-name')).toHaveCount(0);
+    await expect(page.getByTestId('product-table-head-actions')).toHaveCount(0);
+  }, after: async (page) => {
+    await page.getByTestId('products-settings-restore').click();
   } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
