@@ -16,7 +16,8 @@ import { formatDate, formatPaidDate } from '../lib/format-date';
 import { takeReopen } from '../lib/reopen-order';
 import { DEFAULT_ORDER_COLUMNS, saveOrderColumns } from '../lib/order-columns';
 import { orderRowFilterStatus } from '../lib/order-filters';
-import { router } from 'expo-router';
+import { PARTIAL_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
+import { router, useLocalSearchParams } from 'expo-router';
 import { madeAtTill } from '../components/orders-table';
 import { REFUND_CHECKS_TITLE } from '../components/refund-checks-block';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
@@ -33,7 +34,7 @@ const { listOrders, searchCustomersPage, sessionState, connector } = vi.hoisted(
 vi.mock('expo-router', () => ({
   Redirect: ({ href }: { href: string }) => <span>redirect:{href}</span>,
   router: { replace: vi.fn(), push: vi.fn(), dismissTo: vi.fn(), setParams: vi.fn() }, usePathname: () => '/orders',
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: vi.fn(() => ({})),
   Stack: { Screen: () => null },
 }));
 vi.mock('../lib/pos-connector', async (importOriginal) => {
@@ -751,6 +752,127 @@ describe('Orders lists the whole store (row 10)', () => {
     await settle();
     expect(screen.getByTestId('order-detail-sheet')).toBeTruthy();
     expect(screen.queryByTestId('store-order-detail-sheet')).toBeNull();
+  });
+});
+
+describe('Sync a saved store order (AUDIT 18)', () => {
+  const updated = storeOrder(1, { status: 'requires_action', totalMinor: 4200 });
+  const sync = () => screen.getByTestId('order-detail-sync');
+  const warning = () => screen.queryByTestId('store-order-sync-failed');
+  async function open(getOrders: typeof connector.getOrders) {
+    connector.getOrders = getOrders;
+    listOrders.mockResolvedValue(page([storeOrder(1), storeOrder(2)], { total: 30, hasMore: true }));
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1001' }));
+    await settle();
+  }
+
+  it('Y1 reads just the open order and updates View, JSON and its row in place', async () => {
+    const capabilities = { orderCreate: 1, pluginContract: 5 };
+    sessionState.session!.capabilities = capabilities;
+    await open(vi.fn().mockResolvedValue([updated]));
+    fireEvent.click(sync());
+    await settle();
+    expect(connector.getOrders).toHaveBeenCalledExactlyOnceWith({ ...context, capabilities }, ['order_1']);
+    const sheet = within(screen.getByTestId('store-order-detail-sheet'));
+    const total = formatMoney({ amount: 4200, currency: 'EUR' });
+    expect(sheet.getByTestId('order-detail-status').textContent).toBe('On hold');
+    expect(sheet.getByTestId('order-detail-totals').textContent).toContain(total);
+    expect(cell('order_1', 'status')).toBe('On hold');
+    expect(cell('order_1', 'total')).toBe(total);
+    expect(screen.getByTestId('orders-count').textContent).toBe('Showing 2 of 30');
+    expect(listOrders).toHaveBeenCalledOnce();
+    fireEvent.click(sheet.getByTestId('store-order-tab-json'));
+    fireEvent.click(sheet.getByTestId('store-order-json-mode'));
+    expect(JSON.parse(sheet.getByTestId('store-order-json-raw').textContent!)).toMatchObject({ totalMinor: 4200, status: 'requires_action' });
+  });
+
+  it('Y2 reads the note again for the open order', async () => {
+    billingFetch.mockResolvedValueOnce(billingAnswer([{ id: 'order_1', metadata: { tally_note: 'Old note' } }]))
+      .mockResolvedValueOnce(billingAnswer([{ id: 'order_1', metadata: { tally_note: 'New note' } }]));
+    await open(vi.fn().mockResolvedValue([updated]));
+    expect(screen.getByTestId('store-order-detail-note-text').textContent).toBe('Old note');
+    fireEvent.click(sync());
+    await settle();
+    expect(screen.getByTestId('store-order-detail-note-text').textContent).toBe('New note');
+  });
+
+  it('Y3 disables Sync until the read finishes', async () => {
+    let finish!: () => void;
+    await open(vi.fn(() => new Promise<StoreOrder[]>(resolve => { finish = () => resolve([updated]); })));
+    fireEvent.click(sync());
+    expect(sync().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(sync());
+    expect(connector.getOrders).toHaveBeenCalledOnce();
+    await act(async () => finish());
+    expect(sync().getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('Y4 keeps the copy on failure or a missing order and clears the warning on Sync or after six seconds', async () => {
+    await open(vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([storeOrder(2)]));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      fireEvent.click(sync());
+      expect(warning()).toBeNull();
+      await settle();
+      expect(screen.getByTestId('order-detail-status').textContent).toBe('Completed');
+      expect(cell('order_1', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
+      const toast = within(screen.getByTestId('store-order-detail-sheet')).getByTestId('store-order-sync-failed');
+      expect(toast.textContent).toContain("Couldn't refresh this order.");
+      expect(toast.textContent).toContain('The copy on this device is unchanged.');
+      await act(async () => { await vi.advanceTimersByTimeAsync(5999); });
+      expect(warning()).toBeTruthy();
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(warning()).toBeNull();
+  });
+
+  it('Y5 reports an unauthorized read and keeps the copy', async () => {
+    await open(vi.fn().mockRejectedValue(new ConnectorUnauthorizedError('unauthorized', 401)));
+    fireEvent.click(sync());
+    await settle();
+    expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+    expect(screen.getByTestId('order-detail-status').textContent).toBe('Completed');
+    expect(cell('order_1', 'status')).toBe('Completed');
+  });
+
+  it('Y6 refreshes a linked order without adding it to the table', async () => {
+    vi.mocked(useLocalSearchParams).mockReturnValueOnce({ orderId: 'order_1' });
+    connector.getOrders = vi.fn().mockResolvedValueOnce([storeOrder(1)]).mockResolvedValueOnce([updated]);
+    listOrders.mockResolvedValue(page([storeOrder(2)]));
+    await mount();
+    fireEvent.click(sync());
+    await settle();
+    expect(screen.getByTestId('order-detail-status').textContent).toBe('On hold');
+    expect(screen.queryByTestId('orders-row-order_1')).toBeNull();
+    expect(screen.getByTestId('orders-row-order_2')).toBeTruthy();
+  });
+
+  it('Y9 reads the refund copy again, so Refund offers what the store has now', async () => {
+    sessionState.session!.capabilities = { orderCreate: 1, pluginContract: PARTIAL_REFUND_PLUGIN_CONTRACT };
+    await open(vi.fn().mockResolvedValue([updated]));
+    const refundReads = () => vi.mocked(connector.getOrders!).mock.calls.filter(([context]) => (context as { signal?: AbortSignal }).signal !== undefined).length;
+    expect(refundReads()).toBe(1);
+    fireEvent.click(sync());
+    await settle();
+    expect(refundReads()).toBe(2);
+  });
+
+  it('Y7 hides Sync without getOrders', async () => {
+    await open(null);
+    expect(within(screen.getByTestId('store-order-detail-sheet')).queryByTestId('order-detail-sync')).toBeNull();
+  });
+
+  it('Y8 ignores a failure after another order opens', async () => {
+    let fail!: () => void;
+    await open(vi.fn(() => new Promise<StoreOrder[]>((_, reject) => { fail = () => reject(new Error('offline')); })));
+    fireEvent.click(sync());
+    fireEvent.click(screen.getByTestId('store-order-dismiss'));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Open order #1002' }));
+    await settle();
+    await act(async () => fail());
+    expect(sync().getAttribute('aria-disabled')).not.toBe('true');
+    expect(warning()).toBeNull();
   });
 });
 

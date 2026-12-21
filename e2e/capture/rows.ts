@@ -1178,6 +1178,27 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
   } },
+  { id: '10.3.12', title: 'Order sheet Sync, store order', state: 'A web order canceled in Medusa Admin while its sheet is open: Sync reads it again and the sheet turns to Cancelled (v2 orders View tab)', only: ['tablet', 'phone'], reach: async (page) => {
+    const token = await adminToken();
+    const order = await createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await expect(sheet.getByTestId('order-detail-status')).not.toHaveText(/cancel/i);
+    const canceled = await fetch(`${backend}/admin/orders/${order.id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    if (!canceled.ok) throw new Error(`cancel ${canceled.status}`);
+    await sheet.getByTestId('order-detail-sync').click();
+    await expect(sheet.getByTestId('order-detail-status')).toHaveText(/cancel/i);
+  } },
+  { id: '10.3.13', title: 'Order sheet Sync, store out of reach', state: "Sync pressed while the store does not answer: \"Couldn't refresh this order.\" over the sheet, whose copy stays (v2 orders View tab)", only: ['tablet', 'phone'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+    await page.route(`**/admin/orders/${order.id}?**`, (route) => route.abort());
+    const sheet = page.getByTestId('store-order-detail-sheet');
+    await sheet.getByTestId('order-detail-sync').click();
+    await expect(sheet.getByTestId('store-order-sync-failed')).toBeVisible();
+  } },
   { id: '10.3.9.2', title: 'Order sheet item lines', state: "A till sale of two E2E-2 and one E2E-3: each line's SKU chip and unit price beside its total, under the name on a phone (v2 or-4)", only: ['tablet', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2', 'E2E-2', 'E2E-3');
     await openArea(page, 'Orders');

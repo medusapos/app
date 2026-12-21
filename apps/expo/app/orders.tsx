@@ -209,8 +209,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   }, [openStore, restoreMissed, store.loading]);
   const tillRefundStamps = useStoreRefundStamps(session, sheetStore);
   const storeRefundStamps = useStoreRefundStamps(session, openStore);
+  const [storeSyncs, setStoreSyncs] = useState(0);
+  const currentStoreId = useRef(openStoreId);
+  useEffect(() => { currentStoreId.current = openStoreId; }, [openStoreId]);
   // Another till's sale (row 84) and a same-channel web order (ae13) refund from the same reread.
-  const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount);
+  const storeSheetRefund = useStoreOrderWithRefundLines(session, openStore, appliedCount + storeSyncs);
   return <View className="flex-1 bg-background" role="main" aria-label="Orders">
     <Stack.Screen options={{ title: 'Orders', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -293,6 +296,15 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
+      onSync={connector.getOrders ? async ({ id }) => {
+        const order = await store.refresh(id);
+        if (!order) return false;
+        if (currentStoreId.current === id) {
+          setCheckedOrder(order);
+          setStoreSyncs(n => n + 1);
+        }
+        return true;
+      } : undefined}
       edit={editOrders && openStore ? {
         connector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent },
         editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },
