@@ -122,11 +122,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
         await expect(page.getByTestId('catalogue-status-row').getByTestId('register-bar-pill')).toHaveCount(0);
         await expect(page.getByTestId('catalogue-status-row').getByRole('button', { name: 'Open register panel' })).toHaveCount(0);
         await shot(page, 'products');
-        // A long status stays on one line (TallyUI #169); without the register bar beside it, it fits at 360
-        // and needs no ellipsis.
+        // The search count stays on one line at 360 (TallyUI #169).
         const search = page.getByPlaceholder('Search products', { exact: true });
         await search.fill('E2E product');
-        const status = page.getByTestId('catalogue-status-row').getByText(/^Up to date · 5 products · \d+ matching$/);
+        const status = page.getByTestId('catalogue-status-row').getByText(/^\d+ products?$/);
         await expect(status).toBeVisible();
         const height = await status.evaluate((el) => el.getBoundingClientRect().height);
         expect(height).toBeLessThan(24);

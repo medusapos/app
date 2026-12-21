@@ -18,6 +18,7 @@ export type ReportPanel = {
   columns: ReportColumn[];
   rows: string[][];
   rowIds?: string[];
+  rowCashiers?: string[];
   leftOut?: ReadonlySet<string>;
   leftOutCount?: number;
   more: number;
@@ -99,6 +100,7 @@ export function reportPanel(card: PanelCardId, input: {
       const more = Math.max(0, orders.length - ORDERS_LISTED);
       if (more > 0) status += ` · ${more} more`;
       const rowIds = orders.map((order) => order.id);
+      const rowCashiers = orders.map(({ cashierRef }) => (cashierRef && input.cashierName?.(cashierRef)) || 'Unknown');
       const count = rowIds.filter((id) => input.leftOut?.has(id)).length;
       const rows = orders.map((order): Cell[] => {
         const at = new Date(order.createdAt);
@@ -108,7 +110,7 @@ export function reportPanel(card: PanelCardId, input: {
           methods.length ? methods.join(' + ') : UNKNOWN, m(order.totalMinor)];
       });
       return { ...panel('Orders', 'orders', [left('Order'), left('Time'), left('Payment'), right('Total')], rows,
-        ['Counted', '', '', m(totals.grossMinor)], more, rowIds), rowIds, leftOut: input.leftOut, leftOutCount: count };
+        ['Counted', '', '', m(totals.grossMinor)], more, rowIds), rowIds, rowCashiers, leftOut: input.leftOut, leftOutCount: count };
     }
     case 'payments':
       return panel('Sales by payment method', 'payment-methods', [left('Method'), right('Orders'), right('Amount')],

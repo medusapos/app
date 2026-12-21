@@ -49,6 +49,15 @@ it('shows Add customer as an icon button that opens the editor', () => {
   expect(screen.getByTestId('customer-editor')).toBeTruthy();
 });
 
+it('shows Customer Settings on hover and opens the sheet on press', async () => {
+  render(<><CustomersScreen /><PortalHost /></>);
+  const button = screen.getByTestId('customers-settings-button');
+  fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+  expect((await screen.findByRole('tooltip', {}, { timeout: 2000 })).textContent).toBe('Customer Settings');
+  fireEvent.click(button);
+  expect(screen.getByTestId('customers-settings-sheet')).toBeTruthy();
+});
+
 it('hides the Email column when its switch goes off, and saves the choice for the store', async () => {
   await showAda();
   expect(heads()).toContain('Email');

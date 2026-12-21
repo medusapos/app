@@ -93,6 +93,16 @@ describe('CustomersScreen', () => {
     expect(screen.queryByTestId('customers-offline')).toBeNull();
   });
 
+  it('shows Add new customer on hover and opens the editor on press', async () => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    const button = screen.getByTestId('customers-add');
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Add new customer');
+    fireEvent.click(button);
+    expect(screen.getByTestId('customer-editor')).toBeTruthy();
+  });
+
   it('opens Add Customer in the right sheet and starts fresh after Close', () => {
     render(<><CustomersScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('customers-add'));
@@ -110,6 +120,7 @@ describe('CustomersScreen', () => {
   it('opens Edit in the right sheet and closes without saving changes', async () => {
     await editAda();
     const editor = screen.getByTestId('customer-editor');
+    expect(screen.queryByTestId('customer-cancel')).toBeNull();
     const sheetClasses = classes(editor);
     expect(sheetClasses).toContain('right-0');
     expect(sheetClasses).toContain('max-w-[40rem]');
@@ -270,6 +281,36 @@ describe('CustomersScreen', () => {
     expect((screen.getByPlaceholderText('email@example.com') as HTMLInputElement).value).toBe('taken@example.com');
     expect(screen.queryByText(CUSTOMER_SAVE_FAILED)).toBeNull();
     expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it.each([767, 768])('keeps the Add actions and save error outside the scrolling fields at %i px', async (width) => {
+    setWindowWidth(width);
+    createCustomer.mockRejectedValue(new Error('failed'));
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'new@example.com');
+    await saveCustomer();
+    const save = screen.getByTestId('customer-save');
+    const cancel = screen.getByTestId('customer-cancel');
+    expect(cancel.textContent).toBe('Cancel');
+    expect(Boolean(save.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(width < 768);
+    const scrolls = [];
+    for (let el = screen.getByPlaceholderText('email@example.com').parentElement; el; el = el.parentElement) {
+      if (getComputedStyle(el).overflowY === 'auto') scrolls.push(el);
+    }
+    expect(scrolls).toHaveLength(1);
+    expect(scrolls[0].contains(save)).toBe(false);
+    expect(scrolls[0].contains(cancel)).toBe(false);
+    expect(scrolls[0].contains(screen.getByText(CUSTOMER_SAVE_FAILED))).toBe(false);
+  });
+
+  it('cancels Add without saving', () => {
+    render(<><CustomersScreen /><PortalHost /></>);
+    fireEvent.click(screen.getByTestId('customers-add'));
+    changeField('email@example.com', 'new@example.com');
+    fireEvent.click(screen.getByTestId('customer-cancel'));
+    expect(screen.queryByTestId('customer-editor')).toBeNull();
+    expect(createCustomer).not.toHaveBeenCalled();
   });
 
   it('adds a customer with only the supplied fields and shows the new row', async () => {

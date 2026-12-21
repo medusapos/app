@@ -470,6 +470,7 @@ describe('CustomerEditor optional details', () => {
     expect(screen.getByText('Same as billing')).toBeTruthy();
     expect(screen.queryByTestId('customer-add-billing')).toBeNull();
     expect(screen.queryByTestId('customer-add-shipping')).toBeNull();
+    expect(screen.getByTestId('customer-add-company')).toBeTruthy();
   });
   it('keeps both blocks closed for an edit with no stored address', async () => {
     render(<CustomerEditor customer={ada} save={vi.fn()} onUnauthorized={vi.fn()} optionalDetails loadAddresses={async () => ({})} />);
@@ -505,16 +506,58 @@ describe('CustomerEditor optional details', () => {
 describe('CustomerEditor company', () => {
   it('shows TallyUI\'s Company field, empty, on a new customer', () => {
     render(<CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} optionalDetails />);
+    const company = screen.getByTestId('customer-add-company');
+    expect(screen.getAllByTestId(/^customer-add-/)).toEqual([
+      company, screen.getByTestId('customer-add-billing'), screen.getByTestId('customer-add-shipping'),
+    ]);
+    expect(company.textContent).toBe('Company');
+    expect(companyField()).toBeNull();
+    fireEvent.click(company);
+    expect(screen.queryByTestId('customer-add-company')).toBeNull();
     expect(companyField().value).toBe('');
+  });
+  it('always shows the field without optionalDetails', () => {
+    render(<CustomerEditor customer={null} save={vi.fn()} onUnauthorized={vi.fn()} />);
+    expect(screen.queryByTestId('customer-add-company')).toBeNull();
+    expect(companyField().value).toBe('');
+  });
+  it('lets the cashier add a blank company while addresses load and keeps the field open', async () => {
+    const { load, settle } = deferredLoad({ billing: stored });
+    render(<CustomerEditor customer={{ ...ada, company: '  ' }} save={vi.fn()} onUnauthorized={vi.fn()}
+      optionalDetails loadAddresses={load} />);
+    fireEvent.click(screen.getByTestId('customer-add-company'));
+    expect(companyField().value).toBe('  ');
+    await settle();
+    expect(companyField().value).toBe('  ');
+  });
+  it('shows a stored company and keeps the field open when cleared', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    render(<CustomerEditor customer={{ ...ada, company: 'Acme' }} save={save} onUnauthorized={vi.fn()} optionalDetails />);
+    expect(screen.queryByTestId('customer-add-company')).toBeNull();
+    expect(companyField().value).toBe('Acme');
+    fireEvent.change(companyField(), { target: { value: '' } });
+    expect(companyField().value).toBe('');
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ company: '' }), undefined, undefined);
   });
   it('prefills the stored company when editing', () => {
     render(<CustomerEditor customer={{ ...ada, company: 'Acme' }} save={vi.fn()} onUnauthorized={vi.fn()} />);
     expect(companyField().value).toBe('Acme');
   });
+  it('saves a new customer with an empty company when the button was never pressed', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} optionalDetails />);
+    changeForm('email@example.com', 'nia@example.com');
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      firstName: '', lastName: '', email: 'nia@example.com', phone: '', company: '', address: '',
+    }, undefined, undefined);
+  });
   it('saves the typed company', async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     render(<CustomerEditor customer={null} save={save} onUnauthorized={vi.fn()} optionalDetails />);
     changeForm('email@example.com', 'nia@example.com');
+    fireEvent.click(screen.getByTestId('customer-add-company'));
     fireEvent.change(companyField(), { target: { value: 'Acme Ltd' } });
     await submit();
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ company: 'Acme Ltd' }), undefined, undefined);

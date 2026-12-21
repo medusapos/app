@@ -5,9 +5,9 @@ import { chordLabel, otherOverlayOpen, runShortcut, SHORTCUTS, useAvailableShort
 const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(`${navigator.platform} ${navigator.userAgent}`);
 
 function KeyCaps({ keys }: { keys: string[] }) {
-  return <View className="flex-row gap-1">
-    {keys.map((key) => <View key={key} className="min-w-7 items-center rounded border border-border bg-card px-1.5 py-0.5">
-      <Text className="text-xs text-foreground">{key}</Text>
+  return <View className="flex-row shrink-0 gap-1">
+    {keys.map((key) => <View key={key} className="min-w-7 items-center rounded-md border border-border bg-muted px-1.5">
+      <Text className="text-muted-foreground">{key}</Text>
     </View>)}
   </View>;
 }
@@ -35,13 +35,13 @@ export function ShortcutsSheet({ open, onOpenChange }: { open: boolean; onOpenCh
           const on = available.has(id) && (id === 'help.open' || !beneath);
           return <Pressable key={id} testID={`shortcuts-row-${id}`} accessibilityRole="button" aria-disabled={!on || undefined}
             disabled={!on} onPress={() => press(id)}
-            className={`flex-row items-center justify-between rounded-md px-2 py-2 ${on ? 'hover:bg-accent' : 'opacity-50'}`}>
-            <Text className="text-foreground">{label}</Text>
+            className={`min-h-9 flex-row items-center gap-2 rounded-md px-2.5 py-1.5 ${on ? 'hover:bg-accent' : 'opacity-50'}`}>
+            <Text numberOfLines={1} className="min-w-0 flex-1 text-foreground">{label}</Text>
             <KeyCaps keys={chordLabel(id, mac)} />
           </Pressable>;
         })}
-        <View testID="shortcuts-row-escape" className="flex-row items-center justify-between border-t border-border px-2 pt-3">
-          <Text className="text-muted-foreground">Close a sheet</Text>
+        <View testID="shortcuts-row-escape" className="min-h-9 flex-row items-center gap-2 border-t border-border px-2.5 py-1.5">
+          <Text numberOfLines={1} className="min-w-0 flex-1 text-muted-foreground">Close a sheet</Text>
           <KeyCaps keys={['Esc']} />
         </View>
       </ScrollView>
