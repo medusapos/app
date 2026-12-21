@@ -69,9 +69,12 @@ async function editAda() {
   fireEvent.click(screen.getByTestId('customer-row-ada'));
 }
 
-type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null; alternate: Fiber | null };
 function classes(node: Element): string[] {
-  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  const keys = Object.keys(node);
+  const host = (node as unknown as Record<string, Fiber>)[keys.find((name) => name.startsWith('__reactFiber$'))!];
+  const props = (node as unknown as Record<string, unknown>)[keys.find((name) => name.startsWith('__reactProps$'))!];
+  let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
   while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
   return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
 }
@@ -491,6 +494,9 @@ describe('with searchCustomersPage', () => {
     expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'a', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
     expect(screen.getAllByTestId(/^customer-row-/)).toHaveLength(3);
     expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByTestId('customers-searching-line')).toBeNull();
+    expect(screen.queryByTestId('customers-loading-more')).toBeNull();
+    expect(classes(screen.getByTestId('customers-list'))).not.toContain('opacity-60');
     await act(async () => { resolveRefresh({ customers: [ada], total: 18 }); });
     expect(screen.getByTestId('customers-refresh').getAttribute('aria-busy')).not.toBe('true');
     expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada')]);
@@ -521,6 +527,9 @@ describe('with searchCustomersPage', () => {
     fireEvent.click(screen.getByTestId('customers-clear-refresh'));
     expect(screen.getByTestId<HTMLInputElement>('customers-search').value).toBe('');
     expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+    expect(screen.getByTestId('customers-loading')).toBeTruthy();
+    expect(screen.queryByTestId('customers-searching-line')).toBeNull();
+    expect(classes(screen.getByTestId('customers-list'))).not.toContain('opacity-60');
     await debounce();
     expect(searchCustomersPage).toHaveBeenCalledExactlyOnceWith(context, '', { limit: CUSTOMERS_PAGE_SIZE, page: 1 });
   });
@@ -626,13 +635,124 @@ describe('with searchCustomersPage', () => {
     expect(screen.queryByTestId('customers-clear-search')).toBeNull();
   });
 
+  describe('scrolling and searching with rows showing', () => {
+    let list: HTMLElement;
+    beforeEach(async () => {
+      render(<><CustomersScreen /><PortalHost /></>);
+      await debounce();
+      list = screen.getByTestId('customers-list');
+      Object.defineProperties(list, { offsetHeight: { value: 400 }, scrollHeight: { value: 1000 } });
+    });
+
+    it('requests page 2 once at 10% from the end and shows a loader until it arrives', async () => {
+      let finish!: (page: CustomerPage) => void;
+      searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { finish = resolve; }));
+      fireEvent.scroll(list, { target: { scrollTop: 559 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersByTime(16);
+        fireEvent.scroll(list, { target: { scrollTop: 560 } });
+        expect(searchCustomersPage).toHaveBeenLastCalledWith(context, '', { limit: 50, page: 2 });
+        vi.advanceTimersByTime(16);
+        fireEvent.scroll(list, { target: { scrollTop: 561 } });
+      });
+      expect(within(list).getByTestId('customers-loading-more')).toBeTruthy();
+      vi.advanceTimersByTime(16);
+      fireEvent.scroll(list, { target: { scrollTop: 580 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+      await act(async () => { finish({ customers: [{ id: 'nia', name: 'Nia' }], total: 3 }); });
+      expect(screen.queryByTestId('customers-loading-more')).toBeNull();
+      expect(screen.getByTestId('customer-row-nia')).toBeTruthy();
+      vi.advanceTimersByTime(16);
+      fireEvent.scroll(list, { target: { scrollTop: 600 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits for Load more after a failure, then loads page 3 only on a downward scroll', async () => {
+      searchCustomersPage.mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ customers: [{ id: 'nia', name: 'Nia' }], total: 4 })
+        .mockResolvedValueOnce({ customers: [{ id: 'jo', name: 'Jo' }], total: 4 });
+      await act(async () => { fireEvent.scroll(list, { target: { scrollTop: 570 } }); });
+      expect(screen.getByRole('alert').textContent).toBe(SEARCH_ERROR_TEXT);
+      vi.advanceTimersByTime(16);
+      fireEvent.scroll(list, { target: { scrollTop: 590 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+      await loadMore();
+      expect(searchCustomersPage).toHaveBeenNthCalledWith(3, context, '', { limit: 50, page: 2 });
+      expect(screen.getByTestId('customer-row-nia')).toBeTruthy();
+      vi.advanceTimersByTime(16);
+      fireEvent.scroll(list, { target: { scrollTop: 580 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(16);
+      await act(async () => { fireEvent.scroll(list, { target: { scrollTop: 600 } }); });
+      expect(searchCustomersPage).toHaveBeenNthCalledWith(4, context, '', { limit: 50, page: 3 });
+      expect(count()).toBe('Showing 4 of 4');
+    });
+
+    it('dims rows immediately and keeps them openable without paging until the answer', async () => {
+      let finish!: (page: CustomerPage) => void;
+      searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { finish = resolve; }));
+      typeQuery('nia');
+      expect(classes(screen.getByTestId('customers-searching-line'))).toEqual(['h-0.5', 'bg-primary']);
+      expect(classes(list)).toContain('opacity-60');
+      expect(screen.getByTestId('customers-load-more').getAttribute('aria-disabled')).toBe('true');
+      await loadMore();
+      fireEvent.scroll(list, { target: { scrollTop: 570 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(1);
+      await debounce();
+      fireEvent.scroll(list, { target: { scrollTop: 600 } });
+      expect(searchCustomersPage).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('customers-loading-more')).toBeNull();
+      expect(screen.getByTestId('customers-searching-line')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('customer-row-ada'));
+      expect(screen.getByText('Edit Ada Lovelace')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('customer-editor-x'));
+      await act(async () => { finish({ customers: [{ id: 'nia', name: 'Nia' }], total: 1 }); });
+      expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-nia')]);
+      expect(screen.queryByTestId('customers-searching-line')).toBeNull();
+      expect(classes(list)).not.toContain('opacity-60');
+    });
+
+    it.each(['no match', 'failure', 'unauthorized'])('ends the pending search on %s', async (answer) => {
+      if (answer === 'no match') searchCustomersPage.mockResolvedValueOnce({ customers: [], total: 0 });
+      else searchCustomersPage.mockRejectedValueOnce(answer === 'failure' ? new Error('failed') : new ConnectorUnauthorizedError('expired', 401));
+      typeQuery('nobody');
+      expect(screen.getByTestId('customer-row-ada')).toBeTruthy();
+      expect(screen.getByTestId('customers-searching-line')).toBeTruthy();
+      await debounce();
+      expect(screen.queryByTestId('customers-searching-line')).toBeNull();
+      expect(screen.queryByTestId('customer-row-ada')).toBeNull();
+      if (answer === 'no match') expect(screen.getByTestId('customers-no-match').textContent).toBe(NO_MATCH_TEXT('nobody'));
+      else if (answer === 'failure') expect(screen.getByRole('alert').textContent).toBe(SEARCH_ERROR_TEXT);
+      else expect(sessionState.reportUnauthorized).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('ignores a late first search and keeps the line until the second answers', async () => {
+      let first!: (page: CustomerPage) => void;
+      let second!: (page: CustomerPage) => void;
+      searchCustomersPage.mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { first = resolve; }))
+        .mockReturnValueOnce(new Promise<CustomerPage>((resolve) => { second = resolve; }));
+      typeQuery('a');
+      await debounce();
+      typeQuery('ada');
+      await debounce();
+      await act(async () => { first({ customers: [], total: 0 }); });
+      expect(screen.getByTestId('customer-row-grace')).toBeTruthy();
+      expect(screen.getByTestId('customers-searching-line')).toBeTruthy();
+      await act(async () => { second({ customers: [ada], total: 1 }); });
+      expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada')]);
+      expect(screen.queryByTestId('customers-searching-line')).toBeNull();
+    });
+  });
+
   it('replaces rows for a trimmed query and appends only new IDs on each page', async () => {
     render(<CustomersScreen />);
     await debounce();
     const matches = ['ann', 'anna', 'anne', 'annie'].map((id) => ({ id, name: id }));
     searchCustomersPage.mockResolvedValueOnce({ customers: matches.slice(0, 2), total: 120 });
     typeQuery(' ann ');
-    expect(screen.getByText(SEARCHING_TEXT)).toBeTruthy();
+    expect(screen.getAllByTestId(/^customer-row-/)).toEqual([screen.getByTestId('customer-row-ada'), screen.getByTestId('customer-row-grace')]);
+    expect(screen.getByTestId('customers-searching-line')).toBeTruthy();
     await debounce();
     expect(searchCustomersPage).toHaveBeenLastCalledWith(context, 'ann', { limit: 50, page: 1 });
     expect(screen.queryByTestId('customer-row-ada')).toBeNull();
