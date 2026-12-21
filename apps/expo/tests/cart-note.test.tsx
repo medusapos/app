@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { META_INVALID, type useSale } from '@tallyui/pos';
+import { createOrderBuilder, META_INVALID, type useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { CartNoteSheet } from '../components/cart-note';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -86,12 +87,13 @@ function addNote(note: string) {
 }
 const rowText = () => screen.getByTestId('cart-note-row').textContent;
 
-async function openCustomFields(orderCreate = 12) {
+async function openCustomFields(orderCreate = 12, phone = false) {
   const context = vi.mocked(useSession).getMockImplementation()!();
   const session = { ...context.session!, capabilities: { ...context.session!.capabilities, orderCreate } };
   vi.mocked(useSession).mockReturnValue({ ...context, session });
   capabilities.mockResolvedValue(session.capabilities);
   await mount();
+  if (phone) fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
   openOrderDetails();
 }
 
@@ -113,6 +115,11 @@ it('custom fields: shown only when the store takes order.create 12', async () =>
 it("custom fields: add, edit and remove set the sale's meta", async () => {
   await openCustomFields();
   addField('table_number', '12');
+  const row = screen.getByTestId('order-custom-field-row-0');
+  expect(row.getAttribute('data-layout')).toBe('columns');
+  expect(screen.getByTestId('order-custom-field-key-0').parentElement).toBe(row);
+  expect(screen.getByTestId('order-custom-field-value-0').parentElement?.parentElement).toBe(row);
+  expect(screen.getByTestId('order-custom-field-remove-0').parentElement).toBe(row);
   expect(screen.getByTestId('order-custom-field-key-0').textContent).toBe('table_number');
   expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '12' }]);
   fireEvent.change(screen.getByTestId('order-custom-field-value-0'), { target: { value: '14' } });
@@ -120,6 +127,37 @@ it("custom fields: add, edit and remove set the sale's meta", async () => {
   fireEvent.click(screen.getByTestId('order-custom-field-remove-0'));
   expect(observed.sale!.order.meta ?? []).toEqual([]);
   expect(screen.queryByTestId('order-custom-field-key-0')).toBeNull();
+});
+
+it('on a phone, Remove follows the custom field key and value on its own line', async () => {
+  setWindowWidth(390, 844);
+  await openCustomFields(12, true);
+  addField('table_number', '12');
+  const row = screen.getByTestId('order-custom-field-row-0');
+  const pair = screen.getByTestId('order-custom-field-key-0').parentElement!;
+  const value = screen.getByTestId('order-custom-field-value-0');
+  const remove = screen.getByTestId('order-custom-field-remove-0');
+  expect(row.getAttribute('data-layout')).toBe('stacked');
+  expect(row.firstElementChild).toBe(pair);
+  expect(value.parentElement?.parentElement).toBe(pair);
+  expect(pair.nextElementSibling).toBe(remove);
+  fireEvent.change(value, { target: { value: '14' } });
+  expect(observed.sale!.order.meta).toEqual([{ key: 'table_number', value: '14' }]);
+  fireEvent.click(remove);
+  expect(observed.sale!.order.meta ?? []).toEqual([]);
+  expect(screen.queryByTestId('order-custom-field-row-0')).toBeNull();
+});
+
+it('on a phone, a read-only custom field has no Remove button', () => {
+  setWindowWidth(390, 844);
+  const order = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } }).getSnapshot();
+  render(<><CartNoteSheet open onOpenChange={vi.fn()} value="" onChangeText={vi.fn()} cartSide="right" phone order={order}
+    store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1"
+    customFields={{ entries: [{ key: 'table_number', value: '12' }, { key: '_internal', value: 'x' }], readOnly: true, onSet: vi.fn() }} /><PortalHost /></>);
+  expect(screen.getByTestId('order-custom-field-key-0').textContent).toBe('table_number');
+  expect(screen.queryByTestId('order-custom-field-remove-0')).toBeNull();
+  // A key that starts with "_" is not for the cashier.
+  expect(screen.queryByTestId('order-custom-field-row-1')).toBeNull();
 });
 
 it('custom fields: a duplicate key is refused in the draft', async () => {

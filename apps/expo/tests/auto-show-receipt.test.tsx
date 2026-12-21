@@ -148,6 +148,42 @@ it('puts the column and sub-flag switches before their labels', async () => {
   }
 });
 
+it.each(['quantity', 'name', 'price'])('hides only the nested switch for %s when the column is off', async (column) => {
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  const nested = { quantity: 'quantity-split', name: 'name-sku', price: 'price-onSale' };
+  for (const id of Object.values(nested)) {
+    expect(screen.getByTestId(`cart-settings-column-${id}`)).toBeTruthy();
+  }
+  fireEvent.click(screen.getByTestId(`cart-settings-column-${column}`));
+  for (const [parent, id] of Object.entries(nested)) {
+    const toggle = screen.queryByTestId(`cart-settings-column-${id}`);
+    if (parent === column) expect(toggle).toBeNull();
+    else expect(toggle).toBeTruthy();
+  }
+  expect(screen.getByTestId('cart-settings-column-sku')).toBeTruthy();
+});
+
+it('keeps On Sale off while Price is hidden and when it is shown again', async () => {
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  fireEvent.click(screen.getByTestId('cart-settings-column-price-onSale'));
+  fireEvent.click(screen.getByTestId('cart-settings-column-price'));
+  expect(screen.queryByTestId('cart-settings-column-price-onSale')).toBeNull();
+  expect(loadCartSettings(localStorage, baseUrl).columns.price).toEqual({ show: false, onSale: false });
+  fireEvent.click(screen.getByTestId('cart-settings-column-price'));
+  expect(screen.getByTestId('cart-settings-column-price-onSale').getAttribute('aria-checked')).toBe('false');
+});
+
+it('keeps the nested switches of columns that saved settings do not name', async () => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, columns: {} });
+  await mount();
+  fireEvent.click(screen.getByTestId('cart-settings-button'));
+  for (const id of ['quantity-split', 'name-sku', 'price-onSale']) {
+    expect(screen.getByTestId(`cart-settings-column-${id}`)).toBeTruthy();
+  }
+});
+
 it('shows the receipt after checkout by default', async () => {
   await mount();
   await sellShirt();

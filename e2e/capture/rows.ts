@@ -707,6 +707,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-side-right').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  { id: '05a.4', title: 'Add Discount, Coupon tab offline', state: 'Coupon tab with the network off: "New coupon" is grey, the pointer rests on it and shows the reason', keepPointer: true, reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
+    await page.getByTestId('add-discount-kind-coupon').click();
+    const add = page.getByTestId('add-coupon-new');
+    await expect(add).toBeEnabled();
+    await page.waitForLoadState('networkidle');
+    await page.context().setOffline(true);
+    await expect(add).toBeDisabled();
+    await add.hover({ force: true });
+    await expect(page.getByText('Coupons are created when the store is reachable').filter({ visible: true }).first()).toBeVisible();
+  } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -738,6 +752,13 @@ export const rows: CaptureRow[] = [
     await grip.scrollIntoViewIfNeeded();
     await expect(grip).toBeInViewport();
   } },
+  { id: '05d.3', title: 'Cart settings, Price off', state: 'Columns section with Price turned off: its On Sale switch is gone, Qty and Name keep theirs', reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-column-price').click();
+    await expect(page.getByTestId('cart-settings-column-price-onSale')).toHaveCount(0);
+    await page.getByTestId('cart-settings-column-price').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.getByTestId('cart-settings-column-price').click(); } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
@@ -2269,6 +2290,26 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('report-sheet-export').click();
     await expect(page.getByTestId('report-sheet-export-error')).toBeVisible();
   } },
+  { id: '13.5', title: 'Reports: a report on a phone', state: 'The Orders report as a page in place of the Sales room, under the app header, with the way back to Sales', only: ['phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    const open = page.getByTestId('card-orders-open');
+    await open.scrollIntoViewIfNeeded();
+    const top = (await open.boundingBox())!.y;
+    await open.click();
+    await expect(page.getByTestId('report-sheet-close')).toBeFocused();
+    // Escape closes the menu over the report, then the report; the Sales room is where it was left.
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(page.getByTestId('nav-drawer-panel')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('nav-drawer-panel')).toHaveCount(0);
+    await expect(page.getByTestId('report-sheet')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('report-sheet')).toHaveCount(0);
+    expect(Math.abs((await open.boundingBox())!.y - top)).toBeLessThan(2);
+    await open.click();
+    await expect(page.getByTestId('report-sheet-title')).toBeInViewport();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
@@ -2682,10 +2723,11 @@ export const rows: CaptureRow[] = [
   } },
   // AUDIT 32: the read-only Coupons area (Medusa Admin makes the codes), with a percentage and a fixed code.
   { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: openCoupons },
-  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has', reach: async (page, size) => {
+  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has: the filters stay', reach: async (page, size) => {
     await openCoupons(page, size);
     await page.getByTestId('coupons-search').fill('ZZZ');
     await expect(page.getByTestId('coupons-clear-search')).toBeVisible();
+    await expect(page.getByTestId('coupons-filters')).toBeVisible();
   } },
   { id: '32b', title: 'Coupons Discount Type', state: 'Coupons with the Discount Type menu open', reach: async (page, size) => {
     await openCoupons(page, size);

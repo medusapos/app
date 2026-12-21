@@ -213,6 +213,72 @@ describe('CouponsScreen', () => {
       expect(rows()).toEqual([]);
     });
 
+    it('keeps the filters on a no-match and throughout clearing the search', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => page([]), () => new Promise<Response>(resolve => { finish = resolve; }));
+      vi.useFakeTimers();
+      expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+      search('zzz');
+      await advance(300);
+      expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('zzz'));
+      expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('coupons-clear-search'));
+      expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+      await advance(300);
+      expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+      await act(async () => { finish(page([inactive])); });
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+    });
+
+    it('keeps the selected pill on a no-match until Clear filters restores all coupons', async () => {
+      const live = { ...inactive, code: 'LIVE', id: 'promo_3', status: 'active', usable: true };
+      await mount(() => page([inactive, live]), () => page([]), () => page([inactive, live]));
+      fireEvent.click(screen.getByTestId('coupons-filter-status'));
+      fireEvent.click(screen.getByTestId('coupons-filter-status-inactive'));
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      vi.useFakeTimers();
+      search('zzz');
+      await advance(300);
+      expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_FILTER_MATCH_TEXT);
+      expect(screen.getByTestId('coupons-filter-status').textContent).toBe('Inactive');
+      fireEvent.click(screen.getByTestId('coupons-clear-filters'));
+      await advance(300);
+      expect(screen.getByTestId<HTMLInputElement>('coupons-search').value).toBe('');
+      expect(screen.getByTestId('coupons-filter-status').textContent).toBe('Status');
+      expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-LIVE']);
+    });
+
+    it('hides the filters on an empty store until a search is answered', async () => {
+      await mount(() => page([]), () => page([]));
+      expect(screen.getByTestId('coupons-empty')).toBeTruthy();
+      expect(screen.queryByTestId('coupons-filters')).toBeNull();
+      vi.useFakeTimers();
+      search('zzz');
+      expect(screen.queryByTestId('coupons-filters')).toBeNull();
+      await advance(300);
+      expect(screen.getByTestId('coupons-filters')).toBeTruthy();
+    });
+
+    it('shows no line or dimming while the next search is pending if filters hide all matches', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }));
+      vi.useFakeTimers();
+      search('save');
+      await advance(300);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      fireEvent.click(screen.getByTestId('coupons-filter-type'));
+      fireEvent.click(screen.getByTestId('coupons-filter-type-fixed'));
+      expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_FILTER_MATCH_TEXT);
+      search('flat');
+      await advance(300);
+      expect(rows()).toEqual([]);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(screen.getByTestId('coupons-list').getAttribute('data-class')).not.toContain('opacity-60');
+      await act(async () => { finish(page([{ ...inactive, ...flat5, id: 'promo_2' }])); });
+      expect(rows()).toEqual(['coupon-row-FLAT5']);
+    });
+
     it('keeps the line when the first answer arrives while the second search is pending', async () => {
       let finish!: (response: Response) => void;
       await mount(() => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }), () => page([coupons[1]]));
