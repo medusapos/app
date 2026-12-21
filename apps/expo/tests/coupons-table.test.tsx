@@ -78,6 +78,23 @@ describe('CouponsTable', () => {
     return [];
   }
 
+  it.each([1024, 768])('pins the headings without a horizontal scroller at %i px', (width) => {
+    setWindowWidth(width, 1024);
+    const { container } = render(<CouponsTable coupons={coupons} />);
+    const row = screen.getByRole('columnheader', { name: 'Code' }).closest('[role="row"]')!;
+    expect(getComputedStyle(row).position).toBe('sticky');
+    expect(getComputedStyle(row).top).toBe('0px');
+    expect(screen.getByTestId('coupons-table').parentElement).toBe(container);
+  });
+
+  it('keeps the horizontal scroller and unpinned headings at 700 px', () => {
+    setWindowWidth(700, 1024);
+    const { container } = render(<CouponsTable coupons={coupons} />);
+    const row = screen.getByRole('columnheader', { name: 'Code' }).closest('[role="row"]')!;
+    expect(getComputedStyle(row).position).not.toBe('sticky');
+    expect(getComputedStyle(container.firstElementChild!).overflowX).toBe('auto');
+  });
+
   it.each([
     { test: 'T1 portrait', width: 768, compact: true, type: true },
     { test: 'T2 compact', width: 1023, compact: true, type: true },
@@ -153,6 +170,7 @@ describe('CouponsTable', () => {
     setWindowWidth(390, 844);
     render(<CouponsTable coupons={[{ ...coupons[0], id: 'promo_save10', usage: inactive.usage }, coupons[1]]} onOpen={vi.fn()} />);
     const list = within(screen.getByTestId('coupons-phone-list'));
+    expect(screen.queryAllByRole('columnheader')).toHaveLength(0);
     expect(screen.queryByTestId('coupons-table')).toBeNull();
     const rows = list.getAllByTestId(/^coupon-row-/);
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(['coupon-row-SAVE10', 'coupon-row-FLAT5']);

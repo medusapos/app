@@ -5,6 +5,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { cartLine } from './tender-pane';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
+import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -253,6 +254,26 @@ function addDiscount(type: 'Percent' | 'Amount', value: string) {
   fireEvent.click(sheet.getByRole('button', { name: type }));
   fireEvent.change(sheet.getByLabelText('Discount value'), { target: { value } });
   fireEvent.click(sheet.getByRole('button', { name: 'Add Discount' }));
+}
+for (const [item, testId] of [['Add Fee', 'cart-add-dialog'], ['Add Discount', 'cart-add-discount-sheet']]) {
+  it.each([
+    ['right', 1280, 'left'],
+    ['left', 1280, 'right'],
+    ['right', 390, 'right'],
+    ['left', 390, 'right'],
+  ] as const)(`${item} with the cart on the %s at %i px opens on the %s`, async (cartSide, width, edge) => {
+    if (cartSide === 'left') {
+      const { session } = vi.mocked(useSession).getMockImplementation()!();
+      saveCartSettings(localStorage, session!.baseUrl, { ...DEFAULT_CART_SETTINGS, cartSide });
+    }
+    setWindowWidth(width);
+    await start();
+    if (width === 390) fireEvent.click(screen.getByTestId('phone-tab-cart'));
+    openMenu(item);
+    const sheet = screen.getByTestId(testId);
+    expect(sheet.getAttribute('data-side')).toBe(edge);
+    expect(classes(sheet).includes('right-auto')).toBe(edge === 'left');
+  });
 }
 it('Add Discount opens v2\'s left sheet: its title and ✕, the value field then the switch, Cancel and Add Discount', async () => {
   await start();

@@ -35,7 +35,7 @@ export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
 type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } |
-  { state: 'ready'; coupons: CouponListing[]; count: number; truncated: boolean; nextOffset: number; exhausted: boolean };
+  { state: 'ready'; query: string; coupons: CouponListing[]; count: number; truncated: boolean; nextOffset: number; exhausted: boolean };
 
 // v2's read-only Coupons area lists all store codes on contract 17 and till-usable codes on older plugins.
 export default function CouponsScreen() {
@@ -104,7 +104,7 @@ function CouponsList({ session }: { session: Session }) {
     result.then((answer) => {
       if (current !== request.current) return;
       setRefreshing(false);
-      setList(answer ? { state: 'ready', ...answer } : { state: 'error' });
+      setList(answer ? { state: 'ready', query: pageQuery, ...answer } : { state: 'error' });
     });
     return () => { ++request.current; };
   }, [contract, session, reads, paged, pageQuery]);
@@ -120,12 +120,13 @@ function CouponsList({ session }: { session: Session }) {
     if (current !== request.current) return;
     if (!page) { setMore('error'); return; }
     const ids = new Set(loaded.map(coupon => coupon.id));
-    setList({ state: 'ready', ...page, exhausted: page.nextOffset === page.offset,
+    setList({ state: 'ready', query: list.query, ...page, exhausted: page.nextOffset === page.offset,
       coupons: loaded.concat(page.coupons.filter(coupon => !ids.has(coupon.id))) });
     setMore('idle');
   };
   const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
+  const searching = paged && list.state === 'ready' && shown.length > 0 && needle !== list.query;
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
 
@@ -146,9 +147,10 @@ function CouponsList({ session }: { session: Session }) {
       <ButtonText className="text-muted-foreground">{filtered ? 'Clear filters' : 'Clear search'}</ButtonText>
     </Button>
   </>);
-  const table = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
-    onFilterType={type => setFilters(current => ({ ...current, type }))}
-    onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
+  const scroller = <ScrollView testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}>
+    <CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
+      onFilterType={type => setFilters(current => ({ ...current, type }))}
+      onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
     {hasMore && <View className="items-center gap-2 py-2">
       <Button variant="outline" testID="coupons-load-more" onPress={loadMore}
         disabled={more === 'loading' || refreshing || pageQuery !== needle}>
@@ -157,6 +159,10 @@ function CouponsList({ session }: { session: Session }) {
       {more === 'error' && <Text testID="coupons-load-more-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>}
     </View>}
   </ScrollView>;
+  const table = <>
+    {searching && <View testID="coupons-searching-line" className="h-0.5 bg-primary" />}
+    {scroller}
+  </>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>

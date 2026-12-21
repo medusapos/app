@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { ChevronRightIcon, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text as TableText } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { COUPON_COLUMNS, DEFAULT_COUPON_COLUMNS, type CouponColumnSettings } from '../lib/coupon-columns';
@@ -67,9 +67,12 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
     </View>;
   })}</View>;
   const sizes = width < WIDE_TABLE_MIN_WIDTH ? COMPACT : WIDE;
-  return <ScrollView horizontal contentContainerClassName="grow">
+  const sticky = Platform.OS === 'web' && width >= 768;
+  const table = (
     <Table testID="coupons-table" className={sizes.table}>
-      <TableHeader><TableRow>
+      <TableHeader style={sticky ? { display: 'contents' } : undefined}>
+      <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
+        style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {COUPON_COLUMNS.filter(({ id }) => id === 'code' || columns[id]).map(({ id, label }) => <TableHead key={id} className={sizes[id]}>
           <TableText className={id === 'amount' || id === 'usage' ? 'text-right' : undefined}>{label}</TableText>
         </TableHead>)}
@@ -106,5 +109,6 @@ export function CouponsTable({ coupons, columns = DEFAULT_COUPON_COLUMNS, onOpen
         </TableRow>;
       })}</TableBody>
     </Table>
-  </ScrollView>;
+  );
+  return sticky ? table : <ScrollView horizontal contentContainerClassName="grow">{table}</ScrollView>;
 }

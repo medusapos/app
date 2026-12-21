@@ -332,6 +332,31 @@ async function deleteSetupReportPrinter(page: Page) {
   await expect(setupReportPrinter(page)).toHaveCount(0);
 }
 
+/** Makes a €1.00 coupon in Medusa, signs in again so the till knows about coupons, and applies it to a sale of one E2E-1. */
+async function saleWithCoupon(page: Page, size: Size): Promise<string> {
+  const code = `E2E-SAVE-${Date.now()}`;
+  const response = await fetch(`${backend}/admin/promotions`, { method: 'POST',
+    headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
+      application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' } }) });
+  if (!response.ok) throw new Error(`promotion: ${response.status}`);
+  // The stored session keeps no coupons capability, so after a reload the till offers no Coupon tab until a sign-in.
+  await signOut(page);
+  await signIn(page, 'Europe', false);
+  await add(page, 'E2E-1', 'E2E-1');
+  await cart(page, size);
+  await page.getByTestId('cart-add-menu').click();
+  await page.getByRole('menuitem', { name: 'Add Discount' }).click();
+  await page.getByTestId('add-discount-kind-coupon').click();
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-search-input').fill(code);
+  await page.getByTestId('add-coupon-combobox').click();
+  await page.getByTestId('add-coupon-submit').click();
+  await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
+  await expect(page.getByTestId(`coupon-row-${code.toLowerCase()}`)).toBeVisible();
+  return code.toLowerCase();
+}
+
 export const rows: CaptureRow[] = [
   { id: '01', title: 'POS main, empty cart', state: 'Empty Sale', reach: async (page) => {
     await expect(tiles(page).first()).toBeVisible();
@@ -664,6 +689,23 @@ export const rows: CaptureRow[] = [
     await expect(page.getByRole('menuitem', { name: 'Add Shipping', exact: true })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Add Shipping', exact: true }).click();
     await expect(page.getByTestId('cart-add-dialog').getByRole('heading', { name: 'Add Shipping', exact: true })).toBeVisible();
+  } },
+  { id: '05a.3', title: 'Add Discount sheet, cart on the left', state: 'Add Discount open from the cart "+" menu with the cart on the left: the sheet takes the right edge and leaves the cart in view (31a; v2 cart/buttons)', only: ['desktop', 'tablet'], reach: async (page) => {
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-side-left').click();
+    await page.getByTestId('cart-settings-close').click();
+    await addE2E1(page);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
+    const sheet = page.getByTestId('cart-add-discount-sheet');
+    await expect(sheet).toBeVisible();
+    const total = (await page.getByTestId('cart-checkout').boundingBox())!;
+    await expect.poll(async () => (await sheet.boundingBox())!.x).toBeGreaterThanOrEqual(total.x + total.width);
+  }, after: async (page) => {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-side-right').click();
+    await page.getByTestId('cart-settings-close').click();
   } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
@@ -2599,26 +2641,20 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('tender-pane')).toBeVisible();
   } },
   { id: '18', title: 'Coupons', state: 'A €1.00 coupon applied', reach: async (page, size) => {
-    const code = `E2E-SAVE-${Date.now()}`;
-    const response = await fetch(`${backend}/admin/promotions`, { method: 'POST',
-      headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, type: 'standard', status: 'active', is_automatic: false, is_tax_inclusive: false,
-        application_method: { type: 'fixed', target_type: 'items', allocation: 'across', value: 1, currency_code: 'eur' } }) });
-    if (!response.ok) throw new Error(`promotion: ${response.status}`);
-    // The stored session keeps no coupons capability, so after a reload the till offers no Coupon tab until a sign-in.
-    await signOut(page);
-    await signIn(page, 'Europe', false);
-    await add(page, 'E2E-1', 'E2E-1');
-    await cart(page, size);
-    await page.getByTestId('cart-add-menu').click();
-    await page.getByRole('menuitem', { name: 'Add Discount' }).click();
-    await page.getByTestId('add-discount-kind-coupon').click();
-    await page.getByTestId('add-coupon-combobox').click();
-    await page.getByTestId('add-coupon-search-input').fill(code);
-    await page.getByTestId('add-coupon-combobox').click();
-    await page.getByTestId('add-coupon-submit').click();
-    await expect(page.getByTestId('cart-add-discount-sheet')).toHaveCount(0);
-    await expect(page.getByTestId(`coupon-row-${code.toLowerCase()}`)).toBeVisible();
+    await saleWithCoupon(page, size);
+  } },
+  { id: '18c', title: 'Coupons, at checkout', state: 'The summary beside the tender names the coupon and the 10% order discount with their amounts, without the ✕', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    const code = await saleWithCoupon(page, size);
+    await discount(page, 'order', 'Percent', '10');
+    await expect(page.getByTestId('order-discount-row-0')).toBeVisible();
+    // Wait for the coupon's new price after the discount, then compare with the cart's own rows.
+    await expect(page.getByText('Checking coupon prices…')).toHaveCount(0);
+    const rows = [await page.getByTestId('order-discount-row-0').innerText(), await page.getByTestId(`coupon-row-${code}`).innerText()];
+    await page.getByTestId('cart-checkout').click();
+    const summary = page.getByTestId('tender-order-summary');
+    await expect(summary.getByTestId('order-discount-row-0')).toBeVisible();
+    expect([await summary.getByTestId('order-discount-row-0').innerText(), await summary.getByTestId(`coupon-row-${code}`).innerText()]).toEqual(rows);
+    await expect(summary.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
   } },
   { id: '18b', title: 'Coupons, Coupon tab', state: "Add Discount's Coupon tab with a typed code", reach: async (page, size) => {
     await signOut(page);
@@ -2663,12 +2699,13 @@ export const rows: CaptureRow[] = [
   } },
   { id: '32d', title: 'Coupons phone rows', state: 'Coupons area on a phone', reach: openCoupons },
   // AUDIT 32 paging (contract 33): 150 extra codes, the first 100 with Load more, then a search past row 100.
-  { id: '32e', title: 'Coupons paged', state: 'Coupons with 152 codes, the first 100 and Load more', only: ['tablet'], reach: async (page, size) => {
+  { id: '32e', title: 'Coupons paged', state: 'Coupons with 152 codes, scrolled to the end of the first 100: the headings stay, then Load more', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await seedPageCoupons();
     await openCoupons(page, size);
     await expect(page.getByTestId('coupons-count')).toHaveText('Showing 100 of 152');
     await page.getByTestId('coupons-load-more').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('coupons-load-more')).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Code' })).toBeInViewport({ ratio: 1 });
   }, after: dropPageCoupons },
   { id: '32f', title: 'Coupons search past 100', state: 'Coupons searched by the server to codes past row 100', only: ['tablet'], reach: async (page, size) => {
     await seedPageCoupons();
@@ -2677,6 +2714,13 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('coupons-count')).toHaveText(/^Showing \d+ of \d+$/);
     await expect(page.getByTestId('coupon-row-WINTER-145')).toBeVisible();
   }, after: dropPageCoupons },
+  { id: '32g', title: 'Coupons search pending', state: 'Coupons with a search typed and the store not yet answering: the rows stay, dimmed, under a line', reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.waitForLoadState('networkidle');
+    await page.route(/\/tally\/v1\/promotions\?.*q=/, () => { /* held until the row ends */ });
+    await page.getByTestId('coupons-search').fill('SAVE');
+    await expect(page.getByTestId('coupons-searching-line')).toBeVisible();
+  }, after: (page) => page.unroute(/\/tally\/v1\/promotions\?.*q=/) },
 ];
 
 const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);
