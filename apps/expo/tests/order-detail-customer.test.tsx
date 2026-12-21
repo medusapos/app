@@ -7,6 +7,7 @@ import { createOrderBuilder, finalizeOrder, type PosOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
+import { orderPhone } from '../lib/orders-table';
 import { SessionProvider } from '../lib/session-context';
 
 const ada = { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' };
@@ -21,13 +22,14 @@ async function till(customer: PosOrder['customer'], billing?: string, note?: str
   builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1200, currency: 'EUR' } });
   builder.addPayment({ method: 'cash', amountMinor: 1200 });
   const order = { ...finalizeOrder(builder.getSnapshot()), customer, note };
-  render(<SessionProvider><OrderDetailSheet order={order} billing={billing} {...extra} onClose={vi.fn()} formatDate={formatDate}
+  render(<SessionProvider><OrderDetailSheet order={order} billing={billing} phone={orderPhone({ kind: 'local', key: order.id, order }, new Map())}
+    {...extra} onClose={vi.fn()} formatDate={formatDate}
     onRetry={vi.fn()} onFlush={vi.fn()} /><PortalHost /></SessionProvider>);
   return within(await screen.findByTestId('order-detail'));
 }
 
 async function store(customer: StoreOrder['customer'], billing?: string, note?: string,
-  extra: Pick<Parameters<typeof StoreOrderDetailSheet>[0], 'shipping' | 'taxIds'> = {}) {
+  extra: Pick<Parameters<typeof StoreOrderDetailSheet>[0], 'shipping' | 'taxIds' | 'phone'> = {}) {
   const order: StoreOrder = { id: 'order_1', reference: '1001', status: 'completed', placedAt: '2026-11-30T09:00:00.000Z',
     currency: 'EUR', pricesIncludeTax: false, customer, fees: [], taxLines: [], taxMinor: 0, refunds: [],
     lines: [{ id: 'shirt', name: 'Blue shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 }],
@@ -40,6 +42,31 @@ async function store(customer: StoreOrder['customer'], billing?: string, note?: 
 function expectBefore(first: HTMLElement, second: HTMLElement) {
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
+
+it('P1: the till billing phone follows the name and email and precedes the note', async () => {
+  const sheet = await till({ ...ada, billing: { phone: '+44 20 7946 0000' } }, undefined, 'Gift wrap');
+  const block = within(sheet.getByTestId('order-detail-customer'));
+  const phone = block.getByTestId('order-detail-phone');
+  expect(phone.textContent).toBe('+44 20 7946 0000');
+  expectBefore(block.getByText(ada.name), phone);
+  expectBefore(block.getByTestId('order-detail-email'), phone);
+  expectBefore(phone, block.getByTestId('order-detail-note'));
+});
+
+it('P2: the store sheet shows the billing phone', async () => {
+  const sheet = await store(ada, address, undefined, { phone: '+44 20 7946 0000' });
+  expect(sheet.getByTestId('store-order-detail-phone').textContent).toBe('+44 20 7946 0000');
+});
+
+it.each([undefined, '  '])('P2: the store sheet omits a missing or blank phone (%s)', async (phone) => {
+  const sheet = await store(ada, address, undefined, { phone });
+  expect(sheet.queryByTestId('store-order-detail-phone')).toBeNull();
+});
+
+it('P3: a phone alone shows the store Customer block', async () => {
+  const sheet = await store(null, undefined, undefined, { phone: '+44 20 7946 0000' });
+  expect(within(sheet.getByTestId('store-order-detail-customer')).getByTestId('store-order-detail-phone').textContent).toBe('+44 20 7946 0000');
+});
 
 it('shows till customer details in order, using the editor labels for tax IDs', async () => {
   const sheet = await till({ ...ada, taxIds }, address, 'Gift wrap', { shipping });
