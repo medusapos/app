@@ -4,6 +4,7 @@ import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo
 import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
+import type { MedusaProductDocument } from '@tallyui/connector-medusa';
 import type { Cashier, ProductEdit, StockLevel } from '@tallyui/core';
 import { catalogueEntries, listCategories, useProductEdit, type ProductEditController } from '@tallyui/pos';
 import { Image } from '@tallyui/primitives';
@@ -227,7 +228,7 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
 
 // v2's phone row: the thumbnail while Image is on, name over SKU, price over the stock line. Only the › opens the product, as in the table;
 // a variation sub-row is indented under its product row and shows the variant's title.
-function PhoneRow({ row, image, onOpen }: { row: VariantItem; image: boolean; onOpen: () => void }) {
+function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: boolean; variation: boolean; onOpen: () => void }) {
   return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
     {image ? <ProductThumb row={row} phone /> : null}
     <View className="min-w-0 flex-1">
@@ -235,8 +236,8 @@ function PhoneRow({ row, image, onOpen }: { row: VariantItem; image: boolean; on
       {row.sku ? <Text className="text-sm text-muted-foreground">{row.sku}</Text> : null}
     </View>
     <PhonePriceStock row={row} />
-    {row.sub ? null : <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel="Open product"
-      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>}
+    <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}
+      onPress={onOpen}><ChevronRightIcon size={16} /></IconButton>
   </View>;
 }
 
@@ -306,39 +307,56 @@ export default function ProductsAreaScreen() {
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
-  const { productId } = useLocalSearchParams();
+  const variationIds = useMemo(() => new Set(products.flatMap((product) => product.variants.map(({ id }) => id))), [products]);
+  const { productId, variantId } = useLocalSearchParams();
   const [openProductId, setOpenProductId] = useState(() => typeof productId === 'string' && productId ? productId : null);
+  const [openVariantId, setOpenVariantId] = useState(() => typeof variantId === 'string' && variantId ? variantId : undefined);
   const [restoring, setRestoring] = useState(openProductId !== null);
-  const openProduct = useCallback((id: string | undefined) => {
+  const openProduct = useCallback((id: string | undefined, variationId?: string) => {
     if (id === undefined) return;
     setRestoring(false);
     setOpenProductId(id);
-    router.setParams({ productId: id });
-  }, []);
+    setOpenVariantId(variationId);
+    router.setParams(variationId || openVariantId ? { productId: id, variantId: variationId } : { productId: id });
+  }, [openVariantId]);
   const closeProduct = useCallback(() => {
     setRestoring(false);
     setOpenProductId(null);
-    router.setParams({ productId: undefined });
-  }, []);
-  const openDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
+    setOpenVariantId(undefined);
+    router.setParams(openVariantId ? { productId: undefined, variantId: undefined } : { productId: undefined });
+  }, [openVariantId]);
+  const productDoc = openProductId === null ? undefined : ready?.products.find((doc) =>
     (ready.traits.getId ? ready.traits.getId(doc) : (doc as { id: string }).id) === openProductId);
+  const variationName = openVariantId ? rows.find(({ id }) => id === openVariantId)?.name : undefined;
+  const traits = ready?.traits;
+  const openSheet = useMemo(() => {
+    if (!productDoc || !traits) return;
+    if (!openVariantId) return { doc: productDoc, traits };
+    const variant = (productDoc as MedusaProductDocument).variants?.find(({ id }) => id === openVariantId);
+    if (!variant || variationName === undefined) return;
+    return { doc: { ...productDoc, variants: [variant] }, traits: { ...traits, getName: () => variationName } };
+  }, [productDoc, traits, openVariantId, variationName]);
   useEffect(() => {
     if (openProductId === null) return;
-    if (openDoc !== undefined) {
+    if (openSheet) {
       if (restoring) setRestoring(false);
       return;
     }
     // Only the initial address can be waiting for a product still arriving in the first pull.
     if (restoring && (!ready || ready.pullState === 'connecting' || ready.pullState === 'syncing')) return;
     closeProduct();
-  }, [openProductId, openDoc, restoring, ready, closeProduct]);
+  }, [openProductId, openSheet, restoring, ready, closeProduct]);
   const tableColumns = useMemo(() => columns.order.filter((id) => columns.settings[id])
     .flatMap<ProductTableColumn<ProductAreaItem>>((orderId) => orderId === 'actions' ? {
       id: 'actions', header: 'Actions', hideHeader: true, width: 56, // TallyUI's ACTION_WIDTH; fits the sm IconButton (32) and px-3 padding.
-      render: (row) => row.kind === 'variant' && row.sub ? null : <IconButton variant="ghost" size="sm"
-        testID={`product-open-${row.id}`} accessibilityLabel="Open product"
-        onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id))}><ChevronRightIcon size={16} /></IconButton>,
-    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, owners, openProduct]);
+      render: (row) => {
+        const variation = row.kind === 'variant' && variationIds.has(row.id);
+        return <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`}
+          accessibilityLabel={variation ? 'Open variation' : 'Open product'}
+          onPress={() => openProduct(row.kind === 'product' ? row.id : owners.get(row.id), variation ? row.id : undefined)}>
+          <ChevronRightIcon size={16} /></IconButton>;
+      },
+    } : COLUMNS.filter(({ id }) => id === orderId)), [columns.order, columns.settings, owners, variationIds, openProduct]);
   const targetOf = useCallback((doc: unknown) => {
     const item = doc as ProductAreaItem;
     const productId = item?.kind === 'variant' ? owners.get(item.id) : undefined;
@@ -532,16 +550,19 @@ export default function ProductsAreaScreen() {
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
     {ready && phone ? <ProductList testID="products-list" items={phoneItems} emptyState={emptyState} {...filters}
-      renderItem={(item: ProductAreaItem) => item.kind === 'product'
-        ? <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />
-        : <PhoneRow row={item} image={columns.settings.image} onOpen={() => openProduct(owners.get(item.id))} />} /> : null}
+      renderItem={(item: ProductAreaItem) => {
+        if (item.kind === 'product') return <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />;
+        const variation = variationIds.has(item.id);
+        return <PhoneRow row={item} image={columns.settings.image} variation={variation}
+          onOpen={() => openProduct(owners.get(item.id), variation ? item.id : undefined)} />;
+      }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
       <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
         resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
-    {ready && openDoc !== undefined ? <ProductEditSheet doc={openDoc} traits={ready.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
+    {ready && openSheet ? <ProductEditSheet doc={openSheet.doc} traits={openSheet.traits} edit={sheetEdit} taxClasses={ready.taxClasses} open
       footer={ready.sync ? <Button testID="product-sheet-sync" variant="outline" className="h-11"
         disabled={ready.syncing} onPress={ready.sync}>
         <Text>Sync</Text>
