@@ -24,13 +24,13 @@ const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const WIDE_CLASSES = {
   status: 'flex-[1.6]', number: 'flex-1', customer: 'flex-1',
   billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
-  date: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
+  date: 'flex-1', dateModified: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
   total: 'flex-1 items-end tabular-nums', receipt: 'w-20 flex-none items-center', chevron: 'w-10 flex-none items-end',
 };
 const COMPACT_CLASSES = {
   status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] px-2', customer: 'flex-[1.2] px-2',
   billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
-  date: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
+  date: 'flex-[1.5] px-2', dateModified: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
   total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-20 flex-none items-center px-2', chevron: 'w-10 flex-none items-end px-2',
 };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
@@ -61,13 +61,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, stickyHeader, sort, onSortChange,
-  billing = NO_BILLING, notes = NO_NOTES, shipping = NO_BILLING, cashiers, days, emptyState }: {
+  billing = NO_BILLING, notes = NO_NOTES, modified, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
   stickyHeader?: boolean;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
   billing?: ReadonlyMap<string, string | null>; notes?: ReadonlyMap<string, string | null>; days?: boolean;
+  modified?: ReadonlyMap<string, string | null>;
   shipping?: ReadonlyMap<string, string | null>;
   registers?: ReadonlyMap<string, string | null>; registerLabel?: (id: string) => string;
   cashiers?: ReadonlyMap<string, string | null>;
@@ -348,6 +349,13 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               case 'date': return <TableCell key={id} testID={`${row}-date`} className={columnClass[id]}>
                 <Text className="text-foreground">{formatDate(cells.date)}</Text>
               </TableCell>;
+              case 'dateModified': {
+                const storeId = item.kind === 'store' ? item.order.id : item.storeId;
+                const date = storeId === undefined ? undefined : modified?.get(storeId);
+                return <TableCell key={id} testID={`${row}-dateModified`} className={columnClass[id]}>
+                  {date && <Text className="text-foreground">{formatDate(date)}</Text>}
+                </TableCell>;
+              }
               case 'createdVia': return <TableCell key={id} testID={`${row}-createdVia`} className={columnClass.createdVia}>
                 {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
               </TableCell>;

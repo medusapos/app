@@ -1486,13 +1486,74 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');
     expect(screen.queryByTestId('orders-row-order_1-cashier')).toBeNull();
     expect(heads()).toEqual(expect.arrayContaining(['Status', 'Customer', 'Total']));
     expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ cashier: false });
+  });
+
+  it('M3: enabling Date Modified shows each store order’s updated date in the Date Created format', async () => {
+    const reads = holdBilling();
+    const first = '2026-11-26T14:15:00Z';
+    const second = '2026-11-25T10:30:00Z';
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
+    await mount();
+    expect(heads()).not.toContain('Date Modified');
+    open();
+    fireEvent.click(column('dateModified'));
+    fireEvent.click(screen.getByTestId('orders-settings-close'));
+    expect(heads()[heads().indexOf('Date Created') + 1]).toBe('Date Modified');
+    expect(cell('order_1', 'dateModified')).toBe('');
+    await act(async () => { reads[0]!(billingAnswer([{ id: 'order_1', updated_at: first }, { id: 'order_2', updated_at: second }])); });
+    await settle();
+    expect(cell('order_1', 'dateModified')).toBe(formatPaidDate(first));
+    expect(cell('order_2', 'dateModified')).toBe(formatPaidDate(second));
+    expect(screen.getByTestId('orders-row-order_1-dateModified').getAttribute('data-class'))
+      .toBe(screen.getByTestId('orders-row-order_1-date').getAttribute('data-class'));
+  });
+
+  it('M4: a matched till sale uses its store order’s modified date and an unsent sale has an empty cell', async () => {
+    const mine = sale('Red hat', 'applied');
+    const unsent = sale('Blue shirt', 'pending');
+    const updated = '2026-11-26T11:00:00Z';
+    withSales(mine, unsent);
+    listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: mine.id })]));
+    billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_9', updated_at: updated }]));
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, dateModified: true });
+    await mount();
+    expect(cell(mine.id, 'dateModified')).toBe(formatPaidDate(updated));
+    expect(cell(unsent.id, 'dateModified')).toBe('');
+  });
+
+  it("M6: page 1 keeps its modified dates once page 2's have arrived", async () => {
+    const reads = holdBilling();
+    const first = '2026-11-26T14:15:00Z';
+    const second = '2026-11-25T10:30:00Z';
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, dateModified: true });
+    listOrders.mockResolvedValueOnce(page([storeOrder(2)], { hasMore: true })).mockResolvedValueOnce(page([storeOrder(1)]));
+    await mount();
+    await act(async () => { reads[0]!(billingAnswer([{ id: 'order_2', updated_at: first }])); });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await settle();
+    await act(async () => { reads[1]!(billingAnswer([{ id: 'order_1', updated_at: second }])); });
+    await settle();
+    expect(cell('order_1', 'dateModified')).toBe(formatPaidDate(second));
+    expect(cell('order_2', 'dateModified')).toBe(formatPaidDate(first));
+  });
+
+  it('M5: pressing Date Modified keeps the current sort and sends no new read', async () => {
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, dateModified: true });
+    await mount();
+    const head = screen.getByRole('columnheader', { name: 'Date Modified' });
+    expect(within(head).queryByRole('button')).toBeNull();
+    fireEvent.click(head);
+    await settle();
+    expect(screen.getByTestId('orders-sort-date-desc')).toBeTruthy();
+    expect(listOrders).toHaveBeenCalledOnce();
+    expect(billingFetch).toHaveBeenCalledOnce();
   });
 
   it('saves Payment Method under Total independently of the Payment Method column', async () => {

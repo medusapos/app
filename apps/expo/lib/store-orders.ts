@@ -98,7 +98,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
   useEffect(() => { unauthorized.current = onUnauthorized; }, [onUnauthorized]);
   // The listed orders' billing addresses by store order id, for the store and token they were read with. Each read
   // outlives a newer page, search or filter; per id, a later read's answer wins. A new store or token starts empty.
-  const [billing, setBilling] = useState(() => ({ context, byId: NO_BILLING, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED }));
+  const [billing, setBilling] = useState(() => ({ context, byId: NO_BILLING, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED }));
   const billingReads = useRef({ context, live: true, sent: 0, applied: new Map<string, number>() });
   useEffect(() => {
     const reads = { context, live: true, sent: 0, applied: new Map<string, number>() };
@@ -109,7 +109,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     const reads = billingReads.current;
     const sent = ++reads.sent;
     // The rows never wait for it; only a refused session is acted on, any other failure leaves the cells empty.
-    loadOrderRowDetails(reads.context, ids).then(({ billing: found, editable, kinds, notes, phones, shipping, registers, cashiers, tendered }) => {
+    loadOrderRowDetails(reads.context, ids).then(({ billing: found, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered }) => {
       const fresh = [...found].filter(([id]) => reads.live && (reads.applied.get(id) ?? 0) < sent);
       if (fresh.length === 0) return;
       for (const [id] of fresh) reads.applied.set(id, sent);
@@ -130,6 +130,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         phones: new Map([
           ...[...(before.context === reads.context ? before.phones : [])].filter(([id]) => !freshIds.has(id)),
           ...[...phones].filter(([id]) => freshIds.has(id)),
+        ]),
+        modified: new Map([
+          ...[...(before.context === reads.context ? before.modified : [])].filter(([id]) => !freshIds.has(id)),
+          ...[...modified].filter(([id]) => freshIds.has(id)),
         ]),
         shipping: new Map([
           ...[...(before.context === reads.context ? before.shipping : [])].filter(([id]) => !freshIds.has(id)),
@@ -223,6 +227,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     paymentKinds: billing.context === context ? billing.kinds : NO_KINDS,
     notes: billing.context === context ? billing.notes : NO_NOTES,
     phones: billing.context === context ? billing.phones : NO_NOTES,
+    modified: billing.context === context ? billing.modified : NO_NOTES,
     shipping: billing.context === context ? billing.shipping : NO_BILLING,
     registers: billing.context === context ? billing.registers : NO_BILLING,
     cashiers: billing.context === context ? billing.cashiers : NO_NOTES,
