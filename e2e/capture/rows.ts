@@ -2663,12 +2663,13 @@ export const rows: CaptureRow[] = [
   } },
   { id: '32d', title: 'Coupons phone rows', state: 'Coupons area on a phone', reach: openCoupons },
   // AUDIT 32 paging (contract 33): 150 extra codes, the first 100 with Load more, then a search past row 100.
-  { id: '32e', title: 'Coupons paged', state: 'Coupons with 152 codes, the first 100 and Load more', only: ['tablet'], reach: async (page, size) => {
+  { id: '32e', title: 'Coupons paged', state: 'Coupons with 152 codes, scrolled to the end of the first 100: the headings stay, then Load more', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await seedPageCoupons();
     await openCoupons(page, size);
     await expect(page.getByTestId('coupons-count')).toHaveText('Showing 100 of 152');
     await page.getByTestId('coupons-load-more').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('coupons-load-more')).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Code' })).toBeInViewport({ ratio: 1 });
   }, after: dropPageCoupons },
   { id: '32f', title: 'Coupons search past 100', state: 'Coupons searched by the server to codes past row 100', only: ['tablet'], reach: async (page, size) => {
     await seedPageCoupons();
@@ -2677,6 +2678,13 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('coupons-count')).toHaveText(/^Showing \d+ of \d+$/);
     await expect(page.getByTestId('coupon-row-WINTER-145')).toBeVisible();
   }, after: dropPageCoupons },
+  { id: '32g', title: 'Coupons search pending', state: 'Coupons with a search typed and the store not yet answering: the rows stay, dimmed, under a line', reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.waitForLoadState('networkidle');
+    await page.route(/\/tally\/v1\/promotions\?.*q=/, () => { /* held until the row ends */ });
+    await page.getByTestId('coupons-search').fill('SAVE');
+    await expect(page.getByTestId('coupons-searching-line')).toBeVisible();
+  }, after: (page) => page.unroute(/\/tally\/v1\/promotions\?.*q=/) },
 ];
 
 const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);
