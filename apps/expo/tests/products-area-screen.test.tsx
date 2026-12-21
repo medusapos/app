@@ -1641,6 +1641,37 @@ describe('variation sub-rows', () => {
     expect(rowIds()).toEqual(['v1', 'p4']);
   });
 
+  it("p4's image opens and closes its variation rows", () => {
+    show();
+    const image = () => screen.getByTestId('product-image-toggle-p4');
+    expect(rowIds()).toEqual(['v1', 'p4']);
+    expect(image().getAttribute('aria-label')).toBe('Show variations, E2E product 4');
+    fireEvent.click(image());
+    expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+    expect(image().getAttribute('aria-expanded')).toBe('true');
+    expect(image().getAttribute('aria-label')).toBe('Hide variations, E2E product 4');
+    fireEvent.click(image());
+    expect(rowIds()).toEqual(['v1', 'p4']);
+    expect(image().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it("the variations button closes the rows opened by p4's image", () => {
+    show();
+    press('product-image-toggle-p4');
+    expect(rowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
+    press('product-variations-p4');
+    expect(rowIds()).toEqual(['v1', 'p4']);
+  });
+
+  it('the single variant and the variation sub-rows have no image toggle', () => {
+    show();
+    press('product-variations-p4');
+    for (const id of ['v1', 'v4a', 'v4b']) {
+      const row = within(screen.getByTestId(`product-row-${id}`));
+      expect(row.queryByTestId(/^product-image-toggle-/)).toBeNull();
+    }
+  });
+
   it("p4's row shows its price range and stock status, with no SKU", () => {
     localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, regularPrice: false, salePrice: false }));
     show();
@@ -1940,6 +1971,13 @@ describe('the Variations choice', () => {
       expect(Array.from(rows, (row) => row.getAttribute('data-testid'))).toEqual(['product-list-row-M-Blue', 'product-list-row-S-Blue']);
       expect(slot.compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
+  });
+
+  it("Open in place keeps p4's thumbnail without an image toggle", () => {
+    storage();
+    show();
+    expect(screen.queryByTestId('product-image-toggle-p4')).toBeNull();
+    expect(screen.getByTestId('product-image-placeholder-p4')).toBeTruthy();
   });
 
   it('a new device opens p4 in place: its variants A and B under a Products back link, which returns to the list', () => {

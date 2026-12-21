@@ -129,9 +129,22 @@ function VariationsToggle({ item }: { item: ProductItem }) {
   </Pressable>;
 }
 
+// v2's variable-image.tsx toggles a product's variation rows from its thumbnail.
+function VariableProductImage({ row }: { row: ProductItem }) {
+  const toggle = useContext(ToggleVariations);
+  const inPlace = useContext(OpensInPlace);
+  const thumb = <ProductThumb row={row} size={40} />;
+  if (inPlace) return thumb;
+  return <Pressable role="button" testID={`product-image-toggle-${row.id}`} aria-expanded={row.open}
+    accessibilityLabel={`${row.open ? 'Hide' : 'Show'} variations, ${row.name}`} onPress={() => toggle(row.id)}>
+    {thumb}
+  </Pressable>;
+}
+
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
-  { id: 'image', header: 'Image', hideHeader: true, width: 64, render: (row) => <ProductThumb row={row} size={40} /> },
+  { id: 'image', header: 'Image', hideHeader: true, width: 64, render: (row) =>
+    row.kind === 'product' ? <VariableProductImage row={row} /> : <ProductThumb row={row} size={40} /> },
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
