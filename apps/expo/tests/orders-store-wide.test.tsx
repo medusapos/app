@@ -1260,13 +1260,39 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'createdVia', 'cashier', 'register', 'payment', 'receipt'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');
     expect(screen.queryByTestId('orders-row-order_1-cashier')).toBeNull();
     expect(heads()).toEqual(expect.arrayContaining(['Status', 'Customer', 'Total']));
     expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ cashier: false });
+  });
+
+  it('saves Payment Method under Total independently of the Payment Method column', async () => {
+    await mount();
+    open();
+    const total = within(screen.getByTestId('orders-settings-total'));
+    expect(total.getByText('Total')).toBeTruthy();
+    expect(total.getByRole('switch', { name: 'Payment Method', checked: false })).toBe(column('totalPayment'));
+    expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
+    fireEvent.click(column('totalPayment'));
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ totalPayment: true });
+    expect(cell('order_1', 'total-payment')).toBe('Card reader');
+    expect(cell('order_1', 'payment')).toBe('Card reader');
+    fireEvent.click(column('payment'));
+    expect(screen.queryByTestId('orders-row-order_1-payment')).toBeNull();
+    expect(cell('order_1', 'total-payment')).toBe('Card reader');
+  });
+
+  it('turns off Payment Method under Total when restoring defaults', async () => {
+    await mount();
+    open();
+    fireEvent.click(column('totalPayment'));
+    expect(cell('order_1', 'total-payment')).toBe('Card reader');
+    fireEvent.click(screen.getByTestId('orders-settings-restore'));
+    expect(column('totalPayment').getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
   });
 
   it('shows the billing address under Customer only when enabled and disables its switch without Customer', async () => {
