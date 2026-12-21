@@ -327,6 +327,39 @@ describe('ProductsAreaScreen', () => {
     expect(screen.queryByText(/No products match/)).toBeNull();
   });
 
+  it('loads skeleton rows under the saved columns in order without changing the saved sort on press', () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, price: false }));
+    localStorage.setItem('medusapos.products-area-column-order.https://store.test', JSON.stringify(['image', 'sku', 'name']));
+    const sortKey = 'medusapos.products-sort.https://store.test';
+    const saved = JSON.stringify({ field: 'name', dir: 'desc' });
+    localStorage.setItem(sortKey, saved);
+    sessionState.session = session;
+    publishCatalogue(sale({ status: 'loading' }));
+    mount();
+    const loading = within(screen.getByTestId('products-loading'));
+    expect(loading.getByRole('progressbar', { name: PRODUCTS_LOADING })).toBeTruthy();
+    expect(loading.getAllByRole('columnheader').map((head) => head.getAttribute('aria-label') ?? head.textContent))
+      .toEqual(['Image', 'SKU', 'Product', 'Stock', 'Stock status', 'Category', 'Regular price', 'Sale price', 'Actions']);
+    expect(loading.getAllByTestId('product-table-skeleton-row').length).toBeGreaterThan(0);
+    expect(screen.queryAllByTestId(/^product-row-/)).toHaveLength(0);
+    expect(screen.queryByTestId('products-table')).toBeNull();
+    expect(screen.queryByTestId('products-table-card')).toBeNull();
+    expect(loading.queryByRole('button')).toBeNull();
+    expect(loading.queryByTestId(/^product-table-resize-/)).toBeNull();
+    fireEvent.click(loading.getByRole('columnheader', { name: 'SKU' }));
+    expect(localStorage.getItem(sortKey)).toBe(saved);
+  });
+
+  it('loads the list skeleton without column headers on a phone', () => {
+    setWindowWidth(390, 844);
+    sessionState.session = session;
+    publishCatalogue(sale({ status: 'loading' }));
+    mount();
+    const loading = within(screen.getByTestId('products-loading'));
+    expect(loading.getAllByTestId('list-skeleton-line')).toHaveLength(15);
+    expect(loading.queryByRole('columnheader')).toBeNull();
+  });
+
   it('starts the catalogue read itself when no Sale catalogue is published', async () => {
     localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true }));
     sessionState.session = session;
@@ -337,6 +370,7 @@ describe('ProductsAreaScreen', () => {
     expect(screen.queryByTestId('products-table')).toBeNull();
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: medusaProducts, state: 'synced' }));
     act(() => view.rerender(<ProductsAreaScreen />));
+    expect(screen.getByTestId('products-table')).toBeTruthy();
     const cells = within(screen.getByTestId('product-row-v1')).getAllByText(/./).map((node) => node.textContent);
     expect(cells.slice(0, 2)).toEqual(['E2E product 1', 'E2E-1']);
     expect(screen.queryByTestId('products-loading')).toBeNull();
@@ -1498,14 +1532,17 @@ describe('on a phone', () => {
   });
 
   // v2's phone row starts with the product's image tile while the Image column is on (its default).
-  it('starts each row with the image tile, a plain one for a product with no image', () => {
+  it('starts each row with a 40px square placeholder when there is no image', () => {
     sessionState.session = session;
     publishCatalogue(sale());
     mount();
     openP4();
     expect(listRowIds()).toEqual(['v1', 'p4', 'v4a', 'v4b']);
     for (const id of listRowIds()) {
-      expect(within(screen.getByTestId(`product-list-row-${id}`)).getByTestId(`product-image-placeholder-${id}`)).toBeTruthy();
+      const tile = within(screen.getByTestId(`product-list-row-${id}`)).getByTestId(`product-image-placeholder-${id}`);
+      expect(tile).toBeTruthy();
+      expect(tile.style.width).toBe('40px');
+      expect(tile.style.height).toBe('40px');
     }
   });
 
@@ -1799,6 +1836,30 @@ describe('variation sub-rows', () => {
     const tile = screen.getByTestId('product-image-placeholder-v1');
     expect(tile.style.height).toBe('80px');
     expect(tile.style.width).toBe('100%');
+    const svg = tile.querySelector('svg');
+    expect(svg?.querySelector('circle')).toBeTruthy();
+    expect(svg?.querySelector('path')).toBeTruthy();
+  });
+
+  it('replaces a failed photo with the placeholder and tries a new URL on the same row', () => {
+    sessionState.session = session;
+    const url = 'https://store.test/broken.jpg';
+    publishCatalogue(sale({ products: [products[0]], traits: { ...traits, getImageUrl: () => url } }));
+    // react-native-web loads the photo on a separate Image, outside the rendered tree.
+    const src = vi.spyOn(HTMLImageElement.prototype, 'src', 'set');
+    try {
+      mount();
+      expect(screen.getByTestId('product-image-v1')).toBeTruthy();
+      const photo = src.mock.contexts.find(image => image instanceof HTMLImageElement && image.src === url && image.onerror);
+      fireEvent.error(photo as HTMLImageElement);
+    } finally { src.mockRestore(); }
+    expect(screen.getByTestId('product-image-placeholder-v1').querySelector('svg')).toBeTruthy();
+    expect(screen.queryByTestId('product-image-v1')).toBeNull();
+
+    const next = 'https://store.test/replacement.jpg';
+    act(() => publishCatalogue(sale({ products: [products[0]], traits: { ...traits, getImageUrl: () => next } })));
+    expect(screen.getByTestId('product-image-v1').querySelector('img')?.src).toBe(next);
+    expect(screen.queryByTestId('product-image-placeholder-v1')).toBeNull();
   });
 
   it('P3: indents the 80px high variation tile inside the image cell', () => {

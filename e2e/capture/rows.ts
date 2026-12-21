@@ -801,6 +801,14 @@ export const rows: CaptureRow[] = [
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
   } },
+  // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
+  { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await page.getByTestId('receipt-template-option-thermal-80mm').click();
+    await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
+    await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -1868,8 +1876,17 @@ export const rows: CaptureRow[] = [
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
+  // AUDIT 30: v2 keeps the table's headings over its skeleton rows while the products load. The store never answers here.
+  { id: '12.37', title: 'Products, loading', state: 'Products area right after Clear and Refresh, before the store answers: skeleton rows under the table\'s own headings; a phone keeps the plain lines', only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await expect(page.getByTestId('products-loading')).toHaveCount(0);
+    await page.route('**/admin/products?**', () => {});
+    await page.getByTestId('catalogue-sync').filter({ visible: true }).click({ delay: 700 });
+    await page.getByTestId('catalogue-clear-refresh').click();
+    await expect(page.getByTestId('products-loading')).toBeVisible();
+  }, after: (page) => page.unroute('**/admin/products?**') },
   // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
-  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo show the grey picture artwork of v2. Phone rows keep the small square (v2 p1-1)',
     only: ['tablet', 'phone'], reach: async (page) => {
     const undo = await picturesOn(page);
     try {
