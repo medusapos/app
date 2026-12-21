@@ -2721,6 +2721,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-search').fill('SAVE');
     await expect(page.getByTestId('coupons-searching-line')).toBeVisible();
   }, after: (page) => page.unroute(/\/tally\/v1\/promotions\?.*q=/) },
+  { id: '32i', title: 'Coupons, Add tooltip', state: 'The + button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-add').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Add coupon in Medusa Admin');
+  } },
+  { id: '32i.1', title: 'Coupons, Coupon Settings tooltip', state: 'The Coupon Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Coupon Settings');
+  } },
   { id: '32h', title: 'Coupons columns moved', state: 'Code dragged above Active in Coupon Settings: the table shows Code first', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await openCoupons(page, size);
     await page.getByTestId('coupons-settings-button').click();
