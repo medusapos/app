@@ -804,6 +804,16 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('email-sent-toast')).toHaveText('Email sent');
     await expect(page.getByTestId('receipt-email-sent')).toHaveCount(0);
   } },
+  { id: '07e.10', title: 'Email receipt, sending', state: 'Email receipt while the store sends it: a spinner in front of Send, both buttons off (v2 email.tsx loading)', only: ['tablet', 'phone'], reach: async (page, size) => {
+    // Never answered: the dialog stays on "sending" for the shot.
+    await page.route('**/receipt-email', () => {});
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-field').fill('buyer@example.com');
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('receipt-email-sending')).toBeVisible();
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+  } },
   { id: '07f', title: 'Paid, offline (awaiting store)', state: 'Paid while offline: Awaiting store', reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');
