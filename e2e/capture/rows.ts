@@ -2443,6 +2443,21 @@ export const rows: CaptureRow[] = [
   skip('14e', 'Store health', 'N/A: WordPress/WooCommerce plugin health'),
   skip('14f', 'Support', 'N/A: WCPOS product support chat'),
   { id: '15a', title: 'Settings, general', state: 'Settings › General', reach: (page, size) => settings(page, size, 'store') },
+  { id: '15a.11', title: 'Settings, theme: saved', state: 'Settings › Theme just after a theme was chosen: Saved beside the current theme', reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-paper').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    // The mark leaves after 1.2 s, sooner than the shot; only this page's timer is longer.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms?: number) => real(run, ms === 1200 ? 20_000 : ms)) as typeof window.setTimeout;
+    });
+    await page.getByTestId('theme-tile-paper').click();
+    await expect(page.getByTestId('saved-theme')).toHaveText('Saved');
+    // The theme change can remount the line while it is scrolled to.
+    await expect(() => page.getByTestId('settings-theme-current').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+  }, after: async (page) => {
+    await page.getByTestId('theme-tile-light').click();
+  } },
   { id: '15a.6', title: 'Settings, general: clear local data', state: 'Settings › General scrolled to its foot, Clear All Local Data', only: ['tablet', 'phone'], reach: async (page, size) => {
     await settings(page, size, 'store');
     const row = page.getByTestId('settings-clear-local-data');
