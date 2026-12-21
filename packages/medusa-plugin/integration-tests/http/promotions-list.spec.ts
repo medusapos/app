@@ -129,13 +129,54 @@ medusaIntegrationTestRunner({
       expect(response.data).toEqual({ code: 'invalid_currency' })
     })
 
+    it.each([
+      ['offset=-1', 'invalid_offset'], ['offset=1.5', 'invalid_offset'], ['offset=1&offset=2', 'invalid_offset'],
+      ['offset=1000001', 'invalid_offset'], ['limit=0', 'invalid_limit'], ['limit=101', 'invalid_limit'],
+      ['limit=1&limit=2', 'invalid_limit'], [`q=${'a'.repeat(101)}`, 'invalid_q'], ['q=a&q=b', 'invalid_q'],
+    ])('rejects %s with 400', async (query, code) => {
+      const response = await api.get(`${url}?${query}`, { headers, validateStatus: () => true })
+      expect(response.status).toBe(400)
+      expect(response.data).toEqual({ code })
+    })
+
+    it('finds a coupon by campaign name', async () => {
+      const [campaign] = await promotions.createCampaigns([{ name: 'Sunflower', campaign_identifier: 'sunflower' }])
+      await promotions.createPromotions([fixed('other'), { ...fixed('garden'), campaign_id: campaign.id }])
+      const response = await api.get(`${url}?q=sunflower`, { headers })
+      expect(response.data).toEqual({ coupons: [
+        { code: 'garden', label: 'Sunflower', type: 'fixed', value: 100, currency: 'eur', endsAt: null },
+      ], count: 1, offset: 0, limit: 100, truncated: false })
+    })
+
+    it('counts inactive matches and returns all eleven fields in all mode', async () => {
+      const created = await promotions.createPromotions([
+        fixed('offer-active'), { ...fixed('offer-inactive'), status: 'inactive' }, fixed('other'),
+      ])
+      const response = await api.get(`${url}?all=true&q=offer-&limit=5`, { headers })
+      const base = { type: 'fixed', value: 100, currency: 'eur', label: null, startsAt: null, endsAt: null, usage: null }
+      expect(response.data).toEqual({ coupons: [
+        { ...base, code: 'offer-active', id: created.find(row => row.code === 'offer-active')!.id, status: 'active', usable: true },
+        { ...base, code: 'offer-inactive', id: created.find(row => row.code === 'offer-inactive')!.id, status: 'inactive', usable: false },
+      ], count: 2, offset: 0, limit: 5, truncated: false })
+    })
+
     it('still previews a typed code beyond the list cap', async () => {
       const codes = Array.from({ length: COUPON_LIST_LIMIT + 1 }, (_, index) => `coupon-${String(index).padStart(3, '0')}`)
       const created = await promotions.createPromotions(codes.map(fixed).reverse())
       const code = codes[COUPON_LIST_LIMIT]
       const response = await api.get(url, { headers })
+      expect(response.data).toEqual({ coupons: expect.any(Array), limit: 100, truncated: true })
       expect(response.data.truncated).toBe(true)
       expect(response.data.coupons.map(row => row.code)).toEqual(codes.slice(0, COUPON_LIST_LIMIT))
+      const last = await api.get(`${url}?q=coupon-&offset=100&limit=100`, { headers })
+      expect(last.data).toEqual({ coupons: [
+        { code, label: null, type: 'fixed', value: 100, currency: 'eur', endsAt: null },
+      ], count: codes.length, offset: 100, limit: 100, truncated: false })
+      const first = await api.get(`${url}?q=coupon-&limit=10`, { headers })
+      expect(first.data.coupons.map(row => row.code)).toEqual(codes.slice(0, 10))
+      expect(first.data).toMatchObject({ count: codes.length, offset: 0, limit: 10, truncated: false })
+      const empty = await api.get(`${url}?q=`, { headers })
+      expect(empty.data).toEqual({ coupons: response.data.coupons, count: codes.length, offset: 0, limit: 100, truncated: false })
       const preview = await api.post(`${url}/preview`, { currency: 'EUR', codes: [code], locationId: data.berlinId,
         lines: [{ lineId: 'line-a', variantId: data.variantA, quantity: 1, taxInclusive: false, netMinor: 1000, taxRatePpm: 190000 }],
       }, { headers })

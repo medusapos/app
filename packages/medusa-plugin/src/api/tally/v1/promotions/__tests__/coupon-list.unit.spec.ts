@@ -1,5 +1,5 @@
 import type { CampaignBudgetDTO, PromotionDTO, PromotionRuleDTO } from '@medusajs/framework/types'
-import { tillCoupons } from '../coupon-list'
+import { loadCouponCandidates, tillCouponPage, tillCoupons } from '../coupon-list'
 
 const options = { now: Date.parse('2026-11-27T12:00:00Z'), currency: 'EUR', channelId: 'till', loadTruncated: false }
 const method = { id: 'method', target_type: 'items', type: 'percentage', value: 10 } as const
@@ -123,4 +123,58 @@ it('all mode marks a usable code usable true with the same six fields as picker 
   expect(tillCoupons([promotion], { ...options, all: true }).coupons).toStrictEqual([
     { ...picker, id: promotion.id, status: 'active', startsAt: null, usage: null, usable: true },
   ])
+})
+
+const page = { ...options, q: '', offset: 0, pageLimit: 100, scanTruncated: false }
+
+it('matches every search word against the code or campaign name, ignoring case', () => {
+  const rows = [
+    { ...promotion, code: 'SPRING10', campaign: { id: 'garden', name: 'Garden' } },
+    { ...promotion, code: 'WINTER', campaign: { id: 'sale', name: 'Spring sale' } },
+    { ...promotion, code: 'AUTUMN' },
+  ]
+  const codes = (q: string) => tillCouponPage(rows, { ...page, q }).coupons.map(row => row.code)
+  expect(codes('spring')).toEqual(['SPRING10', 'WINTER'])
+  expect(codes('spring sale')).toEqual(['WINTER'])
+  expect(codes('spring\tgarden')).toEqual(['SPRING10'])
+  expect(codes('  GARD  ')).toEqual(['SPRING10'])
+  expect(codes('')).toEqual(['AUTUMN', 'SPRING10', 'WINTER'])
+  expect(tillCouponPage(rows, page).count).toBe(3)
+})
+
+it('treats search characters literally', () => {
+  const rows = ['A%B', 'AXB', 'A_B'].map(code => ({ ...promotion, code }))
+  const codes = (q: string) => tillCouponPage(rows, { ...page, q }).coupons.map(row => row.code)
+  expect(codes('%')).toEqual(['A%B'])
+  expect(codes('_')).toEqual(['A_B'])
+  expect(codes('*')).toEqual([])
+})
+
+it('counts and pages sorted eligible coupons, including ended coupons only in all mode', () => {
+  const codes = Array.from({ length: 250 }, (_, i) => `C${String(i).padStart(3, '0')}`)
+  const rows: PromotionDTO[] = []
+  for (const [i, code] of codes.entries()) {
+    rows.push({ ...promotion, code })
+    if (i < 20) rows.push({ ...promotion, code: `${code}-ended`, campaign: { id: 'ended', ends_at: new Date(options.now - 1) } })
+  }
+  rows.reverse()
+  const result = tillCouponPage(rows, { ...page, offset: 200 })
+  expect(result).toMatchObject({ count: 250, offset: 200, limit: 100, truncated: false })
+  expect(result.coupons.map(row => row.code)).toEqual(codes.slice(200))
+  expect(tillCouponPage(rows, { ...page, all: true }).count).toBe(270)
+  expect(tillCouponPage(rows, { ...page, offset: 300 })).toMatchObject({ coupons: [], count: 250 })
+  expect(tillCouponPage(rows, { ...page, scanTruncated: true }).truncated).toBe(true)
+})
+
+it.each([
+  { size: 2500, skips: [0, 1000, 2000], scanTruncated: false },
+  { size: 25000, skips: Array.from({ length: 20 }, (_, i) => i * 1000), scanTruncated: true },
+  { size: 1000, skips: [0, 1000], scanTruncated: false },
+])('loads batches from $size candidates up to the scan limit', async ({ size, skips, scanTruncated }) => {
+  const rows = Array.from({ length: size }, (_, i) => ({ ...promotion, code: String(i) }))
+  const list = jest.fn(async (skip: number, take: number) => rows.slice(skip, skip + take))
+  const result = await loadCouponCandidates(list)
+  expect(list.mock.calls).toEqual(skips.map(skip => [skip, 1000]))
+  expect(result.promotions).toEqual(rows.slice(0, 20000))
+  expect(result.scanTruncated).toBe(scanTruncated)
 })
