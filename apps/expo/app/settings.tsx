@@ -543,6 +543,8 @@ function ScannerSection({ session }: { session: Session }) {
   useEffect(() => {
     if (!isWeb) return;
     const handler = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return;
       if (!event.repeat) recordKey(event.key, keyTimeMs(event));
     };
     window.addEventListener('keydown', handler, true);

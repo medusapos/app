@@ -507,7 +507,7 @@ describe('SettingsScreen', () => {
     saveScannerSettings(localStorage, baseUrl, { ...DEFAULT_SCANNER_SETTINGS, ...settings });
     await mount();
     vi.useFakeTimers();
-    const field = target ?? screen.getByLabelText('Keypress Event');
+    const field = target ?? document.body;
     return (keys: readonly string[], gap = 10) => {
       for (const key of keys) {
         vi.setSystemTime(Date.now() + gap);
@@ -526,6 +526,20 @@ describe('SettingsScreen', () => {
     expect(field.value).toBe('#ABC!↵');
     expect(field.readOnly).toBe(true);
     expect(screen.getByText('Scan a barcode with this page open.')).toBeTruthy();
+  });
+
+  it('ignores keys in the scanner prefix input but detects the same burst on the page', async () => {
+    const press = await mountScannerTest();
+    const prefix = screen.getByLabelText('Barcode Scanner Prefix');
+    const keys = [...'E2E12345', 'Enter'];
+    for (const key of keys) {
+      vi.setSystemTime(Date.now() + 10);
+      fireEvent.keyDown(prefix, { key });
+    }
+    expect(screen.queryByTestId('barcode-test-headline')).toBeNull();
+    expect((screen.getByLabelText('Keypress Event') as HTMLInputElement).value).toBe('');
+    press(keys);
+    expect(screen.getByTestId('barcode-test-headline').textContent).toBe('Detected as a scan → E2E12345');
   });
 
   it('removes its page key listener when the scanner section unmounts', async () => {
