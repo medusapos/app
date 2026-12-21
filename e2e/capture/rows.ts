@@ -958,6 +958,20 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
   } },
+  // 22k: v2's data-table keeps its header outside the scrolling body; the demo pins the heading row on wide web.
+  { id: '10.0s', title: 'Orders headings pinned while scrolling', state: 'Desktop Orders on a short window scrolled to the end of the list: the column headings stay at the top of the scroll area, above the last rows (v2 data-table header)', only: ['desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-3');
+    await sell(page, size, 'E2E-3');
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await openArea(page, 'Orders');
+    await expect(page.getByRole('button', { name: /^Open order / }).nth(1)).toBeVisible();
+    const scroll = page.getByTestId('orders-scroll');
+    await scroll.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(40);
+    const total = page.getByTestId('orders-table').getByRole('columnheader').filter({ hasText: 'Total' });
+    await expect(total).toBeInViewport();
+    expect(Math.abs((await total.boundingBox())!.y - (await scroll.boundingBox())!.y)).toBeLessThanOrEqual(2);
+  }, after: async (page) => { await page.setViewportSize({ width: 1280, height: 800 }); } },
   { id: '10.1', title: 'Orders no match, in the card', state: 'Orders searched to "zzz": the card keeps its heads, with the search icon, "No orders match these filters" and Clear filters in its body (v2 or-2-no-match)', only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-3');
     await openArea(page, 'Orders');

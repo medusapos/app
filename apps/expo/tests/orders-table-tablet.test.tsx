@@ -38,6 +38,29 @@ function renderTable(onFilterCustomer?: (id: string) => void, onOpenStore = vi.f
     formatDate={String} onOpen={vi.fn()} onOpenStore={onOpenStore} onFilterCustomer={onFilterCustomer} onFilterStatus={onFilterStatus} />);
 }
 
+it('pins the wide heading row to the top without making the card a scroll container', () => {
+  render(<OrdersTable {...receiptTable} stickyHeader onOpen={vi.fn()} />);
+  const row = screen.getByRole('columnheader', { name: 'Total' }).closest('[role="row"]')!;
+  const style = getComputedStyle(row);
+  expect(style.position).toBe('sticky');
+  expect(style.top).toBe('0px');
+  const card = screen.getByTestId('orders-card');
+  expect(classes(card)).not.toContain('overflow-hidden');
+  expect(getComputedStyle(card).overflowY).toBe('clip');
+});
+
+it('leaves the wide heading row unpinned by default', () => {
+  renderTable();
+  const row = screen.getByRole('columnheader', { name: 'Total' }).closest('[role="row"]')!;
+  expect(getComputedStyle(row).position).not.toBe('sticky');
+});
+
+it('omits the heading row on phones even with stickyHeader', () => {
+  setWindowWidth(390, 844);
+  render(<OrdersTable {...receiptTable} stickyHeader onOpen={vi.fn()} />);
+  expect(screen.queryAllByRole('columnheader')).toHaveLength(0);
+});
+
 it('gives a phone order button press feedback and a 56 pt floor inside the row divider', () => {
   setWindowWidth(390, 844);
   renderTable();
