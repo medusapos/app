@@ -8,19 +8,19 @@ import { PaidSummary } from '../components/paid-summary';
 
 afterEach(cleanup);
 
-function renderSummary(discounts?: Discount[]) {
-  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
-  builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' }, regularUnitPriceMinor: 1200 });
+function renderSummary(discounts?: Discount[], taxRates?: { ratePpm: number }[], pricesIncludeTax = false) {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', name: 'Shirt', quantity: 2, unitPrice: { amount: 1200, currency: 'EUR' }, regularUnitPriceMinor: 1200, taxRates });
   if (discounts) {
-    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 1, unitPrice: { amount: 795, currency: 'EUR' } });
+    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 1, unitPrice: { amount: 795, currency: 'EUR' }, taxRates });
     for (const discount of discounts) builder.applyOrderDiscount(discount);
   } else {
-    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 3, unitPrice: { amount: 350, currency: 'EUR' }, regularUnitPriceMinor: 425 });
+    builder.addLine({ productId: 'hat', name: 'Hat', quantity: 3, unitPrice: { amount: 350, currency: 'EUR' }, regularUnitPriceMinor: 425, taxRates });
   }
   builder.addPayment({ method: 'cash', amountMinor: builder.getSnapshot().totalMinor });
   const order = builder.getSnapshot();
   const posOrder = finalizeOrder(order, { capabilities: { orderCreate: 2 } });
-  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={() => 'Tax'} awaiting={false} />);
+  render(<PaidSummary order={order} posOrder={posOrder} storeName="Store" taxLabel={ppm => `VAT ${ppm / 10000}%`} awaiting={false} />);
   return { order, posOrder, summary: within(screen.getByTestId('paid-summary')) };
 }
 
@@ -62,6 +62,24 @@ it('shows each cart line total and confirms payment in full', () => {
     expect(within(summary.getByTestId(`paid-summary-line-${line.id}`)).getByText(total)).toBeTruthy();
   }
   expect(summary.getByText('Paid in full')).toBeTruthy();
+});
+
+it('shows each excluded tax rate with its own label, tag and amount', () => {
+  const { summary } = renderSummary(undefined, [{ ratePpm: 200000 }, { ratePpm: 100000 }]);
+  expect(summary.getAllByTestId(/^paid-summary-tax-/)).toHaveLength(2);
+  expect(summary.getByTestId('paid-summary-tax-0').textContent).toBe('VAT 20%Excluding tax€6.90');
+  expect(summary.getByTestId('paid-summary-tax-1').textContent).toBe('VAT 10%Excluding tax€3.45');
+});
+
+it('shows Including tax beside the rate without an incl. prefix', () => {
+  const { summary } = renderSummary(undefined, [{ ratePpm: 200000 }], true);
+  expect(summary.getByTestId('paid-summary-tax-0').textContent).toBe('VAT 20%Including tax€5.75');
+  expect(screen.getByTestId('paid-summary').textContent).not.toContain('incl.');
+});
+
+it('omits tax rows when the sale has no tax lines', () => {
+  const { summary } = renderSummary(undefined, []);
+  expect(summary.queryAllByTestId(/^paid-summary-tax-/)).toHaveLength(0);
 });
 
 it('shows a fixed order discount once and splits it across the line totals', () => {

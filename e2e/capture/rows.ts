@@ -753,18 +753,18 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await page.getByTestId('paid-print').click();
     await expect(page.getByTestId('paid-print-done')).toBeVisible();
   } },
   // AUDIT 13: v2 stilled-cart.tsx scrolls the paid summary under a fixed title and column heads (v2 j2-6).
-  { id: '07.3', title: 'Paid summary, long sale', state: 'Paid screen after a five-line cash sale, the summary scrolled to its end under the fixed title and column heads (v2 j2-6)', only: ['desktop', 'tablet'], reach: async (page, size) => {
+  { id: '07.3', title: 'Paid summary, long sale', state: 'Paid screen after a five-line cash sale, the summary scrolled to its end under the fixed title and column heads, the tax tag beside its rate (v2 j2-6)', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await add(page, 'E2E-1', 'E2E-2', 'E2E-3', 'E2E-4', 'E2E-5');
     await cart(page, size);
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     const scroll = page.getByTestId('paid-summary-scroll');
     await expect(scroll.getByTestId('paid-in-full')).toBeAttached();
     await scroll.evaluate(element => { element.scrollTop = element.scrollHeight; });
