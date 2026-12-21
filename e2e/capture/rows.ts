@@ -2585,6 +2585,13 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
   } },
+  { id: '14b.sales', title: 'User menu, sales today', state: "User sheet after two sales: Your sales today and its amount on one row, no sales-count line (v2 j1-3)", only: ['phone', 'tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-2');
+    await page.getByTestId('user-menu').click();
+    await expect(page.getByTestId('cashier-sheet-sales-today')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet-sales-count')).toHaveCount(0);
+  } },
   // 26d: v2's header line is the store, the register and since when; a named cashier's login email is not on the sheet.
   { id: '14b.name', title: 'User menu, named cashier', state: "User sheet of a cashier with a name: the store and since when under it, no login email (v2 user-sheet)", only: ['tablet'], reach: async (page) => {
     const email = await page.evaluate(() => {
