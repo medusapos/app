@@ -302,6 +302,23 @@ it('Customer, Cashier and Payment Method are cut to one line', () => {
   }
 });
 
+it('shows full billing and shipping addresses in their cells and under Customer', () => {
+  const billing = '127 Long Meadow Boulevard, Apartment 12B, Copenhagen, 2100, Denmark';
+  const shipping = '84 Friedrich-Wilhelm-Strasse, Apartment 305, Berlin, 12103, Germany';
+  render(<OrdersTable testID="orders" formatDate={String} onOpen={vi.fn()} rows={[{ kind: 'store', key: sale.id, order: sale }]}
+    columns={{ ...DEFAULT_ORDER_COLUMNS, billing: true, shipping: true, customerBilling: true, customerShipping: true }}
+    billing={new Map([[sale.id, billing]])} shipping={new Map([[sale.id, shipping]])} />);
+  for (const [field, address] of [['billing', billing], ['shipping', shipping]] as const) {
+    const cell = within(screen.getByTestId(`orders-row-one-${field}`)).getByText(address);
+    for (const text of [cell, screen.getByTestId(`orders-row-one-customer-${field}`)]) {
+      expect(text.textContent).toBe(address);
+      const style = getComputedStyle(text);
+      expect(style.getPropertyValue('-webkit-line-clamp')).toBe('');
+      expect(style.whiteSpace).not.toBe('nowrap');
+    }
+  }
+});
+
 it('shows the store shipping address only when the Shipping Address column is on', () => {
   const props = { testID: 'orders', formatDate: String, onOpen: vi.fn(), shipping: new Map([['one', 'Home St 2, DE']]),
     rows: [{ kind: 'store' as const, key: sale.id, order: sale }] };
