@@ -43,6 +43,19 @@ function expectBefore(first: HTMLElement, second: HTMLElement) {
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
+it.each([
+  { source: 'till', show: till, id: 'order-detail-customer' },
+  { source: 'store', show: store, id: 'store-order-detail-customer' },
+])('limits the $source customer name and email to one line each', async ({ show, id }) => {
+  const name = 'A'.repeat(120), email = 'a'.repeat(108) + '@example.com';
+  const block = within((await show({ ...ada, name, email })).getByTestId(id));
+  for (const value of [name, email]) {
+    const style = getComputedStyle(block.getByText(value));
+    expect(style.whiteSpace).toBe('nowrap');
+    expect(style.textOverflow).toBe('ellipsis');
+  }
+});
+
 it('P1: the till billing phone follows the name and email and precedes the note', async () => {
   const sheet = await till({ ...ada, billing: { phone: '+44 20 7946 0000' } }, undefined, 'Gift wrap');
   const block = within(sheet.getByTestId('order-detail-customer'));
