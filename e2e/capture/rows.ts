@@ -2854,6 +2854,27 @@ export const rows: CaptureRow[] = [
       await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('error ✕');
     }
   } },
+  { id: '15h.10', title: 'Health area: logs, actions and syncs', state: 'Health › Logs with a cashier action, a sync, a notice, a warning and an error, each level under its own name', reach: async (page, size) => {
+    await page.evaluate(() => {
+      const add = (level: string, message: string, rest: object = {}) => ({ level, scope: 'sale', message, timestamp: Date.now(), ...rest });
+      const sync = (outcome: string, code?: string) => ({ syncRecord: { collection: 'pos_orders', recordId: code ?? 'one', outcome, code } });
+      localStorage.setItem('medusapos.logs', JSON.stringify([
+        add('info', 'Catalogue ready'),
+        add('info', 'Register opened', { actor: { id: 'cashier-1', name: 'Ada' } }),
+        add('info', 'Sale sent', sync('ok')),
+        add('warn', 'Sale not sent, trying again', sync('pending', 'store_unavailable')),
+        add('error', 'Sale refused by the store', sync('failed', 'insufficient_inventory')),
+      ]));
+    });
+    await page.reload();
+    await healthArea(page, size, 'logs');
+    const levels = page.getByTestId('settings-health-log-level');
+    for (const level of ['action', 'sync', 'info', 'warn', 'error']) await expect(levels.filter({ hasText: level }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Show only action' }).first().click();
+    await expect(page.getByTestId('settings-health-logs-level-chip')).toHaveText('action ✕');
+    await expect(page.getByTestId('settings-health-log-line').first()).toContainText('Register opened');
+    await page.getByTestId('settings-health-logs-level-chip').click();
+  } },
   { id: '16', title: 'Sign-in / connect', state: 'Sign-in screen after Sign out', reach: signOut },
   { id: '17a', title: 'Phone, POS', state: 'The Sale with a line in the cart', only: ['phone'], reach: async (page) => {
     await addE2E1(page);
