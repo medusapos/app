@@ -24,13 +24,13 @@ const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const WIDE_CLASSES = {
   status: 'flex-[1.6]', number: 'flex-1', customer: 'flex-1',
   billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
-  date: 'flex-1', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
+  date: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
   total: 'flex-1 items-end tabular-nums', receipt: 'w-20 flex-none items-center', chevron: 'w-10 flex-none items-end',
 };
 const COMPACT_CLASSES = {
   status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] px-2', customer: 'flex-[1.2] px-2',
   billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
-  date: 'flex-[1.5] px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
+  date: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
   total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-20 flex-none items-center px-2', chevron: 'w-10 flex-none items-end px-2',
 };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
@@ -268,7 +268,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <TableHeader><TableRow>
         {visible.map((field) => {
           const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
-          if (field === 'note') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
+          if (field === 'note' || field === 'createdVia') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
           const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
           if (!active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
           const dir = active.field === field ? active.dir : null;
@@ -338,10 +338,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 </TableCell>;
               }
               case 'date': return <TableCell key={id} testID={`${row}-date`} className={columnClass[id]}>
-                <View className="flex-row items-center justify-between gap-2">
-                  <Text className="text-foreground">{formatDate(cells.date)}</Text>
-                  {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
-                </View>
+                <Text className="text-foreground">{formatDate(cells.date)}</Text>
+              </TableCell>;
+              case 'createdVia': return <TableCell key={id} testID={`${row}-createdVia`} className={columnClass.createdVia}>
+                {madeAtTill(item) && <PosSourceBadge testID={`${row}-pos`} />}
               </TableCell>;
               case 'cashier': return <TableCell key={id} testID={`${row}-cashier`} className={columnClass[id]}><Text numberOfLines={1} className={muted(cells.cashier)}>{cells.cashier}</Text></TableCell>;
               case 'register': {

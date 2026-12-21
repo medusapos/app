@@ -339,7 +339,7 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(openButtons()).toEqual([`Open order ${orderReference(mine)}`, 'Open order #1008']);
   });
 
-  it("P1 the date cell carries v2's POS badge on the till's own sale and another till's order, and none on a web order", async () => {
+  it("P1 Created Via carries the POS badge on the till's own sale and another till's order, and is empty on a web order", async () => {
     const mine = sale('Red hat', 'applied');
     withSales(mine);
     const other = storeOrder(8, { clientOrderId: 'other-till-sale' });
@@ -347,13 +347,34 @@ describe('Orders lists the whole store (row 10)', () => {
     listOrders.mockResolvedValue(page([storeOrder(9, { clientOrderId: mine.id }), other, web]));
     await mount();
     for (const id of [mine.id, other.id]) {
-      const date = within(screen.getByTestId(`orders-row-${id}-date`));
-      expect(date.getByRole('img', { name: 'Made at the POS' })).toBe(date.getByTestId(`orders-row-${id}-pos`));
+      const source = within(screen.getByTestId(`orders-row-${id}-createdVia`));
+      expect(source.getByRole('img', { name: 'Made at the POS' })).toBe(source.getByTestId(`orders-row-${id}-pos`));
+      expect(within(screen.getByTestId(`orders-row-${id}-date`)).queryByTestId(`orders-row-${id}-pos`)).toBeNull();
     }
+    expect(screen.getByTestId(`orders-row-${web.id}-createdVia`).firstChild).toBeNull();
     expect(screen.queryByTestId(`orders-row-${web.id}-pos`)).toBeNull();
     expect(cell(mine.id, 'date')).toBe(formatPaidDate(mine.createdAt));
     expect(cell(other.id, 'date')).toBe(formatPaidDate(other.placedAt));
     expect(cell(web.id, 'date')).toBe(formatPaidDate(web.placedAt));
+  });
+
+  it('keeps the POS badge when Date Created is hidden', async () => {
+    const mine = sale('Red hat', 'pending');
+    withSales(mine);
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, date: false, createdVia: true });
+    await mount();
+    expect(screen.queryByTestId(`orders-row-${mine.id}-date`)).toBeNull();
+    expect(screen.getByTestId(`orders-row-${mine.id}-pos`)).toBeTruthy();
+  });
+
+  it('hides all POS badges when Created Via is off', async () => {
+    const mine = sale('Red hat', 'pending');
+    withSales(mine);
+    listOrders.mockResolvedValue(page([storeOrder(8, { clientOrderId: 'other-till-sale' })]));
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, createdVia: false });
+    await mount();
+    expect(screen.getByTestId(`orders-row-${mine.id}-date`)).toBeTruthy();
+    expect(within(screen.getByTestId('orders-table')).queryAllByTestId(/-pos$/)).toHaveLength(0);
   });
 
   it('P2 madeAtTill: a local row, a store row with clientOrderId, a store row without', () => {
@@ -1239,7 +1260,7 @@ describe('Order Settings (row 10.1)', () => {
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'createdVia', 'cashier', 'register', 'payment', 'receipt'].map((id) => `orders-settings-column-${id}`));
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');

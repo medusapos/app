@@ -210,7 +210,7 @@ it.each([
   const heads = screen.getAllByRole('columnheader');
   const cells = within(screen.getByTestId('orders-row-one')).getAllByRole('cell');
   const widths = [
-    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]',
+    'w-[100px]', 'flex-[1.5]', 'flex-[1.2]', 'flex-[1.5]', 'flex-[1.5]', 'w-[46px]', 'flex-[1.5]', 'w-[46px]',
     'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'flex-[1.1]', 'w-20', 'w-10',
   ];
   expect(heads).toHaveLength(widths.length);
