@@ -804,6 +804,14 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-restore').click();
     await expect(page.getByTestId('cart-settings-discount-1')).toHaveText('−5%');
   } },
+  { id: '05a.5', title: 'Order details, draft receipt', state: 'Print pressed in Order details on an unpaid sale: the heading reads Receipt, with the amount still due under it (v2 receipt modal)', reach: async (page, size) => {
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-foot-more').click();
+    await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+    await page.getByTestId('cart-note-print').click();
+    await expect(page.getByTestId('cart-receipt-not-paid')).toHaveText(/^Not paid · €\d+\.\d{2} due$/);
+  } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
@@ -1311,6 +1319,14 @@ export const rows: CaptureRow[] = [
       await page.unroute(orders);
     }
   } },
+  // AUDIT 18: v2 keeps the table's headings over its skeleton rows. The store never answers here.
+  { id: '10.1f', title: 'Orders, loading', state: "Orders before the store answers: skeleton rows under the table's own headings; a phone keeps the plain lines", only: ['tablet', 'phone'], reach: async (page) => {
+    await page.waitForLoadState('networkidle');
+    await page.route('**/admin/orders?**', () => {});
+    await openArea(page, 'Orders');
+    await expect(page.getByTestId('orders-loading')).toBeVisible();
+    await expect(page.getByTestId('list-skeleton-line').first()).toBeVisible();
+  }, after: (page) => page.unroute('**/admin/orders?**') },
   { id: '10.3', title: 'Order JSON (till sale)', state: "A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: tillJson },
   { id: '10.3z', title: 'Orders reprint zoom', state: "A till sale's Orders Receipt with the zoom control, zoomed out to 80%", only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
@@ -2193,6 +2209,24 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId(/^product-image-toggle-/).first()).toHaveAttribute('aria-expanded', 'true');
   }, after: async (page) => {
     // Later Products rows open E2E product 4 in place, the default.
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
+  } },
+  { id: '12.39', title: 'Products, expanded rows filtered by an option', state: "Products area in Expanded rows: value B pressed on E2E product 4: only that variation is listed under it, with the option's pill (v2 variable product row)",
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    if (size === 'phone') { // A phone row has no attribute links: the opened product's chip filters it.
+      await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+      await page.getByTestId(/^product-option-filters-/).getByRole('button').first().click();
+      await page.getByTestId(/-value-/).filter({ hasText: /^B$/ }).first().click();
+    } else await page.getByTestId(/^product-option-.*-B$/).first().click();
+    await expect(page.getByRole('button', { name: '1 of 2 variations, E2E product 4', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId(/^product-option-filters-/)).toBeVisible();
+  }, after: async (page) => {
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();

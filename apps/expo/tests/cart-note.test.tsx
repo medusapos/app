@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { formatMoney } from '@tallyui/core';
 import { createOrderBuilder, META_INVALID, type useSale } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -267,6 +268,8 @@ it('the JSON tab shows the open sale as JSON, read-only', async () => {
   openOrderDetails();
   fireEvent.change(field(), { target: { value: 'table 12' } });
   fireEvent.click(screen.getByTestId('cart-order-tab-json'));
+  expect(within(screen.getByTestId('cart-note-sheet')).getByRole('heading', { name: 'Order details' })).toBeTruthy();
+  expect(screen.queryByTestId('cart-receipt-not-paid')).toBeNull();
   expect(screen.getByTestId('cart-order-json-toggle-root')).toBeTruthy();
   fireEvent.click(screen.getByTestId('cart-order-json-mode'));
   const sale = JSON.parse(screen.getByTestId('cart-order-json-raw').textContent!);
@@ -282,10 +285,17 @@ it("Print shows the sale's draft receipt, and Back returns to the tabs", async (
   openOrderDetails();
   fireEvent.click(screen.getByTestId('cart-note-print'));
   const receipt = screen.getByTestId('cart-note-receipt-view');
+  const sheet = within(screen.getByTestId('cart-note-sheet'));
+  expect(sheet.getByRole('heading', { name: 'Receipt' })).toBeTruthy();
+  const warning = sheet.getByTestId('cart-receipt-not-paid');
+  expect(warning.textContent).toBe(`Not paid · ${formatMoney({ amount: 1500, currency: 'EUR' })} due`);
+  expect(receipt.contains(warning)).toBe(false);
   expect(receipt.textContent).toContain('(draft)');
   expect(receipt.textContent).toContain('Shirt');
   expect(within(receipt).getByTestId('receipt-register').textContent).toBe('Register: Front till');
   fireEvent.click(within(receipt).getByRole('button', { name: 'Back' }));
+  expect(sheet.getByRole('heading', { name: 'Order details' })).toBeTruthy();
+  expect(sheet.queryByTestId('cart-receipt-not-paid')).toBeNull();
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(field()).toBeTruthy();
   fireEvent.click(screen.getByTestId('cart-note-print'));
@@ -294,6 +304,21 @@ it("Print shows the sale's draft receipt, and Back returns to the tabs", async (
   expect(screen.queryByTestId('cart-note-receipt-view')).toBeNull();
   expect(screen.getByTestId('cart-order-tab-form').getAttribute('aria-selected')).toBe('true');
   expect(field()).toBeTruthy();
+});
+
+it.each([450, 1200])('shows only the remaining balance on a receipt with %i cents paid', (amountMinor) => {
+  vi.stubGlobal('print', vi.fn());
+  const builder = createOrderBuilder({ currency: 'USD', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', name: 'Shirt', unitPrice: { amount: 1200, currency: 'USD' } });
+  builder.addPayment({ method: 'cash', amountMinor });
+  render(<><CartNoteSheet open onOpenChange={vi.fn()} value="" onChangeText={vi.fn()} cartSide="right" phone order={builder.getSnapshot()}
+    store={{ name: 'Test shop' }} cashier="Ann" registerId="register-1" /><PortalHost /></>);
+  fireEvent.click(screen.getByTestId('cart-note-print'));
+  const sheet = within(screen.getByTestId('cart-note-sheet'));
+  expect(sheet.getByRole('heading', { name: 'Receipt' })).toBeTruthy();
+  const warning = sheet.queryByTestId('cart-receipt-not-paid');
+  if (amountMinor === 1200) expect(warning).toBeNull();
+  else expect(warning?.textContent).toBe(`Not paid · ${formatMoney({ amount: 750, currency: 'USD' })} due`);
 });
 
 it('omits the register line from the draft receipt when the till is unbound', async () => {
