@@ -260,22 +260,24 @@ test('a receipt sent to a long address stays inside the phone', async ({ page })
   const address = 'accounts.payable.department@very-long-company-name.example.com';
   await page.getByTestId('receipt-email-open').click();
   await page.getByTestId('receipt-email-field').fill(address);
+  await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
   await page.getByTestId('receipt-email-send').click();
-  // The sent line wraps inside the bar, and the Email receipt button keeps its own width.
   const footer = page.getByTestId('paid-footer');
-  const sent = footer.getByText(`Receipt sent to ${address}.`);
+  const sent = page.getByTestId('email-sent-toast');
   await expect(sent).toBeVisible();
+  await expect(sent).toHaveText('Email sent');
+  const toast = await box(page, 'email-sent-toast');
+  expect(toast.x).toBeGreaterThanOrEqual(0);
+  expect(toast.x + toast.width).toBeLessThanOrEqual(390);
+  expect(toast.y).toBeGreaterThanOrEqual(0);
+  expect(toast.y + toast.height).toBeLessThanOrEqual(844);
+  await expect(page.getByTestId('receipt-email-sent')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const email = await box(page, 'receipt-email-open');
   expect(email.x + email.width).toBeLessThanOrEqual(390);
-  // With Download PDF the four buttons wrap on a phone (as v2's do); each stays inside, and the sent line comes after them.
+  // With Download PDF the four buttons wrap on a phone (as v2's do); each stays inside.
   const buttons = await Promise.all(['paid-download-pdf', 'paid-print', 'paid-new-sale'].map((id) => box(page, id)));
   for (const b of buttons) expect(b.x + b.width).toBeLessThanOrEqual(390);
-  expect((await sent.boundingBox())!.y).toBeGreaterThanOrEqual(Math.max(...[email, ...buttons].map((b) => b.y + b.height)));
-
-  await page.getByTestId('receipt-template-select').click();
-  await page.getByTestId('receipt-template-option-thermal-80mm').click();
-  await expect(sent).toBeVisible();
   await page.getByTestId('paid-new-sale').click();
   await expect(page.getByTestId('paid-footer')).toHaveCount(0);
   await page.setViewportSize({ width: 1024, height: 768 });

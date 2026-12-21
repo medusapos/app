@@ -793,6 +793,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-dialog')).toBeVisible();
   } },
+  { id: '07e.9', title: 'Paid, email sent', state: 'Paid screen after a receipt email went straight out: the passing "Email sent" toast, no line in the footer (v2 receipt.email_sent)', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.route('**/receipt-email', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } }));
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-field').fill('buyer@example.com');
+    // Until the sale is synced the button queues the receipt ("Send when online"), which shows no toast.
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('email-sent-toast')).toHaveText('Email sent');
+    await expect(page.getByTestId('receipt-email-sent')).toHaveCount(0);
+  } },
   { id: '07f', title: 'Paid, offline (awaiting store)', state: 'Paid while offline: Awaiting store', reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');
