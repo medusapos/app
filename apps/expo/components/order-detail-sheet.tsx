@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import {
   Avatar, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, OrderDetail, orderReference, OrderSyncNotices,
-  Tabs, TabsContent, TabsList, TabsTrigger, Text, XIcon,
+  Tabs, TabsContent, TabsList, TabsTrigger, Text, UserIcon, XIcon,
 } from '@tallyui/components';
 import { formatMoney, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromPosOrder, capturedMinor, refundDueOf, terminalRefundOwedMinor, type PaymentLegStatus, type PosOrder, type PosRefundCollection, type UseOrderOutboxResult } from '@tallyui/pos';
@@ -50,7 +50,12 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   return <View testID={`${testID}-customer`} className="gap-1">
     <Text className="text-xs font-semibold text-muted-foreground">Customer</Text>
     <View className="flex-row items-center gap-2">
-      <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
+      {name?.trim()
+        ? <Avatar size="sm" tone="primary" fallback={customerInitials(name)} testID={`${testID}-customer-avatar`} />
+        : <View testID={`${testID}-customer-avatar`} aria-hidden importantForAccessibility="no-hide-descendants"
+          className="h-8 w-8 items-center justify-center rounded-full bg-muted">
+          <UserIcon className="text-muted-foreground" />
+        </View>}
       <View>
         <Text className="text-sm text-foreground">{name || email || 'Guest'}</Text>
         {name && email ? <Text testID={`${testID}-email`} className="text-xs text-muted-foreground">{email}</Text> : null}
@@ -204,8 +209,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate} />
         </View>}
-        footerSlot={order.customer?.taxIds?.length || order.customer || (billing && billing !== '—') || order.note || phone ? <OrderCustomerBlock testID="order-detail"
-          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} /> : undefined}
+        footerSlot={<OrderCustomerBlock testID="order-detail"
+          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} />}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);

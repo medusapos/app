@@ -1115,6 +1115,16 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-customer')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-phone')).toHaveText('+45 12 34 56 78'); // 22s
   } },
+  // 25b: v2 shows the Customer block on every order, a guest's with a muted person glyph (orders/edit/view.tsx:134-140).
+  { id: '10.3.16', title: 'Order sheet Customer block, guest', state: "A guest cash sale's sheet scrolled past Payment: the Customer block says Guest beside the muted person glyph", only: ['tablet'], reach: async (page) => {
+    await sellBySku(page, ['E2E-1'], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    await expect(sheet.getByTestId('order-detail-customer').getByText('Guest', { exact: true })).toBeInViewport();
+    await expect(sheet.getByTestId('order-detail-customer-avatar').locator('svg')).toBeInViewport();
+  } },
   // 22e: v2 shows the customer note in a tinted panel after the name and email, above the addresses (orders/view/sections/customer.tsx).
   { id: '10.3.7.2', title: 'Order sheet Customer block, customer note', state: "A sale for Ada Lovelace with the order note 'Leave at the side door', the till sheet scrolled to her Customer block: the note panel sits under her name and email, above the billing address (22e; v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;

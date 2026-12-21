@@ -102,15 +102,26 @@ it('shows no note panel for an empty till note', async () => {
 it('uses the email as the till customer name without repeating it', async () => {
   const sheet = await till({ ...ada, name: '' });
   const block = within(sheet.getByTestId('order-detail-customer'));
-  expect(block.getByTestId('order-detail-customer-avatar').textContent).toBe('GU');
+  const avatar = block.getByTestId('order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.textContent).toBe('');
   expect(block.getByText(ada.email)).toBeTruthy();
   expect(block.queryByTestId('order-detail-email')).toBeNull();
+});
+
+it('shows the guest glyph when the till customer name is only spaces', async () => {
+  const sheet = await till({ ...ada, name: '   ' });
+  const avatar = sheet.getByTestId('order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.textContent).toBe('');
 });
 
 it('shows the guest avatar and email for a store customer without a name', async () => {
   const sheet = await store({ ...ada, name: '' });
   const block = within(sheet.getByTestId('store-order-detail-customer'));
-  expect(block.getByTestId('store-order-detail-customer-avatar').textContent).toBe('GU');
+  const avatar = block.getByTestId('store-order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.textContent).toBe('');
   expect(block.getByText(ada.email)).toBeTruthy();
   expect(block.queryByTestId('store-order-detail-email')).toBeNull();
 });
@@ -133,9 +144,11 @@ it('shows the store Customer block for tax IDs alone', async () => {
   expect(within(sheet.getByTestId('store-order-detail-customer')).getByText('DE123456789')).toBeTruthy();
 });
 
-it('does not show the store Customer block for shipping alone', async () => {
+it('shows Guest and the shipping address in the store Customer block for shipping alone', async () => {
   const sheet = await store(null, undefined, undefined, { shipping, taxIds: [] });
-  expect(sheet.queryByTestId('store-order-detail-customer')).toBeNull();
+  const block = within(sheet.getByTestId('store-order-detail-customer'));
+  expect(block.getByText('Guest')).toBeTruthy();
+  expect(block.getByTestId('store-order-detail-shipping').textContent).toBe(`Shipping address${shipping}`);
 });
 
 it('C1: the till Customer block groups initials, billing address and note', async () => {
@@ -143,7 +156,9 @@ it('C1: the till Customer block groups initials, billing address and note', asyn
   const sheet = await till(ada, address, 'Gift wrap');
   const block = sheet.getByTestId('order-detail-customer');
   expect(block.textContent).toMatch(/^Customer/);
-  expect(within(block).getByTestId('order-detail-customer-avatar').textContent).toBe('AL');
+  const avatar = within(block).getByTestId('order-detail-customer-avatar');
+  expect(avatar.textContent).toBe('AL');
+  expect(avatar.querySelector('svg')).toBeNull();
   expect(within(block).getByTestId('order-detail-billing').textContent).toBe(`Billing address${address}`);
   expect(text.mock.calls.find(([props]) => props.children === 'Billing address')?.[0].className?.split(/\s+/)).toContain('uppercase');
   expect(within(block).getByTestId('order-detail-note-text').textContent).toBe('Gift wrap');
@@ -157,12 +172,19 @@ it('C2: notices precede Items and the till customer follows Payment', async () =
   expectBefore(sheet.getByTestId('order-detail-paid-in-full'), sheet.getByTestId('order-detail-customer'));
 });
 
-it('C3: an unaddressed guest sale shows notices but no Customer block', async () => {
+it('C3: an unaddressed guest sale shows notices and a Customer block with Guest and the glyph', async () => {
   const sheet = await till(null, '—');
-  expect(sheet.queryByTestId('order-detail-customer')).toBeNull();
-  expect(sheet.queryByText('Customer')).toBeNull();
-  expect(sheet.queryByText('Guest')).toBeNull();
   expect(sheet.getByTestId('order-detail-notices')).toBeTruthy();
+  const block = within(sheet.getByTestId('order-detail-customer'));
+  expect(block.getByText('Customer')).toBeTruthy();
+  expect(block.getByText('Guest')).toBeTruthy();
+  const avatar = block.getByTestId('order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.getAttribute('aria-hidden')).toBe('true');
+  expect(avatar.textContent).toBe('');
+  for (const line of ['billing', 'shipping', 'email', 'phone', 'note', 'tax-ids']) {
+    expect(sheet.queryByTestId(`order-detail-${line}`)).toBeNull();
+  }
 });
 
 it('C4: a customer without billing has a name but no address label', async () => {
@@ -172,10 +194,12 @@ it('C4: a customer without billing has a name but no address label', async () =>
   expect(sheet.queryByText('Billing address')).toBeNull();
 });
 
-it('C5: a guest with billing has the Guest name and GU avatar, as in v2', async () => {
+it('C5: a guest with billing has the Guest name and glyph, as in v2', async () => {
   const block = within((await till(null, address)).getByTestId('order-detail-customer'));
   expect(block.getByText('Guest')).toBeTruthy();
-  expect(block.getByTestId('order-detail-customer-avatar').textContent).toBe('GU');
+  const avatar = block.getByTestId('order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.textContent).toBe('');
 });
 
 it('C6: the store Customer block follows Payment, with no customer details above Items', async () => {
@@ -189,16 +213,21 @@ it('C6: the store Customer block follows Payment, with no customer details above
   }
 });
 
-it('C7: the store sheet has no Customer block without a customer or billing', async () => {
+it('C7: the store sheet shows Guest and the glyph without a customer or billing', async () => {
   const sheet = await store(null);
-  expect(sheet.queryByTestId('store-order-detail-customer')).toBeNull();
-  expect(sheet.queryByText('Guest')).toBeNull();
+  const block = within(sheet.getByTestId('store-order-detail-customer'));
+  expect(block.getByText('Guest')).toBeTruthy();
+  const avatar = block.getByTestId('store-order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.textContent).toBe('');
 });
 
 it('C9: a store order note shows in its Customer block, even for a guest without billing', async () => {
   const block = within((await store(null, '—', 'Gift wrap')).getByTestId('store-order-detail-customer'));
   expect(block.getByTestId('store-order-detail-note-text').textContent).toBe('Gift wrap');
-  expect(block.getByTestId('store-order-detail-customer-avatar').textContent).toBe('GU');
+  const avatar = block.getByTestId('store-order-detail-customer-avatar');
+  expect(avatar.querySelector('svg')).toBeTruthy();
+  expect(avatar.textContent).toBe('');
   expect(block.getByText('Guest')).toBeTruthy();
 });
 
