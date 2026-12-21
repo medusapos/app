@@ -1209,15 +1209,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customer-picker-option-guest').click();
     await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Guest');
   } },
-  { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {
+  { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's name, company and billing address, one line each (v2 or-3)", only: ['tablet'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
-      { first_name: 'Grace', last_name: 'Hopper', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk', phone: '+45 87 65 43 21' });
+      { first_name: 'Grace', last_name: 'Hopper', company: 'Hopper Systems', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk', phone: '+45 87 65 43 21' });
     await openArea(page, 'Orders');
     await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
     const sheet = page.getByTestId('store-order-detail-sheet');
     await sheet.getByTestId('store-order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('store-order-detail-customer')).toBeVisible();
     await expect(sheet.getByTestId('store-order-detail-phone')).toHaveText('+45 87 65 43 21'); // 22s
+    await expect(sheet.getByTestId('store-order-detail-billing')).toContainText(/Grace Hopper\s+Hopper Systems\s+Nørregade 1/);
   } },
   { id: '10.3.9', title: 'Order sheet meta line, till sale', state: `A till sale's Orders sheet: "Today · time · Store name · cashier" with the store name in the foreground colour and v2's POS badge at the line's end (v2 or-4)`, only: ['tablet'], reach: async (page) => {
     await sellBySku(page, ['E2E-1'], 10);

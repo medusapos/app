@@ -1158,6 +1158,18 @@ describe('Billing Address column and day headers (row 10.1)', () => {
     expect(cell('order_1', 'billing')).toBe('—');
   });
 
+  it('VA6: shows the web order recipient and company on separate lines only in the sheet', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2)]));
+    billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_2', billing_address: {
+      first_name: 'Grace', last_name: 'Hopper', company: 'Engines', address_1: 'Main St 5', city: 'Berlin', country_code: 'de',
+    } }]));
+    await mount();
+    expect(cell('order_2', 'billing')).toBe('Main St 5, Berlin, DE');
+    fireEvent.click(within(screen.getByTestId('orders-row-order_2')).getByRole('button', { name: 'Open order #1002' }));
+    await settle();
+    expect(screen.getByTestId('store-order-detail-billing').textContent).toBe('Billing addressGrace Hopper\nEngines\nMain St 5\nBerlin\nDE');
+  });
+
   it('opens the store note from row details and leaves the cell empty without metadata', async () => {
     listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1)]));
     billingFetch.mockResolvedValue(billingAnswer([{ id: 'order_2', metadata: { tally_note: 'Ring the bell' } }, { id: 'order_1' }]));
@@ -1456,7 +1468,7 @@ describe('orders on a phone (row 10.5)', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Open order #1002' }));
     await settle();
     const sheet = within(screen.getByTestId('store-order-detail-sheet'));
-    expect(sheet.getByTestId('store-order-detail-billing').textContent).toBe('Billing addressNørregade 1, Copenhagen, DK');
+    expect(sheet.getByTestId('store-order-detail-billing').textContent).toBe('Billing addressNørregade 1\nCopenhagen\nDK');
   });
 });
 
