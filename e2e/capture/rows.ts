@@ -1835,6 +1835,28 @@ export const rows: CaptureRow[] = [
       await page.unroute(customers);
     }
   } },
+  { id: '11.8', title: 'Add customer, buttons in view', state: 'Add Customer from Customers with both addresses open and a refused email: the message, Cancel and Add Customer stay in view under the scrolling fields', reach: async (page) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await customer(email);
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-billing').click();
+    await page.getByTestId('customer-add-shipping').click();
+    await page.getByPlaceholder('email@example.com').fill(email);
+    await page.getByTestId('customer-save').click();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('customer-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('customer-cancel')).toBeInViewport({ ratio: 1 });
+  } },
+  { id: '11.8.1', title: 'Add customer from the cart, buttons in view', state: "The cart's Add Customer dialog with both addresses open: Cancel and Add Customer stay in view", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByTestId('cart-add-new-customer').click();
+    await page.getByTestId('customer-add-billing').click();
+    await page.getByTestId('customer-add-shipping').click();
+    await expect(page.getByTestId('customer-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('customer-cancel')).toBeInViewport({ ratio: 1 });
+  } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Customers');
     await page.getByTestId('customers-settings-button').click();
