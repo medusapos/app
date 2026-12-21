@@ -1466,6 +1466,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('orders-settings-close').click();
     await expect(arrow).toHaveCount(0);
   }, after: clearOrderColumns },
+  { id: '10.13.10', title: 'Orders, Total column off', state: 'Total turned off in Order Settings: the rows end at Payment Method and the arrow (v2 orders Total column)', only: ['tablet'], reach: async (page, size) => {
+    await sellBySku(page, ['E2E-1'], 10);
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-total');
+    await toggle.scrollIntoViewIfNeeded();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('orders-settings-column-totalPayment')).toHaveCount(0);
+    await page.getByTestId('orders-settings-close').click();
+    await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
+    await expect(page.getByTestId('orders-table').getByRole('columnheader', { name: 'Total' })).toHaveCount(0);
+  }, after: clearOrderColumns },
   { id: '10.13.7', title: 'Orders, Register chip pressed', state: "Orders with Register on and this till's chip pressed: the Register pill carries the till's name and the list is its sales (v2 orders Register cell)", only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
@@ -1481,7 +1494,7 @@ export const rows: CaptureRow[] = [
     await expect(chip).toBeVisible();
   }, after: clearOrderColumns },
   // 22l: v2's Total column has a Payment Method sub-option, off at first (initial-settings.json, orders/cells/total.tsx).
-  { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: a Total label with an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
+  { id: '10.13.4', title: 'Order Settings, Payment Method under Total', state: 'Order Settings scrolled to its end: Total with its own switch and handle, on, and an indented Payment Method switch, turned on (v2 or-3)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').click();
     const toggle = page.getByTestId('orders-settings-column-totalPayment');

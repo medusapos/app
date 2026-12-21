@@ -30,16 +30,16 @@ function renderTable(order?: OrderedColumn[], date = true) {
 }
 
 it('renders reordered column headers and cells with Total and the chevron last', () => {
-  expect(renderTable([...dateFirst, 'actions'])).toEqual({ heads: [...labels, 'Total', ''], cells: [...dateFirst, 'total', 'actions'] });
+  expect(renderTable([...dateFirst, 'total', 'actions'])).toEqual({ heads: [...labels, 'Total', ''], cells: [...dateFirst, 'total', 'actions'] });
 });
 
 it('omits a hidden column from the reordered headers and cells', () => {
-  expect(renderTable([...dateFirst, 'actions'], false)).toEqual({ heads: [...labels.slice(1), 'Total', ''], cells: [...dateFirst.slice(1), 'total', 'actions'] });
+  expect(renderTable([...dateFirst, 'total', 'actions'], false)).toEqual({ heads: [...labels.slice(1), 'Total', ''], cells: [...dateFirst.slice(1), 'total', 'actions'] });
 });
 
 it('keeps the default column order without an order prop', () => {
   const { heads, cells } = renderTable();
-  expect(cells.slice(-2)).toEqual(['total', 'actions']);
+  expect(cells.slice(-3)).toEqual(['payment', 'total', 'actions']);
   expect(heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', '', 'Date Created', '', 'Cashier', 'Payment Method', 'Total', '']);
 });
 
@@ -52,6 +52,16 @@ it('omits the Actions head and arrow when off and still opens the order from the
   expect(screen.queryByText('›')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Open order #one' }));
   expect(onOpenStore).toHaveBeenCalledExactlyOnceWith(sale);
+});
+
+it('puts the Total head and cell first when saved there', () => {
+  const url = 'https://total-first.test';
+  const order = ['total', ...DEFAULT_ORDER_COLUMN_ORDER.filter((id) => id !== 'total')];
+  window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(order));
+  const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
+  const { heads, cells } = renderTable(result.current.order);
+  expect(heads[0]).toBe('Total');
+  expect(cells[0]).toBe('total');
 });
 
 it('puts Actions first when saved there and leaves Total last', () => {
@@ -99,14 +109,14 @@ it('with Receipt on in the default order, Total comes before Receipt as in v2', 
 
 it('a Receipt dragged away from last stays where it was put, and Total stays before the chevron', () => {
   setWindowWidth(1280, 800);
-  render(table(['receipt', ...dateFirst, 'actions'], { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
+  render(table(['receipt', ...dateFirst, 'total', 'actions'], { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
   expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Receipt', ...labels, 'Total', '']);
   expect(within(screen.getByTestId('orders-row-one')).getAllByRole('cell').map((cell) => cell.dataset.testid?.replace('orders-row-one-', '')))
     .toEqual(['receipt', ...dateFirst, 'total', 'actions']);
 });
 
 it('round-trips the order per store and resets both order and switches', () => {
-  const order: OrderedColumn[] = ['receipt', 'date', 'dateModified', 'createdVia', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'shipping', 'actions'];
+  const order: OrderedColumn[] = ['receipt', 'date', 'dateModified', 'createdVia', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'register', 'payment', 'total', 'shipping', 'actions'];
   const mount = (url: string) => renderHook(() => useOrderColumns(window.sessionStorage, url));
   const first = mount('https://a.test');
   act(() => { first.result.current.saveOrder(order); first.result.current.save({ ...DEFAULT_ORDER_COLUMNS, date: false }); });
@@ -135,8 +145,18 @@ it('a column choice and order saved before Receipt existed keep saved choices wi
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment']));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, dateModified: false, createdVia: true, register: false, receipt: false, actions: true, totalPayment: false });
-  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'actions']);
+  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, dateModified: false, createdVia: true, register: false, total: true, receipt: false, actions: true, totalPayment: false });
+  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
+});
+
+it('inserts Total before Receipt and enables it for a saved Date-first order without Total', () => {
+  const url = 'https://before-total.test';
+  const saved = ['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'actions'];
+  window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(saved));
+  window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify({ receipt: true, totalPayment: true }));
+  const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
+  expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'billing', 'shipping', 'note', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
+  expect(result.current.settings).toMatchObject({ total: true, receipt: true, totalPayment: true });
 });
 
 it('inserts Date Modified and Created Via after Date Created in an order saved before Created Via existed', () => {
@@ -144,7 +164,7 @@ it('inserts Date Modified and Created Via after Date Created in an order saved b
   const saved = ['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'cashier', 'register', 'payment', 'receipt'];
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(saved));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.order).toEqual(['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'actions']);
+  expect(result.current.order).toEqual(['number', 'status', 'customer', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'receipt', 'actions']);
 });
 
 it('gives Actions a drag handle and saves its switch without changing other choices', async () => {
@@ -181,11 +201,11 @@ it('restores the Customer Note head after its switch is turned off', () => {
 });
 
 it('draws one grip per ordered column and keeps the Customer billing switch with its parent', async () => {
-  const order: OrderedColumn[] = ['status', 'number', 'billing', 'note', 'date', 'cashier', 'payment', 'customer'];
+  const order: OrderedColumn[] = ['status', 'number', 'billing', 'note', 'date', 'cashier', 'payment', 'customer', 'total'];
   render(<><OrderColumnsButton settings={DEFAULT_ORDER_COLUMNS} order={order} save={vi.fn()} saveOrder={vi.fn()} reset={vi.fn()} /><PortalHost /></>);
   fireEvent.click(screen.getByTestId('orders-settings-button'));
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
   expect(sheet.getAllByTestId(/^orders-settings-drag-/).map((grip) => grip.dataset.testid)).toEqual(order.map((id) => `orders-settings-drag-${id}`));
   expect(sheet.getAllByTestId(/^orders-settings-column-/).map((node) => node.dataset.testid))
-    .toEqual([...order, 'customerBilling', 'customerShipping', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
+    .toEqual([...order.slice(0, -1), 'customerBilling', 'customerShipping', 'total', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
 });

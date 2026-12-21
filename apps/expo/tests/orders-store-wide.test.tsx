@@ -1480,13 +1480,15 @@ describe('Order Settings (row 10.1)', () => {
   const heads = () => within(screen.getByTestId('orders-table')).getAllByRole('columnheader').map((head) => head.textContent);
   beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1)])); });
 
-  it('lists the switches in order without Total, and hides and saves Cashier', async () => {
+  it('lists the switches in order with Payment Method under Total, and hides and saves Cashier', async () => {
     await mount();
     open();
     const sheet = within(screen.getByTestId('orders-settings-sheet'));
     expect(sheet.getByText('Order Settings')).toBeTruthy();
     expect(sheet.getAllByRole('switch').map((toggle) => toggle.getAttribute('data-testid'))).toEqual(
-      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'receipt', 'actions', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
+      ['status', 'number', 'customer', 'customerBilling', 'customerShipping', 'billing', 'shipping', 'note', 'date', 'dateModified', 'createdVia', 'cashier', 'register', 'payment', 'total', 'totalPayment', 'receipt', 'actions'].map((id) => `orders-settings-column-${id}`));
+    expect(sheet.getByTestId('orders-settings-drag-total')).toBeTruthy();
+    expect(sheet.queryByTestId('orders-settings-total')).toBeNull();
     expect(heads()).toContain('Cashier');
     fireEvent.click(column('cashier'));
     expect(heads()).not.toContain('Cashier');
@@ -1556,12 +1558,42 @@ describe('Order Settings (row 10.1)', () => {
     expect(billingFetch).toHaveBeenCalledOnce();
   });
 
+  it('hides and saves Total and keeps its Payment Method choice when shown again', async () => {
+    await mount();
+    open();
+    const sheet = within(screen.getByTestId('orders-settings-sheet'));
+    expect(sheet.getByRole('switch', { name: 'Total', checked: true })).toBe(column('total'));
+    fireEvent.click(column('totalPayment'));
+    fireEvent.click(column('total'));
+    expect(heads()).not.toContain('Total');
+    expect(screen.queryByTestId('orders-row-order_1-total')).toBeNull();
+    expect(screen.queryByTestId('orders-settings-column-totalPayment')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.' + context.baseUrl)!)).toMatchObject({ total: false, totalPayment: true });
+    fireEvent.click(column('total'));
+    expect(heads()).toContain('Total');
+    expect(cell('order_1', 'total')).toContain(formatMoney({ amount: 1500, currency: 'EUR' }));
+    expect(column('totalPayment').getAttribute('aria-checked')).toBe('true');
+    expect(cell('order_1', 'total-payment')).toBe('Card reader');
+  });
+
+  it('keeps sorting by Total after its column is hidden', async () => {
+    listOrders.mockResolvedValue(page([storeOrder(2), storeOrder(1, { totalMinor: 900 })]));
+    await mount();
+    expect(openButtons()).toEqual(['Open order #1002', 'Open order #1001']);
+    fireEvent.click(screen.getByTestId('orders-sort-total'));
+    open();
+    fireEvent.click(column('total'));
+    fireEvent.click(screen.getByTestId('orders-settings-close'));
+    expect(heads()).not.toContain('Total');
+    expect(openButtons()).toEqual(['Open order #1001', 'Open order #1002']);
+  });
+
   it('saves Payment Method under Total independently of the Payment Method column', async () => {
     await mount();
     open();
-    const total = within(screen.getByTestId('orders-settings-total'));
-    expect(total.getByText('Total')).toBeTruthy();
-    expect(total.getByRole('switch', { name: 'Payment Method', checked: false })).toBe(column('totalPayment'));
+    const sheet = within(screen.getByTestId('orders-settings-sheet'));
+    expect(sheet.getByText('Total')).toBeTruthy();
+    expect(sheet.getByRole('switch', { name: 'Payment Method', checked: false })).toBe(column('totalPayment'));
     expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
     fireEvent.click(column('totalPayment'));
     expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toMatchObject({ totalPayment: true });
@@ -1630,8 +1662,8 @@ describe('Order Settings (row 10.1)', () => {
     expect(heads()).not.toContain('Billing Address');
     fireEvent.click(column('shipping'));
     expect(heads()).toContain('Shipping Address');
-    const total = within(screen.getByTestId('orders-settings-total'));
-    fireEvent.click(total.getByRole('switch', { name: 'Payment Method', checked: false }));
+    const sheet = within(screen.getByTestId('orders-settings-sheet'));
+    fireEvent.click(sheet.getByRole('switch', { name: 'Payment Method', checked: false }));
     expect(cell('order_1', 'total-payment')).toBe('Card reader');
   });
 
@@ -1652,9 +1684,11 @@ describe('Order Settings (row 10.1)', () => {
     expect(cell('order_1', 'cashier')).toBe('—');
   });
 
-  it('has no column settings button on a phone', async () => {
+  it('has no column settings button on a phone and shows the amount even with Total off', async () => {
     setWindowWidth(390, 844);
+    saveOrderColumns(localStorage, context.baseUrl, { ...DEFAULT_ORDER_COLUMNS, total: false });
     await mount();
     expect(screen.queryByTestId('orders-settings-button')).toBeNull();
+    expect(cell('order_1', 'total')).toBe(formatMoney({ amount: 1500, currency: 'EUR' }));
   });
 });
