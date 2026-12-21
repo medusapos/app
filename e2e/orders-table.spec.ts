@@ -118,6 +118,29 @@ test('Orders keeps the headings visible and sortable at the bottom of the list',
   await expect(status.getByTestId('orders-sort-status-asc')).toBeVisible();
 });
 
+test('scrolling to the end of Orders loads the next page without a press', async ({ page }) => {
+  for (let i = 0; i < 6; i += 1) await createStoreOnlyOrder(token, 'E2E-3', `page-${crypto.randomUUID()}@example.com`);
+  // The till asks for 25 orders a page; three a page here, so six orders make two pages.
+  await page.route('**/admin/orders?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('limit') !== '25') return route.continue();
+    url.searchParams.set('limit', '3');
+    url.searchParams.set('offset', String(Number(url.searchParams.get('offset')) / 25 * 3));
+    return route.continue({ url: url.toString() });
+  });
+  await signIn(page);
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await openArea(page, 'Orders');
+  const count = page.getByTestId('orders-count');
+  await expect(count).toHaveText(/^Showing 3 of \d+$/);
+  await page.getByTestId('orders-scroll').hover();
+  await page.mouse.wheel(0, 40);
+  await expect(count).toHaveText(/^Showing 3 of /);
+  await page.mouse.wheel(0, 2000);
+  await expect(count).toHaveText(/^Showing 6 of \d+$/);
+  await expect(page.getByTestId('orders-table').getByRole('button', { name: /^Open order / })).toHaveCount(6);
+});
+
 test('ArrowDown moves to the second displayed order and Enter opens its sheet', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page);
