@@ -892,7 +892,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); }}
         onEditAddress={sale.order.customer && online && connector.getCustomer && connector.updateCustomer
           ? () => setAddressCustomerId(sale.order.customer?.id ?? null) : undefined}
-        hasAddress={Object.values(sale.order.customer?.billing ?? {}).some(Boolean)} />}
+        // As v2's cart customer.tsx:53: a name, phone or country alone is not an address yet.
+        hasAddress={[sale.order.customer?.billing?.address1, sale.order.customer?.billing?.city, sale.order.customer?.billing?.postcode]
+          .some((part) => part?.trim())} />}
       {/* ml-auto keeps this group at the right with or without the chip; shrink-0 so a long name never pushes it off. */}
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
