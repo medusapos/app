@@ -2709,10 +2709,11 @@ export const rows: CaptureRow[] = [
   } },
   // AUDIT 32: the read-only Coupons area (Medusa Admin makes the codes), with a percentage and a fixed code.
   { id: '32', title: 'Coupons', state: 'Coupons area with the store\'s codes', reach: openCoupons },
-  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has', reach: async (page, size) => {
+  { id: '32a', title: 'Coupons no match', state: 'Coupons searched to a code no coupon has: the filters stay', reach: async (page, size) => {
     await openCoupons(page, size);
     await page.getByTestId('coupons-search').fill('ZZZ');
     await expect(page.getByTestId('coupons-clear-search')).toBeVisible();
+    await expect(page.getByTestId('coupons-filters')).toBeVisible();
   } },
   { id: '32b', title: 'Coupons Discount Type', state: 'Coupons with the Discount Type menu open', reach: async (page, size) => {
     await openCoupons(page, size);
