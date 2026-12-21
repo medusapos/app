@@ -190,6 +190,21 @@ it('keeps the paid headline and pickers outside paid-scroll and the receipt insi
   expect(scroll.contains(pane.getByTestId('paid-receipt'))).toBe(true);
 });
 
+it.each(['paid-summary', 'open-orders-list'])('places one Top strip between the paid column header and %s', async (content) => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, openOrders: 'top' });
+  if (content === 'open-orders-list') {
+    installTabLayout();
+    overflowTabs();
+  }
+  await mount();
+  await payCash();
+  if (content === 'open-orders-list') await click('open-orders-count');
+  const header = screen.getByTestId('paid-column-header');
+  const strip = screen.getByTestId('open-sale-tabs');
+  expect(header.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(strip.compareDocumentPosition(screen.getByTestId(content)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it('shows a screen-only note between the pickers and preview for a thermal template with the print dialog', async () => {
   await mount();
   await payCash();
