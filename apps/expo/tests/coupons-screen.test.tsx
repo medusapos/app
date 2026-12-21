@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalHost } from '@tallyui/primitives';
@@ -15,6 +16,12 @@ vi.mock('expo-router', () => ({
 }));
 vi.mock('../lib/session-context', () => ({ useSession: () => sessionState }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: vi.fn(() => true) }));
+// Echo the list classes because react-native-web drops className without NativeWind.
+vi.mock('react-native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-native')>();
+  return { ...actual, ScrollView: (props: ComponentProps<typeof actual.ScrollView>) =>
+    <actual.ScrollView {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
+});
 
 const save10 = { code: 'SAVE10', label: 'Ten off', type: 'percentage', value: 10, currency: null, endsAt: null };
 const flat5 = { code: 'FLAT5', label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: '2026-12-31T00:00:00.000Z' };
@@ -169,6 +176,71 @@ describe('CouponsScreen', () => {
       expect(footer()).toBe('Showing 1 of 1+');
     });
 
+    it.each([1024, 390])('dims the visible rows immediately until the search returns at %i px', async (width) => {
+      setWindowWidth(width, 844);
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }));
+      vi.useFakeTimers();
+      search(' summer ');
+      const line = screen.getByTestId('coupons-searching-line');
+      const list = screen.getByTestId('coupons-list');
+      expect(line.nextElementSibling).toBe(list);
+      if (width === 1024) expect(screen.getByTestId('coupons-table-card').contains(line)).toBe(true);
+      expect(list.getAttribute('data-class')).toContain('opacity-60');
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      await advance(300);
+      expect(screen.getByTestId('coupons-searching-line')).toBe(line);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      await act(async () => { finish(page([coupons[0]])); });
+      expect(rows()).toEqual(['coupon-row-CODE0']);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(screen.getByTestId('coupons-list').getAttribute('data-class')).not.toContain('opacity-60');
+    });
+
+    it.each([
+      { id: 'coupons-no-match', answer: () => page([]), message: NO_MATCH_TEXT('summer') },
+      { id: 'coupons-error', answer: () => json({}, 503), message: COUPONS_ERROR_TEXT },
+    ])('ends the pending search on $id', async ({ id, answer, message }) => {
+      await mount(() => page([inactive]), answer);
+      vi.useFakeTimers();
+      search('summer');
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      await advance(300);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(screen.getByTestId('coupons-list').getAttribute('data-class')).not.toContain('opacity-60');
+      expect(screen.getByTestId(id).textContent).toBe(message);
+      expect(rows()).toEqual([]);
+    });
+
+    it('keeps the line when the first answer arrives while the second search is pending', async () => {
+      let finish!: (response: Response) => void;
+      await mount(() => page([inactive]), () => new Promise<Response>(resolve => { finish = resolve; }), () => page([coupons[1]]));
+      vi.useFakeTimers();
+      search('old');
+      await advance(300);
+      search('new');
+      await act(async () => { finish(page([coupons[0]])); });
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+      await advance(300);
+      expect(rows()).toEqual(['coupon-row-CODE1']);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+    });
+
+    it('ends the pending search without a request when the text returns to the answered query', async () => {
+      await mount(() => page([inactive]), () => page([coupons[0]]));
+      vi.useFakeTimers();
+      search('summer');
+      await advance(300);
+      search('summers');
+      expect(screen.getByTestId('coupons-searching-line')).toBeTruthy();
+      search(' summer ');
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
+      expect(screen.getByTestId('coupons-list').getAttribute('data-class')).not.toContain('opacity-60');
+      await advance(301);
+      expect(urls()).toEqual([url + '0', url + '0&q=summer']);
+    });
+
     it('S3 retains current rows while searching and ignores a late answer for an older query', async () => {
       let finish!: (response: Response) => void;
       const pending = new Promise<Response>(resolve => { finish = resolve; });
@@ -201,7 +273,9 @@ describe('CouponsScreen', () => {
       vi.useFakeTimers();
       search('SAVE');
       expect(rows()).toEqual(['coupon-row-SAVE10']);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
       await advance(301);
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
       expect(urls()).toEqual(['https://store.test/tally/v1/promotions?all=true']);
       expect(footer()).toBe('Showing 1 of 2+');
       expect(screen.queryByTestId('coupons-load-more')).toBeNull();
@@ -225,6 +299,8 @@ describe('CouponsScreen', () => {
       fireEvent.click(more());
       await settle();
       fireEvent.click(screen.getByTestId('coupons-refresh'));
+      expect(screen.getByTestId('coupons-refresh').getAttribute('aria-busy')).toBe('true');
+      expect(screen.queryByTestId('coupons-searching-line')).toBeNull();
       await settle();
       expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('summer'));
       fireEvent.contextMenu(screen.getByTestId('coupons-refresh'));
