@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { CartColumnHeads, CartLine, CheckoutTitle, discountLabel, OrderSummaryLine, Text } from '@tallyui/components';
 import { formatMoney, type PaymentMethodDescriptor } from '@tallyui/core';
 import { buildReceiptData, capturedMinor, displayLineTotalMinor, type PosOrder, type SentOrder } from '@tallyui/pos';
@@ -30,6 +30,7 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
         createdAt: posOrder.createdAt, customer: order.customer ? { name: order.customer.name } : null }} />
     </View>
     <CartColumnHeads />
+    <ScrollView testID="paid-summary-scroll" className="min-h-0 flex-1" contentContainerClassName="gap-3">
     {order.lineItems.map(line => <View key={line.id} testID={`paid-summary-line-${line.id}`}>
       <CartLine name={line.name} attributes={line.attributes} quantity={line.quantity}
         unitPrice={{ amount: line.unitPriceMinor, currency: order.currency }}
@@ -62,5 +63,6 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
       {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${formatMoney({ amount: cut.amountMinor, currency: order.currency })}`}
     </Text>)}
     {paidMinor >= totals.totalMinor && <Text testID="paid-in-full" className="text-success">Paid in full</Text>}
+    </ScrollView>
   </View>;
 }
