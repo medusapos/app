@@ -846,6 +846,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2 cart/tabs.tsx uses useAwaitsStore to mark the current paid tab.
   const stripSales = sale.stage.kind === 'receipt' && awaiting ? tillSales.map(tab => tab.current ? { ...tab, awaitingStore: true } : tab) : tillSales;
   const openOrdersRow = <OpenOrdersStrip sales={stripSales} currency={pricing.currency} listOpen={ordersListOpen}
+    position={cartSettings.settings.openOrders}
     onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)}
     onNew={sale.stage.kind === 'receipt' ? sale.newSale : () => { setOrdersListOpen(false); switchTo(null); }} />;
   // TallyUI's CartFoot draws v2's note row directly above Checkout.
@@ -1079,11 +1080,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       </View>
       {headerControls}
     </View>
+    {cartSettings.settings.openOrders === 'top' && openOrdersRow}
     {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
       <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
         taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} methods={methods} />}
-    {openOrdersRow}
+    {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
   </View> : null;
   const registerOpenShown = registerOpenToast.float !== null && sale.stage.kind === 'cart';
   const offlineShown = offline.kind !== null && sale.stage.kind === 'cart' && (!phone || !cartOpen);
