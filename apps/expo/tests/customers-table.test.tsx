@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Customer } from '@tallyui/core';
-import { CustomersTable } from '../components/customers-table';
+import { CustomersTable, isCustomerSortField } from '../components/customers-table';
 import { DEFAULT_CUSTOMER_COLUMNS } from '../lib/customer-columns';
 import { formatShortDay } from '../lib/format-date';
 import { setWindowWidth } from './window-width';
@@ -188,17 +188,33 @@ describe('CustomersTable', () => {
   });
 
   it('opens sorted by Last name ascending, as v2 does', () => {
-    render(<CustomersTable customers={unsorted} />);
+    render(<CustomersTable customers={unsorted} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true }} />);
     expect(rowOrder()).toEqual(['ben', 'zoe', 'mia', 'cal']);
     expect(sortHeader('lastName').textContent).toBe('Last name');
     expect(within(sortHeader('lastName')).getByTestId('customers-sort-lastName-asc')).toBeTruthy();
     expect(within(sortHeader('lastName')).queryByTestId('customers-sort-lastName-desc')).toBeNull();
     expect(ariaSort('lastName')).toBe('ascending');
-    for (const field of ['firstName', 'email', 'createdAt']) {
+    for (const field of ['id', 'firstName', 'email', 'createdAt']) {
       expect(within(sortHeader(field)).queryByTestId(`customers-sort-${field}-asc`)).toBeNull();
       expect(within(sortHeader(field)).queryByTestId(`customers-sort-${field}-desc`)).toBeNull();
       expect(ariaSort(field)).toBe('none');
     }
+  });
+
+  it('sorts by ID ascending on the first tap and descending on the second', () => {
+    const customers = [{ ...mia, id: '30' }, { ...ben, id: '20' }, { ...zoe, id: '10' }];
+    render(<CustomersTable customers={customers} columns={{ ...DEFAULT_CUSTOMER_COLUMNS, id: true }} />);
+    expect(rowOrder()).toEqual(['20', '10', '30']);
+    fireEvent.click(sortHeader('id'));
+    expect(rowOrder()).toEqual(['10', '20', '30']);
+    expect(ariaSort('id')).toBe('ascending');
+    fireEvent.click(sortHeader('id'));
+    expect(rowOrder()).toEqual(['30', '20', '10']);
+    expect(ariaSort('id')).toBe('descending');
+  });
+
+  it('accepts a saved ID sort', () => {
+    expect(isCustomerSortField('id')).toBe(true);
   });
 
   it('opens in Last name order when the Last name column is hidden, as v2 (#1323)', () => {
