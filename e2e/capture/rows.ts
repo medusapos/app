@@ -1477,6 +1477,27 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
   } },
+  // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
+  // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
+  { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {
+    const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-1&fields=id,product_id')).variants;
+    const { product_categories: categories } = await admin('GET', '/admin/product-categories?limit=50&fields=id,name');
+    const id = (name: string) => categories.find((category: { name: string }) => category.name === name).id;
+    await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: id('Drinks') }, { id: id('Food') }], metadata: { capture_category: '1' } });
+    await page.getByTestId('catalogue-sync').click();
+    await openArea(page, 'Products');
+    const cell = page.getByTestId(`product-category-${variant.id}-${id('Food')}`);
+    await expect(page.getByTestId(`product-row-${variant.id}`)).toContainText('Drinks, Food');
+    await cell.click();
+    await expect(page.getByTestId('filter-chip-category')).toHaveText('Food');
+    await expect(page.getByTestId(`product-row-${variant.id}`)).toBeVisible();
+  }, after: async (page) => {
+    const [variant] = (await admin('GET', '/admin/product-variants?limit=1&sku[]=E2E-1&fields=id,product_id')).variants;
+    const { product_categories: categories } = await admin('GET', '/admin/product-categories?limit=50&fields=id,name');
+    const drinks = categories.find((category: { name: string }) => category.name === 'Drinks').id;
+    await admin('POST', `/admin/products/${variant.product_id}`, { categories: [{ id: drinks }], metadata: { capture_category: '' } });
+    await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
+  } },
   { id: '13', title: 'Reports', state: 'Reports after a sale', reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
