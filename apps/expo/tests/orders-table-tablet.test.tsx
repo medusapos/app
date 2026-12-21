@@ -318,7 +318,7 @@ it('the wide table sits in the card and is not a sideways scroll', () => {
 it('a phone row has no chip and no card', () => {
   setWindowWidth(390, 844);
   renderTable(vi.fn());
-  expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('Ada Lovelace');
+  expect(screen.getByTestId('orders-row-one-customer').textContent).toBe('\u00a0· Ada Lovelace');
   expect(screen.queryByTestId('orders-row-one-customer-chip')).toBeNull();
   expect(screen.queryByTestId('orders-card')).toBeNull();
   expect(screen.queryAllByTestId(/-note$/)).toHaveLength(0);
