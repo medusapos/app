@@ -4,7 +4,7 @@ import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, ExternalLinkIcon, IconButton, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -28,7 +28,6 @@ const PencilIcon = createSvgIcon('PencilIcon', () => <>
 const MonitorIcon = createSvgIcon('MonitorIcon', () => <>
   <Rect x={2} y={3} width={20} height={14} rx={2} /><Line x1={8} y1={21} x2={16} y2={21} /><Line x1={12} y1={17} x2={12} y2={21} />
 </>);
-const VENDORS: Record<string, string> = { epson: 'Epson', star: 'Star', generic: 'Generic' };
 const DRAWER_FAILED = "Couldn't open the drawer. Check the printer's address and that it is on.";
 
 // MedusaPOS's receipt printer page, which v2's "Having trouble?" link opens (pinned by medusapos/web#308).
@@ -40,8 +39,10 @@ function openPrinterGuide(): void {
     .catch((error) => console.warn('Failed to open printer guide URL:', error));
 }
 
-// A network printer's second line: vendor and address, then what it does beyond printing.
-const networkLine = (profile: PrinterProfile) => [VENDORS[profile.vendor ?? 'generic'], profile.address,
+// A network printer's second line: address and port, then make and drawer hint.
+const networkLine = (profile: PrinterProfile) => [
+  profile.port ? `${profile.address}:${profile.port}` : profile.address,
+  profile.vendor === 'epson' ? 'Epson' : profile.vendor === 'star' ? 'Star' : null,
   profile.autoOpenDrawer ? 'Opens cash drawer' : null].filter(Boolean).join(' · ');
 
 // v2's Settings › Printing "Printers": the print dialog built in, and on the web and iOS v2's "+ Add printer" for an
@@ -156,6 +157,7 @@ export function PrintersGroup({ session }: { session: Session }) {
             {profile === defaultProfile ? <Badge variant="secondary" label="Default" testID={`${id}-default`} /> : null}
             {printable ? <Button variant="outline" size="sm" testID={`${id}-test-print`} accessibilityLabel={`Test print ${profile.name}`}
               disabled={status[profile.id] === 'printing'} onPress={() => testPrint(profile)}>
+              {status[profile.id] === 'printing' ? <Loader size="sm" testID={`${id}-test-print-loading`} /> : null}
               <Text>Test print</Text>
             </Button> : <Text testID={`${id}-status`} className="text-right text-sm text-muted-foreground">
               {android && profile.connectionType === 'network' ? 'Not available on Android yet' : 'Not available on this device'}

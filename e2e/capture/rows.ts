@@ -292,7 +292,7 @@ async function storeJson(page: Page, branch?: string) {
 }
 
 const setupReportPrinter = (page: Page) => page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-  .filter({ hasText: 'Kitchen' }).filter({ hasText: 'Epson · 192.168.1.61' });
+  .filter({ hasText: 'Kitchen' }).filter({ hasText: '192.168.1.61:9100 · Epson' });
 
 async function addSetupReportPrinter(page: Page) {
   await page.getByTestId('settings-add-printer').click();
@@ -1944,16 +1944,15 @@ export const rows: CaptureRow[] = [
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     await expect(row).toBeVisible();
     const rowId = await row.getAttribute('data-testid');
-    await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-edit`).click();
     await expect(form.getByTestId('printer-form-language-star-prnt')).toHaveAttribute('aria-pressed', 'true');
   }, after: async (page) => {
     await page.getByTestId('printer-dialog-close').click();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     const rowId = await row.getAttribute('data-testid');
     await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-delete`).click();
