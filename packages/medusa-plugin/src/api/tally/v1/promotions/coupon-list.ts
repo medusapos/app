@@ -7,6 +7,19 @@ import { currencyDecimals, majorToMinor } from '../../../../workflows/tally-orde
 export const COUPON_LIST_LIMIT = 100
 // Bound database load before filtering promotions for the till.
 export const COUPON_LOAD_LIMIT = 1000
+// Bound the candidates one paged list request scans; beyond it the response says truncated.
+export const COUPON_SCAN_LIMIT = 20000
+
+export async function loadCouponCandidates(list: (skip: number, take: number) => Promise<PromotionDTO[]>):
+  Promise<{ promotions: PromotionDTO[]; scanTruncated: boolean }> {
+  const promotions: PromotionDTO[] = []
+  while (promotions.length < COUPON_SCAN_LIMIT) {
+    const batch = await list(promotions.length, COUPON_LOAD_LIMIT)
+    promotions.push(...batch)
+    if (batch.length < COUPON_LOAD_LIMIT) return { promotions, scanTruncated: false }
+  }
+  return { promotions, scanTruncated: true }
+}
 
 type TillCoupon = {
   code: string; label: string | null; type: 'percentage' | 'fixed'; value: number; currency: string | null; endsAt: string | null
@@ -30,10 +43,8 @@ function pickerUsable({ status, campaign, limit, used }: PromotionDTO, now: numb
   }
 }
 
-export function tillCoupons(promotions: PromotionDTO[], options: ListOptions & { all: true }): CouponList<ListedCoupon>
-export function tillCoupons(promotions: PromotionDTO[], options: ListOptions): CouponList<TillCoupon>
-export function tillCoupons(promotions: PromotionDTO[], { channelId, currency, now, loadTruncated, all = false }: ListOptions) {
-  const coupons: (TillCoupon | ListedCoupon)[] = []
+function matchingCoupons(promotions: PromotionDTO[], { channelId, currency, now, all = false }: Omit<ListOptions, 'loadTruncated'>, q = '') {
+  let coupons: (TillCoupon | ListedCoupon)[] = []
   for (const promotion of promotions) {
     const { code, campaign, application_method: method } = promotion
     if (!code || promotion.is_automatic !== false || promotion.type === 'buyget' ||
@@ -59,6 +70,28 @@ export function tillCoupons(promotions: PromotionDTO[], { channelId, currency, n
       coupons.push({ ...coupon, id: promotion.id, status: promotion.status!, startsAt: campaign?.starts_at ? new Date(campaign.starts_at).toISOString() : null, usage, usable })
     } else coupons.push(coupon)
   }
-  coupons.sort((left, right) => left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
-  return { coupons: coupons.slice(0, COUPON_LIST_LIMIT), limit: COUPON_LIST_LIMIT, truncated: loadTruncated || coupons.length > COUPON_LIST_LIMIT }
+  if (q) {
+    const words = q.trim().toLowerCase().split(/\s+/)
+    coupons = coupons.filter(coupon => {
+      const code = coupon.code.toLowerCase()
+      const label = coupon.label?.toLowerCase()
+      return words.every(word => code.includes(word) || label?.includes(word))
+    })
+  }
+  return coupons.sort((left, right) => left.code < right.code ? -1 : left.code > right.code ? 1 : 0)
+}
+
+export function tillCoupons(promotions: PromotionDTO[], options: ListOptions & { all: true }): CouponList<ListedCoupon>
+export function tillCoupons(promotions: PromotionDTO[], options: ListOptions): CouponList<TillCoupon>
+export function tillCoupons(promotions: PromotionDTO[], options: ListOptions) {
+  const coupons = matchingCoupons(promotions, options)
+  return { coupons: coupons.slice(0, COUPON_LIST_LIMIT), limit: COUPON_LIST_LIMIT, truncated: options.loadTruncated || coupons.length > COUPON_LIST_LIMIT }
+}
+
+export function tillCouponPage(promotions: PromotionDTO[], options: Omit<ListOptions, 'loadTruncated'> & {
+  q: string; offset: number; pageLimit: number; scanTruncated: boolean
+}) {
+  const { q, offset, pageLimit, scanTruncated } = options
+  const coupons = matchingCoupons(promotions, options, q)
+  return { coupons: coupons.slice(offset, offset + pageLimit), count: coupons.length, offset, limit: pageLimit, truncated: scanTruncated }
 }
