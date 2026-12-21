@@ -21,9 +21,10 @@ export function loadScaleChoice(storage: SessionStorage | null): ScaleChoice {
   } catch { return DEFAULT_SCALE_CHOICE; }
 }
 
-export function saveScaleChoice(storage: SessionStorage | null, choice: ScaleChoice): void {
-  try { storage?.setItem(KEY, choice); }
-  catch { /* The choice still applies for this run. */ }
+export function saveScaleChoice(storage: SessionStorage | null, choice: ScaleChoice): boolean {
+  if (!storage) return false;
+  try { storage.setItem(KEY, choice); return true; }
+  catch { return false; }
 }
 
 // A choice notifies every mounted reader and the app's scale subscription.
@@ -34,13 +35,14 @@ export function subscribeScaleChoice(listener: (choice: ScaleChoice) => void): (
   return () => { listeners.delete(listener); };
 }
 
-export function chooseScale(storage: SessionStorage | null, choice: ScaleChoice): void {
-  saveScaleChoice(storage, choice);
+export function chooseScale(storage: SessionStorage | null, choice: ScaleChoice): boolean {
+  const saved = saveScaleChoice(storage, choice);
   listeners.forEach((listener) => listener(choice));
+  return saved;
 }
 
 /** The applied choice, live, even when storage could not save it. */
-export function useScaleChoice(storage: SessionStorage | null): { choice: ScaleChoice; save: (choice: ScaleChoice) => void } {
+export function useScaleChoice(storage: SessionStorage | null): { choice: ScaleChoice; save: (choice: ScaleChoice) => boolean } {
   const [choice, setChoice] = useState(() => loadScaleChoice(storage));
   useEffect(() => subscribeScaleChoice((next) => setChoice(next)), [storage]);
   const save = useCallback((next: ScaleChoice) => chooseScale(storage, next), [storage]);

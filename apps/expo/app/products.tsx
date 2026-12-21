@@ -246,7 +246,7 @@ function PhoneRow({ row, image, variation, onOpen }: { row: VariantItem; image: 
     {image ? <ProductThumb row={row} phone /> : null}
     <View className="min-w-0 flex-1">
       <Text numberOfLines={1}>{row.label}</Text>
-      {row.sku ? <Text className="text-sm text-muted-foreground">{row.sku}</Text> : null}
+      {row.sku ? <Text numberOfLines={1} className="text-sm text-muted-foreground">{row.sku}</Text> : null}
     </View>
     <PhonePriceStock row={row} />
     <IconButton variant="ghost" size="sm" testID={`product-open-${row.id}`} accessibilityLabel={variation ? 'Open variation' : 'Open product'}

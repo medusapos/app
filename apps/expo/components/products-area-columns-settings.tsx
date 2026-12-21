@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, ToggleGroup, ToggleGroupItem, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, ToggleGroup, ToggleGroupItem, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { PRODUCTS_AREA_COLUMNS, PRODUCTS_AREA_PRODUCT_LINES, type useProductsAreaColumns } from '../lib/products-area-columns';
 import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './product-settings';
@@ -26,7 +26,12 @@ export function ProductsAreaColumnsButton({ settings, save, reset, order, saveOr
   const [open, setOpen] = useState(false);
   const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   return <>
-    <IconButton testID="products-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <IconButton testID="products-settings-button" accessibilityLabel="Product settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
+      </TooltipTrigger>
+      <TooltipContent><Text>Product Settings</Text></TooltipContent>
+    </Tooltip>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent side="right" testID="products-settings-sheet" className="flex-col gap-4">
         <View className="flex-row items-center justify-between">

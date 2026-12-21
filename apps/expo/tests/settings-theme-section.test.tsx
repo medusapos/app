@@ -47,6 +47,25 @@ async function mount(children: ReactNode = <SettingsScreen />) {
 }
 
 describe('SettingsScreen Theme section', () => {
+  it('shows Saved for 1200 ms from the latest theme write and clears it on a failed write', async () => {
+    vi.useFakeTimers();
+    await mount();
+    expect(screen.queryByTestId('saved-theme')).toBeNull();
+    for (const id of ['dark', 'ocean']) {
+      fireEvent.click(screen.getByTestId(`theme-tile-${id}`));
+      expect(screen.getByTestId('saved-theme').textContent).toBe('Saved');
+      act(() => { vi.advanceTimersByTime(1199); });
+      expect(screen.getByTestId('saved-theme').getAttribute('role')).toBe('status');
+    }
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId('saved-theme')).toBeNull();
+    fireEvent.click(screen.getByTestId('theme-tile-light'));
+    localStorage.setItem = () => { throw new Error('denied'); };
+    fireEvent.click(screen.getByTestId('theme-tile-dark'));
+    expect(screen.queryByTestId('saved-theme')).toBeNull();
+    expect(screen.getByTestId('settings-theme-current').textContent).toBe('Current theme: Dark');
+  });
+
   it('shows a Theme section after Scanner with System, Light and Dark, Light pressed by default', async () => {
     await mount();
     expect(screen.getByRole('heading', { name: 'Theme' })).toBeTruthy();
@@ -122,6 +141,7 @@ describe('SettingsScreen Theme section', () => {
     try {
       await mount();
       fireEvent.click(screen.getByRole('button', { name: 'Light' }));
+      expect(screen.queryByTestId('saved-theme')).toBeNull();
       expect(localStorage.getItem('medusapos.theme')).toBeNull();
       expect(listener).not.toHaveBeenCalled();
       expect(screen.getByTestId('theme-tile-light').getAttribute('aria-selected')).toBe('true');
