@@ -284,7 +284,7 @@ describe('order detail (row 10)', () => {
     expect(record.id).toBe(order.id);
     expect(record.lines[0].name).toBe(order.lines[0].name);
     expect(sheet.queryByTestId('order-detail-line-0')).toBeNull();
-    expect(within(sheet.getByRole('tabpanel')).getByText(`Order ${orderReference(order)}`)).toBeTruthy();
+    expect(sheet.getByText(`Order ${orderReference(order)}`).closest('[role="tabpanel"]')).toBeNull();
   });
 
   it('reopens on View after closing the JSON tab', async () => {
@@ -875,6 +875,8 @@ describe('orders on a phone (row 10.5)', () => {
     const cell = (name: string) => screen.getByTestId(`orders-row-${order.id}-${name}`);
     expect(cell('customer').parentElement!.contains(cell('number'))).toBe(true);
     expect(cell('status').parentElement!.contains(cell('customer'))).toBe(false);
+    // A long customer name gives way; the number is never cut.
+    expect(classes(cell('number'))).toContain('shrink-0');
     expect(cell('status').parentElement!.contains(cell('date'))).toBe(true);
   });
 

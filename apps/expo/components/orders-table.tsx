@@ -245,7 +245,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
               <View className="text-muted-foreground"><ChevronRightIcon size={20} /></View>
             </View>}>
             <View className="flex-row items-center gap-1">
-              <Text testID={`${row}-number`} numberOfLines={1} className="text-foreground">{cells.number}</Text>
+              <Text testID={`${row}-number`} numberOfLines={1} className="shrink-0 text-foreground">{cells.number}</Text>
               <Text testID={`${row}-customer`} numberOfLines={1} className="min-w-0 shrink text-foreground">{`\u00a0· ${cells.customer}`}</Text>
               {note !== '' && note !== '—' ? <View testID={`${row}-note-icon`} accessibilityLabel="Customer note" className="text-muted-foreground"><NoteIcon size={16} /></View> : null}
             </View>
