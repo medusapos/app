@@ -2082,6 +2082,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('report-sheet-close').click();
     await expect(page.getByTestId('sales-filters-chips').getByTestId('reports-orders-left-out')).toBeVisible();
     await expect(page.getByTestId('sales-filters-actions').getByTestId('reports-print-summary')).toBeVisible();
+    await page.getByTestId('sales-filters').evaluate((node) => node.scrollIntoView({ block: 'center' }));
   }, after: async (page) => {
     await page.getByTestId('reports-orders-left-out-clear').click();
   } },
