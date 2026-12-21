@@ -33,7 +33,7 @@ import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
-import { orderBillingCell, orderPhone, orderShippingCell, storeOrderTableCells } from '../lib/orders-table';
+import { orderPhone, orderViewAddresses, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { useRefundChecks, type RefundCheck } from '../lib/refund-checks';
@@ -303,16 +303,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         menuTestIDs={{ sync: 'orders-sync-now', clear: 'orders-clear-refresh' }} onSync={store.retry}
         onClearAndRefresh={() => { setSearch(''); setFilters({}); }} />
     </View> : null}
-    {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. Each sheet gets
-        the Billing Address its table row shows, which a phone's row leaves out. */}
+    {/* Looked up in `recent`, not the filtered list: the sheet shows live sync status and survives a search. */}
     <OrderDetailSheet order={openSale} initialView={initialView} onClose={onClose}
       receiptEmail={connector.emailReceipt ? { online: networkOnline, send, drain, onUnauthorized } : undefined}
       cashierNames={cashierNames}
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       refundStamps={tillRefundStamps}
-      billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
+      {...(openSale && orderViewAddresses({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.addresses))}
       phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
-      shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
       onSync={connector.getOrders ? async ({ id }) => {
@@ -331,9 +329,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       } : undefined}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       refundStamps={storeRefundStamps}
-      billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
+      {...(openStore && orderViewAddresses({ kind: 'store', key: openStore.id, order: openStore }, store.addresses))}
       phone={openStore ? orderPhone({ kind: 'store', key: openStore.id, order: openStore }, store.phones) : undefined}
-      shipping={openStore ? orderShippingCell({ kind: 'store', key: openStore.id, order: openStore }, store.shipping) : undefined}
       taxIds={openStore?.customer?.taxIds}
       note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
       cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}

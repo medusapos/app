@@ -25,13 +25,13 @@ const WIDE_CLASSES = {
   status: 'flex-[1.6]', number: 'flex-1', customer: 'flex-1',
   billing: 'flex-[2]', shipping: 'flex-[2]', note: 'w-[46px] flex-none items-center',
   date: 'flex-1', dateModified: 'flex-1', createdVia: 'w-[46px] flex-none items-center', cashier: 'flex-[1.4]', register: 'flex-1', payment: 'flex-1',
-  total: 'flex-1 items-end tabular-nums', receipt: 'w-20 flex-none items-center', chevron: 'w-10 flex-none items-end',
+  total: 'flex-1 items-end tabular-nums', receipt: 'w-20 flex-none items-center', actions: 'w-10 flex-none items-end',
 };
 const COMPACT_CLASSES = {
   status: 'w-[100px] flex-none px-2', number: 'flex-[1.5] px-2', customer: 'flex-[1.2] px-2',
   billing: 'flex-[1.5] px-2', shipping: 'flex-[1.5] px-2', note: 'w-[46px] flex-none items-center px-2',
   date: 'flex-[1.5] px-2', dateModified: 'flex-[1.5] px-2', createdVia: 'w-[46px] flex-none items-center px-2', cashier: 'flex-[1.1] px-2', register: 'flex-[1.1] px-2', payment: 'flex-[1.1] px-2',
-  total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-20 flex-none items-center px-2', chevron: 'w-10 flex-none items-end px-2',
+  total: 'flex-[1.1] items-end tabular-nums px-2', receipt: 'w-20 flex-none items-center px-2', actions: 'w-10 flex-none items-end px-2',
 };
 // ADR 0009: below this width the rows are two lines, as Products' phone list, in place of the table. The row leaves
 // out Billing Address and Cashier; the detail sheet it opens shows both (orders.tsx hands it the address).
@@ -265,8 +265,11 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     })}
   </Fragment>)}</View>;
   const visible: (OrderedColumn | 'total')[] = order.filter((id) => columns[id]);
-  // v2 puts Receipt after Total when Receipt is the last visible column.
-  visible.splice(visible[visible.length - 1] === 'receipt' ? visible.length - 1 : visible.length, 0, 'total');
+  // Ignore a trailing Actions column when placing Total before a final Receipt.
+  let totalIndex = visible.length;
+  if (visible[totalIndex - 1] === 'actions') totalIndex--;
+  if (visible[totalIndex - 1] === 'receipt') totalIndex--;
+  visible.splice(totalIndex, 0, 'total');
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
   return <Card testID={`${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
@@ -277,7 +280,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
         style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((field) => {
           const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
-          if (field === 'note' || field === 'createdVia') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
+          if (field === 'note' || field === 'createdVia' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
           const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
           if (!active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
           const dir = active.field === field ? active.dir : null;
@@ -292,7 +295,6 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             </Pressable>
           </TableHead>;
         })}
-        <TableHead className={columnClass.chevron} />
       </TableRow></TableHeader>
       <TableBody {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>{items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
         {days && group.day ? <TableRow testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50">
@@ -381,6 +383,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                   <PrinterIcon size={18} className="text-muted-foreground" />
                 </Pressable>}
               </TableCell>;
+              case 'actions': return <TableCell key={id} testID={`${row}-actions`} className={columnClass[id]}>
+                <Text className="text-muted-foreground">›</Text>
+              </TableCell>;
               case 'total': {
                 const refunded = orderRefundedCell(item);
                 return <TableCell key={id} testID={`${row}-total`} className={columnClass[id]}>
@@ -390,7 +395,6 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 </TableCell>;
               }
               } })}
-              <TableCell className={columnClass.chevron}><Text className="text-muted-foreground">›</Text></TableCell>
             </Pressable>
           </TableRow>
           {notices ? <TableRow testID={`${row}-notices`}>
