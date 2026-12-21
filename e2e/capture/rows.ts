@@ -1396,6 +1396,16 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
     await expect(page.getByTestId('orders-table-card').getByTestId(/-total-payment$/).first()).toBeVisible();
   }, after: clearOrderColumns },
+  // 22r: a column's display switches go away with it and keep their choices (v2 columns-form ColumnDisplayOptions).
+  { id: '10.13.6', title: 'Order Settings, Customer off', state: 'Order Settings with Customer off: no Billing Address and Shipping Address switches under it; the separate address columns stay', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    await expect(page.getByTestId('orders-settings-column-customerBilling')).toBeVisible();
+    await page.getByTestId('orders-settings-column-customer').click();
+    await expect(page.getByTestId('orders-settings-column-customerBilling')).toHaveCount(0);
+    await expect(page.getByTestId('orders-settings-column-customerShipping')).toHaveCount(0);
+    await expect(page.getByTestId('orders-settings-column-billing')).toBeVisible();
+  }, after: clearOrderColumns },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
