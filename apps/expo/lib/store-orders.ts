@@ -195,8 +195,25 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 
   const loadMore = useCallback(() => setPaging({ query, page: page + 1, attempt }), [query, page, attempt]);
   const retry = useCallback(() => setPaging({ query, page: 1, attempt: attempt + 1 }), [query, attempt]);
+  const refresh = useCallback(async (id: string): Promise<StoreOrder | null> => {
+    if (!connector.getOrders) return null;
+    const reads = billingReads.current;
+    let orders: StoreOrder[];
+    try {
+      orders = await connector.getOrders(registerContext, [id]);
+    } catch (error) {
+      if (reads.live && error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') unauthorized.current();
+      return null;
+    }
+    const order = orders.find(item => item.id === id);
+    if (!reads.live || !order) return null;
+    setResult(before => before?.orders.some(item => item.id === id)
+      ? { ...before, orders: before.orders.map(item => item.id === id ? order : item) } : before);
+    readBilling([id]);
+    return order;
+  }, [connector, registerContext, readBilling]);
   return {
-    refused,
+    refused, refresh,
     orders: result?.orders ?? [], loaded: result !== null, hasMore: !!result?.hasMore, total: result?.total,
     // v2's pending searching state is never shown for Load more.
     searching: loading && page === 1 && (result?.orders.length ?? 0) > 0,
