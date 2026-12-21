@@ -58,7 +58,7 @@ import { storeRegisterTitle } from '../lib/store-register-title';
 import { awaitingStoreCount, HeaderRegisterState, WideHeaderRegister, wideRegisterState } from '../components/header-register-state';
 import { RefusedRegisterChip } from '../components/refused-register-chip';
 import { PriceCheckBanner, usePriceCheckNotice } from '../components/price-check-banner';
-import { chosenNetworkPrinter, paidReceiptData, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
+import { chosenNetworkPrinter, paidReceiptData, ReceiptMismatchNote, ReceiptPickers, ThermalPaidReceipt, thermalPaidPage } from '../components/receipt-pickers';
 import { ReceiptZoom } from '../components/receipt-zoom';
 import { ProductSettingsButton } from '../components/product-settings';
 import {
@@ -1036,6 +1036,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </View>}
     {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
       printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
+    {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className="min-h-0 flex-1 px-3 pb-3">
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>

@@ -1,5 +1,6 @@
 import { useRef, useState, type JSX } from 'react';
-import { RefundModal, type RefundFormValue } from '@tallyui/components';
+import { View } from 'react-native';
+import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton, RefundForm, useT, XIcon, type RefundFormValue } from '@tallyui/components';
 import type { OrderRefundEnvelope, StoreOrder } from '@tallyui/core';
 import {
   getDeviceId, mintUuid, RefundAnswerPendingError, refundSelectionKey, submitOrderRefund, type PosOrder, type PosRefundCollection, type PosRefundTax,
@@ -18,9 +19,9 @@ const NOT_READY = 'Open the register to refund';
 export const REFUND_FIGURE_CHANGED = "The store's figure changed. Check the new figure and confirm again.";
 
 /**
- * A partial refund (#569) in TallyUI's RefundModal: the form prices, this sends. One refund id per opening (ADR-080
- * Amendment 3); each confirm is a new command built from the form's current values, and only a rejection keeps the
- * modal open for another. A refund sent without a final answer goes to the sheet, which resumes it on its own envelope.
+ * A partial refund (#569) uses TallyUI's RefundForm in a right-hand panel as in v2. The form prices, this sends.
+ * Each opening has one refund id (ADR-080 Amendment 3). Each confirm builds a new command from the form's current
+ * values. Only a rejection keeps the panel open for another. The sheet resumes an unanswered refund on its own envelope.
  */
 export function OrderRefundModal({ order, refunds, input, clientRefundId, onApplied, onClose, onUnanswered }: {
   order: StoreOrder; tenders: PosOrder['payments']; refunds: PosRefundCollection;
@@ -31,6 +32,7 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
   /** The refund was sent without a final answer; the sheet resumes it on its own envelope. */
   onUnanswered: (message: string, record: import('@tallyui/pos').PosRefund) => void;
 }): JSX.Element {
+  const t = useT();
   const { register, boundRegisterId, commandTransport } = useRegister();
   const online = useNetworkOnline();
   const { session } = useSession();
@@ -89,19 +91,33 @@ export function OrderRefundModal({ order, refunds, input, clientRefundId, onAppl
 
   const error = !ready ? NOT_READY : message || undefined;
   const plan = ownPaymentRemainderPlan(input.remainderShareMinor);
-  return <RefundModal open onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
-    // An undefined quote enables local pricing, including before the first selection arrives.
-    {...(input.quote ? { quote: quote ?? { status: 'loading' as const, selectionKey: '' }, onSelectionChange, onRetry } : {})}
-    lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
-    // ADR-097: since @tallyui 6.33.0 (TallyUI#2417) lines and shipping carry Medusa's per-line tax rows, so a refund records
-    // its tax by rate; a line without rows falls back to the order's single rate.
-    orderTaxLines={order.taxLines} shippingLines={order.shipping}
-    refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
-    refundVersion={input.refundVersion}
-    cashRoundingMinor={input.ownPayment ? (input.lines.length ? order.cashRoundingMinor ?? 0 : 0) : input.remainderShareMinor + input.saleRoundingMinor}
-    // TallyUI#2026: the own-payment form shows and sends the store's remainder share on the emptying refund (desk Q1, 2026-12-09).
-    {...(input.ownPayment && plan.kind === 'form' ? { remainderShareMinor: plan.remainderShareMinor } : {})}
-    cashIncrementMinor={refundCashIncrementMinor(session?.capabilities, held.settings, held.pricing, order.currency)}
-    currency={order.currency} orderReference={order.reference}
-    online={online} error={error} onConfirm={confirm} />;
+  function dismiss() {
+    if (!inFlight.current) onClose();
+  }
+
+  return <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
+    <DialogContent side="right" testID="refund-modal" className="max-w-[640px] flex-col overflow-hidden">
+      <View className="flex-row items-center justify-between gap-2">
+        <DialogTitle>{t('refund_modal.title', { reference: order.reference })}</DialogTitle>
+        <DialogClose asChild>
+          <IconButton variant="ghost" size="sm" testID="refund-modal-dismiss" accessibilityLabel={t('refund_modal.close_panel')}><XIcon size={16} /></IconButton>
+        </DialogClose>
+      </View>
+      <RefundForm onCancel={dismiss}
+        // An undefined quote enables local pricing, including before the first selection arrives.
+        {...(input.quote ? { quote: quote ?? { status: 'loading' as const, selectionKey: '' }, onSelectionChange, onRetry } : {})}
+        lines={input.lines} refunds={input.refunds} orderTotalMinor={input.orderTotalMinor} refundedMinor={input.refundedMinor}
+        // ADR-097: since @tallyui 6.33.0 (TallyUI#2417) lines and shipping carry Medusa's per-line tax rows, so a refund records
+        // its tax by rate; a line without rows falls back to the order's single rate.
+        orderTaxLines={order.taxLines} shippingLines={order.shipping}
+        refundableShippingMinor={input.refundableShippingMinor} originalMethod={input.originalMethod}
+        refundVersion={input.refundVersion}
+        cashRoundingMinor={input.ownPayment ? (input.lines.length ? order.cashRoundingMinor ?? 0 : 0) : input.remainderShareMinor + input.saleRoundingMinor}
+        // TallyUI#2026: the own-payment form shows and sends the store's remainder share on the emptying refund (desk Q1, 2026-12-09).
+        {...(input.ownPayment && plan.kind === 'form' ? { remainderShareMinor: plan.remainderShareMinor } : {})}
+        cashIncrementMinor={refundCashIncrementMinor(session?.capabilities, held.settings, held.pricing, order.currency)}
+        currency={order.currency} orderReference={order.reference}
+        online={online} error={error} onConfirm={confirm} />
+    </DialogContent>
+  </Dialog>;
 }

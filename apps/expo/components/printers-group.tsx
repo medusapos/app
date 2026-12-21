@@ -4,7 +4,7 @@ import { Circle, Line, Path, Rect } from 'react-native-svg';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Badge, Button, createSvgIcon, Dialog, DialogClose, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
+  DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, ExternalLinkIcon, IconButton, Loader, Notice, PlusIcon, PrinterForm, PrinterIcon, Text, XIcon, type PrinterFormDraft,
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
@@ -12,7 +12,7 @@ import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
-import { deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
+import { BUILT_IN_PRINTER, deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -144,6 +144,8 @@ export function PrintersGroup({ session }: { session: Session }) {
     } catch (error) { console.warn('Could not set the default printer:', error); }
   };
   const networkRows = profiles.filter((profile) => !profile.isBuiltIn && profile.connectionType === 'network');
+  // usePrinterProfiles hands out the constant itself until the till's list is read; a stored profile is never that object.
+  const noNetworkPrinters = networkRows.length === 0 && profiles[0] !== BUILT_IN_PRINTER;
   const defaultProfile = profiles.find((profile) => !profile.isBuiltIn && profile.isDefault) ?? profiles.find((profile) => profile.isBuiltIn);
   return <SettingsGroup title="Printers" testID="settings-printers" description="Devices receipts can be sent to.">
     {profiles.map((profile, index) => {
@@ -214,9 +216,17 @@ export function PrintersGroup({ session }: { session: Session }) {
     {android ? <Text testID="settings-printers-android-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Network printers are not available on Android yet.
     </Text> : null}
+    {networkable && collection && noNetworkPrinters ? <EmptyState testID="settings-printers-empty" icon={PrinterIcon}
+      title="No printers configured"
+      description="Add a printer to send receipts straight to your hardware. You can always use the print dialog without one.">
+      <Button testID="settings-printers-guide" variant="link" size="sm" role="link" className="h-11 px-0" onPress={openPrinterGuide}>
+        <Text className="text-xs">Open the printer guide</Text>
+        <View className="text-primary"><ExternalLinkIcon size={12} /></View>
+      </Button>
+    </EmptyState> : null}
     {networkable && collection ? <View className="flex-row px-4 py-3">
-      <Button variant="outline" testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
-        <View className="text-foreground"><PlusIcon size={16} /></View>
+      <Button variant={noNetworkPrinters ? 'default' : 'outline'} testID="settings-add-printer" accessibilityLabel="Add printer" onPress={() => openForm()}>
+        <View className={noNetworkPrinters ? 'text-primary-foreground' : 'text-foreground'}><PlusIcon size={16} /></View>
         <Text>Add printer</Text>
       </Button>
     </View> : null}

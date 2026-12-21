@@ -46,6 +46,16 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, printer
   </View>;
 }
 
+export function ReceiptMismatchNote() {
+  return <View testID="receipt-printer-mismatch" dataSet={{ print: 'hide' }}
+    className="mx-3 my-2 rounded-md border border-amber-300 bg-amber-50 p-2">
+    <Text className="text-xs text-amber-800">
+      This thermal template will print its on-screen preview through the print dialog. To print it as designed,
+      choose a receipt printer (add one in Settings &gt; Printing) or an HTML template.
+    </Text>
+  </View>;
+}
+
 export function receiptPrintersFor(templateId: ReceiptTemplateId, printers: PrinterProfile[]): PrinterProfile[] {
   const system = printers.filter((profile) => profile.connectionType === 'system');
   if (!system.length) system.push(BUILT_IN_PRINTER);
