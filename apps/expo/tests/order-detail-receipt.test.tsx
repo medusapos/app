@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRxPlugin, createRxDatabase, randomToken, type RxCollection, type RxDatabase } from 'rxdb';
@@ -20,6 +21,12 @@ import { SessionProvider } from '../lib/session-context';
 import { saveCachedSettings, type StoreSettings } from '../lib/store-settings';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
 import { loadReceiptPrinter, loadReceiptTemplate, printSalePage, saveReceiptPrinter, saveReceiptTemplate } from '../lib/receipt-templates';
+
+vi.mock('@tallyui/components', async (original) => {
+  const actual = await original<typeof import('@tallyui/components')>();
+  return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
+    <actual.Button {...props} dataSet={{ ...props.dataSet, variant: props.variant ?? 'default' }} /> };
+});
 
 vi.mock('../lib/outbox-context', async (original) => ({
   ...await original<typeof import('../lib/outbox-context')>(), useOutboxOrders: vi.fn(() => null),
@@ -268,7 +275,9 @@ describe('order detail Receipt (row 10.3)', () => {
     expect(page).toContain(settings.location.addressLine);
     expect(page).toContain('Copy 1');
     expect(page).not.toContain('Cashier');
+    expect(screen.getByTestId('paid-print').dataset.variant).toBe('default');
     fireEvent.click(screen.getByTestId('paid-print'));
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print again');
     expect(printSalePage).toHaveBeenCalledOnce();
     expect(printSalePage).toHaveBeenCalledWith(page);
     expect(print).not.toHaveBeenCalled();
@@ -332,6 +341,10 @@ describe('order detail Receipt (row 10.3)', () => {
     fireEvent.click(await screen.findByTestId('order-detail-receipt'));
     fireEvent.click(within(await screen.findByTestId('order-detail-receipt-view')).getByRole('button', { name: 'Print receipt' }));
     expect(print).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print again');
+    fireEvent.click(screen.getByTestId('receipt-template-select'));
+    fireEvent.click(await screen.findByTestId('receipt-template-option-thermal-58mm'));
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
   });
 
   it('Back returns to the order detail', async () => {
@@ -464,6 +477,8 @@ describe('order detail Receipt (row 10.3)', () => {
       saveReceiptTemplate(localStorage, 'https://store.test', 'thermal-80mm');
       render(sheet(sale()));
       fireEvent.click(await screen.findByTestId('order-detail-receipt'));
+      fireEvent.click(screen.getByTestId('paid-print'));
+      expect(screen.getByTestId('paid-print').textContent).toBe('Print again');
       fireEvent.click(screen.getByTestId('receipt-printer-select'));
       await screen.findByTestId('receipt-printer-option-counter');
       expect(screen.getAllByTestId(/^receipt-printer-option-/).map((option) => option.textContent)).toEqual(['Auto — Print dialog', 'Counter']);
@@ -471,6 +486,7 @@ describe('order detail Receipt (row 10.3)', () => {
       expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-80mm')).toBe('counter');
       expect(loadReceiptPrinter(localStorage, 'https://store.test', 'thermal-58mm')).toBe(SYSTEM_PRINTER_ID);
       expect(screen.getByTestId('receipt-printer-select').textContent).toBe('Counter');
+      expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
     });
 
     it('a reprint whose saved printer was deleted prints the page through the print dialog', async () => {

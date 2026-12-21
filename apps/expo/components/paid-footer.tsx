@@ -29,13 +29,14 @@ export function paidPrintedLabel(networkPrinter: PrinterProfile | undefined, os:
  * button while its file is made and says so when that fails; it never holds Print or New sale.
  * A finished Download PDF says "PDF downloaded" (v2's receipt.pdf_downloaded).
  */
-export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, onPrintDone, newSale, doneLabel = 'New sale', primaryFirst, downloadPdf }: {
+export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPending, printedLabel, onPrintDone, newSale, doneLabel = 'New sale', primaryFirst, printPrimary, downloadPdf }: {
   emailReceipt?: ReactNode;
   notice?: ReactNode;
   print: () => void | Promise<void>;
   autoPrint?: Promise<void> | null;
   autoPrintPending?: boolean;
   primaryFirst?: boolean;
+  printPrimary?: boolean;
   printedLabel?: string;
   onPrintDone?: (done: boolean) => void;
   newSale: () => void;
@@ -89,28 +90,29 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     } else current.notify();
     return () => { if (current.notify === notify) current.notify = undefined; onPrintDoneRef.current?.(false); };
   }, [autoPrint]);
-  const doneButton = <Button testID="paid-new-sale" size="lg" onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : 'shrink-0'}>
+  const doneFirst = primaryFirst || printPrimary;
+  const doneButton = <Button testID="paid-new-sale" variant={printPrimary ? 'outline' : 'default'} size={printPrimary ? undefined : 'lg'} onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : 'shrink-0'}>
     {autoPrintPending ? <Loader size="sm" testID="paid-new-sale-loading" /> : null}
     <Text>{doneLabel}</Text>
   </Button>;
   // Match v2's receipt-stage.tsx footer alignment and spacing.
   return <View testID="paid-footer" dataSet={{ print: 'hide' }}
     className="flex-row flex-wrap items-center gap-2 border-t border-border bg-card p-3">
-    {primaryFirst ? doneButton : null}
+    {doneFirst ? doneButton : null}
     {emailReceipt}
     {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
       {pdf === 'making' ? <Loader size="sm" testID="paid-download-pdf-loading" /> : null}
       <Text>Download PDF</Text>
     </Button> : null}
-    <Button variant="outline" testID="paid-print" disabled={status === 'printing'} onPress={() => {
+    <Button variant={printPrimary ? 'default' : 'outline'} size={printPrimary ? 'lg' : undefined} testID="paid-print" disabled={status === 'printing'} onPress={() => {
       let result: void | Promise<void>;
       // A throw before print's promise exists fails the same way as a rejection.
       try { result = print(); } catch (error) { result = Promise.reject(error); }
       trackPrint(result);
     }}>
-      <Text>{printedLabel && printed ? 'Print again' : 'Print receipt'}</Text>
+      <Text>{(printPrimary || printedLabel) && printed ? 'Print again' : 'Print receipt'}</Text>
     </Button>
-    {primaryFirst ? null : doneButton}
+    {doneFirst ? null : doneButton}
     {notice}
     {pdf === 'failed' ? <Text testID="paid-pdf-status" className="w-full text-sm text-destructive">Couldn't make the PDF. Try again.</Text> : null}
     {pdf === 'done' ? <View pointerEvents="box-none" className="absolute inset-x-0 bottom-full items-center px-2 pb-2">

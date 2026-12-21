@@ -12,7 +12,7 @@ import { printSalePage } from '../lib/receipt-templates';
 vi.mock('@tallyui/components', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/components')>();
   return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
-    <actual.Button {...props} dataSet={{ class: props.className ?? '', size: props.size ?? '' }} /> };
+    <actual.Button {...props} dataSet={{ class: props.className ?? '', size: props.size ?? '', variant: props.variant ?? 'default' }} /> };
 });
 
 // The print dialog, observed; the rest of the module (templates, page) stays real.
@@ -195,6 +195,43 @@ describe('PaidFooter', () => {
     mount();
     expect(screen.getByTestId('paid-new-sale').getAttribute('data-size')).toBe('lg');
     expect(screen.getByTestId('paid-print').getAttribute('data-size')).not.toBe('lg');
+    expect(screen.getByTestId('paid-new-sale').dataset.variant).toBe('default');
+    expect(screen.getByTestId('paid-print').dataset.variant).toBe('outline');
+  });
+
+  it('printPrimary puts outlined Back first and the large filled Print button last', () => {
+    render(<PaidFooter printPrimary doneLabel="Back" emailReceipt={<button>email</button>}
+      downloadPdf={vi.fn()} print={vi.fn()} newSale={vi.fn()} />);
+    const buttons = within(screen.getByTestId('paid-footer')).getAllByRole('button');
+    expect(buttons[0]).toBe(screen.getByTestId('paid-new-sale'));
+    expect(buttons.at(-1)).toBe(screen.getByTestId('paid-print'));
+    expect(screen.getByTestId('paid-new-sale').dataset.variant).toBe('outline');
+    expect(printButton().dataset.variant).toBe('default');
+    expect(printButton().dataset.size).toBe('lg');
+  });
+
+  it('printPrimary offers Print again without a destination and keeps it after a later failure', async () => {
+    const print = vi.fn<() => Promise<void>>().mockResolvedValueOnce().mockRejectedValueOnce(new Error('offline'));
+    render(<PaidFooter printPrimary print={print} newSale={vi.fn()} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print again');
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('paid-print')); });
+    expect(screen.getByTestId('paid-print-status')).toBeTruthy();
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print again');
+  });
+
+  it('printPrimary keeps Print receipt after failure or cancellation and only reports failure', async () => {
+    const print = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce({ code: 'ERR_PRINT_INCOMPLETE' });
+    render(<PaidFooter printPrimary print={print} newSale={vi.fn()} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(screen.getByTestId('paid-print-status')).toBeTruthy();
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(screen.getByTestId('paid-print').textContent).toBe('Print receipt');
+    expect(screen.queryByTestId('paid-print-status')).toBeNull();
+    expect(screen.queryByTestId('paid-print-done')).toBeNull();
   });
 
   it('keeps New sale from shrinking beside the receipt actions by default', () => {
@@ -251,6 +288,7 @@ describe('PaidFooter', () => {
     const { print } = mount();
     fireEvent.click(printButton());
     expect(print).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Print again' })).toBeNull();
     expect(screen.queryByTestId('paid-print-status')).toBeNull();
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
   });

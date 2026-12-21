@@ -61,13 +61,13 @@ export function ReceiptReprintView({ receipt, posOrder, onBack, emailReceipt, no
   return <ScrollView testID={testID} dataSet={{ print: 'receipt' }} className="flex-1">
     {pickers && <ReceiptPickers templateId={templateId} onTemplateChange={save} printers={printers} printerId={printerId} onPrinterChange={savePrinter} />}
     {page ? <><ReceiptZoom><ThermalPaidReceipt page={page} /></ReceiptZoom>
-      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`}
+      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary
         print={printNetwork ?? (() => printSalePage(page))}
         doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
     </> : <><ReceiptZoom><View ref={receiptRef}>
       <Receipt receipt={receipt} posOrder={posOrder} taxLabel={receiptTaxLabel} formatDate={formatReceiptDate} actions={false} />
     </View></ReceiptZoom>
-      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} print={printNetwork ?? printNative ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
+      <PaidFooter key={`${templateId}:${networkPrinter?.id ?? 'system'}`} printPrimary print={printNetwork ?? printNative ?? printWindow} doneLabel="Back" newSale={onBack} downloadPdf={downloadPdf} emailReceipt={emailReceipt} notice={notice} />
     </>}
   </ScrollView>;
 }
