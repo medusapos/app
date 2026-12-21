@@ -327,6 +327,39 @@ describe('ProductsAreaScreen', () => {
     expect(screen.queryByText(/No products match/)).toBeNull();
   });
 
+  it('loads skeleton rows under the saved columns in order without changing the saved sort on press', () => {
+    localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true, price: false }));
+    localStorage.setItem('medusapos.products-area-column-order.https://store.test', JSON.stringify(['image', 'sku', 'name']));
+    const sortKey = 'medusapos.products-sort.https://store.test';
+    const saved = JSON.stringify({ field: 'name', dir: 'desc' });
+    localStorage.setItem(sortKey, saved);
+    sessionState.session = session;
+    publishCatalogue(sale({ status: 'loading' }));
+    mount();
+    const loading = within(screen.getByTestId('products-loading'));
+    expect(loading.getByRole('progressbar', { name: PRODUCTS_LOADING })).toBeTruthy();
+    expect(loading.getAllByRole('columnheader').map((head) => head.getAttribute('aria-label') ?? head.textContent))
+      .toEqual(['Image', 'SKU', 'Product', 'Stock', 'Stock status', 'Category', 'Regular price', 'Sale price', 'Actions']);
+    expect(loading.getAllByTestId('product-table-skeleton-row').length).toBeGreaterThan(0);
+    expect(screen.queryAllByTestId(/^product-row-/)).toHaveLength(0);
+    expect(screen.queryByTestId('products-table')).toBeNull();
+    expect(screen.queryByTestId('products-table-card')).toBeNull();
+    expect(loading.queryByRole('button')).toBeNull();
+    expect(loading.queryByTestId(/^product-table-resize-/)).toBeNull();
+    fireEvent.click(loading.getByRole('columnheader', { name: 'SKU' }));
+    expect(localStorage.getItem(sortKey)).toBe(saved);
+  });
+
+  it('loads the list skeleton without column headers on a phone', () => {
+    setWindowWidth(390, 844);
+    sessionState.session = session;
+    publishCatalogue(sale({ status: 'loading' }));
+    mount();
+    const loading = within(screen.getByTestId('products-loading'));
+    expect(loading.getAllByTestId('list-skeleton-line')).toHaveLength(15);
+    expect(loading.queryByRole('columnheader')).toBeNull();
+  });
+
   it('starts the catalogue read itself when no Sale catalogue is published', async () => {
     localStorage.setItem('medusapos.products-area-columns.https://store.test', JSON.stringify({ sku: true }));
     sessionState.session = session;
@@ -337,6 +370,7 @@ describe('ProductsAreaScreen', () => {
     expect(screen.queryByTestId('products-table')).toBeNull();
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: medusaProducts, state: 'synced' }));
     act(() => view.rerender(<ProductsAreaScreen />));
+    expect(screen.getByTestId('products-table')).toBeTruthy();
     const cells = within(screen.getByTestId('product-row-v1')).getAllByText(/./).map((node) => node.textContent);
     expect(cells.slice(0, 2)).toEqual(['E2E product 1', 'E2E-1']);
     expect(screen.queryByTestId('products-loading')).toBeNull();
