@@ -1559,6 +1559,16 @@ describe('Billing Address column and day headers (row 10.1)', () => {
 });
 
 describe('orders on a phone (row 10.5)', () => {
+  it('shows the plain list skeleton without headings on first load', async () => {
+    setWindowWidth(390);
+    listOrders.mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    const loading = screen.getByTestId('orders-loading');
+    expect(loading).toBe(screen.getByRole('progressbar', { name: ORDERS_LOADING_TEXT, busy: true }));
+    expect(within(loading).getAllByTestId('list-skeleton-line')).toHaveLength(15);
+    expect(screen.queryByRole('columnheader')).toBeNull();
+  });
+
   it('on a phone a store order\'s detail shows its Billing Address', async () => {
     setWindowWidth(390, 844);
     listOrders.mockResolvedValue(page([storeOrder(2)]));
@@ -1593,6 +1603,29 @@ describe('Order Settings (row 10.1)', () => {
   const column = (id: string) => screen.getByTestId(`orders-settings-column-${id}`);
   const heads = () => within(screen.getByTestId('orders-table')).getAllByRole('columnheader').map((head) => head.textContent);
   beforeEach(() => { listOrders.mockResolvedValue(page([storeOrder(1)])); });
+
+  it('keeps the configured headings and five lines per column until the first rows enable sorting', async () => {
+    localStorage.setItem('medusapos.order-column-order.' + context.baseUrl, JSON.stringify(['number', 'status']));
+    let finish!: (answer: StoreOrderPage) => void;
+    listOrders.mockReturnValueOnce(new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+    await mount();
+    const loading = screen.getByTestId('orders-loading');
+    expect(loading).toBe(screen.getByRole('progressbar', { name: ORDERS_LOADING_TEXT, busy: true }));
+    const labels = ['Order Number', 'Status', 'Customer', 'Billing Address', '', 'Date Created', '', 'Cashier', 'Payment Method', 'Total', ''];
+    expect(heads()).toEqual(labels);
+    expect(within(loading).queryByRole('button')).toBeNull();
+    expect(within(loading).getAllByTestId('list-skeleton-line')).toHaveLength(5 * labels.length);
+    open();
+    fireEvent.click(column('cashier'));
+    fireEvent.click(screen.getByTestId('orders-settings-close'));
+    expect(heads()).toEqual(labels.filter((label) => label !== 'Cashier'));
+    expect(within(loading).getAllByTestId('list-skeleton-line')).toHaveLength(5 * (labels.length - 1));
+    await act(async () => { finish(page([storeOrder(1)])); });
+    expect(screen.getByTestId('orders-row-order_1')).toBeTruthy();
+    expect(screen.queryByTestId('orders-loading')).toBeNull();
+    fireEvent.click(screen.getByTestId('orders-sort-total'));
+    expect(screen.getByTestId('orders-sort-total-asc')).toBeTruthy();
+  });
 
   it('shows Order Settings on hover and opens the sheet on press', async () => {
     await mount();
