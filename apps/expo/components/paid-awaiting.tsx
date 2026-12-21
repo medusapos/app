@@ -48,13 +48,13 @@ export function PaidAwaiting({ order, posOrder, methods }: { order: SentOrder; p
     <View testID="paid-awaiting-clock" className="h-24 w-24 items-center justify-center rounded-full bg-warning/15 text-warning">
       <ClockIcon size={40} strokeWidth={2} />
     </View>
-    <Text testID="paid-awaiting-figure" accessibilityRole="header" className="text-5xl font-bold text-foreground">
+    <Text testID="paid-awaiting-figure" accessibilityRole="header" className="text-center text-5xl font-bold tabular-nums text-foreground">
       {changeDue ? `Change ${money(change)}` : `Paid ${paid}`}
     </Text>
-    {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-pay-back-${index}`}>
+    {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-pay-back-${index}`} className="text-center">
       {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
     </Text>)}
-    <Text testID="paid-awaiting-status" className="text-muted-foreground">
+    <Text testID="paid-awaiting-status" className="text-center text-muted-foreground">
       <Text className="text-warning">Awaiting store</Text>
       {` · ${line}${count}`}
     </Text>
