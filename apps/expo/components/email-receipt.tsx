@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react';
 import { View } from 'react-native';
-import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Input, Label, Text, XIcon } from '@tallyui/components';
+import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Input, Label, Loader, Text, XIcon } from '@tallyui/components';
 import { CustomerServiceError } from '@tallyui/core';
 import { EMAIL_SHAPE } from '../lib/email-shape';
 import { RECEIPT_EMAIL_FAILED } from '../lib/receipt-email';
@@ -114,7 +114,10 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
         <DialogFooter className="flex-row justify-end gap-2">
           <Button variant="outline" testID="receipt-email-cancel" disabled={sending} onPress={close}><Text>Cancel</Text></Button>
           <Button testID="receipt-email-send" disabled={sending}
-            onPress={() => { void submit(); }}><Text>{sending ? 'Sending…' : willQueue ? 'Send when online' : 'Send'}</Text></Button>
+            onPress={() => { void submit(); }}>
+            {sending ? <Loader size="sm" testID="receipt-email-sending" /> : null}
+            <Text>{willQueue ? 'Send when online' : 'Send'}</Text>
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
