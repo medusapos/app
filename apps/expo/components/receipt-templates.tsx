@@ -8,7 +8,7 @@ import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled } from '../lib/print-failure';
 import { usePrinterProfiles } from '../lib/printers';
-import { SettingsFlatContext, SettingsGroup, SettingsRow } from '../lib/settings-layout';
+import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { printReceiptPage, RECEIPT_TEMPLATES, receiptHtmlPage, sampleReceipt, useReceiptPrinter } from '../lib/receipt-templates';
 import { defaultStorage, type Session } from '../lib/session';
 import { loadCachedSettings } from '../lib/store-settings';
@@ -17,7 +17,7 @@ import { FittedReceiptFrame, printerLabel, receiptPrintersFor } from './receipt-
 type Template = (typeof RECEIPT_TEMPLATES)[number];
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 
-// A phone stacks the actions under the template name, since TU SettingsRow keeps its action beside the label.
+// A phone stacks the actions under the template name and format.
 const PHONE_BREAKPOINT = 600;
 
 function TemplatePrinterSelect({ session, template, printers }: { session: Session; template: Template; printers: PrinterProfile[] }) {
@@ -91,7 +91,6 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
     description="Choose which printer each template prints to.">
     {RECEIPT_TEMPLATES.map((template, index) => {
       const actions = <>
-        <Badge variant="secondary" label={template.tag} />
         {printable ? <TemplatePrinterSelect session={session} template={template} printers={printers} /> :
           <Text testID={`settings-receipt-template-${template.id}-printer`} className="text-right text-sm text-foreground">
             Not available on this device
@@ -107,9 +106,14 @@ export function ReceiptTemplatesGroup({ session }: { session: Session }) {
       </>;
       const printed = rowStatus[template.id];
       return <Fragment key={template.id}>
-        <SettingsRow label={template.name} testID={`settings-receipt-template-${template.id}`}
-          divider={index > 0}
-          action={phone ? undefined : <View className={`flex-row flex-wrap items-center gap-3 ${flat ? 'w-full' : 'max-w-56 justify-end'}`}>{actions}</View>} />
+        <View testID={`settings-receipt-template-${template.id}`}
+          className={`flex-row items-center gap-3 px-4 py-3 ${!flat && index > 0 ? 'border-t border-border' : ''}`}>
+          <View className={`flex-row flex-wrap items-center gap-2 ${flat && !phone ? 'w-72 shrink' : 'min-w-0 flex-1'}`}>
+            <Text className={`max-w-full text-sm ${flat ? 'font-normal text-muted-foreground' : 'font-medium text-foreground'}`}>{template.name}</Text>
+            <Badge testID={`settings-receipt-template-${template.id}-format`} className="max-w-full" variant="secondary" label={template.tag} />
+          </View>
+          {phone ? null : <View className={`flex-row flex-wrap items-center gap-3 ${flat ? 'min-w-24 flex-1' : 'max-w-56 justify-end'}`}>{actions}</View>}
+        </View>
         {phone ? <View testID={`settings-receipt-template-${template.id}-actions`}
           className="flex-row flex-wrap items-center gap-3 px-4 pb-3">{actions}</View> : null}
         {printed === 'sent' || printed === 'failed' ? <Text testID={`settings-receipt-template-${template.id}-print-status`}

@@ -12,10 +12,10 @@ export type ReceiptTemplateId = 'standard' | 'thermal-80mm' | 'thermal-58mm' | '
 // v2's Settings › Printing "Receipt templates". Standard is the receipt the paid screen and Orders print today; the
 // thermal two are TallyUI's DEFAULT_RECEIPT_TEMPLATES, rendered by renderReceiptHtml for their paper.
 export const RECEIPT_TEMPLATES: readonly { id: ReceiptTemplateId; name: string; tag: string; paper?: ReceiptPaper; page?: boolean }[] = [
-  { id: 'standard', name: 'Standard Receipt', tag: 'Sales' },
+  { id: 'standard', name: 'Standard Receipt', tag: 'HTML' },
   { id: 'thermal-80mm', name: 'Thermal Receipt (80mm)', tag: 'Thermal 80mm', paper: '80mm', page: true },
   { id: 'thermal-58mm', name: 'Thermal Receipt (58mm)', tag: 'Thermal 58mm', paper: '58mm', page: true },
-  { id: 'gift', name: 'Gift Receipt', tag: 'Gift', page: true },
+  { id: 'gift', name: 'Gift Receipt', tag: 'HTML', page: true },
 ];
 
 // v2 keeps the template choice per device; Medusa has no store setting for it.
