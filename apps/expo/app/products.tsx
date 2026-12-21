@@ -223,7 +223,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
 
 // v2 shows rows below 768 px, like the Sale: prices wrap in the table's narrow columns.
 const PHONE_BREAKPOINT = 768;
-// The table's default order, so both layouts list rows alike.
+// The first order of the table and the phone rows, which share the saved sort.
 const NAME_SORT = { field: 'name', dir: 'asc' } as const;
 const isField = (field: string) => COLUMNS.some(({ id, sortValue }) => id === field && sortValue !== undefined);
 
@@ -446,10 +446,8 @@ export default function ProductsAreaScreen() {
     const variantIds = new Set(place.variants.map(({ id }) => id));
     return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
   }, [items, narrowed, place]);
-  const phoneItems = useMemo(() => !phone ? [] : place ? productAreaPlaceItems(narrowed, place, NAME_SORT, valueOf)
-    : productAreaItems(items, products, NAME_SORT, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, isOpen, stockStatus]);
-  const tableItems = useMemo(() => phone ? [] : place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
-    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [phone, place, narrowed, items, products, sort, isOpen, stockStatus]);
+  const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
+    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, products, sort, isOpen, stockStatus]);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -561,7 +559,7 @@ export default function ProductsAreaScreen() {
     </View> : null}
     {saleHolds ? null : <StoreSettingsGate key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
       onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />}
-    {ready && phone ? <ProductList testID="products-list" items={phoneItems} emptyState={emptyState} {...filters}
+    {ready && phone ? <ProductList testID="products-list" items={listItems} emptyState={emptyState} {...filters}
       renderItem={(item: ProductAreaItem) => {
         if (item.kind === 'product') return <PhoneProductRow item={item} image={columns.settings.image} onOpen={() => openProduct(item.id)} />;
         const variation = variationIds.has(item.id);
@@ -570,7 +568,7 @@ export default function ProductsAreaScreen() {
       }} /> : null}
     {/* v2's table sits in a bordered box, inset as the search row; its phone rows run full width. */}
     {ready && !phone ? <Card testID="products-table-card" className="mx-4 flex-1 overflow-hidden">
-      <ProductTable testID="products-table" items={tableItems} columns={tableColumns as ProductTableColumn[]}
+      <ProductTable testID="products-table" items={listItems} columns={tableColumns as ProductTableColumn[]}
         resizableColumns
         sort={sort} onSortChange={setSort} sortItems={false} emptyState={emptyState} filterPlacement="belowHeader" {...filters} />
     </Card> : null}
@@ -584,7 +582,7 @@ export default function ProductsAreaScreen() {
       n and m count variants (a product row and its sub-rows count as the sub-rows' variants), as v2 counts rows.
       In place: the product's variants left, of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
-      <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING((phone ? phoneItems : tableItems).length, place.variants.length)
+      <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
         : PRODUCTS_SHOWING(items.length, rows.length)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}

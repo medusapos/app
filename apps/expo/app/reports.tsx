@@ -64,15 +64,17 @@ export default function ReportsScreen() {
   const [zError, setZError] = useState<string | null>(null);
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const summaryLabel = summaryBusy ? 'Printing…' : 'Print summary';
   // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
   const [openCard, setOpenCard] = useState<PanelCardId | null>(null);
   const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
   const [panelPrinting, setPanelPrinting] = useState(false);
   const [panelPrintError, setPanelPrintError] = useState<string | null>(null);
+  const [panelExportError, setPanelExportError] = useState<string | null>(null);
   // v2's print sheet over the panel: the page it previews and prints, made once when Print report opens it.
   const [panelPrintPage, setPanelPrintPage] = useState<string | null>(null);
-  const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); setPanelPrintPage(null); };
+  const closeCard = () => { setOpenCard(null); setProductCategory(null); setPanelPrintError(null); setPanelExportError(null); setPanelPrintPage(null); };
   const showClosures = () => { closeCard(); setView('closures'); };
   function clearClosure() {
     if (closureId) router.setParams({ closureId: undefined });
@@ -112,8 +114,9 @@ export default function ReportsScreen() {
   if (productCategory !== null && !category) setProductCategory(null);
   if (category && currency) summary = salesRoomFigures(sales, filters, currency, refunds, join, category.id, leftOutOrders, refundsRead.webOrders);
   const periodLeftOut = summary?.periodOrders.filter((order) => leftOutOrders.has(order.id)).length ?? 0;
-  const leftOutChip = periodLeftOut > 0 ? <View className={`min-h-11 flex-row rounded-md border border-border${width < PHONE_BREAKPOINT ? ' self-start' : ''}`}>
-    <Pressable testID="reports-orders-left-out" accessibilityRole="button" className="justify-center px-3" onPress={() => setOpenCard('orders')}>
+  const leftOutChip = periodLeftOut > 0 ? <View className="min-h-11 flex-row rounded-md border border-border">
+    <Pressable testID="reports-orders-left-out" accessibilityRole="button" className="justify-center px-3"
+      onPress={() => { setPanelExportError(null); setOpenCard('orders'); }}>
       <Text className="text-sm text-foreground">{`${periodLeftOut} ${periodLeftOut === 1 ? 'order' : 'orders'} left out`}</Text>
     </Pressable>
     <Pressable testID="reports-orders-left-out-clear" accessibilityRole="button" accessibilityLabel="Count them again"
@@ -196,18 +199,16 @@ export default function ReportsScreen() {
         : currency === null ? <Text testID="reports-no-currency">Store settings are not loaded yet.</Text>
         : ctx && summary ? <>
           <View testID="sales-room" className="gap-4">
-            <View testID="reports-filter-row" className="flex-row flex-wrap items-start gap-2">
-              <View className="flex-1">
-                <SalesFiltersBar filters={filters} onFiltersChange={(next) => {
-                  if (next.preset !== filters.preset || next.range.from !== filters.range.from || next.range.to !== filters.range.to
-                    || next.status !== filters.status || next.registerId !== filters.registerId || next.cashierId !== filters.cashierId) setLeftOutOrders(new Set());
-                  setFilters(next);
-                }} timezone="device" statusOptions={STATUS_OPTIONS}
-                  cashierOptions={cashierOptions}
-                  registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))} />
-              </View>
-              {width >= PHONE_BREAKPOINT ? leftOutChip : null}
-              {canPrint ? <Button testID="reports-print-summary" variant="outline" disabled={summaryBusy} className="min-h-11"
+            <SalesFiltersBar filters={filters} onFiltersChange={(next) => {
+              if (next.preset !== filters.preset || next.range.from !== filters.range.from || next.range.to !== filters.range.to
+                || next.status !== filters.status || next.registerId !== filters.registerId || next.cashierId !== filters.cashierId) setLeftOutOrders(new Set());
+              setFilters(next);
+            }} timezone="device" statusOptions={STATUS_OPTIONS}
+              cashierOptions={cashierOptions}
+              registerOptions={registers.map(({ id, name }) => ({ value: id, label: name }))}
+              accessory={leftOutChip}
+              actions={canPrint ? <Button testID="reports-print-summary" variant="outline" disabled={summaryBusy}
+                size={width < PHONE_BREAKPOINT ? 'icon' : 'default'} className="min-h-11 min-w-11" accessibilityLabel={summaryLabel}
                 onPress={async () => {
                   setSummaryBusy(true);
                   setSummaryError(null);
@@ -227,15 +228,14 @@ export default function ReportsScreen() {
                   } finally { setSummaryBusy(false); }
                 }}>
                 <View testID="reports-print-summary-icon" className="text-foreground"><PrinterIcon size={18} /></View>
-                <Text className="text-foreground">{summaryBusy ? 'Printing…' : 'Print summary'}</Text>
-              </Button> : null}
-            </View>
-            {width < PHONE_BREAKPOINT ? leftOutChip : null}
+                {width >= PHONE_BREAKPOINT ? <Text className="text-foreground">{summaryLabel}</Text> : null}
+              </Button> : null} />
             {canPrint && summaryError ?
               <Text testID="reports-print-summary-error" accessibilityRole="alert">{summaryError}</Text> : null}
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} />
             {/* A store that records no refunds has no Refunds card, rather than one that always reads 0. */}
-            <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName} onOpenCard={(card) => { if (isPanelCard(card)) setOpenCard(card); }}
+            <SalesCards figures={summary.figures} currency={currency} cashierName={cashierName}
+              onOpenCard={(card) => { if (isPanelCard(card)) { setPanelExportError(null); setOpenCard(card); } }}
               allLeftOut={periodLeftOut > 0 && periodLeftOut === summary.periodOrders.length}
               hide={refundsRead.state === 'off' ? [...UNADOPTED_CARDS, 'refunds'] : [...UNADOPTED_CARDS]} />
             {refundsRead.state === 'failed' ? <Text testID="reports-refunds-unread" className="text-sm text-muted-foreground">
@@ -259,7 +259,14 @@ export default function ReportsScreen() {
             onToggleAll={() => setLeftOutOrders((current) =>
               panel?.rowIds?.some((id) => current.has(id)) ? new Set() : new Set(panel?.rowIds))}
             printIcon={<View className="text-primary-foreground"><PrinterIcon size={18} /></View>}
-            onExport={Platform.OS === 'web' ? () => { if (panel) downloadCsv(panel.filename, reportPanelCsv(panel)); } : undefined}
+            exportError={panelExportError}
+            onExport={Platform.OS === 'web' ? () => {
+              if (!panel) return;
+              try {
+                downloadCsv(panel.filename, reportPanelCsv(panel));
+                setPanelExportError(null);
+              } catch { setPanelExportError('Export failed. Try again.'); }
+            } : undefined}
             onPrint={canPrint ? () => {
               if (!panel) return;
               setPanelPrintError(null);

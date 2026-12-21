@@ -892,10 +892,13 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         onError={(error) => { if (error instanceof ConnectorUnauthorizedError && error.code === 'unauthorized') onUnauthorized(); }}
         onEditAddress={sale.order.customer && online && connector.getCustomer && connector.updateCustomer
           ? () => setAddressCustomerId(sale.order.customer?.id ?? null) : undefined}
-        hasAddress={Object.values(sale.order.customer?.billing ?? {}).some(Boolean)} />}
+        // As v2's cart customer.tsx:53: a name, phone or country alone is not an address yet.
+        hasAddress={[sale.order.customer?.billing?.address1, sale.order.customer?.billing?.city, sale.order.customer?.billing?.postcode]
+          .some((part) => part?.trim())} />}
       {/* ml-auto keeps this group at the right with or without the chip; shrink-0 so a long name never pushes it off. */}
       <View className="ml-auto shrink-0 flex-row items-center gap-4">
         <CartAddMenu sale={cartSale} discountShortcut={tillKeys && hasLines} onAddCustomer={connector.createCustomer && online ? () => setNewCustomerOpen(true) : undefined}
+          cartSide={cartSettings.settings.cartSide} phone={phone}
           readCoupons={() => readStoreCoupons(session, session.capabilities?.pluginContract ?? 0, pricing.currency)} storeBaseUrl={session.baseUrl} />
         <CartSettingsButton {...cartSettings} printing={printing} phone={phone} />
       </View>
@@ -1112,6 +1115,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
       <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
+        afterSubtotal={<><OrderDiscountRow sale={tenderCartSale} readOnly />
+          {couponsEnabled(session.capabilities) ? <AppliedCoupons sale={tenderCartSale} readOnly /> : null}</>}
+        couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}
         tenderLedger={{ methods, drivers, confirmVoid: true, readOnlyLines: true, legNote }} />
     </View>}
   </View>;
