@@ -2053,18 +2053,52 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
     });
 
-    it('in Expanded rows a value opens all variants and a second value keeps them open and clears search', () => {
+    it('in Expanded rows a value filters variants and a second value narrows them and clears search', () => {
       show([hoodie]);
-      const all = ['p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red'];
       expect(rowIds()).toEqual(['p6']);
       press('product-option-p6-Size-M');
-      expect(rowIds()).toEqual(all);
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+      expect(footer()).toBe('Showing 2 of 4');
       const search = screen.getByTestId('products-search') as HTMLInputElement;
       fireEvent.change(search, { target: { value: 'S Blue' } });
-      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      expect(rowIds()).toEqual(['p6']);
+      expect(screen.getByTestId('product-variations-p6').textContent).toBe('0 of 4 variations');
+      expect(footer()).toBe('Showing 0 of 4');
       press('product-option-p6-Color-Red');
       expect(search.value).toBe('');
-      expect(rowIds()).toEqual(all);
+      expect(rowIds()).toEqual(['p6', 'M-Red']);
+      expect(footer()).toBe('Showing 1 of 4');
+      press('product-p6-option-size-remove');
+      expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
+    });
+
+    it('keeps expanded choices separate by product across closing and reopening', () => {
+      show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
+        variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);
+      press('product-option-p6-Size-M');
+      press('product-option-p7-Size-M');
+      press('product-p7-option-size');
+      press('product-p7-option-size-value-S');
+      press('product-variations-p6');
+      expect(screen.queryByTestId('product-option-filters-p6')).toBeNull();
+      expect(rowIds()).toEqual(['p6', 'p7', 'j-S-Blue', 'j-S-Red']);
+      press('product-image-toggle-p6');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
+      expect(footer()).toBe('Showing 4 of 8');
+    });
+
+    it('on a phone the expanded product has a pill per option and changing one filters its rows', () => {
+      setWindowWidth(390, 844);
+      show([hoodie]);
+      press('product-variations-p6');
+      const pills = within(screen.getByTestId('product-list-row-p6')).getByTestId('product-option-filters-p6');
+      expect(within(pills).getByTestId('product-p6-option-size').textContent).toBe('Size');
+      press('product-p6-option-color');
+      press('product-p6-option-color-value-Blue');
+      expect(within(pills).getByTestId('product-p6-option-color').textContent).toBe('Color: Blue');
+      expect(screen.getByTestId('product-list-row-M-Blue')).toBeTruthy();
+      expect(screen.queryByTestId('product-list-row-M-Red')).toBeNull();
+      expect(footer()).toBe('Showing 2 of 4');
     });
 
     it('an option with one value stays a plain text line', () => {

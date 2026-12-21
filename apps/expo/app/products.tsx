@@ -80,6 +80,9 @@ type VariantItem = Extract<ProductAreaItem, { kind: 'variant' }>;
 const ToggleVariations = createContext<(productId: string, option?: Record<string, string>) => void>(() => {});
 // v2's Open in place: the toggle opens the product in place instead, so it has no open state of its own.
 const OpensInPlace = createContext(false);
+type OptionChoices = Record<string, string>;
+const ExpandedOptions = createContext<{ choices: Record<string, OptionChoices>; change: (id: string, next: OptionChoices) => void }>(
+  { choices: {}, change: () => {} });
 
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
@@ -151,18 +154,38 @@ function VariantProductCell({ row }: { row: VariantItem }) {
   </View>;
 }
 
+function OptionChips({ filters, prefix, chosen, onChange }: {
+  filters: ProductItem['optionFilters']; prefix: string; chosen: OptionChoices; onChange: (next: OptionChoices) => void;
+}) {
+  return <>{filters.map((filter) => {
+    const id = `${prefix}-option-${filter.id}`;
+    return <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={chosen[filter.id] ?? null}
+      onSelect={(value) => {
+        const next = { ...chosen };
+        if (value === null) delete next[filter.id]; else next[filter.id] = value;
+        onChange(next);
+      }} copy={{ id, item: `${id}-value`, icon: 'check', label: filter.title,
+        chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />;
+  })}</>;
+}
+
 // v2's "15 variations ›": a plain text button under the product name; the chevron points right while closed, down while open.
 // Open in place: no open state, the chevron always points right.
 function VariationsToggle({ item }: { item: ProductItem }) {
   const toggle = useContext(ToggleVariations);
   const inPlace = useContext(OpensInPlace);
+  const { choices, change } = useContext(ExpandedOptions);
   const open = item.open && !inPlace;
   const text = PRODUCTS_VARIATIONS(item.shown, item.variants.length);
-  return <Pressable role="button" aria-expanded={inPlace ? undefined : open} testID={`product-variations-${item.id}`}
+  return <><Pressable role="button" aria-expanded={inPlace ? undefined : open} testID={`product-variations-${item.id}`}
     accessibilityLabel={`${text}, ${item.name}`} onPress={() => toggle(item.id)} className="flex-row items-center gap-1 self-start py-1">
     <Text className="text-sm">{text}</Text>
     <ChevronDownIcon size={14} style={open ? undefined : { transform: [{ rotate: '-90deg' }] }} />
-  </Pressable>;
+  </Pressable>
+  {open && item.optionFilters.length ? <View className="flex-row flex-wrap gap-2 pt-1" testID={`product-option-filters-${item.id}`}>
+    <OptionChips filters={item.optionFilters} prefix={`product-${item.id}`} chosen={choices[item.id] ?? {}}
+      onChange={(next) => change(item.id, next)} />
+  </View> : null}</>;
 }
 
 // v2's variable-image.tsx toggles a product's variation rows from its thumbnail.
@@ -431,12 +454,16 @@ export default function ProductsAreaScreen() {
   // A product row opens on an explicit choice (Expanded rows only), else while the search has text (a typed or scanned SKU
   // shows its sub-row); otherwise it starts closed, as v2's. Kept for this visit only.
   const [openChoices, setOpenChoices] = useState<Record<string, boolean>>({});
+  const [expandedOptions, setExpandedOptions] = useState<Record<string, OptionChoices>>({});
   const searching = search.trim() !== '';
   const isOpen = useCallback((id: string) => (inPlace ? undefined : openChoices[id]) ?? searching, [inPlace, openChoices, searching]);
   const toggleVariations = useCallback((id: string, option?: Record<string, string>) => {
     if (option) setSearch('');
     if (inPlace) openPlace(id, option);
-    else setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
+    else {
+      if (option) setExpandedOptions((choices) => ({ ...choices, [id]: { ...choices[id], ...option } }));
+      setOpenChoices((choices) => ({ ...choices, [id]: option ? true : !isOpen(id) }));
+    }
   }, [inPlace, isOpen, openPlace]);
   const [sort, setSort] = useAreaSort(defaultStorage(), session?.baseUrl ?? '', 'products', NAME_SORT, isField);
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
@@ -446,8 +473,15 @@ export default function ProductsAreaScreen() {
     const variantIds = new Set(place.variants.map(({ id }) => id));
     return items.some((row) => variantIds.has(row.id)) && !narrowed.some((row) => variantIds.has(row.id));
   }, [items, narrowed, place]);
+  const expandedProducts = useMemo(() => inPlace ? products : products.map((product) => {
+    const chosen = expandedOptions[product.id];
+    if (!chosen) return product;
+    const matches = filterPlaceRowsByOptions(items, product, chosen);
+    return matches === items ? product : { ...product, optionMatches: new Set(matches.map((row) => row.id)) };
+  }), [inPlace, products, expandedOptions, items]);
   const listItems = useMemo(() => place ? productAreaPlaceItems(narrowed, place, sort, valueOf)
-    : productAreaItems(items, products, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, products, sort, isOpen, stockStatus]);
+    : productAreaItems(items, expandedProducts, sort, isOpen, valueOf, stockStatus), [place, narrowed, items, expandedProducts, sort, isOpen, stockStatus]);
+  const shown = inPlace ? items.length : listItems.reduce((count, item) => count + (item.kind === 'product' ? item.shown : item.sub ? 0 : 1), 0);
   // v2's Products has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
   const openMenu = useFrameMenu();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
@@ -493,15 +527,10 @@ export default function ProductsAreaScreen() {
     : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
   // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
   const filters = place?.optionFilters.length ? { filterSlot: <View testID="products-place-options" className="flex-row flex-wrap gap-2 pt-2">
-    {place.optionFilters.map((filter) => <ProductsTagsChip key={filter.id} tags={filter.values} selectedId={placeOptions[filter.id] ?? null}
-      onSelect={(value) => setPlaceOptions((chosen) => {
-        const next = { ...chosen };
-        if (value === null) delete next[filter.id]; else next[filter.id] = value;
-        return next;
-      })} copy={{ id: `products-option-${filter.id}`, item: `products-option-${filter.id}-value`, icon: 'check', label: filter.title,
-        chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />)}
+    <OptionChips filters={place.optionFilters} prefix="products" chosen={placeOptions} onChange={setPlaceOptions} />
   </View> } : {};
-  return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
+  return <ExpandedOptions.Provider value={{ choices: expandedOptions, change: (id, next) => setExpandedOptions((choices) => ({ ...choices, [id]: next })) }}>
+  <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
   <ProductStockFilter.Provider value={(status) => setStockStatus(status)}>
@@ -583,7 +612,7 @@ export default function ProductsAreaScreen() {
       In place: the product's variants left, of all its variants. */}
     {ready ? <View className="flex-row items-center justify-end gap-1 px-4 py-2" testID="products-footer">
       <Text className="text-sm text-muted-foreground tabular-nums">{place ? PRODUCTS_SHOWING(listItems.length, place.variants.length)
-        : PRODUCTS_SHOWING(items.length, rows.length)}</Text>
+        : PRODUCTS_SHOWING(shown, rows.length)}</Text>
       {ready.sync && ready.clearAndRefresh
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
     </View> : null}
@@ -600,5 +629,6 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
+  </View></StockEditing.Provider></ProductEditing.Provider></ProductStockFilter.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>
+  </ExpandedOptions.Provider>;
 }
