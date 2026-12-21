@@ -491,12 +491,12 @@ export default function ProductsAreaScreen() {
       }} />
       {!openMenu && <AreaAccountButton />}
     </View>
-    {/* In Stock follows On Sale and Category because TU orders group pills last, then come Tags and Collections.
-      Only the category and tag are kept per store. The whole row scrolls sideways. */}
+    {/* Only the category and tag are kept per store. The whole row scrolls sideways. */}
     {ready ? <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="products-filter-row"
       style={{ flexGrow: 0 }} contentContainerClassName="flex-row items-center gap-2 px-4 py-2">
       <View style={{ flexShrink: 0 }}>
         <ProductFilterBar chips={['onSale', 'category']} value={{ inStock: false, featured: false, onSale: onSaleOnly }}
+          order={['stock', 'onSale', 'category']}
           chipIcon={filterChipIcon}
           groupIcon={(id) => id === 'stock' ? filterChipIcon('inStock') : null}
           onChange={(next) => setOnSaleOnly(next.onSale)}

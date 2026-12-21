@@ -124,9 +124,11 @@ describe('EmailReceipt', () => {
     fireEvent.change(field(), { target: { value: '  other@example.com  ' } });
     expect(send).not.toHaveBeenCalled();
     expect(sendButton().textContent).toBe('Send');
+    expect(screen.queryByTestId('receipt-email-sending')).toBeNull();
     fireEvent.click(sendButton());
     expect(send).toHaveBeenCalledExactlyOnceWith('store-order', 'other@example.com');
-    expect(sendButton().textContent).toBe('Sending…');
+    expect(sendButton().textContent).toBe('Send');
+    expect(sendButton().contains(screen.getByTestId('receipt-email-sending'))).toBe(true);
     expect(sendButton().getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByTestId('receipt-email-cancel').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(sendButton());
@@ -154,6 +156,7 @@ describe('EmailReceipt', () => {
     expect(screen.getByTestId('receipt-email-dialog')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe(message);
     expect(field().value).toBe('buyer@example.com');
+    expect(screen.queryByTestId('receipt-email-sending')).toBeNull();
     expect(sendButton().getAttribute('aria-disabled')).not.toBe('true');
     expect(send).toHaveBeenCalledTimes(1);
     expect(onUnauthorized).not.toHaveBeenCalled();

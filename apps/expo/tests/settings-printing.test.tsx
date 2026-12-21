@@ -304,7 +304,7 @@ describe('Settings › Printing › Receipt templates', () => {
 describe('Settings › Printing › Printers', () => {
   async function openPrinting() {
     setWindowWidth(1280, 800);
-    await mount();
+    await mount(<><SettingsScreen /><PortalHost /></>);
     fireEvent.click(screen.getByTestId('settings-nav-printing'));
     return screen.getByTestId('settings-printers');
   }
@@ -370,7 +370,7 @@ describe('Settings › Printing › Printers', () => {
     expect(profile).toEqual(BUILT_IN_PRINTER);
     expect(page).toContain('Corner shop');
     expect(page).toContain('Test print');
-    expect((await screen.findByTestId('settings-printer-system-print-status')).textContent).toBe('Sent to Print dialog');
+    expect((await screen.findByTestId('settings-test-print-toast')).textContent).toBe('Sent to Print dialog');
 
     vi.mocked(printTestPage).mockRejectedValueOnce(new Error('jammed'));
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-system-test-print')); });
@@ -387,7 +387,7 @@ describe('Settings › Printing › Printers', () => {
     await act(async () => { settle(); });
     expect(screen.queryByTestId('settings-printer-system-test-print-loading')).toBeNull();
     expect(screen.getByTestId('settings-printer-system-test-print').getAttribute('aria-disabled')).not.toBe('true');
-    expect(screen.getByTestId('settings-printer-system-print-status').textContent).toBe('Sent to Print dialog');
+    expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Sent to Print dialog');
   });
 
   it('on a phone shows the Printers group and its Test print', async () => {
@@ -727,6 +727,35 @@ describe('Settings › Printing › Printers, network printers', () => {
     expect(group.queryByTestId(/-test-print-loading$/)).toBeNull();
   });
 
+  it('replaces Sent with Printed for an acknowledging Epson, restarts the three seconds and keeps the sent report', async () => {
+    await printers.bulkInsert([
+      { ...counter, port: 8043 },
+      { ...counter, id: 'kitchen', name: 'Kitchen', vendor: 'generic', port: 8043, isDefault: false },
+    ]);
+    await openPrinting();
+    const kitchen = await screen.findByTestId('settings-printer-kitchen-test-print');
+    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => { fireEvent.click(kitchen); });
+      expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Sent to Kitchen');
+      act(() => { vi.advanceTimersByTime(1_000); });
+      await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-test-print')); });
+      expect(screen.queryByTestId('settings-printer-counter-print-status')).toBeNull();
+      expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Printed on Counter');
+      act(() => { vi.advanceTimersByTime(2_999); });
+      expect(screen.getByTestId('settings-test-print-toast').textContent).toBe('Printed on Counter');
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
+    } finally { vi.useRealTimers(); }
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    fireEvent.click(screen.getByTestId('settings-printer-counter-menu'));
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-copy-report')); });
+    expect(JSON.parse(writeText.mock.calls[0]![0]).lastTest).toEqual({ status: 'sent', message: 'Sent to Counter' });
+  });
+
   it('Test print sends the sample receipt to the network printer and says how it went', async () => {
     await printers.insert(counter);
     await openPrinting();
@@ -734,12 +763,15 @@ describe('Settings › Printing › Printers, network printers', () => {
     const testPrint = await screen.findByTestId('settings-printer-counter-test-print');
     await act(async () => { fireEvent.click(testPrint); });
     expect(printTestReceipt).toHaveBeenCalledExactlyOnceWith(counter, { name: 'Your store', currency: 'USD' });
-    expect((await screen.findByTestId('settings-printer-counter-print-status')).textContent).toBe('Sent to Counter');
+    expect((await screen.findByTestId('settings-test-print-toast')).textContent).toBe('Sent to Counter');
+    expect(screen.queryByTestId('settings-printer-counter-print-status')).toBeNull();
     expect(screen.queryByTestId('settings-printer-counter-print-status-help')).toBeNull();
     vi.mocked(printTestReceipt).mockRejectedValueOnce(new Error('unreachable'));
-    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-test-print')); });
+    fireEvent.click(screen.getByTestId('settings-printer-counter-test-print'));
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('settings-printer-counter-print-status-title').textContent)
       .toBe("Couldn't print. Check the printer's address and that it is on."));
+    expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
     const notice = screen.getByTestId('settings-printer-counter-print-status');
     expect(notice.getAttribute('role')).toBe('alert');
     const open = vi.spyOn(window, 'open').mockReturnValue(null);

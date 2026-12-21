@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMoney } from '@tallyui/core';
 import type { StoreOrder } from '@tallyui/core';
 import { createOrderBuilder, finalizeOrder, UPDATE_UNSENDABLE, type PosOrder } from '@tallyui/pos';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderPhone, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderPhone, orderRefundedCell, orderRegisterCell, orderShippingCell, ordersTableCells, orderViewAddresses, storeOrderPaymentLabel, storeOrderTableCells, storePaymentLabel } from './orders-table';
 import type { OrdersRow } from './store-orders';
 import { storeOrderTillKinds } from './order-billing';
 
@@ -260,6 +260,21 @@ describe('orderBillingCell', () => {
     expect(orderBillingCell(local(sale(['cash'], { customer: null })), billing)).toBe('—');
     expect(orderBillingCell(local(sale(['cash'], { customer: { id: 'c1', name: 'Ada' } })), new Map())).toBe('—');
   });
+});
+
+it('VA5: resolves each sheet address from the till first and hides shipping to the same location', () => {
+  const billing = { firstName: 'Ada', city: 'Berlin' };
+  const shipping = { firstName: 'Grace', city: 'Paris' };
+  const addresses = new Map([['one', { billing, shipping }], ['two', { billing, shipping: { ...billing, firstName: 'Grace' } }]]);
+  const customer = { id: 'c1', name: 'Ada', billing: { company: 'Engines' }, shipping: { city: 'Rome' } };
+  expect(orderViewAddresses(local(sale(['cash'], { customer }), 'one'), addresses))
+    .toEqual({ billing: 'Engines', shipping: 'Rome' });
+  expect(orderViewAddresses(local(sale(['cash'], { customer: { ...customer, billing: { phone: '123' } } }), 'one'), addresses))
+    .toEqual({ billing: 'Ada\nBerlin', shipping: 'Rome' });
+  expect(orderViewAddresses(local(sale(), 'one'), addresses)).toEqual({ billing: 'Ada\nBerlin', shipping: 'Grace\nParis' });
+  expect(orderViewAddresses(store(storeOrder('two')), addresses)).toEqual({ billing: 'Ada\nBerlin', shipping: undefined });
+  expect(orderViewAddresses(local(sale()), addresses)).toEqual({ billing: undefined, shipping: undefined });
+  expect(orderViewAddresses(store(storeOrder('missing')), addresses)).toEqual({ billing: undefined, shipping: undefined });
 });
 
 it('P5: orderPhone prefers the till billing phone and otherwise uses the store order id', () => {

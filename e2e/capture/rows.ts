@@ -822,6 +822,16 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('email-sent-toast')).toHaveText('Email sent');
     await expect(page.getByTestId('receipt-email-sent')).toHaveCount(0);
   } },
+  { id: '07e.10', title: 'Email receipt, sending', state: 'Email receipt while the store sends it: a spinner in front of Send, both buttons off (v2 email.tsx loading)', only: ['tablet', 'phone'], reach: async (page, size) => {
+    // Never answered: the dialog stays on "sending" for the shot.
+    await page.route('**/receipt-email', () => {});
+    await rows.find(row => row.id === '07e')!.reach(page, size);
+    await page.getByTestId('receipt-email-field').fill('buyer@example.com');
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('receipt-email-sending')).toBeVisible();
+    await expect(page.getByTestId('receipt-email-send')).toHaveText('Send');
+  } },
   { id: '07f', title: 'Paid, offline (awaiting store)', state: 'Paid while offline: Awaiting store', reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');
@@ -1199,15 +1209,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customer-picker-option-guest').click();
     await expect(page.getByTestId('settings-default-customer-current')).toHaveText('Guest');
   } },
-  { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's billing address (v2 or-3)", only: ['tablet'], reach: async (page) => {
+  { id: '10.3.8', title: 'Store order sheet Customer block', state: "The store sheet scrolled past Payment to the Customer block with Grace Hopper's name, company and billing address, one line each (v2 or-3)", only: ['tablet'], reach: async (page) => {
     const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
-      { first_name: 'Grace', last_name: 'Hopper', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk', phone: '+45 87 65 43 21' });
+      { first_name: 'Grace', last_name: 'Hopper', company: 'Hopper Systems', address_1: 'Nørregade 1', city: 'Copenhagen', postal_code: '1165', country_code: 'dk', phone: '+45 87 65 43 21' });
     await openArea(page, 'Orders');
     await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
     const sheet = page.getByTestId('store-order-detail-sheet');
     await sheet.getByTestId('store-order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('store-order-detail-customer')).toBeVisible();
     await expect(sheet.getByTestId('store-order-detail-phone')).toHaveText('+45 87 65 43 21'); // 22s
+    await expect(sheet.getByTestId('store-order-detail-billing')).toContainText(/Grace Hopper\s+Hopper Systems\s+Nørregade 1/);
   } },
   { id: '10.3.9', title: 'Order sheet meta line, till sale', state: `A till sale's Orders sheet: "Today · time · Store name · cashier" with the store name in the foreground colour and v2's POS badge at the line's end (v2 or-4)`, only: ['tablet'], reach: async (page) => {
     await sellBySku(page, ['E2E-1'], 10);
@@ -1485,6 +1496,20 @@ export const rows: CaptureRow[] = [
     await toggle.click();
     await page.getByTestId('orders-settings-close').click();
     await expect(page.getByTestId(`orders-row-${order.id}-dateModified`)).not.toHaveText('');
+  }, after: clearOrderColumns },
+  // 23e: v2 lists Actions, the arrow that opens the order, among the columns; with it off a row press still opens it.
+  { id: '10.13.9', title: 'Orders, Actions column off', state: 'Actions turned off in Order Settings: the rows end at Total with no arrow (v2 orders Actions column)', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    const arrow = page.getByTestId('orders-table-card').getByTestId(/^orders-row-.*-actions$/);
+    await expect(arrow.first()).toBeVisible();
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-actions');
+    await toggle.scrollIntoViewIfNeeded();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await page.getByTestId('orders-settings-close').click();
+    await expect(arrow).toHaveCount(0);
   }, after: clearOrderColumns },
   { id: '10.13.7', title: 'Orders, Register chip pressed', state: "Orders with Register on and this till's chip pressed: the Register pill carries the till's name and the list is its sales (v2 orders Register cell)", only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
@@ -1794,7 +1819,7 @@ export const rows: CaptureRow[] = [
     await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
   } },
   // 22w: every column has a switch, Product and Actions too; Product's display switches go away with it (v2 columns-form).
-  { id: '12.33', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {
+  { id: '12.34', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-column-name').click();

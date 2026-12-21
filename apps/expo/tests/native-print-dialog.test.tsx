@@ -283,12 +283,13 @@ describe('Settings › Printing on a native till', () => {
     const button = `${id}-test-print`;
     const status = `${id}-print-status`;
     await act(async () => { fireEvent.click(screen.getByTestId(button)); });
-    expect((await screen.findByTestId(status)).textContent).toBe('Sent to Print dialog');
+    expect((await screen.findByTestId(Group === PrintersGroup ? 'settings-test-print-toast' : status)).textContent).toBe('Sent to Print dialog');
 
     native.print.mockRejectedValueOnce(cancelled);
     await act(async () => { fireEvent.click(screen.getByTestId(button)); });
     expect(native.print).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId(status)).toBeNull();
+    if (Group === PrintersGroup) expect(screen.queryByTestId('settings-test-print-toast')).toBeNull();
     expect(screen.getByTestId(button).getAttribute('aria-disabled')).not.toBe('true');
 
     native.print.mockRejectedValueOnce(failed);
@@ -303,7 +304,7 @@ describe('Settings › Printing on a native till', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-system-test-print')); });
     await waitFor(() => expect(native.print).toHaveBeenCalledOnce());
     expect(printed()[0].querySelector('h1')?.textContent).toBe('Test print');
-    expect((await screen.findByTestId('settings-printer-system-print-status')).textContent).toBe('Sent to Print dialog');
+    expect((await screen.findByTestId('settings-test-print-toast')).textContent).toBe('Sent to Print dialog');
   });
   it('each printable template shows its printer and Test print, with no Preview, and prints through the OS dialog', async () => {
     setWindowWidth(390, 844);
