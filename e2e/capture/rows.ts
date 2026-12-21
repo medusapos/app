@@ -585,6 +585,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('customer-dropdown-search').fill(email);
     await expect(page.getByLabel(`Ada Lovelace, ${email}`, { exact: true })).toBeVisible();
   } },
+  // AUDIT 9: v2 greys the pin until billing has a street, city or postcode (pos/cart/customer.tsx:53).
+  ...(['country only', 'with a street and city'] as const).map((state, index): CaptureRow => ({
+    id: `04a.${index + 5}`, title: `Address pin, ${state}`, state: `Cart customer whose billing address has ${index ? 'a street and city: the pin is dark' : 'a country only: the pin is grey'}`,
+    reach: async (page, size) => {
+      const email = `ada-${crypto.randomUUID()}@example.com`;
+      await admin('POST', `/admin/customers/${await customer(email)}/addresses`, { country_code: 'dk', is_default_billing: true,
+        ...(index ? { address_1: '1 Market St', city: 'Copenhagen' } : {}) });
+      await cart(page, size);
+      await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+      await page.getByTestId('customer-dropdown-search').fill(email);
+      await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+      await expect(page.getByTestId('customer-dropdown-address').locator('svg').locator('..')).toHaveClass(index ? /text-foreground/ : /text-muted-foreground/);
+    } })),
   { id: '04b', title: 'New customer', state: 'New-customer form', reach: async (page, size) => {
     await cart(page, size);
     await page.getByTestId('cart-add-menu').click();
