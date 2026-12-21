@@ -43,8 +43,8 @@ export function DetailLine({ testID, label, value }: { testID: string; label: st
   </View>;
 }
 
-export function OrderCustomerBlock({ testID, name, email, billing, shipping, taxIds, note }: {
-  testID: 'order-detail' | 'store-order-detail'; name?: string; email?: string; billing?: string; shipping?: string;
+export function OrderCustomerBlock({ testID, name, email, billing, phone, shipping, taxIds, note }: {
+  testID: 'order-detail' | 'store-order-detail'; name?: string; email?: string; billing?: string; phone?: string; shipping?: string;
   taxIds?: readonly { type: string; value: string }[]; note?: string;
 }) {
   return <View testID={`${testID}-customer`} className="gap-1">
@@ -56,6 +56,8 @@ export function OrderCustomerBlock({ testID, name, email, billing, shipping, tax
         {name && email ? <Text testID={`${testID}-email`} className="text-xs text-muted-foreground">{email}</Text> : null}
       </View>
     </View>
+    {/* WCPOS v2 orders/view/sections/customer.tsx places the billing phone above the note. */}
+    {phone?.trim() ? <Text testID={`${testID}-phone`} className="mt-1 text-xs text-muted-foreground">{phone}</Text> : null}
     {/* v2 orders/view/sections/customer.tsx places the note above the addresses. */}
     {note ? <View testID={`${testID}-note`} className="mt-1 rounded-r-md border border-l-4 border-border border-l-primary bg-primary/5 px-3 py-2.5">
       <Text className="text-xs font-semibold text-foreground">Customer note</Text>
@@ -73,7 +75,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, shipping, tax
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, stuck, storeOrder, refunds, refundStamps, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail' }: {
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   initialView?: 'detail' | 'receipt';
   receiptEmail?: { online: boolean; send: (orderId: string, email: string) => Promise<void>; drain: () => void; onUnauthorized: () => void };
@@ -85,6 +87,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
   billing?: string;
+  phone?: string;
   shipping?: string;
 }) {
   const { session } = useSession();
@@ -197,8 +200,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate} />
         </View>}
-        footerSlot={order.customer?.taxIds?.length || order.customer || (billing && billing !== '—') || order.note ? <OrderCustomerBlock testID="order-detail"
-          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} /> : undefined}
+        footerSlot={order.customer?.taxIds?.length || order.customer || (billing && billing !== '—') || order.note || phone ? <OrderCustomerBlock testID="order-detail"
+          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={order.customer?.taxIds} note={order.note} /> : undefined}
         onRefund={onRefund}
         onSync={canSyncOrder(order) ? () => {
           setSyncing(true);

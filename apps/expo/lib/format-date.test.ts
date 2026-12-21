@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDayHeader, formatPaidDate, formatReceiptDate, formatShortDay } from './format-date';
+import { formatDate, formatDayHeader, formatPaidDate, formatReceiptDate, formatRefundAge, formatShortDay } from './format-date';
 
 describe('formatDate', () => {
   it('formats a valid date in the local locale', () => {
@@ -11,6 +11,39 @@ describe('formatDate', () => {
   });
   it.each([undefined, null, ''])('returns an empty string for %s', (value) => {
     expect(formatDate(value)).toBe('');
+  });
+});
+
+describe('formatRefundAge', () => {
+  const now = new Date(2026, 11, 21, 12);
+
+  it.each([
+    [20, 'less than a minute ago'],
+    [-30, 'less than a minute ago'],
+    [-60, 'less than a minute ago'],
+    [60, '1 minute ago'],
+    [59 * 60 + 59, '59 minutes ago'],
+    [60 * 60, 'about 1 hour ago'],
+    [89 * 60, 'about 1 hour ago'],
+    [90 * 60, 'about 2 hours ago'],
+    [23 * 3600 + 20 * 60, 'about 23 hours ago'],
+  ] as const)('formats an age of %i seconds as %s', (seconds, expected) => {
+    const stamp = new Date(now.getTime() - seconds * 1000);
+    expect(formatRefundAge(stamp.toISOString(), now)).toBe(expected);
+  });
+
+  it.each([24 * 3600, 3 * 24 * 3600, -61])('shows only the long date at an age of %i seconds', (seconds) => {
+    const stamp = new Date(now.getTime() - seconds * 1000);
+    const result = formatRefundAge(stamp.toISOString(), now);
+    expect(result).toBe(new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(stamp));
+    expect(result).not.toContain(':');
+  });
+
+  it('preserves invalid input and reads empty for a missing stamp', () => {
+    expect(formatRefundAge('', now)).toBe('');
+    expect(formatRefundAge(null, now)).toBe('');
+    expect(formatRefundAge(undefined, now)).toBe('');
+    expect(formatRefundAge('not a date', now)).toBe('not a date');
   });
 });
 

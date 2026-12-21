@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
   Button, Card, CashRegisterIcon, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
@@ -59,9 +59,10 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   cashierNames,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
-  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, sort, onSortChange,
+  columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, stickyHeader, sort, onSortChange,
   billing = NO_BILLING, notes = NO_NOTES, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
+  stickyHeader?: boolean;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
   orders?: PosOrder[]; rows?: OrdersRow[]; testID: string; rowTestID?: string; formatDate: (iso: string) => string;
@@ -263,9 +264,14 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const visible: (OrderedColumn | 'total')[] = order.filter((id) => columns[id]);
   // v2 puts Receipt after Total when Receipt is the last visible column.
   visible.splice(visible[visible.length - 1] === 'receipt' ? visible.length - 1 : visible.length, 0, 'total');
-  return <Card testID={`${testID}-card`} className={items.length === 0 ? 'overflow-hidden flex-1' : 'overflow-hidden'}>
+  const sticky = stickyHeader && Platform.OS === 'web';
+  // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
+  return <Card testID={`${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
+    style={sticky ? { overflow: 'clip' as ViewStyle['overflow'] } : undefined}>
     <Table testID={testID} className="w-full">
-      <TableHeader><TableRow>
+      <TableHeader style={sticky ? { display: 'contents' } : undefined}>
+      <TableRow className={sticky ? 'border-b-2 bg-card web:hover:bg-card' : undefined}
+        style={sticky ? { position: 'sticky' as ViewStyle['position'], top: 0, zIndex: 1 } : undefined}>
         {visible.map((field) => {
           const label = field === 'total' ? 'Total' : ORDER_COLUMNS.find((column) => column.id === field)!.label;
           if (field === 'note' || field === 'createdVia') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
@@ -362,6 +368,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 return <TableCell key={id} testID={`${row}-total`} className={columnClass[id]}>
                   <Text className="text-right tabular-nums text-foreground">{cells.total}</Text>
                   {refunded !== '' && <Text testID={`${row}-refunded`} className="text-right tabular-nums text-sm text-destructive-text">{refunded}</Text>}
+                  {columns.totalPayment && cells.payment !== '—' && <Text testID={`${row}-total-payment`} className="text-right text-sm text-muted-foreground" numberOfLines={1}>{cells.payment}</Text>}
                 </TableCell>;
               }
               } })}

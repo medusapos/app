@@ -41,6 +41,25 @@ it('keeps the default column order without an order prop', () => {
   expect(renderTable().heads).toEqual(['Status', 'Order Number', 'Customer', 'Billing Address', '', 'Date Created', '', 'Cashier', 'Payment Method', 'Total', '']);
 });
 
+it('shows the total, refund and payment method in that order under Total', () => {
+  setWindowWidth(1280, 800);
+  const refunded: StoreOrder = { ...sale, totalMinor: 1000,
+    lines: [{ id: 'line', name: 'Shirt', quantity: 1, subtotalMinor: 1000, subtotalTaxMinor: 0,
+      soldTotalMinor: 1000, soldTaxMinor: 0, totalMinor: 1000, taxMinor: 0 }],
+    payments: [{ id: 'p1', method: 'card', title: 'Card reader', amountMinor: 1000 }], refunds: [{ id: 'r1', amountMinor: 350 }] };
+  render(<OrdersTable testID="orders" rows={[{ kind: 'store', key: refunded.id, order: refunded }]} formatDate={String}
+    onOpen={vi.fn()} columns={{ ...DEFAULT_ORDER_COLUMNS, totalPayment: true }} />);
+  const total = screen.getByTestId('orders-row-one-total');
+  expect(Array.from(total.children, (line) => line.textContent)).toEqual(['€10.00', '−€3.50', 'Card reader']);
+});
+
+it('omits the payment line under Total when the payment cell shows a dash', () => {
+  setWindowWidth(1280, 800);
+  render(table(undefined, { ...DEFAULT_ORDER_COLUMNS, totalPayment: true }));
+  expect(screen.getByTestId('orders-row-one-payment').textContent).toBe('—');
+  expect(screen.queryByTestId('orders-row-one-total-payment')).toBeNull();
+});
+
 it('with Receipt on in the default order, Total comes before Receipt as in v2', () => {
   setWindowWidth(1280, 800);
   render(table(undefined, { ...DEFAULT_ORDER_COLUMNS, receipt: true }));
@@ -89,7 +108,7 @@ it('a column choice and order saved before Receipt existed load with Receipt off
   window.sessionStorage.setItem(`medusapos.order-columns.${url}`, JSON.stringify(saved));
   window.sessionStorage.setItem(`medusapos.order-column-order.${url}`, JSON.stringify(['date', 'status', 'number', 'customer', 'billing', 'note', 'cashier', 'payment']));
   const { result } = renderHook(() => useOrderColumns(window.sessionStorage, url));
-  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, createdVia: true, register: false, receipt: false });
+  expect(result.current.settings).toEqual({ ...saved, customerShipping: false, shipping: false, createdVia: true, register: false, receipt: false, totalPayment: false });
   expect(result.current.order).toEqual(['date', 'status', 'number', 'customer', 'shipping', 'billing', 'note', 'createdVia', 'cashier', 'register', 'payment', 'receipt']);
 });
 
@@ -125,5 +144,5 @@ it('draws one grip per ordered column and keeps the Customer billing switch with
   const sheet = within(await screen.findByTestId('orders-settings-sheet'));
   expect(sheet.getAllByTestId(/^orders-settings-drag-/).map((grip) => grip.dataset.testid)).toEqual(order.map((id) => `orders-settings-drag-${id}`));
   expect(sheet.getAllByTestId(/^orders-settings-column-/).map((node) => node.dataset.testid))
-    .toEqual([...order, 'customerBilling', 'customerShipping'].map((id) => `orders-settings-column-${id}`));
+    .toEqual([...order, 'customerBilling', 'customerShipping', 'totalPayment'].map((id) => `orders-settings-column-${id}`));
 });

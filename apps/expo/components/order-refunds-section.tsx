@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '@tallyui/components';
 import type { StoreOrder } from '@tallyui/core';
 import { capturedMinor, countsTowardPaid, type PaymentLegStatus, type PosOrder, type PosRefund } from '@tallyui/pos';
+import { formatRefundAge } from '../lib/format-date';
 import { exactRefundMinor } from './order-refund-flow';
 
 type Money = (minor: number) => string;
@@ -58,6 +60,21 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
       stamp: { createdAt: record.createdAt },
       lines: record.envelope.payload.lines.filter((line) => line.quantity > 0).map(({ orderLineId, quantity }) => ({ orderLineId, quantity })) })),
   ];
+  const [now = new Date(), setNow] = useState<Date>();
+  // Callers still pass formatDate to enable both the date and By lines.
+  const hasRecentStamp = !!formatDate && cards.some(({ stamp }) => {
+    if (!stamp) return false;
+    const diff = now.getTime() - Date.parse(stamp.createdAt);
+    return diff >= -60_000 && diff < 24 * 3_600_000;
+  });
+  useEffect(() => {
+    if (!hasRecentStamp) {
+      setNow(undefined);
+      return;
+    }
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, [hasRecentStamp]);
   if (!cards.length) return null;
   const sum = cards.reduce((total, card) => total + card.amountMinor, 0);
   const line = (id: string) => storeOrder?.lines.find((candidate) => candidate.id === id);
@@ -76,7 +93,7 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
           <View className="min-w-0 flex-1">
             <Text testID={`${id}-title`} className="text-sm text-foreground">
               {card.id ? `Refund #${card.id}` : `Refund ${i + 1}`}</Text>
-            {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatDate(card.stamp.createdAt)}</Text> : null}
+            {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatRefundAge(card.stamp.createdAt, now)}</Text> : null}
             {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
           </View>
           <View className="items-end">
