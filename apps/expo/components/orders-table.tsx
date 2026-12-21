@@ -112,7 +112,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     ? { ...ordersTableCells(item.order, cashierNames), status: orderStatusBadge(item.order), number: orderReference(item.order), date: item.order.createdAt }
     : { ...storeOrderTableCells(item.order, paymentKinds?.get(item.order.id), cashiers?.get(item.order.id), cashierNames), retryable: false },
   [cashierNames, paymentKinds, cashiers]);
-  const active = phone || !sort ? undefined : sort; // v2's DataTable only hides the column, so its sort stays active.
+  // v2's DataTable only hides the column, so its sort stays active; its phone rows follow the same sort.
+  const active = sort;
   const groups = useMemo(() => {
     if (!active) return days ? groupOrderRowsByDay(items) : [{ day: null, rows: items }];
     const pinned = (item: OrdersRow) => item.kind === 'local' && !item.storeId;
