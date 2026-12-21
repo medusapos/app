@@ -76,6 +76,8 @@ it("at 1280 the tender takes the catalogue's side and a read-only order summary 
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   const slot = screen.getByTestId('tender-slot');
   const summary = screen.getByTestId('tender-order-summary');
+  expect(within(summary).queryByTestId('applied-coupons')).toBeNull();
+  expect(within(summary).queryByTestId(/^order-discount-row-/)).toBeNull();
   expect(within(slot).getByTestId('tender-pane')).toBeTruthy();
   expect(within(screen.getByTestId('tender-pane')).getByRole('button', { name: 'Back' })).toBeTruthy();
   expect(screen.queryByRole('searchbox')).toBeNull();
@@ -94,6 +96,71 @@ it("at 1280 the tender takes the catalogue's side and a read-only order summary 
   expect(within(summary).queryByTestId('cart-checkout')).toBeNull();
   expect(slot.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+it.each([
+  { codes: ['save5'], discount: false },
+  { codes: ['save5', 'save2'], discount: false },
+  { codes: ['save5'], discount: true },
+  { codes: [], discount: false },
+])('tender summary with coupons $codes and 10% discount $discount', async ({ codes, discount }) => {
+  const session = useSession().session!;
+  const caps = { ...session.capabilities, orderCreate: 6, coupons: true };
+  vi.mocked(useSession).mockReturnValue(sessionFixture({ ...session, capabilities: caps }));
+  capabilities.mockResolvedValue(caps);
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    const preview = JSON.parse(String(init.body));
+    const coupons = preview.codes.map((code: string) => ({ code, couponId: `promo-${code}`,
+      lines: [{ lineId: preview.lines[0].lineId, amountMinor: code === 'save5' ? 500 : 200 }] }));
+    return new Response(JSON.stringify({ coupons }));
+  });
+  await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
+  await screen.findByTestId('product-tile-Shirt');
+  add();
+  if (discount) {
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' }));
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByRole('button', { name: 'Percent' }));
+    fireEvent.change(sheet.getByLabelText('Discount value'), { target: { value: '10' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Add Discount' }));
+  }
+  for (const code of codes) {
+    fireEvent.click(screen.getByTestId('cart-add-menu'));
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Add Discount' })); });
+    const sheet = within(screen.getByTestId('cart-add-discount-sheet'));
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: code } });
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('add-coupon-submit')); });
+    expect(screen.getByTestId(`coupon-row-${code}`)).toBeTruthy();
+  }
+  await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+  const summary = within(screen.getByTestId('tender-order-summary'));
+  expect(summary.queryByRole('button', { name: /^Remove (coupon|discount)/ })).toBeNull();
+  expect(summary.queryByText('Discount')).toBeNull();
+  expect(summary.getByText('Subtotal').parentElement!.textContent).toBe('Subtotal€19.20');
+  if (discount) {
+    expect(summary.getByTestId('order-discount-row-0').textContent).toBe('Discount (10%)−€1.92');
+    expect(summary.getAllByText('−€1.92')).toHaveLength(1);
+  } else {
+    expect(summary.queryByTestId(/^order-discount-row-/)).toBeNull();
+  }
+  if (!codes.length) {
+    expect(summary.queryByTestId('applied-coupons')).toBeNull();
+    const footer = within(summary.getByTestId('cart-footer'));
+    expect(footer.getByText('Total').parentElement!.textContent).toBe('Total€24.00');
+    return;
+  }
+  expect(summary.getByTestId('coupon-row-save5').textContent).toBe('SAVE5−€5.00');
+  if (codes.length === 2) {
+    expect(summary.getByTestId('coupon-row-save2').textContent).toBe('SAVE2−€2.00');
+    takeLeg('cash', '5.00');
+    expect(tenderLegRows()).toHaveLength(1);
+    expect(summary.getByTestId('coupon-row-save5').textContent).toBe('SAVE5−€5.00');
+    expect(summary.getByTestId('coupon-row-save2').textContent).toBe('SAVE2−€2.00');
+  }
+}, 15000);
 
 it("the tender summary title names the sale's customer", async () => {
   saveDefaultCustomer(localStorage, useSession().session!.baseUrl, { id: 'ada', name: 'Ada Lovelace', email: 'ada@example.com' });

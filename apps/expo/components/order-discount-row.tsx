@@ -19,7 +19,7 @@ export function orderDiscountLabel(discount: Sale['order']['discounts'][number],
 /** v2's "Discount (10%) ✕" row in the totals, one per order discount, in place of Cart's chips (orderDiscountChips={false}).
  * A single discount shows display.orderDiscountMinor (labelled "Order discount" if fixed); with several, each shows only its own label.
  * ✕ is the chip's removal, sale.removeDiscount. */
-export function OrderDiscountRow({ sale }: { sale: Sale }): JSX.Element | null {
+export function OrderDiscountRow({ sale, readOnly = false }: { sale: Sale; readOnly?: boolean }): JSX.Element | null {
   const format = useFormatMoney();
   const { discounts, currency, display } = sale.order;
   if (!discounts.length) return null;
@@ -28,7 +28,8 @@ export function OrderDiscountRow({ sale }: { sale: Sale }): JSX.Element | null {
     const amount = discounts.length === 1 ? format({ amount: display.orderDiscountMinor, currency }) : null;
     return <View key={discount.id} testID={`order-discount-row-${index}`} className="flex-row items-center justify-between gap-2">
       <DiscountChip label={orderDiscountLabel(discount, discounts.length, own)}
-        removeLabel={`Remove discount ${own}`} removeTestID={`order-discount-remove-${index}`} onRemove={() => sale.removeDiscount(discount.id)} />
+        removeLabel={`Remove discount ${own}`} removeTestID={`order-discount-remove-${index}`}
+        onRemove={readOnly ? undefined : () => sale.removeDiscount(discount.id)} />
       {amount ? <Text className="text-sm shrink-0">−{amount}</Text> : null}
     </View>;
   })}</>;
