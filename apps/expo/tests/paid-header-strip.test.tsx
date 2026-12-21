@@ -190,6 +190,16 @@ it('keeps the paid headline and pickers outside paid-scroll and the receipt insi
   expect(scroll.contains(pane.getByTestId('paid-receipt'))).toBe(true);
 });
 
+it("keeps the cashier's cart columns in the paid summary", async () => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS,
+    columns: { ...DEFAULT_CART_SETTINGS.columns, price: { show: false }, subtotal: { show: true } } });
+  await mount();
+  await payCash();
+  const heads = within(screen.getByTestId('paid-summary')).getAllByRole('columnheader').map((head) => head.textContent);
+  expect(heads).toContain('Subtotal');
+  expect(heads).not.toContain('Price');
+});
+
 it.each(['paid-summary', 'open-orders-list'])('places one Top strip between the paid column header and %s', async (content) => {
   saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, openOrders: 'top' });
   if (content === 'open-orders-list') {

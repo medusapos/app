@@ -1094,6 +1094,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
       <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
+        columns={cartSettings.settings.columns} sortItems={cartSettings.settings.sortItems}
         taxLabel={taxLabel} hour12={hour12} awaiting={awaiting} methods={methods} />}
     {cartSettings.settings.openOrders === 'bottom' && openOrdersRow}
   </View> : null;
