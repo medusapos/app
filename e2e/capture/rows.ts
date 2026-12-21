@@ -2763,6 +2763,21 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-search').fill('SAVE');
     await expect(page.getByTestId('coupons-searching-line')).toBeVisible();
   }, after: (page) => page.unroute(/\/tally\/v1\/promotions\?.*q=/) },
+  { id: '32h', title: 'Coupons columns moved', state: 'Code dragged above Active in Coupon Settings: the table shows Code first', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-settings-button').click();
+    const code = page.getByTestId('coupons-settings-drag-code');
+    const from = await code.boundingBox();
+    const to = await page.getByTestId('coupons-settings-drag-active').boundingBox();
+    if (!from || !to) throw new Error('drag handles not laid out');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.getByTestId(/^coupons-settings-drag-/).first()).toHaveAttribute('data-testid', 'coupons-settings-drag-code');
+    await page.getByTestId('coupons-settings-close').click();
+    await expect(page.getByTestId('coupons-table').getByRole('columnheader').first()).toHaveText('Code');
+  }, after: (page) => page.evaluate((key) => localStorage.removeItem(key), `medusapos.coupon-column-order.${backend.replace(/\/+$/, '')}`) },
 ];
 
 const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);

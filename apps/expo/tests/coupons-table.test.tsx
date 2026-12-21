@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CouponsTable, couponStatus, couponUsage } from '../components/coupons-table';
-import { DEFAULT_COUPON_COLUMNS } from '../lib/coupon-columns';
+import { DEFAULT_COUPON_COLUMNS, type CouponColumn } from '../lib/coupon-columns';
 import { formatShortDay } from '../lib/format-date';
 import type { CouponListing } from '../lib/store-coupons';
 import { setWindowWidth } from './window-width';
@@ -126,6 +126,31 @@ describe('CouponsTable', () => {
       expect(cells.map(sizes)).toEqual(expected);
       expect(within(cells[cells.length - 1]).getByTestId(`coupon-open-${code}`)).toBeTruthy();
     }
+  });
+
+  const order: CouponColumn[] = ['expires', 'usage', 'description', 'type', 'amount', 'code', 'active'];
+
+  it.each([true, false])('orders headings and every row before the open arrow with Type shown = %s', (type) => {
+    setWindowWidth(1024, 768);
+    const rows = listings.slice(1);
+    render(<CouponsTable coupons={rows} order={order} columns={{ ...DEFAULT_COUPON_COLUMNS, type }} onOpen={vi.fn()} />);
+    const labels = ['Expires', 'Usage', 'Description', 'Type', 'Amount', 'Code', 'Active', ''];
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent))
+      .toEqual(labels.filter((label) => type || label !== 'Type'));
+    const visible = order.filter((id) => type || id !== 'type');
+    for (const { code } of rows) {
+      const cells = within(screen.getByTestId(`coupon-row-${code}`)).getAllByRole('cell');
+      expect(cells.map((cell) => cell.dataset.testid)).toEqual([...visible.map((id) => `coupon-cell-${code}-${id}`), undefined]);
+      expect(within(cells[cells.length - 1]).getByTestId(`coupon-open-${code}`)).toBeTruthy();
+    }
+  });
+
+  it('keeps the phone list unchanged when columns move', () => {
+    setWindowWidth(390, 844);
+    const { rerender } = render(<CouponsTable coupons={listings} />);
+    const original = screen.getByTestId('coupons-phone-list').innerHTML;
+    rerender(<CouponsTable coupons={listings} order={order} />);
+    expect(screen.getByTestId('coupons-phone-list').innerHTML).toBe(original);
   });
 
   it('T4 shows only the phone list at 599', () => {

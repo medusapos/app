@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COUPON_COLUMNS, loadCouponColumns, saveCouponColumns } from '../lib/coupon-columns';
+import { DEFAULT_COUPON_COLUMNS, DEFAULT_COUPON_COLUMN_ORDER, loadCouponColumns, saveCouponColumns, useCouponColumns } from '../lib/coupon-columns';
 import type { SessionStorage } from '../lib/session';
 
 function memoryStorage(): SessionStorage {
@@ -41,5 +43,47 @@ describe('coupon columns', () => {
     saveCouponColumns(storage, store, layout);
     expect(loadCouponColumns(storage, store)).toEqual(layout);
     expect(loadCouponColumns(storage, 'https://other.test')).toEqual(DEFAULT_COUPON_COLUMNS);
+  });
+
+  it('starts in the original order with every column shown', () => {
+    const storage = memoryStorage();
+    const hook = renderHook(() => useCouponColumns(storage, store));
+    expect(DEFAULT_COUPON_COLUMN_ORDER).toEqual(['active', 'code', 'amount', 'type', 'description', 'usage', 'expires']);
+    expect(hook.result.current.order).toEqual(DEFAULT_COUPON_COLUMN_ORDER);
+    expect(hook.result.current.settings).toEqual(DEFAULT_COUPON_COLUMNS);
+    hook.unmount();
+  });
+
+  it.each([
+    ['{', DEFAULT_COUPON_COLUMN_ORDER],
+    ['["expires","code","code","unknown","type","description","usage","active"]',
+      ['expires', 'code', 'amount', 'type', 'description', 'usage', 'active']],
+  ] as const)('loads the stored column order %s', (value, expected) => {
+    const storage = memoryStorage();
+    storage.setItem('medusapos.coupon-column-order.' + store, value);
+    const hook = renderHook(() => useCouponColumns(storage, store));
+    expect(hook.result.current.order).toEqual(expected);
+    hook.unmount();
+  });
+
+  it('saves the order per store and resets both order and switches', () => {
+    const storage = memoryStorage();
+    const mount = (url: string) => renderHook(() => useCouponColumns(storage, url));
+    const first = mount(store);
+    const order = [...DEFAULT_COUPON_COLUMN_ORDER].reverse();
+    act(() => first.result.current.saveOrder(order));
+    expect(first.result.current.order).toEqual(order);
+    act(() => first.result.current.save({ ...DEFAULT_COUPON_COLUMNS, usage: false }));
+    first.unmount();
+    const other = mount('https://other.test');
+    expect(other.result.current.order).toEqual(DEFAULT_COUPON_COLUMN_ORDER);
+    other.unmount();
+    const again = mount(store);
+    expect(again.result.current.order).toEqual(order);
+    expect(again.result.current.settings.usage).toBe(false);
+    act(() => again.result.current.reset());
+    expect(again.result.current.order).toEqual(DEFAULT_COUPON_COLUMN_ORDER);
+    expect(again.result.current.settings).toEqual(DEFAULT_COUPON_COLUMNS);
+    again.unmount();
   });
 });

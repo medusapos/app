@@ -752,6 +752,17 @@ describe('Coupon Settings', () => {
     expect(table().getAllByTestId(/^coupon-cell-.*-description$/)).toHaveLength(2);
   });
 
+  it('S3b a column dragged in Coupon Settings moves in the table', async () => {
+    await mount(list);
+    const heads = () => table().getAllByRole('columnheader').map((head) => head.textContent).slice(0, 2);
+    expect(heads()).toEqual(['Active', 'Code']);
+    open();
+    fireEvent.pointerDown(screen.getByTestId('coupons-settings-drag-code'), { clientY: 100 });
+    fireEvent.pointerMove(window, { clientY: 10 });
+    fireEvent.pointerUp(window);
+    expect(heads()).toEqual(['Code', 'Active']);
+  });
+
   it('S4 the button shows while the list loads and when the store has no codes', async () => {
     promotions.push(() => json(listBody([])));
     render(<><CouponsScreen /><PortalHost /></>);
