@@ -278,12 +278,61 @@ describe('PaidFooter', () => {
     expect(within(footer).getByTestId('paid-new-sale').textContent).toBe('New sale');
   });
 
-  it('puts a notice on its own row after New sale, before the print status', async () => {
+  it('ends the footer row with the notice after New sale and floats the print failure separately', async () => {
     render(<PaidFooter emailReceipt={<button data-testid="email-slot">email slot</button>} notice={<p data-testid="notice">sent</p>}
       print={() => Promise.reject(new Error('offline'))} newSale={vi.fn()} />);
     await act(async () => { fireEvent.click(printButton()); });
-    expect(Array.from(screen.getByTestId('paid-footer').children, (child) => child.getAttribute('data-testid')))
-      .toEqual(['email-slot', 'paid-print', 'paid-new-sale', 'notice', 'paid-print-status']);
+    const failure = screen.getByTestId('paid-print-failed');
+    const children = Array.from(screen.getByTestId('paid-footer').children);
+    expect(children).not.toContain(failure);
+    expect(children.filter(child => child !== failure.parentElement).map(child => child.getAttribute('data-testid')))
+      .toEqual(['email-slot', 'paid-print', 'paid-new-sale', 'notice']);
+    expect(within(failure).getByTestId('paid-print-status')).toBeTruthy();
+  });
+
+  it('closes just the current print warning and shows the next failure', async () => {
+    const onPrintDone = vi.fn();
+    render(<PaidFooter print={() => Promise.reject(new Error('offline'))} newSale={vi.fn()} onPrintDone={onPrintDone} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    const failure = screen.getByTestId('paid-print-failed');
+    expect(failure.getAttribute('role')).toBe('alert');
+    expect(within(failure).getByText("Receipt didn't print")).toBeTruthy();
+    expect(within(failure).getByTestId('paid-print-status').textContent).toBe("Couldn't print. Try again.");
+    const close = within(failure).getByTestId('paid-print-failed-close');
+    expect(close.getAttribute('aria-label')).toBe('Close');
+    expect(onPrintDone).not.toHaveBeenCalledWith(true);
+    onPrintDone.mockClear();
+    fireEvent.click(close);
+    expect(screen.queryByTestId('paid-print-failed')).toBeNull();
+    expect(screen.queryByText("Receipt didn't print")).toBeNull();
+    expect(screen.queryByTestId('paid-print-status')).toBeNull();
+    expect(printButton().getAttribute('aria-disabled')).not.toBe('true');
+    expect(onPrintDone).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(printButton()); });
+    expect(within(screen.getByTestId('paid-print-failed')).getByTestId('paid-print-status').textContent)
+      .toBe("Couldn't print. Try again.");
+  });
+
+  it('keeps a closed auto-print warning hidden after remounting with the same job', async () => {
+    const footer = <PaidFooter autoPrint={Promise.reject(new Error('offline'))} print={vi.fn()} newSale={vi.fn()} />;
+    const view = render(footer);
+    fireEvent.click(await screen.findByTestId('paid-print-failed-close'));
+    expect(screen.queryByTestId('paid-print-failed')).toBeNull();
+    view.unmount();
+    await act(async () => { render(footer); });
+    expect(screen.queryByTestId('paid-print-failed')).toBeNull();
+    expect(screen.queryByTestId('paid-print-status')).toBeNull();
+  });
+
+  it('stacks PDF downloaded with the print warning and expires only the PDF message', async () => {
+    vi.useFakeTimers();
+    render(<PaidFooter print={() => Promise.reject(new Error('offline'))} downloadPdf={() => Promise.resolve()} newSale={vi.fn()} />);
+    await act(async () => { fireEvent.click(printButton()); });
+    await act(async () => { fireEvent.click(pdfButton()); });
+    expect(screen.getByTestId('paid-pdf-done').parentElement).toBe(screen.getByTestId('paid-print-failed').parentElement);
+    act(() => { vi.advanceTimersByTime(SALE_DONE_TOAST_MS); });
+    expect(screen.queryByTestId('paid-pdf-done')).toBeNull();
+    expect(screen.getByTestId('paid-print-failed')).toBeTruthy();
   });
 
   it('shows only Print receipt and New sale without an email slot', () => {
