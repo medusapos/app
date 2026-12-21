@@ -491,7 +491,8 @@ describe('the paid screen network receipt', () => {
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Printed to Counter');
     expect(within(screen.getByTestId('paid-footer')).queryByTestId('paid-print-done')).toBeNull();
     expect(screen.getAllByTestId('paid-print-done')).toHaveLength(1);
-    expect(within(screen.getByTestId('paid-scroll')).getByTestId('paid-print-done')).toBeTruthy();
+    expect(within(screen.getByTestId('paid-pane')).getByTestId('paid-print-done')).toBeTruthy();
+    expect(within(screen.getByTestId('paid-scroll')).queryByTestId('paid-print-done')).toBeNull();
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });
 
@@ -516,7 +517,8 @@ describe('the paid screen network receipt', () => {
     expect(screen.getByTestId('paid-print-done').textContent).toBe('Sent to the print dialog');
     expect(within(screen.getByTestId('paid-footer')).queryByTestId('paid-print-done')).toBeNull();
     expect(screen.getAllByTestId('paid-print-done')).toHaveLength(1);
-    expect(within(screen.getByTestId('paid-scroll')).getByTestId('paid-print-done')).toBeTruthy();
+    expect(within(screen.getByTestId('paid-pane')).getByTestId('paid-print-done')).toBeTruthy();
+    expect(within(screen.getByTestId('paid-scroll')).queryByTestId('paid-print-done')).toBeNull();
     expect(screen.getByRole('button', { name: 'Print again' })).toBeTruthy();
   });
 
