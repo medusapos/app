@@ -20,25 +20,27 @@ const NEW_OFF = { type: false, tags: false, dateCreated: false, dateModified: fa
 describe('products-area-columns', () => {
   it("lists the switches in v2's order", () => {
     expect(PRODUCTS_AREA_COLUMNS.map((column) => column.id))
-      .toEqual(['image', 'id', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']);
+      .toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified', 'actions']);
+    expect(PRODUCTS_AREA_COLUMNS[2].label).toBe('Product');
+    expect(PRODUCTS_AREA_COLUMNS.at(-1)?.label).toBe('Actions');
   });
 
   it('starts with ID, Type, SKU, Barcode, Tags, dates and the Product lines off, and the rest on, as v2', () => {
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS)
-      .toEqual({ image: true, id: false, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, tags: false, price: true,
-        regularPrice: true, salePrice: true, dateCreated: false, dateModified: false, productSku: false, productBarcode: false, productAttributes: false });
+      .toEqual({ image: true, id: false, name: true, type: false, sku: false, barcode: false, stock: true, stockStatus: true, category: true, tags: false, price: true,
+        regularPrice: true, salePrice: true, dateCreated: false, dateModified: false, actions: true, productSku: false, productBarcode: false, productAttributes: false });
   });
 
   it('loads a choice stored before ID and Barcode existed, with both off', () => {
     const old = { sku: false, stock: true, stockStatus: true, category: true, price: true };
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test'))
-      .toEqual({ ...old, image: true, id: false, barcode: false, regularPrice: true, salePrice: true, ...NEW_OFF });
+      .toEqual({ ...old, image: true, id: false, barcode: false, regularPrice: true, salePrice: true, name: true, actions: true, ...NEW_OFF });
   });
 
   it('loads a choice stored before Image existed, with Image on and the stored values kept', () => {
     const old = { id: true, sku: false, barcode: true, stock: true, stockStatus: false, category: true, price: true };
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test'))
-      .toEqual({ ...old, image: true, regularPrice: true, salePrice: true, ...NEW_OFF });
+      .toEqual({ ...old, image: true, regularPrice: true, salePrice: true, name: true, actions: true, ...NEW_OFF });
   });
 
   it('returns the defaults when nothing is stored', () => {
@@ -48,19 +50,19 @@ describe('products-area-columns', () => {
 
   it('round-trips a saved value, every column off included', () => {
     const storage = fakeStorage();
-    const settings = { image: true, id: true, sku: false, barcode: true, stock: true, stockStatus: false, category: true, price: false,
+    const settings = { image: true, id: true, name: false, actions: true, sku: false, barcode: true, stock: true, stockStatus: false, category: true, price: false,
       regularPrice: true, salePrice: false, dateCreated: true, dateModified: true, type: true, tags: true, productSku: false, productBarcode: true, productAttributes: true };
     saveProductsAreaColumns(storage, 'https://a.test', settings);
     expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual(settings);
-    const none = { image: false, id: false, sku: false, barcode: false, stock: false, stockStatus: false, category: false, price: false,
+    const none = { image: false, id: false, name: false, actions: false, sku: false, barcode: false, stock: false, stockStatus: false, category: false, price: false,
       regularPrice: false, salePrice: false, ...NEW_OFF };
     saveProductsAreaColumns(storage, 'https://a.test', none);
     expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual(none);
   });
 
   it('lists Price, Regular price and Sale price before the dates, both new price switches on unless saved otherwise', () => {
-    expect(PRODUCTS_AREA_COLUMNS.slice(-5).map((column) => column.label))
-      .toEqual(['Price', 'Regular price', 'Sale price', 'Date Created', 'Date Modified']);
+    expect(PRODUCTS_AREA_COLUMNS.slice(-6).map((column) => column.label))
+      .toEqual(['Price', 'Regular price', 'Sale price', 'Date Created', 'Date Modified', 'Actions']);
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS.regularPrice).toBe(true);
     expect(DEFAULT_PRODUCTS_AREA_COLUMNS.salePrice).toBe(true);
     expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify({ price: false }) }), 'https://a.test'))
@@ -79,9 +81,9 @@ describe('products-area-columns', () => {
   it('loads a choice stored before Type and the Product sub-switches existed with all four off and its stored values kept', () => {
     const old = { image: false, id: true, sku: false, barcode: true, stock: true, stockStatus: false, category: true, price: false,
       regularPrice: true, salePrice: true };
-    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test')).toEqual({ ...old, ...NEW_OFF });
+    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(old) }), 'https://a.test')).toEqual({ ...old, name: true, actions: true, ...NEW_OFF });
     const on = { ...old, type: true, productSku: true, productBarcode: false, productAttributes: true };
-    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(on) }), 'https://a.test')).toEqual({ ...on, tags: false, dateCreated: false, dateModified: false });
+    expect(loadProductsAreaColumns(fakeStorage({ [KEY]: JSON.stringify(on) }), 'https://a.test')).toEqual({ ...on, name: true, actions: true, tags: false, dateCreated: false, dateModified: false });
   });
 
   it('keeps pre-Tags switch settings and leaves Tags off', () => {
@@ -116,20 +118,29 @@ const ORDER_KEY = 'medusapos.products-area-column-order.https://a.test';
 describe('products-area column order', () => {
   it("starts in v2's order, Product after ID", () => {
     expect(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER)
-      .toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']);
+      .toEqual(['image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified', 'actions']);
   });
 
-  it('D2 keeps pre-date settings and order with both dates off and last', () => {
+  it('keeps older choices and order, adding Product and Actions switched on', () => {
+    const { name, actions, ...old } = { ...DEFAULT_PRODUCTS_AREA_COLUMNS, image: false, productSku: true, tags: true };
+    const order = ['price', 'stock', 'image', 'id', 'type', 'sku', 'barcode', 'stockStatus', 'category', 'tags', 'regularPrice',
+      'salePrice', 'dateCreated', 'dateModified'];
+    const storage = fakeStorage({ [KEY]: JSON.stringify(old), [ORDER_KEY]: JSON.stringify(order) });
+    expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual({ ...old, name: true, actions: true });
+    expect(loadProductsAreaColumnOrder(storage, 'https://a.test')).toEqual([...order.slice(0, 2), 'name', ...order.slice(2), 'actions']);
+  });
+
+  it('D2 keeps pre-date settings and order with both dates off and before Actions', () => {
     const { dateCreated, dateModified, ...old } = { ...DEFAULT_PRODUCTS_AREA_COLUMNS, image: false, tags: true, productSku: true };
     const order = ['price', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice'];
     const storage = fakeStorage({ [KEY]: JSON.stringify(old), [ORDER_KEY]: JSON.stringify(order) });
     expect(loadProductsAreaColumns(storage, 'https://a.test')).toEqual({ ...old, dateCreated: false, dateModified: false });
-    expect(loadProductsAreaColumnOrder(storage, 'https://a.test')).toEqual([...order, 'dateCreated', 'dateModified']);
+    expect(loadProductsAreaColumnOrder(storage, 'https://a.test')).toEqual([...order, 'dateCreated', 'dateModified', 'actions']);
   });
 
   it('reads a saved order back for its store and not for another store', () => {
     const order = ['dateModified', 'price', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice',
-      'salePrice', 'dateCreated'];
+      'salePrice', 'dateCreated', 'actions'];
     const storage = fakeStorage({ [ORDER_KEY]: JSON.stringify(order) });
     expect(loadProductsAreaColumnOrder(storage, 'https://a.test')).toEqual(order);
     expect(loadProductsAreaColumnOrder(storage, 'https://b.test')).toEqual(DEFAULT_PRODUCTS_AREA_COLUMN_ORDER);
@@ -139,17 +150,17 @@ describe('products-area column order', () => {
     // Stock first, Price before Product; 'variations' is unknown, SKU repeats, Barcode is missing.
     const stored = ['stock', 'variations', 'image', 'id', 'price', 'name', 'sku', 'type', 'sku', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice'];
     expect(loadProductsAreaColumnOrder(fakeStorage({ [ORDER_KEY]: JSON.stringify(stored) }), 'https://a.test'))
-      .toEqual(['stock', 'image', 'id', 'price', 'name', 'barcode', 'sku', 'type', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']);
+      .toEqual(['stock', 'image', 'id', 'price', 'name', 'barcode', 'sku', 'type', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified', 'actions']);
     // An order saved before Regular price and Sale price existed: both come back at their default places before the dates.
     const older = ['price', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category'];
     expect(loadProductsAreaColumnOrder(fakeStorage({ [ORDER_KEY]: JSON.stringify(older) }), 'https://a.test'))
-      .toEqual([...older.slice(0, 9), 'tags', 'category', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']);
+      .toEqual([...older.slice(0, 9), 'tags', 'category', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified', 'actions']);
   });
 
   it('inserts Tags at its default index without moving the pre-Tags columns relative to each other', () => {
     const old = ['category', 'image', 'id', 'name', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'price', 'regularPrice', 'salePrice'];
     expect(loadProductsAreaColumnOrder(fakeStorage({ [ORDER_KEY]: JSON.stringify(old) }), 'https://a.test'))
-      .toEqual([...old.slice(0, 9), 'tags', ...old.slice(9), 'dateCreated', 'dateModified']);
+      .toEqual([...old.slice(0, 9), 'tags', ...old.slice(9), 'dateCreated', 'dateModified', 'actions']);
   });
 
   it.each([
@@ -165,9 +176,9 @@ describe('products-area column order', () => {
   it('moves a column up, down, and clamps the target to the list', () => {
     const order = DEFAULT_PRODUCTS_AREA_COLUMN_ORDER;
     expect(moveProductsAreaColumn(order, 'price', 3))
-      .toEqual(['image', 'id', 'name', 'price', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']);
+      .toEqual(['image', 'id', 'name', 'price', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified', 'actions']);
     expect(moveProductsAreaColumn(order, 'image', 2))
-      .toEqual(['id', 'name', 'image', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']);
+      .toEqual(['id', 'name', 'image', 'type', 'sku', 'barcode', 'stock', 'stockStatus', 'category', 'tags', 'price', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified', 'actions']);
     expect(moveProductsAreaColumn(order, 'sku', -4)[0]).toBe('sku');
     expect(moveProductsAreaColumn(order, 'sku', 99)[order.length - 1]).toBe('sku');
     expect(moveProductsAreaColumn(order, 'sku', 99)).toHaveLength(order.length);

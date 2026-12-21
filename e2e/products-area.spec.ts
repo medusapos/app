@@ -547,7 +547,7 @@ test('the Products area\'s Type column and Product SKU and Attributes lines show
     await expect(head('Product')).toBeVisible();
     await expect(head('Type')).toHaveCount(0);
     await page.getByTestId('products-settings-button').click();
-    await expect(page.getByTestId('products-settings-product')).toHaveText('Product');
+    await expect(page.getByTestId('products-settings-column-name')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('products-settings-column-type').click();
     await page.getByTestId('products-settings-product-sku').click();
     await page.getByTestId('products-settings-product-attributes').click();
