@@ -759,6 +759,47 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('cart-settings-column-price-onSale')).toHaveCount(0);
     await page.getByTestId('cart-settings-column-price').scrollIntoViewIfNeeded();
   }, after: async (page) => { await page.getByTestId('cart-settings-column-price').click(); } },
+  { id: '05d.4', title: 'Cart settings, quick discount keypad', state: 'The second quick discount pressed: its field, with the keypad open at it and 12 pressed on it', reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-settings-button').click();
+    const key = (n: number) => page.getByTestId(`cart-settings-discount-${n}`);
+    const pad = page.getByTestId('cart-settings-discount-keypad');
+    const press = async (...names: string[]) => { for (const name of names) await page.getByTestId(`cart-settings-discount-keypad-key-${name}`).click(); };
+    const field = (n: number) => page.getByLabel(`Quick discount ${n}`, { exact: true });
+    // Real clicks: the field keeps the focus, so blur does not save at the first digit.
+    await key(1).click();
+    await press('2', '0');
+    await expect(field(1)).toHaveValue('20');
+    await expect(field(1)).toBeFocused();
+    // Escape drops the edit and closes the keypad alone.
+    await page.keyboard.press('Escape');
+    await expect(pad).toHaveCount(0);
+    await expect(page.getByTestId('cart-settings-sheet')).toBeVisible();
+    await expect(key(1)).toHaveText('−5%');
+    // Done saves; so does a press elsewhere in the sheet.
+    await key(1).click();
+    await press('8', 'done');
+    await expect(pad).toHaveCount(0);
+    await expect(key(1)).toHaveText('−8%');
+    await key(3).click();
+    await press('3', '0');
+    await page.getByTestId('cart-settings-discounts-help').click();
+    await expect(pad).toHaveCount(0);
+    await expect(key(3)).toHaveText('−30%');
+    // Another key saves the open one and opens itself; a press on the field leaves the keypad open.
+    await key(1).click();
+    await press('6');
+    await key(2).click();
+    await expect(key(1)).toHaveText('−6%');
+    await field(2).click();
+    await press('1', '2');
+    await expect(field(2)).toHaveValue('12');
+    await expect(pad).toBeVisible();
+  }, after: async (page) => {
+    await page.keyboard.press('Escape');
+    await page.getByTestId('cart-settings-restore').click();
+    await expect(page.getByTestId('cart-settings-discount-1')).toHaveText('−5%');
+  } },
   { id: '05d.2', title: 'Cart sale line', state: 'E2E-3 with its regular price struck above the sale price', only: ['desktop', 'tablet'], reach: async (page) => {
     const undo = await saleOn('E2E-3');
     try {
@@ -1097,6 +1138,22 @@ export const rows: CaptureRow[] = [
     await count.click();
     await expect(list.getByTestId(/^open-orders-row-.*-state$/).first()).toHaveText('On the till');
     await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/min$/, { timeout: 130_000 });
+  } },
+  { id: '08.4', title: 'Open orders list, stale orders', state: "The list with a sale of three products on the till and the clock an hour on: every product is named, and the orders an hour old or more have an amber clock and age", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '08.3')!.reach(page, size);
+    const list = page.getByTestId('open-orders-list');
+    await list.getByTestId(/^open-orders-row-.*-total$/).first().click();
+    await expect(list).toHaveCount(0);
+    for (const sku of ['E2E-1', 'E2E-2', 'E2E-3']) {
+      if (phone(size)) await productsTab(page).click();
+      await add(page, sku);
+      await cart(page, size);
+    }
+    // Only this page's clock moves; the next row loads a new page.
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; });
+    await page.getByTestId('open-orders-count').click();
+    await expect(list.getByTestId(/^open-orders-row-.*-items$/).first()).toContainText('3 items · ');
+    await expect(list.getByTestId(/^open-orders-row-.*-age$/).first()).toHaveText(/^1 h/);
   } },
   // Switch register is locked while a session exists, even a closed one; Clear all local data unbinds the till.
   { id: '09a', title: 'Choose register', state: 'Register picker on a till with no register bound', reach: async (page, size) => {
@@ -2254,6 +2311,21 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`earlier-closure-${closureId}-open`).click();
     await expect(page.getByTestId('closure-panel')).toBeVisible();
   } },
+  { id: '13b.12', title: 'Closure history, a page failed', state: 'Load more failed: the closures loaded stay, with the message and Retry alone', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    // The store answers the first page as holding more, and fails the next one.
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      if (new URL(route.request().url()).searchParams.has('before')) return route.fulfill({ status: 500, json: {} });
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, json: { ...await answer.json(), more: true } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('earlier-closures-more').click();
+    await expect(page.getByTestId('earlier-closures-error')).toBeVisible();
+    await expect(page.getByTestId('earlier-closures-more')).toHaveCount(0);
+    await page.getByTestId('earlier-closures-retry').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();
@@ -2777,6 +2849,21 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('coupons-search').fill('SAVE');
     await expect(page.getByTestId('coupons-searching-line')).toBeVisible();
   }, after: (page) => page.unroute(/\/tally\/v1\/promotions\?.*q=/) },
+  { id: '32h', title: 'Coupons columns moved', state: 'Code dragged above Active in Coupon Settings: the table shows Code first', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await openCoupons(page, size);
+    await page.getByTestId('coupons-settings-button').click();
+    const code = page.getByTestId('coupons-settings-drag-code');
+    const from = await code.boundingBox();
+    const to = await page.getByTestId('coupons-settings-drag-active').boundingBox();
+    if (!from || !to) throw new Error('drag handles not laid out');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 4, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.getByTestId(/^coupons-settings-drag-/).first()).toHaveAttribute('data-testid', 'coupons-settings-drag-code');
+    await page.getByTestId('coupons-settings-close').click();
+    await expect(page.getByTestId('coupons-table').getByRole('columnheader').first()).toHaveText('Code');
+  }, after: (page) => page.evaluate((key) => localStorage.removeItem(key), `medusapos.coupon-column-order.${backend.replace(/\/+$/, '')}`) },
 ];
 
 const PAGE_CODES = Array.from({ length: 150 }, (_, i) => `WINTER-${String(i + 1).padStart(3, '0')}`);

@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogTitle, IconButton, Label, Switch, Text, XIcon } from '@tallyui/components';
 import { COUPON_COLUMNS, type useCouponColumns } from '../lib/coupon-columns';
+import { DRAG_ROW_SHADOW, GripVerticalIcon, useColumnDrag } from './column-drag';
 import { SlidersIcon } from './customer-columns-settings';
 import { RestoreDefaultsButton } from './restore-defaults-button';
 
-export function CouponColumnsButton({ settings, save, reset }: ReturnType<typeof useCouponColumns>) {
+export function CouponColumnsButton({ settings, save, reset, order, saveOrder }: ReturnType<typeof useCouponColumns>) {
   const [open, setOpen] = useState(false);
+  const { boxes, drag, startDrag } = useColumnDrag(open, order, saveOrder);
   return <>
     <IconButton testID="coupons-settings-button" accessibilityLabel="Coupon settings" onPress={() => setOpen(true)}><SlidersIcon /></IconButton>
     <Dialog open={open} onOpenChange={setOpen}>
@@ -19,9 +21,18 @@ export function CouponColumnsButton({ settings, save, reset }: ReturnType<typeof
         </View>
         <ScrollView className="flex-1" contentContainerClassName="gap-4">
           <Text>Columns</Text>
-          {COUPON_COLUMNS.map(({ id, label }) => {
+          {order.map((id) => {
+            const { label } = COUPON_COLUMNS.find((column) => column.id === id)!;
+            const moving = drag?.id === id;
             const testID = `coupons-settings-column-${id}`;
-            return <View key={id} className="flex-row items-center gap-3">
+            return <View key={id} className={`flex-row items-center gap-3${moving ? ' bg-card' : ''}`}
+              style={moving ? { transform: [{ translateY: drag.dy }], zIndex: 1, boxShadow: DRAG_ROW_SHADOW } : undefined}
+              onLayout={({ nativeEvent }) => { boxes.current[id] = nativeEvent.layout; }}>
+              <View testID={`coupons-settings-drag-${id}`} accessibilityLabel={`Drag to move ${label}`}
+                className={`self-stretch justify-center text-muted-foreground web:touch-none ${moving ? 'web:cursor-grabbing' : 'web:cursor-grab'}`}
+                onPointerDown={(event) => { event.preventDefault(); startDrag(id, event.nativeEvent.clientY); }}>
+                <GripVerticalIcon size={16} />
+              </View>
               {/* TallyUI's Switch track sets no flex direction and react-native-web defaults to column, so
                   items-center would center the thumb and the "on" translate would push it past the track. */}
               <Switch testID={testID} className="flex-row" aria-labelledby={`${testID}-label`} checked={settings[id]} disabled={id === 'code'}
