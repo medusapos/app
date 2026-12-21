@@ -1839,7 +1839,7 @@ export const rows: CaptureRow[] = [
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
   // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
-  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo show the grey picture artwork of v2. Phone rows keep the small square (v2 p1-1)',
     only: ['tablet', 'phone'], reach: async (page) => {
     const undo = await picturesOn(page);
     try {

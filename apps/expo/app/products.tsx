@@ -1,5 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
@@ -52,14 +53,25 @@ import { useDeviceScans } from '../lib/use-device-scans';
 import { useEscapeBack } from '../lib/use-escape-back';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
-// The row's product thumbnail, or a plain tile of the same size when the product has none.
+// The row's thumbnail, or v2's product-image-placeholder when the photo is missing or fails.
 function ProductThumb({ row, phone }: { row: Pick<ProductAreaRow, 'id' | 'name' | 'imageUrl'>; phone?: boolean }) {
+  const { imageUrl } = row;
+  const [failed, setFailed] = useState<string | null>(null);
+  const onError = useCallback(() => setFailed(imageUrl ?? null), [imageUrl]);
   const style = phone ? { width: 40, height: 40 } : { width: '100%' as const, height: 80 };
-  return row.imageUrl
-    ? <Image.Root source={{ uri: row.imageUrl }} alt={row.name} contentFit={phone ? 'cover' : 'contain'}
+  return imageUrl && imageUrl !== failed
+    ? <Image.Root source={{ uri: imageUrl }} onError={onError} alt={row.name} contentFit={phone ? 'cover' : 'contain'}
       className={phone ? 'rounded border border-border' : 'rounded'} style={style} testID={`product-image-${row.id}`} />
-    : <View className="rounded border border-border bg-muted" style={style}
-      testID={`product-image-placeholder-${row.id}`} />;
+    : <View className="overflow-hidden rounded border border-border" style={style}
+      testID={`product-image-placeholder-${row.id}`} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width="100%" height="100%" viewBox="0 0 150 150" preserveAspectRatio="xMidYMid slice">
+        <Rect width={150} height={150} fill="#e5e7eb" />
+        <Rect x={38} y={42} width={74} height={66} rx={5} fill="none" stroke="#9ca3af" strokeWidth={6} />
+        <Circle cx={61} cy={64} r={7} fill="#9ca3af" />
+        <Path d="m43 99 22-22 15 15 11-11 16 18" fill="none" stroke="#9ca3af" strokeWidth={6}
+          strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    </View>;
 }
 
 type ProductItem = Extract<ProductAreaItem, { kind: 'product' }>;
