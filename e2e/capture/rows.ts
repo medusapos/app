@@ -801,6 +801,19 @@ export const rows: CaptureRow[] = [
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
   } },
+  // AUDIT 13: v2 floats a print failure as a warning that stays until it is closed.
+  { id: '07.8', title: 'Paid, print failed', state: 'Paid screen after a cash sale and Print receipt with a print dialog that fails: the warning floats above the footer', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.evaluate(() => { window.print = () => { throw new Error('no dialog'); }; });
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await page.getByTestId('paid-print').click();
+    await expect(page.getByTestId('paid-print-failed')).toBeVisible();
+    await expect(page.getByTestId('paid-print-status')).toBeVisible();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
