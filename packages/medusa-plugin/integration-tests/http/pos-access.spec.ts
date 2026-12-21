@@ -151,24 +151,28 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
+      expect(response.data.pluginContract).toBe(32)
     })
 
     it.each([
-      ['POS manager', true, false], ['POS cashier', false, false], ['role_super_admin', true, true],
-    ] as const)('%s gets editProducts: %s and editOrders: %s', async (roleName, editProducts, editOrders) => {
+      ['POS manager', true, false, true], ['POS cashier', false, false, false], ['role_super_admin', true, true, true],
+    ] as const)('%s gets editProducts: %s, editOrders: %s and editVariants: %s', async (roleName, editProducts, editOrders, editVariants) => {
       await tallyPosRoles({ container, args: [] })
       const roleId = roleName === 'role_super_admin' ? roleName : (await container.resolve(Modules.RBAC).listRbacRoles({ name: roleName }))[0].id
       const headers = await loginWithRoles([roleId])
       const response = await api.get('/tally/v1/permissions', { headers })
       expect(response.status).toBe(200)
-      expect(response.data).toEqual({ permissions: { editProducts, editOrders } })
+      expect(response.data).toEqual({ permissions: { editProducts, editOrders, editVariants } })
     })
 
     it.each([
-      { keys: ['order:read', 'order:update'], editOrders: true },
-      { keys: ['order:read'], editOrders: false },
-      { keys: ['order:update'], editOrders: false },
-    ])('tally_pos:use with $keys gets editOrders: $editOrders', async ({ keys, editOrders }) => {
+      { keys: ['order:read', 'order:update'], editOrders: true, editVariants: false },
+      { keys: ['order:read'], editOrders: false, editVariants: false },
+      { keys: ['order:update'], editOrders: false, editVariants: false },
+      { keys: ['product_variant:update'], editOrders: false, editVariants: true },
+      { keys: ['product_variant:read'], editOrders: false, editVariants: false },
+      { keys: ['product:update'], editOrders: false, editVariants: false },
+    ])('tally_pos:use with $keys gets editOrders: $editOrders and editVariants: $editVariants', async ({ keys, editOrders, editVariants }) => {
       const rbac = container.resolve(Modules.RBAC)
       const [role] = await rbac.createRbacRoles([{ name: 'POS ' + keys.join(' ') }])
       const policies = await rbac.listRbacPolicies({ key: ['tally_pos:use', ...keys] })
@@ -178,9 +182,10 @@ medusaIntegrationTestRunner({
       const response = await api.get('/tally/v1/permissions', { headers })
       expect(response.status).toBe(200)
       expect(response.data.permissions.editOrders).toBe(editOrders)
+      expect(response.data.permissions.editVariants).toBe(editVariants)
     })
 
-    it('a signed-in POS cashier gets editOrders with RBAC off', async () => {
+    it('a signed-in POS cashier gets editOrders and editVariants with RBAC off', async () => {
       await tallyPosRoles({ container, args: [] })
       const [role] = await container.resolve(Modules.RBAC).listRbacRoles({ name: 'POS cashier' })
       const headers = await loginWithRoles([role.id])
@@ -189,6 +194,7 @@ medusaIntegrationTestRunner({
         const response = await api.get('/tally/v1/permissions', { headers })
         expect(response.status).toBe(200)
         expect(response.data.permissions.editOrders).toBe(true)
+        expect(response.data.permissions.editVariants).toBe(true)
       } finally {
         FeatureFlag.setFlag('rbac', true)
       }

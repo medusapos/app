@@ -55,8 +55,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 29 makes GET /tally/v1/orders search match every word and find the receipt reference, #n and customer names (audit 19b B1/B2)
 // Contract 30: GET /tally/v1/orders rows carry `cashierId` (the Medusa user id matching the order's `tally_cashier_ref`, case-insensitive) and the route accepts a `cashierId` filter (TallyUI#1961).
 // Contract 31 adds editOrders on GET /tally/v1/permissions: Medusa's own order read and update permission for this login (AUDIT 18, desk 2026-12-20)
+// Contract 32 adds editVariants on GET /tally/v1/permissions: Medusa's own product_variant update permission for this login (AUDIT 30, desk 2026-12-21)
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 31
+export const PLUGIN_CONTRACT = 32
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {
