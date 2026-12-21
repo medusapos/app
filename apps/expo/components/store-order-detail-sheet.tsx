@@ -184,8 +184,8 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
           {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" stamps={refundStamps} formatDate={formatDate} />
         </View>}
-        footerSlot={order.customer || (billing && billing !== '—') || note || taxIds?.length || phone ? <OrderCustomerBlock testID="store-order-detail"
-          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={taxIds} note={note} /> : undefined}
+        footerSlot={<OrderCustomerBlock testID="store-order-detail"
+          name={order.customer?.name || undefined} email={order.customer?.email} billing={billing} phone={phone} shipping={shipping} taxIds={taxIds} note={note} />}
         onRefund={onRefund}
         onSync={refresh} syncDisabled={sync === 'pending'}
         onClose={onClose}
