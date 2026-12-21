@@ -58,7 +58,7 @@ vi.mock('@tallyui/components', async (importOriginal) => {
 // v2's cart foot (TallyUI 3.18.0): Checkout opens the tender on Cash through the register gate; the Card terminal
 // tile then takes the whole balance, as the cart's old Card terminal button did.
 const checkout = () => act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-async function payByCard() { await checkout(); pickMethod('external'); take(); }
+async function payByCard() { await checkout(); pickMethod('external'); await act(async () => { take(); }); }
 
 type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
 function classes(node: Element) {
@@ -318,7 +318,6 @@ describe('ProductsScreen catalogue', () => {
     expect(loadDefaultCustomer(localStorage, 'https://store.test')).toBeNull();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     const record = vi.mocked(useOutboxContext().record);
     expect(record).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0][0].customer).toBeNull();
@@ -335,7 +334,6 @@ describe('ProductsScreen catalogue', () => {
       await mount();
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       await payByCard();
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
       const record = vi.mocked(useOutboxContext().record);
       expect(record).toHaveBeenCalledTimes(1);
       const sent = record.mock.calls[0][0].customer;
@@ -368,7 +366,6 @@ describe('ProductsScreen catalogue', () => {
       await mount();
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       await payByCard();
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
       fireEvent.click(screen.getByTestId('receipt-email-open'));
       fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
       fireEvent.click(screen.getByTestId('receipt-email-send'));
@@ -811,7 +808,6 @@ describe('ProductsScreen catalogue', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     const record = vi.mocked(useOutboxContext().record);
     expect(record).toHaveBeenCalledTimes(1);
     const [finalized] = record.mock.calls[0];
@@ -829,7 +825,6 @@ describe('ProductsScreen catalogue', () => {
     await mount(true, false, name);
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(useOutboxContext().record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       syncStatus: 'pending', totalMinor: 1500, cashierRef: 'admin@store.test',
     }));
@@ -2229,7 +2224,6 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
     expect(screen.queryByTestId('cart-checkout')).toBeNull();
     fireEvent.click(screen.getByTestId('tender-close'));
     await payByCard();
-    await act(async () => { fireEvent.click(button('Complete sale')); });
     fireEvent.click(button('New sale'));
     expect(screen.getByRole('tab', { name: 'Cart, New' })).toBeTruthy();
     expect(search()).toBeTruthy();
@@ -2434,7 +2428,6 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(button('Complete sale')); });
     expect(record).toHaveBeenCalledTimes(1);
     const refused = 'This sale is being saved. Retry to finish it.';
     expect(screen.queryByText(refused)).toBeNull();
@@ -2456,7 +2449,6 @@ describe('ProductsScreen sale layout (ADR 0009)', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     fireEvent.click(screen.getByRole('tab', { name: /^Cart, / }));
     await payByCard();
-    await act(async () => { fireEvent.click(button('Complete sale')); });
     expect(record).toHaveBeenCalledTimes(1);
     escape();
     expect(screen.queryByTestId('tender-cancel-view')).toBeNull();
@@ -2753,10 +2745,11 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     vi.mocked(useOutboxContext).mockReturnValue({ ...useOutboxContext(), record, isStored });
     await mountFramed();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
-    await payByCard();
+    await checkout();
+    pickMethod('external');
     expect(signOutButton().getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(screen.getByTestId('cashier-sheet-close'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     expect(record).toHaveBeenCalledTimes(1);
 
     // Held: disabled in place, with the tender's lock message, and a press signs nothing out.
@@ -2808,7 +2801,6 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     // Replication reports 401 twice while the save is held: nothing signs out or navigates.
     const onUnauthorized = vi.mocked(useReplicatedProducts).mock.lastCall![2];
     act(() => { onUnauthorized(); onUnauthorized(); });
@@ -2838,14 +2830,13 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(screen.getByRole('alert').textContent).toBe('The sale could not be saved: Storage full');
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
     fireEvent.click(signOutButton());
     expect(signedOut()).toBe(false);
     expect(router.replace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('cashier-sheet-close'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
     expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
@@ -2885,7 +2876,6 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
     vi.useFakeTimers();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(record).toHaveBeenCalledTimes(1);
     return record.mock.calls[0][0];
   }
@@ -3397,7 +3387,6 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
     await mountTill(token);
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(button('Complete sale')); });
     expect(screen.getByRole('alert').textContent).toBe('The sale could not be saved: Storage full');
   }
 
@@ -3428,12 +3417,12 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
     if (name === 'the Sign out button') fireEvent.click(screen.getByTestId('user-menu'));
     await act(async () => { path.request(); });
     // The sale stays mounted on its tender, and the session stays.
-    expect(button('Complete sale')).toBeTruthy();
+    expect(button('Retry')).toBeTruthy();
     expect(signedIn()).toBe(true);
     expect(screen.queryByText('redirect:/login')).toBeNull();
     expect(screen.getByText(NOTE)).toBeTruthy();
 
-    await act(async () => { fireEvent.click(button('Complete sale')); });
+    await act(async () => { fireEvent.click(button('Retry')); });
     expect(button('Print receipt')).toBeTruthy();
     expect(signedIn()).toBe(true);
     expect(clearProductCache).not.toHaveBeenCalled();
@@ -3455,7 +3444,6 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
     await act(async () => { view = render(<Root sale />); });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(button('Complete sale')); });
     act(() => { vi.mocked(useReplicatedProducts).mock.lastCall![2](); });
     expect(screen.getByText(NOTE)).toBeTruthy();
 
@@ -3481,7 +3469,7 @@ describe('ProductsScreen: every sign-out waits for a saving sale', () => {
     expect(context.session?.token).toBe(renewed);
     expect(screen.queryByText(NOTE)).toBeNull();
 
-    await act(async () => { fireEvent.click(button('Complete sale')); });
+    await act(async () => { fireEvent.click(button('Retry')); });
     await act(async () => { fireEvent.click(button('New sale')); });
     expect(signedIn()).toBe(true);
     expect(screen.queryByText('redirect:/login')).toBeNull();
@@ -3511,7 +3499,6 @@ describe('ProductsScreen earlier-sale note wording', () => {
     await arrange(savesInFlight, resolves ? record.mockResolvedValue(undefined) : record.mockImplementation(() => new Promise(() => {})));
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
   }
 
   it('shows only the plain note for an earlier save in flight, not deferred', async () => {
@@ -3777,8 +3764,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await checkout();
     pickMethod('external');
-    take();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     const newSale = screen.getByRole('button', { name: 'New sale' });
     act(() => { newSale.focus(); });
     expect(document.activeElement).toBe(newSale);
@@ -3801,8 +3787,7 @@ describe('ProductsScreen wedge scan anywhere (wide)', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await checkout();
     pickMethod('external');
-    take();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     wedgeScan('AB');
     expect(screen.getByTestId('scan-toast').textContent).toBe(SCAN_PAID_REFUSED);
   });
@@ -4126,7 +4111,6 @@ describe('ProductsScreen user sheet opened from an area', () => {
     const openFromArea = await mountWithAreaAvatar();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
     expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     openFromArea();
@@ -4519,7 +4503,6 @@ describe('ProductsScreen sale filter pills', () => {
     fireEvent.click(screen.getByTestId('product-tile-Date'));
     pickAndSearch();
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     fireEvent.click(screen.getByRole('button', { name: 'New sale' }));
     await waitFor(() => searchGone());
   });
@@ -4826,7 +4809,6 @@ describe('ProductsScreen keyboard shortcuts', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect(record).toHaveBeenCalledTimes(1);
     expect(offered('sale.new')).toBe(false);
     expect(runShortcut('checkout.open')).toBe(false);

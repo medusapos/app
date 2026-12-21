@@ -111,7 +111,6 @@ async function sell(legs: Leg[], names = ['A', 'B'], rounded = false) {
     else takeLeg(method, decimal(minor));
     await act(async () => {});
   }
-  await click('tender-complete');
   await screen.findByTestId('paid-summary');
   const [order] = await stored();
   expect(order.payments.map((leg) => [leg.method, leg.amountMinor])).toEqual(legs);
@@ -156,7 +155,6 @@ async function closeCounting(minor: number, owed = 0, check?: (closure: ReturnTy
 
 async function finish(original: PosOrder, legs: ResultLeg[], total: number, after: number, extraCash = 0) {
   await click('cart-checkout');
-  if (extraCash) { takeLeg('cash', decimal(extraCash)); await act(async () => {}); }
   const cuts = legs.filter(([, , cut]) => cut);
   expect(screen.queryAllByTestId(/^tender-pay-back-\d+$/)).toHaveLength(cuts.length);
   cuts.forEach(([method, , amount], index) => expect(text(`tender-pay-back-${index}`)).toBe(method === 'cash'
@@ -167,7 +165,8 @@ async function finish(original: PosOrder, legs: ResultLeg[], total: number, afte
     expect(row).toContain(euro(amount!));
     if (method === 'external') expect(row).toContain('Card terminal');
   });
-  await click('tender-complete');
+  if (extraCash) takeLeg('cash', decimal(extraCash));
+  else await click('tender-complete');
   await screen.findByTestId('paid-summary');
   expect(screen.queryByTestId('paid-back-toast')).toBeNull();
   expect(screen.queryAllByTestId(/^paid-pay-back-\d+$/)).toHaveLength(cuts.length);

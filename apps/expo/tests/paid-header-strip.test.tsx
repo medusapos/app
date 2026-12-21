@@ -98,8 +98,7 @@ async function payCash() {
   await click('product-tile-Shirt');
   if (screen.queryByTestId('phone-tab-cart')) await click('phone-tab-cart');
   await click('cart-checkout');
-  takeLeg('cash', '24.00');
-  await click('tender-complete');
+  await act(async () => { takeLeg('cash', '24.00'); });
   await screen.findByTestId('paid-footer');
 }
 

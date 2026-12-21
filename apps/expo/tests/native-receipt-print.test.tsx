@@ -140,7 +140,6 @@ describe("the paid screen on an iOS till", () => {
     pickMethod(shelf.state === 'offline' ? 'cash' : 'external');
     take();
     if (shelf.state === 'offline') await confirmOfflineTake();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     await screen.findByTestId('paid-footer');
   }
   const printed = () => vi.mocked(receiptPrintPage).mock.calls.at(-1)![1] as ReceiptData;

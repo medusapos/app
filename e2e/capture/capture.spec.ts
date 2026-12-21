@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { cartTab, openRegister, productsTab, signIn, test } from '../helpers';
+import { cartTab, completeSale, openRegister, productsTab, signIn, test } from '../helpers';
 import { finishClose, rows, type CaptureRow, type Size } from './rows';
 
 // One shot per DEMO-PARITY row and size (e2e/README.md, Capture). CAPTURE_ROWS picks rows; CAPTURE_OUT is the folder.
@@ -36,7 +36,7 @@ async function pay(page: Page) {
     await page.getByTestId('tender-quick-exact').click();
     await page.getByTestId('tender-take').click();
   }
-  await complete.click();
+  await completeSale(page);
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
 }
 

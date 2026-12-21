@@ -84,7 +84,6 @@ async function startTender() {
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
 }
 async function complete(): Promise<PosOrder> {
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   await screen.findByRole('button', { name: 'New sale' });
   expect(record).toHaveBeenCalledOnce();
   return record.mock.calls[0][0];
