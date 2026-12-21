@@ -1335,6 +1335,9 @@ describe('ProductsAreaScreen', () => {
       expect(chip().getAttribute('aria-pressed')).toBe('false');
       press('product-variations-p4');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4a', 'v4b', 'v5']);
+      expect(screen.getByTestId('product-sale-price-v4a').textContent).toBe('–');
+      expect(screen.getByTestId('product-sale-price-v4b').textContent).toBe('€20.00');
+      expect(screen.getByTestId('product-sale-price-p4').textContent).toBe('');
       press('filter-chip-onSale');
       expect(chip().getAttribute('aria-pressed')).toBe('true');
       expect(rowIds()).toEqual(['p4', 'v1', 'v4b', 'v5']);
@@ -1720,6 +1723,29 @@ describe('a barcode scan', () => {
     expect(toast.getByText('1 product matches')).toBeTruthy();
   });
 
+  it('counts the exact SKU once while the table also shows the longer SKU', () => {
+    mountWith(scanner);
+    scanOnBody('#E2E-4!');
+    expect(rowIds()).toEqual(['p4', 'v4a', 'v4b']);
+    expect(within(screen.getByTestId('scan-toast')).getByText('1 product matches')).toBeTruthy();
+  });
+
+  it('counts a matching SKU hidden by the stock filter', () => {
+    mountWith(scanner);
+    pickStock('in_stock');
+    scanOnBody('#E2E-4B!');
+    expect(rowIds()).toEqual([]);
+    expect(within(screen.getByTestId('scan-toast')).getByText('1 product matches')).toBeTruthy();
+  });
+
+  it('reports no matches for a partial SKU while still filtering the rows', () => {
+    mountWith(scanner);
+    scanOnBody('#2E-4B!');
+    expect(box().value).toBe('2E-4B');
+    expect(rowIds()).toEqual(['p4', 'v4b']);
+    expect(within(screen.getByTestId('scan-toast')).getByText('No products match')).toBeTruthy();
+  });
+
   it('announces a scan with no matching products as an alert', () => {
     mountWith(scanner);
     scanOnBody('#NOPE1!');
@@ -2053,18 +2079,52 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
     });
 
-    it('in Expanded rows a value opens all variants and a second value keeps them open and clears search', () => {
+    it('in Expanded rows a value filters variants and a second value narrows them and clears search', () => {
       show([hoodie]);
-      const all = ['p6', 'M-Blue', 'M-Red', 'S-Blue', 'S-Red'];
       expect(rowIds()).toEqual(['p6']);
       press('product-option-p6-Size-M');
-      expect(rowIds()).toEqual(all);
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red']);
+      expect(footer()).toBe('Showing 2 of 4');
       const search = screen.getByTestId('products-search') as HTMLInputElement;
       fireEvent.change(search, { target: { value: 'S Blue' } });
-      expect(rowIds()).toEqual(['p6', 'S-Blue']);
+      expect(rowIds()).toEqual(['p6']);
+      expect(screen.getByTestId('product-variations-p6').textContent).toBe('0 of 4 variations');
+      expect(footer()).toBe('Showing 0 of 4');
       press('product-option-p6-Color-Red');
       expect(search.value).toBe('');
-      expect(rowIds()).toEqual(all);
+      expect(rowIds()).toEqual(['p6', 'M-Red']);
+      expect(footer()).toBe('Showing 1 of 4');
+      press('product-p6-option-size-remove');
+      expect(rowIds()).toEqual(['p6', 'M-Red', 'S-Red']);
+    });
+
+    it('keeps expanded choices separate by product across closing and reopening', () => {
+      show([hoodie, { ...hoodie, id: 'p7', title: 'Jacket',
+        variants: hoodie.variants.map((variant) => ({ ...variant, id: `j-${variant.id}` })) }]);
+      press('product-option-p6-Size-M');
+      press('product-option-p7-Size-M');
+      press('product-p7-option-size');
+      press('product-p7-option-size-value-S');
+      press('product-variations-p6');
+      expect(screen.queryByTestId('product-option-filters-p6')).toBeNull();
+      expect(rowIds()).toEqual(['p6', 'p7', 'j-S-Blue', 'j-S-Red']);
+      press('product-image-toggle-p6');
+      expect(rowIds()).toEqual(['p6', 'M-Blue', 'M-Red', 'p7', 'j-S-Blue', 'j-S-Red']);
+      expect(footer()).toBe('Showing 4 of 8');
+    });
+
+    it('on a phone the expanded product has a pill per option and changing one filters its rows', () => {
+      setWindowWidth(390, 844);
+      show([hoodie]);
+      press('product-variations-p6');
+      const pills = within(screen.getByTestId('product-list-row-p6')).getByTestId('product-option-filters-p6');
+      expect(within(pills).getByTestId('product-p6-option-size').textContent).toBe('Size');
+      press('product-p6-option-color');
+      press('product-p6-option-color-value-Blue');
+      expect(within(pills).getByTestId('product-p6-option-color').textContent).toBe('Color: Blue');
+      expect(screen.getByTestId('product-list-row-M-Blue')).toBeTruthy();
+      expect(screen.queryByTestId('product-list-row-M-Red')).toBeNull();
+      expect(footer()).toBe('Showing 2 of 4');
     });
 
     it('an option with one value stays a plain text line', () => {
@@ -2532,6 +2592,23 @@ describe('the Regular price edit', () => {
     expect(inputs()).toHaveLength(0);
   });
 
+  it('shows a transparent border at rest and a box while focused', async () => {
+    const { productEdit } = setUp();
+    await mountRead();
+    const input = await screen.findByTestId('product-edit-basePrice-v1');
+    // React Native Web drops Tailwind classes. Read the current input props through the host fiber.
+    type Fiber = { memoizedProps: { className?: string }; return: Fiber; alternate: Fiber | null };
+    const keys = Object.keys(input);
+    for (const focused of [false, true]) {
+      if (focused) await openInput(productEdit);
+      const host = (input as unknown as Record<string, Fiber>)[keys.find(key => key.startsWith('__reactFiber$'))!];
+      const props = (input as unknown as Record<string, unknown>)[keys.find(key => key.startsWith('__reactProps$'))!];
+      let fiber = (host.alternate && host.alternate.memoizedProps === props ? host.alternate : host).return;
+      while (!fiber.memoizedProps.className) fiber = fiber.return;
+      expect(fiber.memoizedProps.className).toContain(focused ? 'border-border bg-background' : 'border-transparent');
+    }
+  });
+
   it('U4: focus reads the variant, 12.50 and a blur writes the base price, and a save syncs the catalogue once', async () => {
     const { productEdit, sync } = setUp();
     productEdit.update.mockResolvedValue({ status: 'saved', snapshot: snapshot(1250) });
@@ -2549,12 +2626,27 @@ describe('the Regular price edit', () => {
     const { productEdit, sync } = setUp();
     productEdit.update.mockResolvedValue({ status: 'refused', code: 'forbidden' });
     await mountRead();
-    await typeAndBlur(await openInput(productEdit), '12.50');
+    const input = await openInput(productEdit);
+    await typeAndBlur(input, '12.50');
     const notice = await screen.findByTestId('product-edit-notice-v1');
     expect(notice.textContent).toContain('This store does not let you edit products.');
+    expect(input.value).toBe('10.00');
     expect(sync).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '11.00' } });
+    expect(input.value).toBe('11.00');
     fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('product-edit-notice-v1')).toBeNull();
+    expect(input.value).toBe('11.00');
+  });
+
+  it('an unconfirmed write shows the catalogue price', async () => {
+    const { productEdit } = setUp();
+    productEdit.update.mockRejectedValue(new Error('Connection lost'));
+    await mountRead();
+    const input = await openInput(productEdit);
+    await typeAndBlur(input, '12.50');
+    expect((await screen.findByTestId('product-edit-notice-v1')).textContent).toContain('did not confirm');
+    expect(input.value).toBe('€10.00');
   });
 
   it('U6: abc and a blur shows the error line and writes nothing', async () => {
@@ -2658,6 +2750,18 @@ describe('the Stock count edit', () => {
     expect(writes()).toEqual([{ variantId: 'v1', locationId: 'sloc_1', expectedStockedQuantity: 6, stockedQuantity: 7 }]);
     expect(sync).toHaveBeenCalledTimes(1);
     expect(input.value).toBe('7');
+  });
+
+  it('a refused stock count restores the store count and keeps the notice', async () => {
+    const { fetchMock } = setUp();
+    await mountRead();
+    const input = await openInput();
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 422 }));
+    await typeAndBlur(input, '9');
+    expect((await screen.findByTestId('product-edit-stock-notice-v1')).textContent).toContain('The store refused this value.');
+    expect(input.value).toBe('6');
+    fireEvent.change(input, { target: { value: '8' } });
+    expect(input.value).toBe('8');
   });
 
   it('S3: a changed store count shows the conflict notice', async () => {

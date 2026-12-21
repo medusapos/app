@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { medusaConnector } from '@tallyui/connector-medusa';
 import { catalogueEntries } from '@tallyui/pos';
-import { findEntryByScannedCode, findScanTarget } from './scan-code';
+import { countScanMatches, findEntryByScannedCode, findScanTarget } from './scan-code';
 
 const upc = '036000291452';
 const ean = '0036000291452';
@@ -31,6 +31,21 @@ describe('findEntryByScannedCode', () => {
   });
   it('matches the first barcode equal to the twin after trimming', () => {
     expect(findEntryByScannedCode([padded, short], ean)).toBe(padded);
+  });
+});
+
+describe('countScanMatches', () => {
+  it('counts exact barcodes before SKUs, then SKUs before twin barcodes', () => {
+    const upcSku = { ...sku, variant: { ...sku.variant, sku: upc } };
+    expect(countScanMatches([short, padded, upcSku, long], ` ${upc} `)).toBe(2);
+    expect(countScanMatches([short, padded, sku], ean)).toBe(1);
+    expect(countScanMatches([short, padded], ean)).toBe(2);
+    expect(countScanMatches([sku], upc)).toBe(0);
+  });
+
+  it('ignores case and surrounding spaces but excludes partial SKUs', () => {
+    expect(countScanMatches(entries, ' a36000291452 ')).toBe(1);
+    expect(countScanMatches([sku], ean.slice(0, 5))).toBe(0);
   });
 });
 
