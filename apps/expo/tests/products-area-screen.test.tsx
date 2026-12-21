@@ -1717,8 +1717,40 @@ describe('the Variations choice', () => {
       stock: { status: size === 'S' && color === 'Red' ? 'out_of_stock' as const : 'in_stock' as const },
       options: [{ option_id: 'size', value: size }, { option_id: 'color', value: color }],
     }))) };
+    const jacket: Doc = { id: 'p7', title: 'Jacket', variants: [
+      { id: 'v7', title: 'Default', prices: eur(1000), stock: { status: 'in_stock' } }] };
     const openHoodie = () => { storage(); show([...products, hoodie]); press('product-variations-p6'); };
     const pick = (id: string, value: string) => { press(`products-option-${id}`); press(`products-option-${id}-value-${value}`); };
+
+    it('searching for Jacket closes Hoodie in place and shows only Jacket', () => {
+      storage();
+      show([hoodie, jacket]);
+      press('product-variations-p6');
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+      fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'Jacket' } });
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      expect(rowIds()).toEqual(['v7']);
+    });
+
+    it('clearing the search after searching for Jacket leaves Hoodie closed', () => {
+      storage();
+      show([hoodie, jacket]);
+      press('product-variations-p6');
+      const search = screen.getByTestId('products-search');
+      fireEvent.change(search, { target: { value: 'Jacket' } });
+      fireEvent.change(search, { target: { value: '' } });
+      expect(screen.queryByTestId('products-place')).toBeNull();
+      expect(rowIds()).toEqual(['p6', 'v7']);
+    });
+
+    it('opening Hoodie from the search results keeps the search text', () => {
+      storage();
+      show([hoodie]);
+      fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'Hood' } });
+      press('product-variations-p6');
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
+      expect((screen.getByTestId('products-search') as HTMLInputElement).value).toBe('Hood');
+    });
 
     it('an option chip leads with the check icon, off and on', () => {
       openHoodie();
@@ -1751,6 +1783,7 @@ describe('the Variations choice', () => {
       expect(rowIds()).toEqual(['p6', 'S-Blue']);
       press('product-option-p6-Size-M');
       expect(search.value).toBe('');
+      expect(screen.getByTestId('products-place-name').textContent).toBe('Hoodie');
       expect(rowIds()).toEqual(['M-Blue', 'M-Red']);
     });
 
