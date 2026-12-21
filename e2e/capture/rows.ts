@@ -1772,6 +1772,13 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('orders-sort-date').click();
     await expect(page.getByTestId('orders-sort-date-desc')).toBeVisible();
   } },
+  { id: '10.3.8.1', title: 'Orders: a long billing address in full', state: 'Orders with a web order whose billing address runs long (street, apartment, city, postcode): the Billing Address cell shows all of it, wrapped, no two-line cut (v2 or-1)', only: ['tablet', 'desktop'], reach: async (page) => {
+    const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`,
+      { first_name: 'Grace', last_name: 'Hopper', company: 'Hopper Systems', address_1: '127 Long Meadow Boulevard', address_2: 'Apartment 12B, Building C, Fourth Floor', city: 'Copenhagen', postal_code: '2100', country_code: 'dk' });
+    await openArea(page, 'Orders');
+    const row = page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`);
+    await expect(row.getByTestId(`orders-row-${order.id}-billing`)).toContainText(/Fourth Floor.*Copenhagen.*2100/);
+  } },
   { id: '10.11', title: 'Needs attention, billing read out', state: 'A sale sold without stock sits in Needs attention with its store order listed. With the row details read held off, Billing Address reads “—” and Customer Note shows no icon.',
     only: ['tablet'], reach: async (page, size) => {
     const token = await adminToken();
@@ -2547,6 +2554,18 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('sales-filters').evaluate((node) => node.scrollIntoView({ block: 'center' }));
   }, after: async (page) => {
     await page.getByTestId('reports-orders-left-out-clear').click();
+  } },
+  { id: '13.3.1', title: 'Reports Orders: counted footer', state: 'The Orders report with one order unticked: the footer reads "n of m counted · the numbers follow", as v2', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    const status = page.getByTestId('report-sheet-status');
+    await expect(status).toHaveText(/^(\d+) of \1 counted$/);
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(status).toHaveText(/^\d+ of \d+ counted · the numbers follow$/);
+  }, after: async (page) => {
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(page.getByTestId('report-sheet-status')).toHaveText(/^(\d+) of \1 counted$/);
   } },
   { id: '13.4', title: 'Reports: failed export', state: 'The Orders report after an export the browser refused: "Export failed. Try again."', only: ['desktop', 'phone'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
