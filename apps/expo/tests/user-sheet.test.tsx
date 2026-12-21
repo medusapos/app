@@ -686,6 +686,24 @@ it('allows hand-over online but requires the open register to close before switc
   expect(screen.getByTestId('cashier-sheet-register-held').textContent).toBe('Close the register first');
 });
 
+it('shows the read-only store before the register', async () => {
+  await mount(); open();
+  const store = screen.getByTestId('cashier-sheet-store');
+  expect(within(store).getByText('Store')).toBeTruthy();
+  expect(within(store).getByText('Test shop')).toBeTruthy();
+  expect(screen.queryByTestId('cashier-sheet-store-switch')).toBeNull();
+  expect(store.compareDocumentPosition(screen.getByTestId('cashier-sheet-register')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('omits the store row when the store name is empty', async () => {
+  const settings = { storeName: '', currency: 'EUR', location: { id: 'loc', name: 'Main', countryCode: 'dk' } };
+  saveCachedSettings(localStorage, 'https://store.test', settings);
+  vi.mocked(fetchStoreSettings).mockResolvedValue(settings);
+  await mount(); open();
+  expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
+  expect(screen.queryByTestId('cashier-sheet-store')).toBeNull();
+});
+
 it('shows the bound register with Switch disabled while its session is open', async () => {
   await mount(); open();
   expect(screen.getByTestId('cashier-sheet-description').textContent).toBe('Test shop · Register 1');
@@ -755,6 +773,7 @@ it('omits the register row while the till is unbound', async () => {
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), boundRegisterId: null, register: { ...useRegister().register, session: null } });
   await mount(); open();
   expect(screen.getByTestId('cashier-sheet')).toBeTruthy();
+  expect(within(screen.getByTestId('cashier-sheet-store')).getByText('Test shop')).toBeTruthy();
   expect(screen.queryByTestId('cashier-sheet-register')).toBeNull();
 });
 
