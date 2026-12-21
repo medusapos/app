@@ -29,6 +29,18 @@ it('heads the cart columns with Qty, Item, Price and Total', () => {
   expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Qty', 'Item', 'Price', 'Total']);
 });
 
+it('scrolls the items through Paid in full below the fixed title and column heads', () => {
+  const { order, summary } = renderSummary();
+  const scroll = within(summary.getByTestId('paid-summary-scroll'));
+  for (const line of order.lineItems) {
+    expect(scroll.getByTestId(`paid-summary-line-${line.id}`)).toBeTruthy();
+  }
+  expect(scroll.getByText('Subtotal')).toBeTruthy();
+  expect(scroll.getByTestId('paid-in-full')).toBeTruthy();
+  expect(scroll.queryByTestId('paid-summary-title')).toBeNull();
+  expect(scroll.queryAllByRole('columnheader')).toHaveLength(0);
+});
+
 it('strikes the regular price only on the sale line, alongside its unit price', () => {
   const { order } = renderSummary();
   const [shirt, hat] = order.lineItems;

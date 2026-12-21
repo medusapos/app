@@ -47,6 +47,8 @@ export const REFUND_CHECKS_PLUGIN_CONTRACT = 26;
 export const REFUND_QUOTE_PLUGIN_CONTRACT = 28;
 // GET /tally/v1/permissions also answers editOrders (Medusa's order read and update), for the store order's Edit tab (AUDIT 18).
 export const ORDER_EDIT_PLUGIN_CONTRACT = 31;
+// Contract 33: q, offset and limit on GET /tally/v1/promotions with an exact count (AUDIT 32)
+export const COUPON_PAGE_PLUGIN_CONTRACT = 33;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(
@@ -59,6 +61,7 @@ export const CURRENT_PLUGIN_CONTRACT = Math.max(
   REFUND_CHECKS_PLUGIN_CONTRACT,
   REFUND_QUOTE_PLUGIN_CONTRACT,
   ORDER_EDIT_PLUGIN_CONTRACT,
+  COUPON_PAGE_PLUGIN_CONTRACT,
 );
 
 /** The store's terminal set-up from /info: its provider and the currencies (lower case) it takes card in. */

@@ -1,8 +1,12 @@
 import type { AuthenticatedMedusaRequest, MedusaResponse } from '@medusajs/framework/http'
-import { mayEditProducts } from '../../../../policies/manager'
+import { mayEditOrders, mayEditProducts, mayEditVariants } from '../../../../policies/manager'
 
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const userId = req.auth_context?.actor_id
-  // The keys are TallyUI CASHIER_PERMISSIONS names; the app copies them into its Cashier.
-  res.status(200).json({ permissions: { editProducts: await mayEditProducts(req.scope, userId) } })
+  // editProducts is a TallyUI CASHIER_PERMISSIONS key. editOrders and editVariants are the app's own keys.
+  res.status(200).json({ permissions: {
+    editProducts: await mayEditProducts(req.scope, userId),
+    editOrders: await mayEditOrders(req.scope, userId),
+    editVariants: await mayEditVariants(req.scope, userId),
+  } })
 }

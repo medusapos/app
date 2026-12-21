@@ -304,8 +304,7 @@ it("without chargeTaxMode an exclusive store's fee has no switch and is booked i
   expect(await totalMinor()).toBe(2525);
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   pickMethod('external');
-  take();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
+  await act(async () => { take(); });
   const order = record.mock.calls[0][0];
   expect(order.fees).toHaveLength(1);
   const fee = order.fees![0];

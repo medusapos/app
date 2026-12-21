@@ -86,7 +86,6 @@ async function openTender() {
 async function pay() {
   await openTender();
   take();
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   return screen.findByTestId('paid-close');
 }
 
@@ -124,7 +123,6 @@ it('vibrates once when the sale is paid', async () => {
   await openTender();
   expect(vibrate).not.toHaveBeenCalled();
   take();
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   await screen.findByTestId('paid-close');
   expect(vibrate).toHaveBeenCalledTimes(1);
 });

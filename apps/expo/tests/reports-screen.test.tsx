@@ -1114,7 +1114,8 @@ describe('the header', () => {
     unmount();
     setWindowWidth(390, 844);
     mountFramed();
-    await openClosures();
+    // The area keeps the cashier's view (#1542), so the remount is already on Closures.
+    await screen.findByTestId('closures-header');
     expect(screen.getByTestId('closures-header').contains(screen.queryByTestId('area-user-menu'))).toBe(false);
   });
 
@@ -1293,6 +1294,7 @@ describe('the Refunds card', () => {
     expect(screen.queryByTestId('report-where-sold-online-note')).toBeNull();
     fireEvent.click(screen.getByTestId('card-where-sold-open'));
     const sheet = await screen.findByTestId('report-sheet');
+    expect(within(sheet).getByTestId('report-sheet-status').textContent).toBe(`2 orders · ${ctx.formatMoney('20.00')}`);
     expect(within(sheet).getAllByTestId('report-sheet-row').map((row) => row.textContent))
       .toEqual([`In store1${ctx.formatMoney('12.00')}60.0%`, `Online1${ctx.formatMoney('8.00')}40.0%`]);
   });

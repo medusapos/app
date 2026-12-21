@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { expectSalesSynced, signIn, startTender, test } from './helpers';
+import { completeSale, expectSalesSynced, signIn, startTender, test } from './helpers';
 
 // v2's offline tender (docs getting-started/offline off-2/off-3): the tiles say the take is sent when back online, and a take asks first.
 test('an offline take asks first; Cancel takes nothing, confirm takes and the sale is sent when the store is back', async ({ page, context }) => {
@@ -26,8 +26,9 @@ test('an offline take asks first; Cancel takes nothing, confirm takes and the sa
 
   await page.getByTestId('tender-take').click();
   await page.getByTestId('tender-offline-confirm-confirm').click();
-  await expect(page.getByTestId('tender-complete')).toBeEnabled();
-  await page.getByTestId('tender-complete').click();
+  await completeSale(page);
+  // (a) Confirmation shows the paid amount while the sale awaits the store.
+  await expect(page.getByTestId('paid-awaiting-figure')).toHaveText(/^Paid /);
   await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
 
   await context.setOffline(false);

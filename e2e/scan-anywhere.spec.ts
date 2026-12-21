@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, backend, cartLine, cartLineQuantity, cartTab, openArea, productsTab, resetSeedStock, signIn, startTender, tenderCash, test, wedgeScan } from './helpers';
+import { addE2E1, adminToken, backend, cartLine, cartLineQuantity, cartTab, completeSale, openArea, productsTab, resetSeedStock, signIn, startTender, tenderCash, test, wedgeScan } from './helpers';
 
 // v2 scans anywhere in the POS (barcode-scanning, shot bs-1): on a non-phone window a keyboard-wedge scan adds with
 // focus on a cart Pressable or on nothing, not only in the search box. Only the paid-scan test sells an item, and it restores the seed stock.
@@ -39,7 +39,7 @@ test('a paid scan warns without pressing the focused New sale, and the next cart
   await expect(search).toHaveValue('');
   await startTender(page, 'cash');
   await tenderCash(page, 'exact');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   const newSale = page.getByRole('button', { name: 'New sale', exact: true });
   await newSale.focus();
   await expect(newSale).toBeFocused();

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartLineRow, cartTaxRow, cartTotalRow, discount, expectSalesSynced, ordersByClientId, sellBySku, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartLineRow, cartTaxRow, cartTotalRow, completeSale, discount, expectSalesSynced, ordersByClientId, sellBySku, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // Discounts in the cart: the plugin reports order.create [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] at GET /tally/v1/info,
@@ -23,7 +23,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // The session keeps the parsed advertisement (item 8a); the plugin advertises it at /info with its default STUN servers (PR #538).
   expect((await (await info).json()).customerDisplay).toEqual({ v: 1,
     iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 });
-  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 5, pluginContract: 30, orderRefund: 2,
+  expect(await capabilities(page)).toEqual({ orderCreate: 12, register: 5, pluginContract: 33, orderRefund: 2,
     customerDisplay: { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: true },
     coupons: true, cashRounding: true, chargeTaxMode: true,
     taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' }, lineTax: { none: false, classes: false },
@@ -56,7 +56,7 @@ test('a discounted sale is applied as order.create v4, with a "POS discount" adj
   // Exact cash, as sellBySku pays it, stopping on the receipt to read its rows.
   await page.getByTestId('cart-checkout').click();
   await tenderCash(page, 'exact');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   for (const label of [/^2 × \D*2\.00: \D*4\.00$/, /^10% off: −\D*0\.40$/, /^Subtotal: \D*4\.00$/,
     /^Line discounts: −\D*0\.40$/, /^Order discount: −\D*0\.50$/, /^VAT 25%: \D*0\.78$/, /^Total: \D*3\.88$/]) {
     await expect(page.getByLabel(label)).toBeVisible();
@@ -156,7 +156,7 @@ test('100% off the line completes with cash at €0.00 as one Medusa order', asy
   await expect(page.getByTestId('cart-checkout')).toContainText('0.00');
   const applied = appliedResponse(page);
   await page.getByTestId('cart-checkout').click();
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   await expect(page.getByLabel(/^Total: /)).toHaveAttribute('aria-label', /^Total: \D*0\.00$/);
   const results = await saleResults(await applied);
   expect(results).toEqual([expect.objectContaining({ status: 'applied' })]);

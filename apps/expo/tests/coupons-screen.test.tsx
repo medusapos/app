@@ -105,6 +105,117 @@ describe('CouponsScreen', () => {
     info = () => json({ contracts: {}, pluginContract: 17 });
   };
 
+  describe('coupon pages', () => {
+    const coupons = Array.from({ length: 150 }, (_, i) => ({ ...inactive, id: `promo_${i}`, code: `CODE${i}` }));
+    const page = (items: unknown[], count = items.length, offset = 0, truncated = false) =>
+      json({ ...listBody(items, truncated), count, offset });
+    const first = () => page(coupons.slice(0, 100), 150);
+    const url = 'https://store.test/tally/v1/promotions?all=true&limit=100&offset=';
+    const urls = () => fetchStub.mock.calls.map(([url]) => url);
+    const more = () => screen.getByTestId('coupons-load-more');
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    beforeEach(() => { sessionState.session!.capabilities!.pluginContract = 33; });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('S1 loads 100 then appends the remaining 50 on demand', async () => {
+      await mount(first, () => page(coupons.slice(100), 150, 100));
+      expect(urls()).toEqual([url + '0']);
+      expect(footer()).toBe('Showing 100 of 150');
+      expect(more().textContent).toBe('Load more');
+      fireEvent.click(more());
+      expect(more().textContent).toBe('Loading…');
+      expect(more().hasAttribute('disabled') || more().getAttribute('aria-disabled') === 'true').toBe(true);
+      await settle();
+      expect(urls()).toEqual([url + '0', url + '100']);
+      expect(rows()).toEqual(coupons.map(coupon => `coupon-row-${coupon.code}`));
+      expect(footer()).toBe('Showing 150 of 150');
+      expect(screen.queryByTestId('coupons-load-more')).toBeNull();
+    });
+
+    it('S2 waits 300 ms after the last edit and keeps the server matches without a local search', async () => {
+      await mount(() => page([inactive]), () => page([coupons[0]], 1, 0, true));
+      vi.useFakeTimers();
+      for (const value of ['s', 'su', 'sum', 'summ', 'summe']) {
+        search(value);
+        await advance(80);
+      }
+      search('summer');
+      await advance(299);
+      expect(urls()).toEqual([url + '0']);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      await advance(1);
+      expect(urls()).toEqual([url + '0', url + '0&q=summer']);
+      expect(rows()).toEqual(['coupon-row-CODE0']);
+      expect(footer()).toBe('Showing 1 of 1+');
+    });
+
+    it('S3 retains current rows while searching and ignores a late answer for an older query', async () => {
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>(resolve => { finish = resolve; });
+      await mount(() => page([inactive]), () => pending, () => page([coupons[1]]));
+      vi.useFakeTimers();
+      search('old');
+      await advance(300);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      search('new');
+      await advance(300);
+      expect(urls()).toEqual([url + '0', url + '0&q=old', url + '0&q=new']);
+      expect(rows()).toEqual(['coupon-row-CODE1']);
+      await act(async () => { finish(page([coupons[0]])); });
+      expect(rows()).toEqual(['coupon-row-CODE1']);
+    });
+
+    it('S4 keeps the first 100 rows and shows the error under Load more on failure', async () => {
+      await mount(first, () => json({}, 503));
+      fireEvent.click(more());
+      await settle();
+      expect(rows()).toEqual(coupons.slice(0, 100).map(coupon => `coupon-row-${coupon.code}`));
+      expect(footer()).toBe('Showing 100 of 150');
+      expect(more().textContent).toBe('Load more');
+      expect(screen.getByTestId('coupons-load-more-error').textContent).toBe(COUPONS_ERROR_TEXT);
+    });
+
+    it('S5 on contract 31 reads once, filters locally and keeps the listing footer', async () => {
+      sessionState.session!.capabilities!.pluginContract = 31;
+      await mount(() => json(listBody([inactive, coupons[0]], true)));
+      vi.useFakeTimers();
+      search('SAVE');
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+      await advance(301);
+      expect(urls()).toEqual(['https://store.test/tally/v1/promotions?all=true']);
+      expect(footer()).toBe('Showing 1 of 2+');
+      expect(screen.queryByTestId('coupons-load-more')).toBeNull();
+    });
+
+    it('S6 skips a previously loaded id even if the code changed', async () => {
+      await mount(() => page([inactive], 2), () => page([{ ...inactive, code: 'RENAMED' }, coupons[0]], 2, 1));
+      fireEvent.click(more());
+      await settle();
+      expect(rows()).toEqual(['coupon-row-SAVE10', 'coupon-row-CODE0']);
+      expect(footer()).toBe('Showing 2 of 2');
+    });
+
+    it('uses the query for Load more and Refresh, then clears it for Clear and Refresh', async () => {
+      await mount(() => page([inactive]), () => page([inactive], 2), () => page([coupons[0]], 2, 1),
+        () => page([]), () => page([inactive]));
+      vi.useFakeTimers();
+      search(' summer ');
+      await advance(300);
+      vi.useRealTimers();
+      fireEvent.click(more());
+      await settle();
+      fireEvent.click(screen.getByTestId('coupons-refresh'));
+      await settle();
+      expect(screen.getByTestId('coupons-no-match').textContent).toBe(NO_MATCH_TEXT('summer'));
+      fireEvent.contextMenu(screen.getByTestId('coupons-refresh'));
+      fireEvent.click(screen.getByTestId('coupons-clear-refresh'));
+      await settle();
+      expect(urls()).toEqual([url + '0', url + '0&q=summer', url + '1&q=summer', url + '0&q=summer', url + '0']);
+      expect(rows()).toEqual(['coupon-row-SAVE10']);
+    });
+  });
+
   it('on contract 17 the bar reads Status, Discount Type, Expires', async () => {
     contract17();
     await mount(() => json(listBody([inactive])));

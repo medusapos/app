@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, cartLineQuantity, cartTab, closeStoreRegister, discount, productsTab, sellBySku, signIn, tenderCash, test, wedgeScan } from './helpers';
+import { addE2E1, cartLineQuantity, cartTab, closeStoreRegister, discount, productsTab, sellBySku, signIn, test, wedgeScan } from './helpers';
 
 // The sale screen on a phone (ADR 0009): below 600 px the Cart tab opens the cart at full height, its lines and
 // order discount scroll, and the totals and pay buttons stay pinned. Sells only E2E-1 and E2E-2.
@@ -30,7 +30,7 @@ test('the phone tender is titled Checkout Order and its close returns to the car
   await expect(page.getByTestId('cart-checkout')).toBeVisible();
   await expect(page.getByTestId('frame-menu')).toBeVisible();
   await expect(page.getByTestId('user-menu')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Complete sale' })).toHaveCount(0);
+  await expect(page.getByTestId('tender-complete')).toHaveCount(0);
 });
 
 test('at 360 px the header title truncates before a closed register state and the account stays in view', async ({ page }) => {
@@ -113,11 +113,12 @@ test('a sign-out requested during a stuck save waits, and its note fits at 360 p
   await addE2E1(page);
   await cartTab(page).click();
   await page.getByTestId('cart-checkout').click();
-  await tenderCash(page, 'exact');
+  await page.getByTestId('tender-quick-exact').click();
   // A stuck save: the order's insert waits before its write (an E2E debug hook; a dead storage worker would stop
   // the sale's register stamp first, ADR 0017).
   await page.evaluate(() => (window as unknown as { __medusaposHoldOrderInserts: () => void }).__medusaposHoldOrderInserts());
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await page.getByTestId('tender-take').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __medusaposHeldOrderInserts: () => number }).__medusaposHeldOrderInserts())).toBe(1);
 
   // The same request a 401 or a refused refresh makes.
   await page.evaluate(() => (window as unknown as { __medusaposReportUnauthorized: () => void }).__medusaposReportUnauthorized());
@@ -126,7 +127,7 @@ test('a sign-out requested during a stuck save waits, and its note fits at 360 p
   const box = (await note.boundingBox())!;
   expect([box.x >= 0, box.x + box.width <= 360]).toEqual([true, true]);
   // Still signed in, on the sale's tender.
-  await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toBeVisible();
+  await expect(page.getByTestId('tender-pane')).toBeVisible();
   await expect(page).not.toHaveURL(/\/login/);
 
   // The phone tender header carries only the title and the close, as v2's, so Sign out is out of reach until the

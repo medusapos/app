@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { adminToken, backend, captureCommands, closeOrderDetail, discount, addE2E1, expectSalesSynced, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
+import { adminToken, backend, captureCommands, closeOrderDetail, completeSale, discount, addE2E1, expectSalesSynced, inventoryLevel, refundInModal, openArea, openRegisterPanel, ordersByClientId, setInventoryLevel, signIn, startTender, test } from './helpers';
 
 // AUDIT 11 (ADR-094): with the Europe region's tally_cash_rounding_increment at "0.05", a cash sale whose exact total
 // is not a multiple of €0.05 is tendered at the nearest multiple; the till posts the rounded total and the signed
@@ -79,15 +79,14 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     await shot(page, 'cash-rounding-tender.png');
     await pane.getByTestId('tender-quick-exact').click();
     await pane.getByTestId('tender-take').click();
-    const roundingRow = page.locator('[data-testid^="tender-rounding-"]');
-    await expect(roundingRow).toHaveCount(1);
-    // The till's own leg id; the posted payment carries its own client id (clientPaymentId).
-    const legId = (await roundingRow.getAttribute('data-testid'))!.slice('tender-rounding-'.length);
-    await expect(roundingRow.getByText(eur(rounding), { exact: true })).toBeVisible();
-    await expect(roundingRow.locator('xpath=following::*[@data-testid="tender-ledger-totals"]')).toBeVisible();
-    await expect(page.getByTestId(`tender-leg-${legId}`).getByText(eur(rounded), { exact: true })).toBeVisible();
-    await expect(page.getByTestId('tender-complete')).toBeEnabled();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
+    // (a) Check the signed rounding, cash leg and paid total in the paid summary.
+    const paidRounding = page.getByTestId('paid-summary-rounding');
+    await expect(paidRounding).toHaveCount(1);
+    await expect(paidRounding).toHaveText(`Rounding${eur(rounding)}`);
+    await expect(paidRounding.locator('xpath=following::*[@data-testid="summary-paid"]')).toBeVisible();
+    await expect(page.getByTestId(/^summary-payment-/).filter({ hasText: 'Cash' }).getByText(eur(rounded), { exact: true })).toBeVisible();
+    await expect(page.getByTestId('summary-paid')).toContainText(eur(rounded));
 
     // The posted sale: the rounded total and one signed rounding on the cash payment, applied.
     await expect.poll(() => sales.map(({ status }) => status)).toEqual(['applied']);
@@ -99,7 +98,6 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     // The receipt: a signed Rounding row, and cash tendered at the rounded total with no change.
     await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
     await expect(page.getByLabel(`Rounding: ${eur(rounding)}`, { exact: true })).toBeVisible();
-    const paidRounding = page.getByTestId('paid-summary-rounding');
     await expect(paidRounding.getByText(eur(rounding), { exact: true })).toBeVisible();
     await expect(paidRounding.locator('xpath=following::*[@data-testid="summary-total"]')).toBeVisible();
     await expect(page.getByLabel(`Cash tendered: ${eur(rounded)}`, { exact: true })).toBeVisible();
@@ -117,7 +115,7 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     expect(detail.metadata.tally_pos_totals.settlement.cashRoundingMinor).toBe(rounding);
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
 
-    // Close Register 1: the drawer holds the float and the rounded cash; the Z report's Cash rounding row follows Sales.
+    // Close Register 1: the drawer holds the float and the rounded cash; the Z report's Cash rounding row follows Net sales (Sales minus Refunds, v2's closure-document net_sales).
     await openRegisterPanel(page);
     const panel = page.getByTestId('register-panel');
     await expect(panel.getByTestId('register-panel-expected').getByText(/\d/)).toHaveText(eur(10000 + rounded));
@@ -128,10 +126,13 @@ test('a cash sale rounds to the nearest €0.05; Medusa captures the exact total
     const closureSheet = page.getByTestId('closure-sheet');
     await expect(closureSheet.getByTestId('closure-title')).toHaveText(/^Closure #\d+ written$/);
     await closureSheet.getByTestId('closure-print').click();
-    // Tender sections repeat the Sales row, so the first one is the period's.
-    const afterSales = page.frameLocator('#closure-print-frame').locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr[1]');
-    await expect(afterSales.locator('th')).toHaveText('Cash rounding');
-    await expect(afterSales.locator('td')).toHaveText(eur(rounding));
+    // Tender sections repeat the Sales row, so the first one is the period's; with no refunds, Net sales comes next.
+    const frame = page.frameLocator('#closure-print-frame');
+    const afterSales = frame.locator('xpath=(//tr[th[normalize-space()="Sales"]])[1]/following-sibling::tr[1]');
+    await expect(afterSales.locator('th')).toHaveText('Net sales');
+    const afterNet = frame.locator('xpath=(//tr[th[normalize-space()="Net sales"]])[1]/following-sibling::tr[1]');
+    await expect(afterNet.locator('th')).toHaveText('Cash rounding');
+    await expect(afterNet.locator('td')).toHaveText(eur(rounding));
     await closureSheet.getByTestId('closure-done').click();
     await expect(closureSheet).toHaveCount(0);
 
@@ -189,8 +190,9 @@ test('a v2 emptying refund of a rounded cash sale with a line remainder hands ba
     await expect(pane.getByTestId('tender-quick-exact')).toHaveText(`Exact ${eur(rounded)}`);
     await pane.getByTestId('tender-quick-exact').click();
     await pane.getByTestId('tender-take').click();
-    await expect(page.getByTestId('tender-complete')).toBeEnabled();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
+    // (a) The paid summary shows the rounded amount taken.
+    await expect(page.getByTestId('summary-paid')).toContainText(eur(rounded));
 
     // 1. The sale: one signed rounding R ≠ 0 on the cash payment.
     await expect.poll(() => sales.map(({ status }) => status)).toEqual(['applied']);

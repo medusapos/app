@@ -60,15 +60,16 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function startTender(roundsCash = true) {
+async function startTender(roundsCash = true, twoShirts = false) {
   const session = { baseUrl, email: 'admin@store.test', token: 'jwt', capabilities: { orderCreate: 4,
     taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const }, ...(roundsCash && { cashRounding: true }) } };
   vi.mocked(useSession).mockReturnValue(sessionFixture(session));
   capabilities.mockResolvedValue(session.capabilities);
   await act(async () => { render(<><ProductsScreen /><PortalHost /></>); });
   fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
+  if (twoShirts) fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-  expect(tenderBalance()).toBe('€2.48');
+  expect(tenderBalance()).toBe(twoShirts ? '€4.95' : '€2.48');
 }
 
 function takeCash() {
@@ -78,7 +79,6 @@ function takeCash() {
 }
 
 async function complete() {
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   await screen.findByTestId('paid-summary');
 }
 
@@ -118,12 +118,16 @@ it('a card leg then a rounded cash leg shows one Rounding row', async () => {
 }, 15000);
 
 it('cancelling the rounded cash leg removes the Rounding row', async () => {
-  await startTender();
-  takeCash();
-  expectRounding('tender-order-summary', '€0.02', '€2.50');
+  // Pay for just one shirt so the rounded leg can still be voided.
+  await startTender(true, true);
+  pickMethod('cash');
+  fireEvent.click(screen.getByTestId('tender-split-chip'));
+  fireEvent.click(screen.getByRole('button', { name: 'One more Shirt' }));
+  take();
+  expectRounding('tender-order-summary', '-€0.02', '€4.93');
   fireEvent.click(screen.getByTestId(/^tender-leg-.*-void$/));
   fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
-  expect(tenderBalance()).toBe('€2.48');
+  expect(tenderBalance()).toBe('€4.95');
   expect(screen.queryByTestId(/^tender-rounding-/)).toBeNull();
 }, 15000);
 

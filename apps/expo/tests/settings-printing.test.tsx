@@ -11,6 +11,7 @@ import { getRxStorageMemory } from 'rxdb/plugins/storage-memory';
 import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { addPrinterProfileCollection, PrintError, SYSTEM_PRINTER_ID, type PosOrder, type PrinterProfile, type PrinterProfileCollection } from '@tallyui/pos';
 import { useOutboxOrders } from '../lib/outbox-context';
+import { NETWORK_PRINT_FAILED } from '../lib/print-failure';
 import { BUILT_IN_PRINTER, PRINTER_REFUSALS, printTestPage } from '../lib/printers';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 import { loadReceiptPrinter, printReceiptPage, saveReceiptPrinter } from '../lib/receipt-templates';
@@ -612,6 +613,48 @@ describe('Settings › Printing › Printers, network printers', () => {
     await waitFor(() => expect(screen.queryByTestId('settings-printer-counter')).toBeNull());
     expect(await saved()).toEqual([]);
     expect(screen.getByTestId('settings-printer-system')).toBeTruthy();
+  });
+
+  it('copies the saved network printer setup from its menu and clears the feedback on Test print', async () => {
+    await printers.insert(counter);
+    await openPrinting();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    fireEvent.click(await screen.findByTestId('settings-printer-counter-menu'));
+    const copy = screen.getByTestId('settings-printer-counter-copy-report');
+    expect(copy.textContent).toBe('Copy setup report');
+    await act(async () => { fireEvent.click(copy); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const report = JSON.parse(writeText.mock.calls[0]![0]);
+    expect(report.printer.name).toBe(counter.name);
+    expect(report.lastTest).toBeNull();
+    expect(screen.getByTestId('settings-printer-counter-report-status').textContent).toBe('Setup report copied.');
+    vi.mocked(printTestReceipt).mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-test-print')); });
+    expect(screen.queryByTestId('settings-printer-counter-report-status')).toBeNull();
+  });
+
+  it('shows a report copy failure on the printer row when the clipboard rejects', async () => {
+    await printers.insert(counter);
+    await openPrinting();
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('denied'));
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    fireEvent.click(await screen.findByTestId('settings-printer-counter-menu'));
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-copy-report')); });
+    expect(screen.getByTestId('settings-printer-counter-report-status').textContent).toBe("Couldn't copy the report.");
+  });
+
+  it('copies the failed network Test print message in the report', async () => {
+    await printers.insert(counter);
+    await openPrinting();
+    vi.mocked(printTestReceipt).mockRejectedValueOnce(new Error('unreachable'));
+    const testPrint = await screen.findByTestId('settings-printer-counter-test-print');
+    await act(async () => { fireEvent.click(testPrint); });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    fireEvent.click(screen.getByTestId('settings-printer-counter-menu'));
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-printer-counter-copy-report')); });
+    expect(JSON.parse(writeText.mock.calls[0]![0]).lastTest).toEqual({ status: 'failed', message: NETWORK_PRINT_FAILED });
   });
 
   it('Test print sends the sample receipt to the network printer and says how it went', async () => {

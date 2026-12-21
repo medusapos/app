@@ -106,8 +106,7 @@ async function complete() {
   // v2's cart foot: Checkout opens the tender on Cash; the Card terminal tile takes the whole balance.
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   fireEvent.click(screen.getByTestId('tender-method-external'));
-  fireEvent.click(screen.getByTestId('tender-take'));
-  await act(async () => { fireEvent.click(button('Complete sale')); });
+  await act(async () => { fireEvent.click(screen.getByTestId('tender-take')); });
   await waitFor(() => expect(record).toHaveBeenCalledOnce());
   return record.mock.calls[0][0];
 }

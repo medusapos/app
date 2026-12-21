@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, classic, downloadedPdf, inventoryLevel, openArea, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, classic, completeSale, downloadedPdf, inventoryLevel, openArea, setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
 
 // v2's paid screen: one footer bar along the bottom of the left pane (Email receipt, Download PDF, Print receipt,
 // New sale) and a ✕ at the pane's top right that starts the next sale.
@@ -23,9 +23,9 @@ async function paidWithChange(page: Page) {
   await signIn(page);
   await addE2E1(page);
   await startTender(page, 'cash');
-  await tenderCash(page, 5);
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await tenderCash(page, 5);
+  await completeSale(page);
   await expect(page.getByTestId('paid-change-due')).toBeVisible();
   await applied;
 }
@@ -282,9 +282,9 @@ test('a receipt sent to a long address stays inside the phone', async ({ page })
   await expect(page.getByTestId('cart-empty')).toBeVisible();
   await addE2E1(page);
   await startTender(page, 'cash');
-  await tenderCash(page, 5);
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await tenderCash(page, 5);
+  await completeSale(page);
   await expect(page.getByTestId('paid-change-due')).toBeVisible();
   await expect(footer.getByText(/Receipt sent to/)).toHaveCount(0);
   await applied;
@@ -383,9 +383,9 @@ classic.describe('with a classic scrollbar', () => {
       await expect(search).toHaveValue('');
     }
     await startTender(page, 'cash');
-    await tenderCash(page, 'exact');
     const applied = appliedResponse(page);
-    await page.getByTestId('tender-complete').click();
+    await tenderCash(page, 'exact');
+    await completeSale(page);
     await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
     await applied;
   }

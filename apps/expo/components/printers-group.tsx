@@ -8,15 +8,18 @@ import {
 } from '@tallyui/components';
 import { SettingsFlatContext, SettingsGroup } from '../lib/settings-layout';
 import { PrintError, type PrinterProfile } from '@tallyui/pos';
+import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
-import { NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
+import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
 import { deletePrinter, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
+import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
+import { version } from '../package.json';
 
-type PrintStatus = 'printing' | 'sent' | 'failed';
+type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 
 const MoreVerticalIcon = createSvgIcon('MoreVerticalIcon', () => <>
   <Circle cx={12} cy={5} r={1} /><Circle cx={12} cy={12} r={1} /><Circle cx={12} cy={19} r={1} /></>);
@@ -55,6 +58,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const collection = orders ? printerProfilesOf(orders) : undefined;
   const profiles = usePrinterProfiles(orders);
   const [status, setStatus] = useState<Record<string, PrintStatus>>({});
+  const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
   const pending = useRef(new Set<string>());
   const [editing, setEditing] = useState<{ printer?: PrinterProfile } | null>(null);
   const [formTest, setFormTest] = useState<{ status: PrintStatus; message: string } | null>(null);
@@ -67,9 +71,22 @@ export function PrintersGroup({ session }: { session: Session }) {
     return settings ? { name: settings.storeName, address: settings.location.receiptAddress ?? settings.location.addressLine, currency: settings.currency }
       : { name: 'Your store', currency: 'USD' };
   };
+  const copyReport = (printer: PrinterProfile) => {
+    const result = status[printer.id];
+    const report = buildPrinterSetupReport({
+      app: { version, platform: Platform.OS }, printer,
+      lastTest: result === 'sent' || result === 'failed'
+        ? { status: result, message: result === 'sent' ? `Sent to ${printer.name}` : NETWORK_PRINT_FAILED } : null,
+    });
+    const feedback = (message: string) => {
+      if (web) setReportStatus((current) => ({ ...current, [printer.id]: message }));
+    };
+    copyText(report).then(() => feedback('Setup report copied.'), () => feedback("Couldn't copy the report."));
+  };
   const testPrint = (profile: PrinterProfile) => {
     if (pending.current.has(profile.id)) return;
     pending.current.add(profile.id);
+    setReportStatus((current) => ({ ...current, [profile.id]: undefined }));
     const settle = (next: PrintStatus) => {
       pending.current.delete(profile.id);
       setStatus((current) => ({ ...current, [profile.id]: next }));
@@ -78,7 +95,8 @@ export function PrintersGroup({ session }: { session: Session }) {
     const printed = profile.connectionType === 'system'
       ? printTestPage(profile, printerTestPage({ printerName: profile.name, storeName: store().name }))
       : printTestReceipt(profile, store());
-    printed.then(() => settle('sent'), () => settle('failed'));
+    printed.then(() => settle('sent'), (error: unknown) =>
+      settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
   const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
   const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
@@ -156,6 +174,7 @@ export function PrintersGroup({ session }: { session: Session }) {
                   <DropdownMenuItem testID={`${id}-set-default`} onPress={() => setDefault(profile)}><Text>Set Default</Text></DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </> : null}
+                <DropdownMenuItem testID={`${id}-copy-report`} onPress={() => copyReport(profile)}><Text>Copy setup report</Text></DropdownMenuItem>
                 <DropdownMenuItem testID={`${id}-delete`} onPress={() => setDeleting(profile)}>
                   <Text className="text-destructive">Delete</Text>
                 </DropdownMenuItem>
@@ -163,6 +182,9 @@ export function PrintersGroup({ session }: { session: Session }) {
             </DropdownMenu>}</View> : null}
           </View>
         </View>
+        {reportStatus[profile.id] ? <Text testID={`${id}-report-status`} className="px-4 pb-4 text-sm text-muted-foreground">
+          {reportStatus[profile.id]}
+        </Text> : null}
         {status[profile.id] === 'sent' ? <View className="px-4 pb-4">
           <Text testID={`${id}-print-status`} className="text-sm text-muted-foreground">{`Sent to ${profile.name}`}</Text>
         </View> : status[profile.id] === 'failed' ? <View className="px-4 pb-4">

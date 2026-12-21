@@ -3,8 +3,8 @@ import { Linking, Platform, Pressable, ScrollView, View, useWindowDimensions, ty
 import { STANDALONE_FIELD } from '../components/standalone-field';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
-import { BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
-import type { ScaleStep } from '@tallyui/theme';
+import { Badge, BarcodeScanningSettings, type BarcodeScanningValues, Button, Card, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, CUSTOMER_PAGE_SIZE, CustomerDisplaySettings, CustomerPicker, Dialog, DialogContent, DialogTitle, ExternalLinkIcon, InputField, SettingsLayout, StatusBadge, Switch, Text as TallyText, ToggleGroup, ToggleGroupItem, useScale } from '@tallyui/components';
+import { cn, type ScaleStep } from '@tallyui/theme';
 import { analyzeScanTrace, useTillDisplays, useTillPairing, WEDGE_END_OF_SCAN_MS, type TraceAnalysis, type TraceKey } from '@tallyui/pos';
 import { useCustomerDisplay } from '../lib/customer-display-context';
 import { displayPageUrl } from '../lib/display-page-url';
@@ -414,7 +414,8 @@ function DisplayPageAddress({ url }: { url: string }) {
 
 // ADR 0027 §6, as v2's Card readers: the store's readers, and the one this till takes card on. The row reading Selected is
 // the reader the shared read resolves for this till.
-function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => void; methodName?: string }) {
+function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: StoreTerminalRead; choice: string | null; onChoose: (id: string) => boolean; methodName?: string }) {
+  const [saveFailed, setSaveFailed] = useState(false);
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
   return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="The store drives these over the network. This till pays with the selected one.">
@@ -425,21 +426,33 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
       const state = hardware.lockToDefault
         ? (reader.id === hardware.defaultReader ? 'Set by the store' : null)
         : (reader.id === resolved?.id ? 'Selected' : undefined);
-      return <SettingsRow key={reader.id} label={reader.label} testID={`settings-card-reader-${reader.id}`} divider={index > 0} actionAlign="end" action={
-        <View className="flex-row items-center gap-3">
-          {methodName !== undefined ? <Text testID={`settings-card-reader-${reader.id}-method`} className="text-sm text-muted-foreground">{methodName}</Text> : null}
-          <Text testID={`settings-card-reader-${reader.id}-status`} className="text-sm text-muted-foreground">{reader.status === 'online' ? 'Online' : 'Offline'}</Text>
-          {state === undefined
-            ? <Button variant="outline" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => onChoose(reader.id)}>
+      const online = reader.status === 'online';
+      return <View key={reader.id} testID={`settings-card-reader-${reader.id}`} className={cn('flex-row items-center gap-3 px-4 py-3', index > 0 && 'border-t border-border')}>
+        <View className="text-muted-foreground"><CreditCardIcon size={20} /></View>
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text className="text-sm font-medium text-foreground">{reader.label}</Text>
+            {methodName !== undefined ? <Badge variant="secondary" label={methodName} testID={`settings-card-reader-${reader.id}-method`} /> : null}
+          </View>
+          <View className="flex-row flex-wrap items-center gap-2">
+            <StatusBadge size="caption" variant={online ? 'ok' : 'muted'} label={online ? 'Online' : 'Offline'} testID={`settings-card-reader-${reader.id}-status`} />
+            {state === 'Set by the store' ? <Text testID={`settings-card-reader-${reader.id}-state`} className="text-xs text-muted-foreground">Set by the store</Text> : null}
+          </View>
+        </View>
+        {state === 'Selected'
+          ? <Badge variant="default" label="Selected" testID={`settings-card-reader-${reader.id}-state`} />
+          : state === undefined && online
+            ? <Button variant="ghost" className="min-h-11" testID={`settings-card-reader-${reader.id}-use`} onPress={() => setSaveFailed(!onChoose(reader.id))}>
               <TallyText>Use this reader</TallyText>
             </Button>
-            : state === null ? null
-              : <Text testID={`settings-card-reader-${reader.id}-state`} className="text-sm text-foreground">{state}</Text>}
-        </View>
-      } />;
+            : null}
+      </View>;
     }) : <View className="px-4 pb-4">
       <Text testID="settings-card-readers-failed" className="text-sm text-muted-foreground">Couldn't load the store's card readers.</Text>
     </View>}
+    {saveFailed ? <View className="px-4 pb-4">
+      <Text testID="settings-card-readers-save-failed" role="alert" className="text-sm text-destructive">Couldn't save the card reader on this device. Nothing changed.</Text>
+    </View> : null}
   </SettingsGroup>;
 }
 
@@ -525,13 +538,27 @@ function ScannerSection({ session }: { session: Session }) {
     if (result.detectedAsScan && !result.tooShort) playScanFeedback(latest.current, 'success');
   }
   function captureKey(event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
+    recordKey(event.nativeEvent.key, keyTimeMs(event.nativeEvent));
+  }
+  function recordKey(key: string, timeMs: number) {
     clearTimeout(timer.current);
-    const key = event.nativeEvent.key, first = trace.current.length === 0;
-    trace.current.push({ key, timeMs: keyTimeMs(event.nativeEvent) });
+    const first = trace.current.length === 0;
+    trace.current.push({ key, timeMs });
     setKeyDisplay(previous => (first ? '' : previous) + (key === 'Enter' ? '↵' : key.length === 1 ? key : ''));
     if (key === 'Enter') finishTrace();
     else timer.current = setTimeout(finishTrace, WEDGE_END_OF_SCAN_MS);
   }
+  const isWeb = Platform.OS === 'web';
+  useEffect(() => {
+    if (!isWeb) return;
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return;
+      if (!event.repeat) recordKey(event.key, keyTimeMs(event));
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [isWeb]);
   return <View testID="settings-scanner" className="gap-6">
     <BarcodeScanningSettings key={resetCount} values={{ threshold: settings.avgKeyMs, minChars: settings.minChars, prefix: settings.prefix, suffix: settings.suffix }}
       sound={{ values: { enabled: settings.playSound, theme: settings.soundTheme, volume: settings.soundVolume,
@@ -544,8 +571,9 @@ function ScannerSection({ session }: { session: Session }) {
         }, onTest: (theme, kind) => playScanTone(theme, kind, settings.soundVolume) }}
       onChange={onChange} inputSources={useScannerInputSources()} test={{ analysis, keys, history,
         onOpenTroubleshooting: () => { void Linking.openURL(`${SCANNER_GUIDE_URL}#if-a-scan-doesnt-come-through`); }, capture: <View className="gap-3 py-3">
-        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys" help="Click or tap here, then scan a barcode."
-          value={keyDisplay} onKeyPress={captureKey} blurOnSubmit={false} submitBehavior="submit" />
+        <Field label="Keypress Event" accessibilityLabel="Keypress Event" testID="settings-scanner-test-keys"
+          help={isWeb ? 'Scan a barcode with this page open.' : 'Click or tap here, then scan a barcode.'}
+          value={keyDisplay} editable={!isWeb} onKeyPress={isWeb ? undefined : captureKey} blurOnSubmit={false} submitBehavior="submit" />
         <Field label="Detected Barcode" accessibilityLabel="Detected Barcode" testID="settings-scanner-test-code" editable={false} value={analysis?.code ?? ''} />
       </View> }} />
     {error ? <Text testID="settings-scanner-error" role="alert" className="text-sm text-destructive">{error}</Text> : null}

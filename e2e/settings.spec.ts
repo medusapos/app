@@ -98,8 +98,7 @@ test('a saved minChars gates the wedge scan, and the test-scan field reports its
   await productsTab(page).click();
   await openSettings(page, 'Barcode Scanning');
   await setMinChars(page, '3');
-  const testField = page.getByLabel('Keypress Event', { exact: true });
-  await testField.click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await wedgeScan(page, 'E2E-2', { enter: true });
   await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → E2E-2');
   await leaveSettings(page);
@@ -115,8 +114,7 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
   await openSettings(page, 'Barcode Scanning');
   await page.getByLabel('Barcode Scanner Prefix', { exact: true }).fill('#');
   await page.getByLabel('Barcode Scanner Suffix', { exact: true }).fill('!');
-  const testField = page.getByLabel('Keypress Event', { exact: true });
-  await testField.click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await wedgeScan(page, '#E2E-2!', { enter: true });
   await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → E2E-2');
   const sound = page.getByRole('switch', { name: 'Play a sound on scan' });
@@ -131,7 +129,8 @@ test('scanner affixes are stripped in the test field and cart, with sound enable
 test('the test field keeps focus for a fast scan after a slow attempt', async ({ page }) => {
   await signIn(page);
   await openSettings(page, 'Barcode Scanning');
-  await page.getByLabel('Keypress Event', { exact: true }).click();
+  // The list button keeps focus on a phone; a scan's Enter would press it and open the page again.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await wedgeScan(page, '4006381333931', { gapMs: 40, enter: true });
   await wedgeScan(page, '4006381333931', { enter: true });
   await expect(page.getByTestId('barcode-test-headline')).toHaveText('Detected as a scan → 4006381333931');

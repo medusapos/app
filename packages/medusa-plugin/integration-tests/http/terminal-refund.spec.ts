@@ -198,10 +198,17 @@ medusaIntegrationTestRunner({
       return { sale, item }
     }
     it('outside refund on the card payment parks, never pays twice', async () => { await pausedOutside() })
-    it('an outside refund on the card payment can be baselined, then resume finishes once', async () => {
+    it('resume parks after an outside card refund is baselined, then apply records the Admin refund', async () => {
       const { sale, item } = await pausedOutside()
       await baseline(sale.orderId, (await medusa(sale)).find(part => part.payment_id === sale.card)!.id)
       await resolve(item.id, 'resume')
+      const parked = await ledger(item.id)
+      expect(parked).toMatchObject({ status: 'needs_admin', needs_admin_reason: { step: 'refund' } })
+      expect(parked.needs_admin_reason).not.toHaveProperty('reason')
+      expect((await row(item.id)).received_at).toEqual(expect.any(Date))
+      expect(await amounts(sale)).toEqual([[sale.system, 4], [sale.card, 0.01]])
+      await refundPaymentWorkflow(container).run({ input: { payment_id: sale.card, amount: 4, note: 'by hand' } })
+      await resolve(item.id, 'apply', (await medusa(sale))[2].id)
       expect(await ledger(item.id)).toMatchObject({ status: 'applied' })
       expect(await amounts(sale)).toEqual([[sale.system, 4], [sale.card, 0.01], [sale.card, 4]])
       expect(fakeStripe.counters.refunds).toBe(2)

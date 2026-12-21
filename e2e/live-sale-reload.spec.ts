@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, backend, captureCommands, cartLineQuantity, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, cartLineQuantity, completeSale, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, test } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number; payments: { method: string; amountMinor: number }[] };
 
@@ -58,11 +58,11 @@ test('a partly paid cash sale comes back after a reload with "Sale brought back"
     await expectRemaining();
     await cash.click();
     await page.getByTestId('tender-quick-exact').click();
-    await take.click();
-    const complete = page.getByTestId('tender-complete');
-    await expect(complete).toBeEnabled();
     const applied = appliedResponse(page);
-    await complete.click();
+    await take.click();
+    await completeSale(page);
+    // (a) The final take now shows the full total on the paid screen.
+    await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
     await applied;
 
     expect(commands).toHaveLength(1);
@@ -112,11 +112,11 @@ test('an unpaid sale comes back after a reload and completes once for exact cash
     await page.getByTestId('cart-checkout').click();
     await page.getByTestId('tender-method-cash').click();
     await page.getByTestId('tender-quick-exact').click();
-    await page.getByTestId('tender-take').click();
-    const complete = page.getByTestId('tender-complete');
-    await expect(complete).toBeEnabled();
     const applied = appliedResponse(page);
-    await complete.click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    // (a) The final take now shows the full total on the paid screen.
+    await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
     await applied;
 
     expect(commands).toHaveLength(1);

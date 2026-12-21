@@ -13,6 +13,7 @@ import { OpenSessionRow } from './closures-open-session';
 import { ClosuresTabs, type ClosuresTab } from './closures-tabs';
 import { EarlierClosures } from './earlier-closures';
 import { canPrintHtml, printClosure } from './register-close';
+import { useAreaState } from '../lib/area-state';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useNetworkOnline } from '../lib/use-network-online';
@@ -65,11 +66,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [appliedIds, setAppliedIds] = useState<Set<string> | null>(null);
   const [exportError, setExportError] = useState(false);
   const [opened, setOpened] = useState<{ closure: Closure; frozen: boolean } | null>(null);
-  const [closureFilters, setClosureFilters] = useState<ClosureFilters>(() => ({
+  const [closureFilters, setClosureFilters] = useAreaState<ClosureFilters>(session, 'closures.filters', {
     preset: 'today', range: presetRange('today', new Date(), 'device'), registerId: null, cashierId: null,
-  }));
+  }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
   const [historyCashiers, setHistoryCashiers] = useState<string[]>([]);
-  const [tab, setTab] = useState<ClosuresTab>('all');
+  const [tab, setTab] = useAreaState<ClosuresTab>(session, 'closures.tab', 'all');
   const [earlierRows, setEarlierRows] = useState<ClosureHistoryEntry[]>([]);
   // A phone keeps the avatar in the stack header; a wide window has no header, so this row carries it.
   const openMenu = useFrameMenu();

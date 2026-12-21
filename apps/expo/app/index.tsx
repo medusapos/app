@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react';
-import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, usePathname } from 'expo-router';
 import { getCalendars } from 'expo-localization';
@@ -631,6 +631,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+        // v2's one-step checkout: the payment that leaves nothing due completes the sale (host row 4, desk 2026-12-21; D7 withdrawn).
+        completeOnPaid
         legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
@@ -982,6 +984,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const page = Platform.OS !== 'web' ? undefined : thermalArgs ? thermalPaidPage(thermalArgs)
     : pickers && receiptTemplateId === 'gift' && paidArgs ? receiptPrintPage('gift', paidReceiptData(paidArgs)) : undefined;
   const networkPrinter = paper ? chosenNetworkPrinter(receiptTemplateId, printers, receiptPrinterId) : undefined;
+  const printedLabel = paidPrintedLabel(networkPrinter, Platform.OS);
+  const [printDone, setPrintDone] = useState(false);
   // A native till sends the chosen template's page to the OS print dialog (at2b), while it shows the Standard receipt.
   const nativeArgs = nativePrintHtml ? paidArgs : undefined;
   const printPaidReceipt = thermalArgs && networkPrinter ? () => printReceiptToNetwork(networkPrinter, paidReceiptData(thermalArgs), thermalArgs.paper)
@@ -1014,27 +1018,28 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2's paid pane: the receipt scrolls above the footer bar pinned to the pane's bottom, and a ✕ at its top right starts
   // the next sale as New sale does; the bar and the ✕ are screen only, not printed.
   const paidReceipt = sale.stage.kind === 'receipt' ? <View testID="paid-pane" dataSet={{ print: PAID_PANE_PRINT_MARK }} className="flex-1">
-    <ScrollView testID="paid-scroll" dataSet={{ print: 'scroll' }} className="flex-1">
-      {/* v2 leads the paid screen with the change, or an unsent sale with "Awaiting store"; screen only, not printed. */}
-      {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
-        {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />
-          : <PaidChange order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />}
-      </View>}
-      {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
-        printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
-      <ReceiptZoom>{page !== undefined ? <ThermalPaidReceipt page={page} />
+    {/* v2 leads the paid screen with the change, or an unsent sale with "Awaiting store"; screen only, not printed. */}
+    {paidHeadline && <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full max-w-md self-center px-4">
+      {awaiting ? <PaidAwaiting order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />
+        : <PaidChange order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} methods={methods} />}
+      {printDone && printedLabel ? <Text testID="paid-print-done" className="mt-2 text-center text-muted-foreground">{printedLabel}</Text> : null}
+    </View>}
+    {pickers && <ReceiptPickers templateId={receiptTemplateId} onTemplateChange={setReceiptTemplateId} printers={printers}
+      printerId={receiptPrinterId} onPrinterChange={setReceiptPrinterId} topInset={paidHeadline ? 0 : leadInset} />}
+    <View className="min-h-0 flex-1 px-3 pb-3">
+      <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
         : <View testID="paid-receipt" ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             registerName={registerName ?? undefined}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
             cashier={session.name || session.email} registerId={registerId} />
         </View>}</ReceiptZoom>
-    </ScrollView>
+    </View>
     {/* A pending or failed print belongs to this template and printer only. */}
     <PaidFooter key={footerKey} autoPrint={autoPrint} emailReceipt={emailReceipt} newSale={sale.newSale} downloadPdf={downloadPdf}
       notice={notice} primaryFirst={phone} autoPrintPending={autoPrintPending}
       doneLabel={printing.settings.autoPrintReceipt ? PRINT_AND_NEW_SALE_LABEL : 'New sale'}
-      print={printPaidReceipt} printedLabel={paidPrintedLabel(networkPrinter, Platform.OS)} />
+      print={printPaidReceipt} printedLabel={printedLabel} onPrintDone={setPrintDone} />
     <View dataSet={{ print: 'hide' }} className="absolute right-2" style={{ top: topInset + 8 }}>
       <IconButton testID="paid-close" accessibilityLabel="Close" className="h-11 w-11" onPress={sale.newSale} disabled={autoPrintPending}>
         <View className="text-foreground"><XIcon size={24} /></View>

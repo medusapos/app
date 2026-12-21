@@ -231,6 +231,18 @@ export async function expectSwitchThumbInTrack(sw: Locator) {
   }).toPass();
 }
 
+// The current till completes on the last take. Carryover step A drives released tills that still
+// need Complete sale, including the separate split tender. Wait for the paid screen in either case.
+export async function completeSale(page: Page) {
+  const paid = page.getByRole('button', { name: 'New sale', exact: true });
+  const complete = page.getByTestId('tender-complete').or(page.getByTestId('split-tender-complete'))
+    .or(page.getByRole('button', { name: 'Complete sale', exact: true })).and(page.getByRole('button', { disabled: false }));
+  await expect(paid.or(complete).first()).toBeVisible();
+  // The pane can disappear as the save lands, so check and press in the same browser turn.
+  await complete.filter({ visible: true }).evaluateAll(([button]) => (button as HTMLElement | undefined)?.click());
+  await expect(paid).toBeVisible();
+}
+
 // Numeric cash is in EUR major units. Return the displayed receipt total before New sale.
 export async function sellBySku(page: Page, skus: string[], cash: 'exact' | number | 'external') {
   const search = page.getByPlaceholder(productSearchPlaceholder);
@@ -252,14 +264,15 @@ export async function sellBySku(page: Page, skus: string[], cash: 'exact' | numb
   }
   if (cash === 'external') {
     await startTender(page, 'external', 'e2e-offline-terminal');
-    const pane = await tenderPane(page);
-    if (!pane) await page.getByLabel('Terminal reference', { exact: true }).fill('e2e-offline-terminal');
-    if (pane) await page.getByTestId('tender-complete').click();
-    else await page.getByRole('button', { name: 'Payment approved on terminal', exact: true }).click();
+    if (await tenderPane(page)) await completeSale(page);
+    else {
+      await page.getByLabel('Terminal reference', { exact: true }).fill('e2e-offline-terminal');
+      await page.getByRole('button', { name: 'Payment approved on terminal', exact: true }).click();
+    }
   } else {
     await startTender(page, 'cash');
     await tenderCash(page, cash);
-    await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+    await completeSale(page);
   }
   const newSale = page.getByRole('button', { name: 'New sale', exact: true });
   await expect(newSale).toBeVisible();
@@ -287,11 +300,12 @@ export async function startTender(page: Page, method: 'cash' | 'external', refer
   }
 }
 
-// v2's offline take asks first ("Take … while offline?"): confirm it when it opens. Waits for the question or the taken
-// state (Complete enabled; every helper take pays the whole balance), whichever comes, so an online take waits for nothing.
+// Every helper take pays the balance. Confirm the offline question if it appears, or accept
+// the paid screen or an enabled completion button for an online take.
 export async function confirmOfflineTake(page: Page) {
   const confirm = page.getByTestId('tender-offline-confirm-confirm');
-  const taken = page.getByTestId('tender-complete').and(page.locator(':enabled'));
+  const taken = page.getByTestId('tender-complete').and(page.locator(':enabled'))
+    .or(page.getByRole('button', { name: 'New sale', exact: true }));
   await expect(confirm.or(taken).first()).toBeVisible();
   if (await confirm.isVisible()) await confirm.click();
 }
@@ -301,14 +315,15 @@ export async function confirmOfflineTake(page: Page) {
 // carryover step A drives through these same helpers. Read from what is visible, never a build flag: the helpers
 // serve both builds in one run, and only the screen says which one is loaded.
 export async function tenderPane(page: Page): Promise<boolean> {
-  const pane = page.getByTestId('tender-pane');
+  // An external take in startTender may already have reached the paid screen.
+  const pane = page.getByTestId('tender-pane').or(page.getByRole('button', { name: 'New sale', exact: true }));
   const released = page.getByText('Cash Tendered', { exact: true })
     .or(page.getByRole('button', { name: 'Payment approved on terminal', exact: true }));
   await expect(pane.or(released).first()).toBeVisible();
   return pane.isVisible();
 }
 
-// Enters cash on the open cash tender, up to (not including) Complete sale. Numeric cash is in EUR major units.
+// Enters cash on the open cash tender. A full take can go straight to the paid screen. Numeric cash is in EUR major units.
 // The pane takes it as a leg: its Exact chip, or the amount keyed in (no decimal key: digits shift in from the right),
 // then Take. The released tender's path is the one sellBySku has always taken.
 export async function tenderCash(page: Page, cash: 'exact' | number) {
@@ -321,7 +336,8 @@ export async function tenderCash(page: Page, cash: 'exact' | number) {
     }
     await page.getByTestId('tender-take').click();
     await confirmOfflineTake(page);
-    await expect(page.getByTestId('tender-complete')).toBeEnabled();
+    await expect(page.getByTestId('tender-complete').and(page.locator(':enabled'))
+      .or(page.getByRole('button', { name: 'New sale', exact: true }))).toBeVisible();
     return;
   }
   const tender = page.getByText('Cash Tendered', { exact: true }).locator('..');

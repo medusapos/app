@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, captureCommands, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test,
+import { addE2E1, adminToken, captureCommands, completeSale, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test,
   type PostedCommand } from './helpers';
 
 type Sale = { clientOrderId: string; meta?: { key: string; value: string }[] };
@@ -24,7 +24,7 @@ test.afterEach(async () => {
 async function payCashExact(page: Page) {
   await page.getByTestId('cart-checkout').click();
   await tenderCash(page, 'exact');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
 }
 

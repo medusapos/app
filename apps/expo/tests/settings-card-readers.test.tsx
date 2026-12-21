@@ -216,8 +216,16 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect((await screen.findByTestId('settings-card-reader-tmr_front')).textContent).toContain('Front counter');
     expect(screen.getByTestId('settings-card-readers').textContent)
       .toContain('The store drives these over the network. This till pays with the selected one.');
-    expect(screen.getByTestId('settings-card-reader-tmr_front-status').textContent).toBe('Online');
-    expect(screen.getByTestId('settings-card-reader-tmr_patio-status').textContent).toBe('Offline');
+    expect(screen.getByTestId('settings-card-reader-tmr_back').textContent).toContain('Back counter');
+    expect(screen.getByTestId('settings-card-reader-tmr_patio').textContent).toContain('Patio');
+    const online = screen.getByTestId('settings-card-reader-tmr_front-status');
+    const offline = screen.getByTestId('settings-card-reader-tmr_patio-status');
+    expect(online).not.toBe(offline);
+    expect(online.textContent).toBe('Online');
+    expect(offline.textContent).toBe('Offline');
+    expect(online.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(offline.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByTestId('settings-card-reader-tmr_patio-use')).toBeNull();
     expect(screen.getByTestId('settings-card-reader-tmr_front-state').textContent).toBe('Selected');
     expect(screen.queryByTestId('settings-card-reader-tmr_front-use')).toBeNull();
     expect(screen.getByTestId('settings-card-reader-tmr_back-use').textContent).toBe('Use this reader');
@@ -227,6 +235,36 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     expect(localStorage.getItem(`medusapos.card-reader.${baseUrl}`)).toBe('tmr_back');
     await waitFor(() => expect(screen.getByTestId('settings-card-reader-tmr_back-state').textContent).toBe('Selected'));
     expect(screen.getByTestId('settings-card-reader-tmr_front-use').textContent).toBe('Use this reader');
+  });
+
+  it("shows Selected when the store's only reader is offline", async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [patio], defaultReader: null, lockToDefault: false }));
+    await openCardReaders();
+    expect((await screen.findByTestId('settings-card-reader-tmr_patio-state')).textContent).toBe('Selected');
+    expect(screen.queryByTestId('settings-card-reader-tmr_patio-use')).toBeNull();
+  });
+
+  it('keeps the selected reader and shows an alert until a later choice is saved', async () => {
+    vi.stubGlobal('fetch', terminalStore({ readers: [front, back], defaultReader: 'tmr_front', lockToDefault: false }));
+    await openCardReaders();
+    const chooseBack = await screen.findByTestId('settings-card-reader-tmr_back-use');
+    const setItem = localStorage.setItem.bind(localStorage);
+    const write = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key.startsWith('medusapos.card-reader.')) throw new Error('Storage unavailable');
+      setItem(key, value);
+    });
+    try {
+      fireEvent.click(chooseBack);
+      const alert = screen.getByTestId('settings-card-readers-save-failed');
+      expect(alert.getAttribute('role')).toBe('alert');
+      expect(alert.textContent).toBe("Couldn't save the card reader on this device. Nothing changed.");
+      expect(screen.getByTestId('settings-card-reader-tmr_front-state').textContent).toBe('Selected');
+    } finally {
+      write.mockRestore();
+    }
+    fireEvent.click(screen.getByTestId('settings-card-reader-tmr_back-use'));
+    expect((await screen.findByTestId('settings-card-reader-tmr_back-state')).textContent).toBe('Selected');
+    expect(screen.queryByTestId('settings-card-readers-save-failed')).toBeNull();
   });
 
   it('with lockToDefault the default row reads Set by the store and no row has a button', async () => {

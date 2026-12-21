@@ -1,6 +1,6 @@
 import { expect, type Page, type Request } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, backend, captureCommands, inventoryLevel, openArea,
-  setInventoryLevel, signIn, startTender, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, completeSale, inventoryLevel, openArea,
+  setInventoryLevel, signIn, tenderCash, test } from './helpers';
 
 // ADR 0027 PR 4: on plugin contract 22 with `terminal` on /info for the till's currency, the card method collects on the
 // store's Stripe reader through /tally/v1/terminal/{collect,status,cancel,readers}. The e2e dev store has no terminal
@@ -71,10 +71,14 @@ async function cardReaders(page: Page) {
   await expect(page.getByTestId('settings-card-readers')).toBeVisible();
 }
 
-async function sendCard(page: Page) {
+async function sendCard(page: Page, partial = false) {
   await page.getByTestId('cart-checkout').click();
   await page.getByTestId('tender-method-external').click();
   await expect(page.getByTestId('reader-connection-status')).toHaveText(/(?:^| · )Connected(?:$| · )/);
+  if (partial) {
+    const keypad = page.getByTestId('tender-keypad');
+    for (const name of ['Clear', '2', '0', '0']) await keypad.getByRole('button', { name, exact: true }).click();
+  }
   await page.getByTestId('tender-take').click();
 }
 
@@ -89,10 +93,10 @@ test('flag on: a card sale collects on the chosen reader and order.create carrie
   await addE2E1(page);
   await addE2E1(page);
   await expect(page.getByTestId('cart-checkout')).toHaveText(/Checkout\D*5\.00$/);
+  const applied = appliedResponse(page);
   await sendCard(page);
   await expect.poll(() => mock.statuses.length).toBeGreaterThan(0);
-  const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await completeSale(page);
   await applied;
   expect(mock.collects).toHaveLength(1);
   const [collect] = mock.collects;
@@ -119,9 +123,9 @@ test('cancel before the card is presented releases the leg', async ({ page }) =>
   expect(mock.cancels[0]).toEqual({ clientPaymentId: mock.collects[0].clientPaymentId, paymentIntentId: 'pi_e2e_1' });
   await page.getByTestId('terminal-leg-another').click();
   await page.getByTestId('tender-method-cash').click();
-  await tenderCash(page, 'exact');
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await tenderCash(page, 'exact');
+  await completeSale(page);
   await applied;
   await expect.poll(() => commands.length).toBe(1);
   expect(commands[0].payload.payments.filter((leg) => leg.method === 'external')).toEqual([]);
@@ -135,14 +139,25 @@ test('flag off keeps the external card and calls no terminal route', async ({ pa
   const commands = captureCommands<Sale>(page);
   await signIn(page);
   await addE2E1(page);
-  // The manual card: its Terminal reference box (startTender fills it) and no reader line.
-  await startTender(page, 'external', 'T-1');
+  // (b) Leave €0.50 due so the manual card tender stays open for the reader check.
+  await page.getByTestId('cart-checkout').click();
+  await page.getByTestId('tender-method-external').click();
+  const keypad = page.getByTestId('tender-keypad');
+  for (const name of ['Clear', '2', '0', '0']) await keypad.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('Terminal reference', { exact: true }).fill('T-1');
+  await page.getByTestId('tender-take').click();
+  await expect(page.getByTestId('tender-entry-amount')).toHaveText('€0.50');
   await expect(page.getByTestId('reader-connection')).toHaveCount(0);
+  await page.getByTestId('tender-method-cash').click();
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await tenderCash(page, 'exact');
+  await completeSale(page);
   await applied;
   await expect.poll(() => commands.length).toBe(1);
-  expect(commands[0].payload.payments).toEqual([expect.objectContaining({ method: 'external', reference: 'T-1' })]);
+  expect(commands[0].payload.payments).toEqual([
+    expect.objectContaining({ method: 'external', amountMinor: 200, reference: 'T-1' }),
+    expect.objectContaining({ method: 'cash', amountMinor: 50 }),
+  ]);
   await cardReaders(page);
   await expect(page.getByTestId('settings-card-readers-how')).toBeVisible();
   expect(mock.requests).toEqual([]);
@@ -190,10 +205,10 @@ test('after a reload a captured card payment is checked and included once in the
   await signIn(page);
   await addE2E1(page);
   await addE2E1(page);
-  await sendCard(page);
+  // (b) A €2.00 card leg leaves a live draft to check after reload.
+  await sendCard(page, true);
   await expect.poll(() => mock.statuses.length).toBeGreaterThan(0);
-  const complete = page.getByTestId('tender-complete');
-  await expect(complete).toBeEnabled();
+  await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.00');
   await waitForLiveCardDraft(page, 'captured');
   await page.reload();
   const before = mock.statuses.length;
@@ -206,8 +221,12 @@ test('after a reload a captured card payment is checked and included once in the
   await expect(restartLegs).toContainText('Card payment to check');
   await expect(page.getByTestId(/^cart-restart-recheck-/)).toHaveCount(1);
   await page.getByTestId('cart-checkout').click();
-  await complete.click();
+  await page.getByTestId('tender-method-cash').click();
+  await page.getByTestId('tender-quick-exact').click();
+  await page.getByTestId('tender-take').click();
   await expect(page.getByRole('alert')).toContainText("hasn't been checked with the store yet");
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
   expect(commands).toHaveLength(0);
   const { clientPaymentId } = mock.collects[0];
   await page.getByTestId(`tender-leg-${clientPaymentId}-restart-check`).click();
@@ -215,11 +234,12 @@ test('after a reload a captured card payment is checked and included once in the
   expect(mock.statuses.at(-1)?.get('paymentIntentId')).toBe('pi_e2e_1');
   expect(mock.statuses.at(-1)?.get('clientPaymentId')).toBe(clientPaymentId);
   await expect(page.getByTestId(`tender-leg-${clientPaymentId}-restart-recheck`)).toHaveCount(0);
-  await expect(complete).toBeEnabled();
-  await Promise.all([appliedResponse(page), complete.click()]);
+  await expect(retry).toBeEnabled();
+  await Promise.all([appliedResponse(page), retry.click()]);
   expect(commands).toHaveLength(1);
   expect(commands[0].payload.payments).toEqual([
-    expect.objectContaining({ method: 'external', amountMinor: 500, clientPaymentId, reference: 'pi_e2e_1' }),
+    expect.objectContaining({ method: 'external', amountMinor: 200, clientPaymentId, reference: 'pi_e2e_1' }),
+    expect.objectContaining({ method: 'cash', amountMinor: 300 }),
   ]);
   expect(commands[0].payload.totalMinor).toBe(500);
   expect(mock.collects).toHaveLength(1);
@@ -256,8 +276,10 @@ test('after a reload an unanswered card payment needs confirmation to release be
   expect(mock.statuses).toEqual([]);
 
   await page.getByTestId('tender-method-cash').click();
+  const applied = appliedResponse(page);
   await tenderCash(page, 'exact');
-  await Promise.all([appliedResponse(page), complete.click()]);
+  await completeSale(page);
+  await applied;
   expect(commands).toHaveLength(1);
   const { payments, totalMinor } = commands[0].payload;
   expect(payments.filter(leg => leg.method === 'external')).toEqual([]);
@@ -272,10 +294,10 @@ test('after a reload a captured card payment the store reports declined is voide
   await signIn(page);
   await addE2E1(page);
   await addE2E1(page);
-  await sendCard(page);
+  // (b) Keep €3.00 due so the captured card can be declined on recheck.
+  await sendCard(page, true);
   await expect.poll(() => mock.statuses.length).toBeGreaterThan(0);
-  const complete = page.getByTestId('tender-complete');
-  await expect(complete).toBeEnabled();
+  await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.00');
   await waitForLiveCardDraft(page, 'captured');
   await page.reload();
 
@@ -292,8 +314,10 @@ test('after a reload a captured card payment the store reports declined is voide
   expect(mock.cancels).toEqual([]);
 
   await page.getByTestId('tender-method-cash').click();
+  const applied = appliedResponse(page);
   await tenderCash(page, 'exact');
-  await Promise.all([appliedResponse(page), complete.click()]);
+  await completeSale(page);
+  await applied;
   expect(commands).toHaveLength(1);
   const { payments, totalMinor } = commands[0].payload;
   expect(payments.filter(leg => leg.method === 'external')).toEqual([]);

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, expectSalesSynced, ordersByClientId, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, completeSale, expectSalesSynced, ordersByClientId, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // OrderCreatePayload v5: charges are fees/shipping; custom items are lines[].custom.
@@ -29,9 +29,9 @@ test('a sale with a fee, shipping and a custom item reaches Medusa once at the t
   const tillTotal = page.getByTestId('cart-checkout');
   const totalMinor = Math.round(Number((await tillTotal.textContent())!.match(/(\d+\.\d{2})\D*$/)![1]) * 100);
   await page.getByTestId('cart-checkout').click();
-  await tenderCash(page, totalMinor / 100);
   const applied = appliedResponse(page);
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await tenderCash(page, totalMinor / 100);
+  await completeSale(page);
   await expect(page.getByLabel(/^Gift wrap: \D*2\.00$/)).toBeVisible();
   await expect(page.getByLabel(/^Local delivery: \D*4\.95$/)).toBeVisible();
   const receiptTotal = page.getByLabel(/^Total: /);
@@ -114,9 +114,9 @@ test('an edited fee and shipping switched to Amount Includes Tax reach Medusa ta
   await expect(tillTotal).toHaveText(/(^|\D)9\.64\D*$/);
   const totalMinor = 964;
   await tillTotal.click();
-  await tenderCash(page, totalMinor / 100);
   const applied = appliedResponse(page);
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await tenderCash(page, totalMinor / 100);
+  await completeSale(page);
   const receiptTotal = page.getByLabel(/^Total: /);
   await expect(receiptTotal).toBeVisible();
   expect(Math.round(Number((await receiptTotal.getAttribute('aria-label'))!.match(/(\d+\.\d{2})\D*$/)![1]) * 100)).toBe(totalMinor);
@@ -178,9 +178,9 @@ test('a fee and shipping added with Amount Includes Tax on reach Medusa tax-incl
   await expect(tillTotal).toHaveText(/(^|\D)9\.64\D*$/);
   const totalMinor = 964;
   await tillTotal.click();
-  await tenderCash(page, totalMinor / 100);
   const applied = appliedResponse(page);
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await tenderCash(page, totalMinor / 100);
+  await completeSale(page);
   const receiptTotal = page.getByLabel(/^Total: /);
   await expect(receiptTotal).toBeVisible();
   expect(Math.round(Number((await receiptTotal.getAttribute('aria-label'))!.match(/(\d+\.\d{2})\D*$/)![1]) * 100)).toBe(totalMinor);

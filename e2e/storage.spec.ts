@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureSales, chooseRegion, credentials, openArea, ordersByClientId, sellBySku, signIn, stockBySku, tenderCash, test, variantIdBySku } from './helpers';
+import { addE2E1, adminToken, backend, captureSales, chooseRegion, credentials, openArea, ordersByClientId, sellBySku, signIn, stockBySku, test, variantIdBySku } from './helpers';
 
 const SEARCH_PLACEHOLDER = 'Search products';
 
@@ -296,11 +296,11 @@ test('a dead storage worker shows the reload prompt, and Reload recovers the app
   await search.fill('E2E-1');
   await search.press('Enter');
   await page.getByTestId('cart-checkout').click();
-  await tenderCash(page, 'exact');
+  await page.getByTestId('tender-quick-exact').click();
   const debug = (name: 'HoldOrderInserts' | 'HeldOrderInserts' | 'ReleaseOrderInserts' | 'KillStorageWorker') =>
     page.evaluate((hook) => (window as unknown as Record<string, () => number | void>)[`__medusapos${hook}`](), name);
   await debug('HoldOrderInserts');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await page.getByTestId('tender-take').click();
   await expect.poll(() => debug('HeldOrderInserts')).toBe(1);
   await debug('KillStorageWorker');
   await debug('ReleaseOrderInserts');
