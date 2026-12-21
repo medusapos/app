@@ -118,7 +118,13 @@ describe('loadOrderRowDetails', () => {
       { id: 'web', shipping_address, billing_address: shipping_address },
     ];
     const { context } = contextWith(json({ orders }));
-    const { billing } = await loadOrderRowDetails(context, orders.map(order => order.id));
+    const { billing, editable } = await loadOrderRowDetails(context, orders.map(order => order.id));
+    expect([...editable]).toEqual([
+      ['guest', { billing: true, shipping: false }],
+      ['customer', { billing: true, shipping: false }],
+      ['metadata', { billing: false, shipping: false }],
+      ['web', { billing: true, shipping: true }],
+    ]);
     expect([...billing]).toEqual([['guest', null], ['customer', 'Home St 2, DK'], ['metadata', 'Other St 3, 75001, FR'], ['web', 'Store St 1, DK']]);
   });
 
@@ -129,7 +135,8 @@ describe('loadOrderRowDetails', () => {
       { id: 'guest', shipping_address, metadata: { tally_client_id: 'sale2' } },
       { id: 'web', shipping_address: { address_1: 'Web St 3', postal_code: '75001', country_code: 'fr' } },
     ] }));
-    const { shipping } = await loadOrderRowDetails(context, ['pos', 'guest', 'web']);
+    const { shipping, editable } = await loadOrderRowDetails(context, ['pos', 'guest', 'web']);
+    expect(editable.get('pos')).toEqual({ billing: true, shipping: false });
     expect([...shipping]).toEqual([['pos', 'Home St 2, DE'], ['guest', null], ['web', 'Web St 3, 75001, FR']]);
   });
 
@@ -171,7 +178,7 @@ describe('loadOrderRowDetails', () => {
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      shipping: new Map(), registers: new Map(), tendered: new Map() });
+      shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

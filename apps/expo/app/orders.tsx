@@ -27,6 +27,7 @@ import { useTillName } from '../lib/till-name';
 import { formatPaidDate } from '../lib/format-date';
 import { refundsCollection } from '../lib/order-store';
 import { useOrderColumns } from '../lib/order-columns';
+import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
 import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
@@ -71,6 +72,8 @@ function useKeptWhileOpen(id: string | null, found: StoreOrder | null): StoreOrd
 // v2's Orders: every order in the store, newest first, under this till's sales that haven't reached it yet.
 function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnauthorized: () => void }) {
   const networkOnline = useNetworkOnline();
+  const editOrders = useEditOrders(session);
+  const [orderEdits, setOrderEdits] = useState(0);
   const columns = useOrderColumns(defaultStorage(), session.baseUrl);
   const [sort, setSort] = useOrderSort(defaultStorage(), session.baseUrl);
   const { width } = useWindowDimensions();
@@ -133,7 +136,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const appliedSales = useMemo(() => recent.filter((order) => order.syncStatus === 'applied').length, [recent]);
   const appliedCount = appliedSales + appliedRefunds;
   const refundChecks = useRefundChecks(session, appliedCount);
-  const store = useStoreOrders(session, search, filters, appliedCount, onUnauthorized);
+  const store = useStoreOrders(session, search, filters, appliedCount + orderEdits, onUnauthorized);
   const onOpenCheck = (check: RefundCheck) => {
     const listed = store.orders.find(order => order.id === check.orderId);
     if (listed) return onOpenStore(listed);
@@ -289,6 +292,11 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
+      edit={editOrders && openStore ? {
+        connector, context, lock: { online: networkOnline, storageDegraded: false, rows: recent },
+        editable: store.editable.get(openStore.id) ?? { billing: false, shipping: false },
+        onSaved: () => setOrderEdits(n => n + 1),
+      } : undefined}
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       refundStamps={storeRefundStamps}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
