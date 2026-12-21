@@ -2134,6 +2134,14 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
   } },
+  { id: '14b.hand.4', title: 'User menu, hand-over confirm with the register closed', state: 'Another account… pressed after a close: the hand-over confirm does not say a drawer stays open', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    await expect(page.getByTestId('register-open-toast')).toBeHidden({ timeout: 10_000 });
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('cashier-sheet-another-account').click();
+    await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
+    await expect(page.getByTestId('switch-confirm')).not.toContainText('stays open');
+  } },
   { id: '14b.signout', title: 'User menu, sign-out confirm', state: 'Sign out pressed with the register open: the confirm over the user sheet', reach: async (page) => {
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
