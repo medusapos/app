@@ -18,6 +18,9 @@ Rows from TallyUI's host-row list for medusapos (`PARITY.md` at
   - the change due is as readable on the paid screen as it is today;
   - a failed completion offers Retry and never takes the money again;
   - the capture set is redone, with before and after shots beside v2.
+
+  Shipped in #1562 (`86c40d1e`, 2026-12-21). The desk read the shots and
+  marked row 4 as matching v2.
 - **Row 12, Featured and Brand pills.** Different. Medusa has no
   featured flag and no brand on a product. The collection and tag pills
   cover the same need, and the till already filters on both. No naming
