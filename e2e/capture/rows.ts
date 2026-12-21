@@ -2213,6 +2213,24 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
   } },
+  { id: '12.39', title: 'Products, expanded rows filtered by an option', state: "Products area in Expanded rows: value B pressed on E2E product 4: only that variation is listed under it, with the option's pill (v2 variable product row)",
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    if (size === 'phone') { // A phone row has no attribute links: the opened product's chip filters it.
+      await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+      await page.getByTestId(/^product-option-filters-/).getByRole('button').first().click();
+      await page.getByTestId(/-value-/).filter({ hasText: /^B$/ }).first().click();
+    } else await page.getByTestId(/^product-option-.*-B$/).first().click();
+    await expect(page.getByRole('button', { name: '1 of 2 variations, E2E product 4', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId(/^product-option-filters-/)).toBeVisible();
+  }, after: async (page) => {
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
+  } },
   // 27d: v2 opens a variation's own sheet from its row's chevron (products/table/rows.tsx).
   { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the read-only sheet named for the variation, with its own SKU and price",
     reach: async (page) => {
