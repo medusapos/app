@@ -1068,6 +1068,27 @@ export const rows: CaptureRow[] = [
     await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
   } },
+  { id: '07f.1', title: 'Paid, offline, Paper theme', state: 'Paid while offline in the Paper theme: Awaiting store in the darker warning text colour (v2 off-4)', only: ['tablet'], reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-paper').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-paper').click();
+    await openArea(page, 'POS');
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await completeSale(page);
+    await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
+  }, after: async (page, size) => {
+    await page.context().setOffline(false);
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-light').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-light').click();
+  } },
   { id: '07e.1', title: 'Email receipt, offline', state: 'Email receipt open on the paid screen while offline (Awaiting store)', only: ['tablet'], reach: async (page, size) => {
     await page.context().setOffline(true);
     await add(page, 'E2E-2');

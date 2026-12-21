@@ -95,6 +95,12 @@ async function outboxNow(order: PosOrder, syncStatus: PosOrder['syncStatus'], st
   await act(async () => { rerender(screenTree()); });
 }
 const status = () => screen.getByTestId('paid-awaiting-status').textContent;
+type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+function classes(node: Element): string[] {
+  let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!].return;
+  while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+  return fiber && typeof fiber.type !== 'string' ? fiber.memoizedProps!.className!.split(/\s+/) : [];
+}
 
 it("the paid sale's tab reads Paid · awaiting store until the store applies it (AD1)", async () => {
   syncState('offline');
@@ -136,6 +142,8 @@ it('leads an offline exact cash sale with "Awaiting store", then the normal paid
   expect(status()).toBe('Awaiting store · Cash');
   expect(screen.getByTestId('paid-awaiting-clock')).toBeTruthy();
   expect(screen.getByText('Awaiting store')).toBeTruthy();
+  // v2's warning text colour, not the lighter warning fill colour.
+  expect(classes(screen.getByText('Awaiting store'))).toContain('text-warning-text');
   expect(screen.queryByTestId('paid-change-due')).toBeNull();
   syncState('synced');
   await outboxNow(order, 'applied');
