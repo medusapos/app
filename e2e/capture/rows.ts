@@ -292,7 +292,7 @@ async function storeJson(page: Page, branch?: string) {
 }
 
 const setupReportPrinter = (page: Page) => page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-  .filter({ hasText: 'Kitchen' }).filter({ hasText: 'Epson · 192.168.1.61' });
+  .filter({ hasText: 'Kitchen' }).filter({ hasText: '192.168.1.61:9100 · Epson' });
 
 async function addSetupReportPrinter(page: Page) {
   await page.getByTestId('settings-add-printer').click();
@@ -2021,16 +2021,15 @@ export const rows: CaptureRow[] = [
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByTestId('printer-dialog')).toBeHidden();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     await expect(row).toBeVisible();
     const rowId = await row.getAttribute('data-testid');
-    await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-edit`).click();
     await expect(form.getByTestId('printer-form-language-star-prnt')).toHaveAttribute('aria-pressed', 'true');
   }, after: async (page) => {
     await page.getByTestId('printer-dialog-close').click();
     const row = page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
-      .filter({ hasText: 'Bar' }).filter({ hasText: 'Star · 192.168.1.60' });
+      .filter({ hasText: 'Bar' }).filter({ hasText: '192.168.1.60:9100 · Star' });
     const rowId = await row.getAttribute('data-testid');
     await page.getByTestId(`${rowId}-menu`).click();
     await page.getByTestId(`${rowId}-delete`).click();
@@ -2089,7 +2088,11 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
-  skip('15e', 'Settings, customer display', 'gap, no section: no customer-facing display'),
+  { id: '15e', title: 'Settings, customer display', state: 'Settings › Customer Display scrolled to the Display page address with Copy URL and Open in browser', reach: async (page, size) => {
+    await settings(page, size, 'customer-display');
+    await page.getByTestId('display-page-url-open').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('display-page-url')).toContainText('/display?store=');
+  } },
   { id: '15f', title: 'Settings, barcode scanning', state: 'Settings › Barcode Scanning', reach: (page, size) => settings(page, size, 'scanner') },
   { id: '15f.1', title: 'Settings, barcode scanning: Sound', state: "Settings › Barcode Scanning, Play a sound on scan on, the Sound section's themes, volume and switches", only: ['tablet'], reach: async (page, size) => {
     await settings(page, size, 'scanner');
