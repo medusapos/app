@@ -11,6 +11,7 @@ import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
+import { printerProfilesOf } from '../lib/printers';
 import { downloadReceiptPdf } from '../lib/receipt-pdf';
 import { getReceiptZoom, setReceiptZoom } from '../lib/receipt-zoom';
 import { useRegister } from '../lib/register-context';
@@ -197,6 +198,57 @@ it("keeps the cashier's cart columns in the paid summary", async () => {
   const heads = within(screen.getByTestId('paid-summary')).getAllByRole('columnheader').map((head) => head.textContent);
   expect(heads).toContain('Subtotal');
   expect(heads).not.toContain('Price');
+});
+
+it.each(['paid-summary', 'open-orders-list'])('places one Top strip between the paid column header and %s', async (content) => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, openOrders: 'top' });
+  if (content === 'open-orders-list') {
+    installTabLayout();
+    overflowTabs();
+  }
+  await mount();
+  await payCash();
+  if (content === 'open-orders-list') await click('open-orders-count');
+  const header = screen.getByTestId('paid-column-header');
+  const strip = screen.getByTestId('open-sale-tabs');
+  expect(header.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(strip.compareDocumentPosition(screen.getByTestId(content)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('shows a screen-only note between the pickers and preview for a thermal template with the print dialog', async () => {
+  await mount();
+  await payCash();
+  const pane = within(screen.getByTestId('paid-pane'));
+  expect(pane.queryByTestId('receipt-printer-mismatch')).toBeNull();
+  await click('receipt-template-select');
+  await click('receipt-template-option-thermal-80mm');
+  const note = pane.getByTestId('receipt-printer-mismatch');
+  expect(note.textContent).toBe('This thermal template will print its on-screen preview through the print dialog. To print it as designed, choose a receipt printer (add one in Settings > Printing) or an HTML template.');
+  for (const id of ['receipt-template-select', 'receipt-printer-select']) {
+    expect(pane.getByTestId(id).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(note.compareDocumentPosition(pane.getByTestId('receipt-thermal-frame')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(pane.getByTestId('paid-scroll').contains(note)).toBe(false);
+  expect(note.closest('[data-print="hide"]')).not.toBeNull();
+  await click('receipt-template-select');
+  await click('receipt-template-option-standard');
+  expect(pane.queryByTestId('receipt-printer-mismatch')).toBeNull();
+  await click('receipt-template-select');
+  await click('receipt-template-option-gift');
+  expect(pane.queryByTestId('receipt-printer-mismatch')).toBeNull();
+});
+
+it('hides the thermal template note when a saved network printer is chosen', async () => {
+  await printerProfilesOf(store.orders)!.insert({ id: 'counter', name: 'Counter', connectionType: 'network',
+    vendor: 'epson', address: '10.0.0.5', port: 9100, language: 'esc-pos', autoOpenDrawer: false });
+  await mount();
+  await payCash();
+  await click('receipt-template-select');
+  await click('receipt-template-option-thermal-80mm');
+  expect(screen.getByTestId('receipt-printer-mismatch')).toBeTruthy();
+  await click('receipt-printer-select');
+  await click('receipt-printer-option-counter');
+  expect(screen.queryByTestId('receipt-printer-mismatch')).toBeNull();
 });
 
 it('keeps the paid column header above the open orders list', async () => {

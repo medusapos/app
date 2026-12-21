@@ -822,6 +822,56 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-restore').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  // AUDIT 13: v2 floats a print failure as a warning that stays until it is closed.
+  { id: '07.8', title: 'Paid, print failed', state: 'Paid screen after a cash sale and Print receipt with a print dialog that fails: the warning floats above the footer', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.evaluate(() => { window.print = () => { throw new Error('no dialog'); }; });
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await page.getByTestId('paid-print').click();
+    await expect(page.getByTestId('paid-print-failed')).toBeVisible();
+    await expect(page.getByTestId('paid-print-status')).toBeVisible();
+  } },
+  // AUDIT 13: v2 keeps the open orders strip where Cart Settings puts it, on the paid screen too.
+  { id: '07.7', title: 'Paid, open orders at the top', state: 'Cart Settings Open orders position Top, one sale parked, then a cash sale: the strip sits under the paid column header, above the summary', only: ['desktop', 'tablet'], reach: async (page, size) => {
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-open-orders-top').click();
+    await page.getByTestId('cart-settings-close').click();
+    const empty = page.getByTestId('cart-empty');
+    const again = page.getByText(/park it again/);
+    await add(page, 'E2E-2');
+    await expect(page.getByTestId(/^open-sale-tab-.*-who$/)).toHaveCount(1);
+    await page.getByTestId('new-sale-tab').click();
+    await expect(empty.or(again).first()).toBeVisible();
+    if (await again.isVisible()) await page.getByTestId('new-sale-tab').click();
+    await expect(empty).toBeVisible();
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    const strip = (await page.getByTestId('open-sale-tabs').boundingBox())!;
+    const summary = (await page.getByTestId('paid-summary').boundingBox())!;
+    expect(strip.y + strip.height).toBeLessThanOrEqual(summary.y + 1);
+  }, after: async (page) => {
+    // The setting outlasts the reload; later rows expect the strip at the bottom.
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-open-orders-bottom').click();
+    await page.getByTestId('cart-settings-close').click();
+  } },
+  // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
+  { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await page.getByTestId('receipt-template-select').click();
+    await page.getByTestId('receipt-template-option-thermal-80mm').click();
+    await expect(page.getByTestId('receipt-printer-mismatch')).toBeVisible();
+    await expect(page.getByTestId('receipt-thermal-frame')).toBeVisible();
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);

@@ -36,15 +36,20 @@ export function useFailedPrint() {
   return { text, retry, close, report };
 }
 
-export function PrintFailedToast({ text, retry, close }: { text: string; retry: Retry; close: () => void }) {
-  return <Toast testID="print-failed-toast" accessibilityRole="alert" className="max-w-md gap-3 border-warning bg-background p-3 pr-10">
+export function PrintFailedToast({ text, retry, close, testIDs }: {
+  text: string;
+  retry: Retry;
+  close: () => void;
+  testIDs?: { toast: string; description: string; close: string };
+}) {
+  return <Toast testID={testIDs?.toast ?? 'print-failed-toast'} accessibilityRole="alert" className="max-w-md gap-3 border-warning bg-background p-3 pr-10">
     <View pointerEvents="none" className="absolute inset-0 bg-warning/15" />
     <View className="text-warning"><WarningIcon size={24} /></View>
     <View className="flex-1">
       <ToastTitle className="text-foreground">Receipt didn't print</ToastTitle>
-      <ToastDescription className="text-foreground">{text}</ToastDescription>
+      <ToastDescription testID={testIDs?.description} className="text-foreground">{text}</ToastDescription>
     </View>
     {retry && <Button size="sm" variant="default" testID="print-failed-reprint" {...retry}><Text>Reprint</Text></Button>}
-    <ToastClose accessibilityLabel="Close" testID="print-failed-close" onPress={close} />
+    <ToastClose accessibilityLabel="Close" testID={testIDs?.close ?? 'print-failed-close'} onPress={close} />
   </Toast>;
 }

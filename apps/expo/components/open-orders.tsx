@@ -9,8 +9,9 @@ import { openOrderAge, openOrderState, type TillOpenSale } from '../lib/open-ord
 import { AppText as Text } from './app-text';
 
 /** The open-sale strip: v2's count of open orders at its start, only while the tabs overflow, then the tabs. */
-export function OpenOrdersStrip({ sales, currency, listOpen, onListOpenChange, onSelect, onNew }: {
+export function OpenOrdersStrip({ sales, currency, listOpen, position = 'bottom', onListOpenChange, onSelect, onNew }: {
   sales: OpenSale[]; currency: string; listOpen: boolean; onListOpenChange: (open: boolean) => void;
+  position?: 'top' | 'bottom';
   onSelect: (id: string) => void; onNew: () => void;
 }) {
   const [overflowing, setOverflowing] = useState(false);
@@ -19,7 +20,7 @@ export function OpenOrdersStrip({ sales, currency, listOpen, onListOpenChange, o
     {overflowing && <Pressable testID="open-orders-count" accessibilityRole="button"
       accessibilityLabel={`Open orders (${sales.length})`} accessibilityState={{ expanded: listOpen }}
       onPress={() => onListOpenChange(!listOpen)} className="h-14 justify-center border-t border-r border-border bg-card px-3">
-      <Text className="font-medium text-foreground tabular-nums">{`${sales.length} ${listOpen ? '▾' : '▴'}`}</Text>
+      <Text className="font-medium text-foreground tabular-nums">{`${sales.length} ${listOpen === (position === 'bottom') ? '▾' : '▴'}`}</Text>
     </Pressable>}
     <View className="min-w-0 flex-1">
       <OpenSaleTabs sales={sales} currency={currency} onSelect={onSelect} onNew={onNew} onOverflowChange={setOverflowing} />

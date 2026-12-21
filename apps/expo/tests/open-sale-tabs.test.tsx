@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { resetCardReaderStoreForTests } from '../lib/card-reader';
+import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
@@ -184,6 +185,17 @@ it('when the tabs overflow, the count sits left of the tabs and opens the Open o
   expect(amount).toBe('€15.00');
   expect(screen.queryByTestId('cart-empty')).toBeNull();
   expect(screen.getByTestId('open-orders-count').textContent).toBe('2 ▾');
+});
+
+it('points the Top count down when closed and up when the open orders list is open', async () => {
+  saveCartSettings(localStorage, useSession().session!.baseUrl, { ...DEFAULT_CART_SETTINGS, openOrders: 'top' });
+  overflowTabs();
+  await parkTwo();
+  const count = await screen.findByTestId('open-orders-count');
+  expect(count.textContent).toBe('2 ▾');
+  fireEvent.click(count);
+  await screen.findByTestId('open-orders-list');
+  expect(screen.getByTestId('open-orders-count').textContent).toBe('2 ▴');
 });
 
 it('shows the current sale on the till after the two parked sales', async () => {
