@@ -87,6 +87,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         onAnotherAccount: () => handTo('the next cashier'), disabled: signOutLocked,
       } : undefined}
       awaitingStore={outbox.sales.pending}
+      store={storeName ? { name: storeName } : undefined}
       register={boundRegisterId && severalRegisters ? {
         name: registerName ?? boundRegisterId, heldReason: switchBlocked,
         onSwitch: () => {

@@ -106,7 +106,8 @@ async function reset(page: Page, size: Size) {
 
 async function shoot(page: Page, row: CaptureRow, size: Size) {
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForLoadState('networkidle');
+  // A page holding a srcdoc frame (the thermal receipt) never reports networkidle; the settled frames below cover it.
+  if (await page.locator('iframe[srcdoc]').count() === 0) await page.waitForLoadState('networkidle');
   // The pointer rests on the header's top edge, so no hover state or tooltip (a rail's "Orders") shows in the shot.
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
   await page.mouse.move(Math.round(viewport.width / 2), 1);

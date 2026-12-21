@@ -590,7 +590,10 @@ export default function ProductsAreaScreen() {
         ? <CatalogueSyncButton onSync={ready.sync} onClearAndRefresh={clearAndRefresh} syncing={!!ready.syncing} /> : null}
     </View> : null}
     {loaded?.status === 'loading' ? <View className="flex-1" testID="products-loading">
-      <ListSkeleton label={PRODUCTS_LOADING} />
+      {phone ? <ListSkeleton label={PRODUCTS_LOADING} /> :
+        <Card className="mx-4 flex-1 overflow-hidden" accessibilityRole="progressbar" accessibilityLabel={PRODUCTS_LOADING} aria-busy>
+          <ProductTable loading items={[]} columns={tableColumns.map((column) => ({ ...column, sortValue: undefined }))} />
+        </Card>}
     </View> : null}
     {loaded?.status === 'error' ? <View className="flex-1 items-center justify-center gap-4 px-4">
       <Text className="text-center text-destructive" testID="products-error">{loaded.error ?? PRODUCTS_LOAD_FAILED}</Text>

@@ -419,8 +419,13 @@ function StoreReadersGroup({ store, choice, onChoose, methodName }: { store: Sto
   const [saveFailed, setSaveFailed] = useState(false);
   const hardware = store.readers;
   const resolved = hardware ? resolveReader(hardware, choice) : null;
-  return <SettingsGroup title="Smart readers" testID="settings-card-readers" description="The store drives these over the network. This till pays with the selected one.">
-    {hardware?.readers.length === 0 ? <View className="px-4 pb-4">
+  const empty = hardware?.readers.length === 0;
+  return <SettingsGroup
+    title={empty ? 'Card readers' : 'Smart readers'}
+    testID="settings-card-readers"
+    description={empty ? 'Readers this till can take card payments with.' : 'The store drives these over the network. This till pays with the selected one.'}
+  >
+    {empty ? <View className="px-4 pb-4">
       <Text testID="settings-card-readers-empty" className="text-sm text-muted-foreground">No card readers are set up for this store. Register them in Stripe, at the store's Terminal location.</Text>
     </View> : null}
     {hardware ? hardware.readers.map((reader, index) => {
