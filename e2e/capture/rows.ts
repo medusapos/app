@@ -9,6 +9,7 @@ export type CaptureRow = {
   state: string;
   skip?: string;
   only?: Size[];
+  keepPointer?: true;
   reach: (page: Page, size: Size) => Promise<void>;
   // Runs once the row's shot is taken, to undo state that outlasts the next row's reload.
   after?: (page: Page, size: Size) => Promise<void>;
@@ -1223,7 +1224,7 @@ export const rows: CaptureRow[] = [
     await page.getByRole('button', { name: /^Open order / }).first().click();
     const sheet = page.getByTestId('order-detail-sheet');
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
-    const block = (await sheet.getByTestId('order-detail-customer').boundingBox())!, line = (await sheet.getByTestId('order-detail-customer-email').boundingBox())!;
+    const block = (await sheet.getByTestId('order-detail-customer').boundingBox())!, line = (await sheet.getByTestId('order-detail-email').boundingBox())!;
     expect(line.x + line.width).toBeLessThanOrEqual(block.x + block.width);
     expect(line.height).toBeLessThan(24);
   } },
@@ -1555,12 +1556,12 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first()).toBeVisible();
   }, after: clearOrderColumns },
   // 30c: v2 names both icons on hover (orders/cells/receipt.tsx, orders/ui-settings).
-  { id: '10.13.11', title: 'Orders, Receipt tooltip', state: "The till sale's printer button hovered: the Receipt tooltip", only: ['tablet'], reach: async (page, size) => {
+  { id: '10.13.11', title: 'Orders, Receipt tooltip', state: "The till sale's printer button hovered: the Receipt tooltip", only: ['tablet'], keepPointer: true, reach: async (page, size) => {
     await rows.find(row => row.id === '10.13.1')!.reach(page, size);
     await page.getByTestId('orders-table-card').getByTestId(/-receipt-button$/).first().hover();
     await expect(page.getByRole('tooltip')).toHaveText('Receipt');
   }, after: clearOrderColumns },
-  { id: '10.13.12', title: 'Orders, Order Settings tooltip', state: 'The Order Settings button hovered: its tooltip', only: ['tablet'], reach: async (page) => {
+  { id: '10.13.12', title: 'Orders, Order Settings tooltip', state: 'The Order Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
     await openArea(page, 'Orders');
     await page.getByTestId('orders-settings-button').hover();
     await expect(page.getByRole('tooltip')).toHaveText('Order Settings');
