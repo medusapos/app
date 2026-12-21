@@ -280,6 +280,10 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     vi.stubGlobal('fetch', terminalStore({ readers: [], defaultReader: null, lockToDefault: false }));
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-readers-empty')).textContent).toBe("No card readers are set up for this store. Register them in Stripe, at the store's Terminal location.");
+    const group = screen.getByTestId('settings-card-readers').textContent;
+    expect(group).not.toContain('Smart readers');
+    expect(group).not.toContain('the selected one');
+    expect(group).toContain('Readers this till can take card payments with.');
     expect(screen.queryByTestId('settings-card-readers-failed')).toBeNull();
   });
 
@@ -287,6 +291,7 @@ describe("Settings › Card readers, the store's Stripe readers (ADR 0027)", () 
     vi.stubGlobal('fetch', terminalStore(null));
     await openCardReaders();
     expect((await screen.findByTestId('settings-card-readers-failed')).textContent).toBe("Couldn't load the store's card readers.");
+    expect(screen.getByTestId('settings-card-readers').textContent).toContain('Smart readers');
     expect(screen.queryByTestId('settings-card-readers-empty')).toBeNull();
     expect(screen.queryByTestId('settings-card-readers-how')).toBeNull();
   });
