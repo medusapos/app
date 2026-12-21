@@ -1,11 +1,25 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CouponColumnsButton } from '../components/coupon-columns-settings';
 import { DEFAULT_COUPON_COLUMNS, DEFAULT_COUPON_COLUMN_ORDER, type CouponColumn } from '../lib/coupon-columns';
 
 afterEach(cleanup);
+
+it('shows Coupon Settings on hover and opens the sheet on press', async () => {
+  const props = { settings: DEFAULT_COUPON_COLUMNS, save: vi.fn(), saveOrder: vi.fn(), reset: vi.fn() };
+  render(<><CouponColumnsButton {...props} order={DEFAULT_COUPON_COLUMN_ORDER} /><PortalHost /></>);
+  const button = screen.getByTestId('coupons-settings-button');
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Coupon Settings');
+    fireEvent.click(button);
+    expect(screen.getByTestId('coupons-settings-sheet')).toBeTruthy();
+  } finally { vi.useRealTimers(); }
+});
 
 it('labels each grip and orders the grips and switches together after dragging Code first', async () => {
   const props = { settings: DEFAULT_COUPON_COLUMNS, save: vi.fn(), saveOrder: vi.fn(), reset: vi.fn() };
