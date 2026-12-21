@@ -147,6 +147,17 @@ it.each([[900, true], [600, false]] as const)('puts the paid header over the sum
   }
 });
 
+it('keeps the paid headline and pickers outside paid-scroll and the receipt inside it', async () => {
+  await mount();
+  await payCash();
+  const pane = within(screen.getByTestId('paid-pane'));
+  const scroll = pane.getByTestId('paid-scroll');
+  for (const id of ['paid-change-due', 'receipt-template-select', 'receipt-printer-select']) {
+    expect(scroll.contains(pane.getByTestId(id))).toBe(false);
+  }
+  expect(scroll.contains(pane.getByTestId('paid-receipt'))).toBe(true);
+});
+
 it('keeps the paid column header above the open orders list', async () => {
   installTabLayout();
   overflowTabs();

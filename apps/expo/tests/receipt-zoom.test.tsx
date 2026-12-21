@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ReceiptZoom } from '../components/receipt-zoom';
+import { PAID_PRINT_CSS } from '../lib/paid-print-style';
 import { fittedZoomPercent, getReceiptZoom, setReceiptZoom, stepReceiptZoom } from '../lib/receipt-zoom';
 
 beforeEach(() => setReceiptZoom(null));
@@ -31,6 +32,27 @@ it('keeps the control outside the zoom box and the outer view full width', () =>
   const { container } = render(preview);
   expect(screen.getByTestId('receipt-zoom-control').closest('[data-print="zoom-box"]')).toBeNull();
   expect(container.firstElementChild!.classList.contains('max-w-md')).toBe(false);
+});
+
+it('frames the preview: the control sits outside the scroll area named by scrollTestID, and the preview inside it', () => {
+  const { container } = render(<ReceiptZoom frame={{ scrollTestID: 'preview-scroll' }}><span>Receipt</span></ReceiptZoom>);
+  const scroll = screen.getByTestId('preview-scroll');
+  expect(container.firstElementChild!.getAttribute('data-print')).toBe('scroll');
+  expect(scroll.dataset.print).toBe('scroll');
+  expect(scroll.contains(screen.getByTestId('receipt-zoom-control'))).toBe(false);
+  expect(scroll.contains(screen.getByText('Receipt'))).toBe(true);
+  // v2 pins the zoom pill to the frame's top right corner.
+  expect(screen.getByTestId('receipt-zoom-control').className).toContain('absolute');
+});
+
+it('a print drops the frame chrome so the page shows the receipt alone', () => {
+  expect(PAID_PRINT_CSS).toMatch(/\[data-print="scroll"\] \{[^}]*border: 0 !important; background: none !important/);
+});
+
+it('without frame there is no inner scroll area', () => {
+  const { container } = render(preview);
+  expect(screen.queryByTestId('preview-scroll')).toBeNull();
+  expect(container.querySelector('[data-print="scroll"]')).toBeNull();
 });
 
 it('starts fitted and displays successive picks', () => {
