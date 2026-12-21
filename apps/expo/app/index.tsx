@@ -631,6 +631,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     // Offline tiles say which takes can be sent later: ask first for those, and refuse a take that needs the store.
     : <>
       <Tender tender={tender} sale={sale} methods={methods} ledger={phone} back={!phone} backRequest={backRequest} percentSplit confirmVoid
+        // v2's one-step checkout: the payment that leaves nothing due completes the sale (host row 4, desk 2026-12-21; D7 withdrawn).
+        completeOnPaid
         legNote={legNote} drivers={drivers} onOpenReaderSettings={openReaderSettings}
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}

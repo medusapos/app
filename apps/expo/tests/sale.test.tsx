@@ -430,8 +430,7 @@ describe('the cash drawer on Continue', () => {
       await act(async () => { render(<ProductsScreen />); });
       fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
       await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-      take();
-      await act(async () => { click('Complete sale'); });
+      await act(async () => { take(); });
       const continueButton = await screen.findByRole('button', { name: 'Continue' });
       expect(isStored).toHaveBeenCalledExactlyOnceWith(record.mock.calls[0][0]);
       expect(record.mock.calls[0][0]).toMatchObject({ payments: [{ method: 'cash' }] });
@@ -469,8 +468,7 @@ describe('the paid screen network receipt', () => {
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod(method);
-    take();
-    await act(async () => { click('Complete sale'); });
+    await act(async () => { take(); });
   }
 
   it('a Gift Receipt pick lasts for that sale only', async () => {
@@ -482,8 +480,7 @@ describe('the paid screen network receipt', () => {
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod('external');
-    take();
-    await act(async () => { click('Complete sale'); });
+    await act(async () => { take(); });
     expect(screen.getByTestId('receipt-template-select').textContent).toBe('Thermal Receipt (80mm)');
   });
 
@@ -625,8 +622,7 @@ describe('the paid screen network receipt', () => {
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
       pickMethod('external');
-      take();
-      await act(async () => { click('Complete sale'); });
+      await act(async () => { take(); });
       await screen.findByTestId('cart-empty');
       expect(print).toHaveBeenCalledTimes(2);
       expect(print.mock.calls[1]).not.toEqual(print.mock.calls[0]);

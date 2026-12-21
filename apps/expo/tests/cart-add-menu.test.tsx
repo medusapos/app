@@ -220,8 +220,7 @@ it('records the optional miscellaneous product SKU on the completed sale', async
   expect(screen.queryByTestId('cart-add-dialog')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   pickMethod('external');
-  take();
-  await act(async () => { click('Complete sale'); });
+  await act(async () => { take(); });
   const record = vi.mocked(useOutboxContext).mock.results[0].value.record;
   const order = vi.mocked(record).mock.calls[0][0];
   expect(order.lines).toContainEqual(expect.objectContaining({ name: 'Engraving', sku: 'ENG-1' }));

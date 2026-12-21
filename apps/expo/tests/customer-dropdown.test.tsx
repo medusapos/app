@@ -278,8 +278,7 @@ it('a hand-picked customer is sent with its email when the sale completes', asyn
   await mount(); await pick();
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-  pickMethod('external'); take();
-  await act(async () => { fireEvent.click(button('Complete sale')); });
+  pickMethod('external'); await act(async () => { take(); });
   const record = vi.mocked(useOutboxContext().record);
   expect(record).toHaveBeenCalledTimes(1);
   expect(record.mock.calls[0][0].customer?.email).toBe('ada@example.com');
@@ -295,8 +294,7 @@ it('records both picked customer addresses without changing the sale totals or t
   expect(observed.sale!.order.customer).toEqual({ ...summary, billing, shipping });
   expect(observed.sale!.order).toMatchObject({ subtotalMinor, taxMinor, totalMinor });
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-  pickMethod('external'); take();
-  await act(async () => { fireEvent.click(button('Complete sale')); });
+  pickMethod('external'); await act(async () => { take(); });
   const record = vi.mocked(useOutboxContext().record);
   expect(record).toHaveBeenCalledTimes(1);
   expect(record.mock.calls[0][0].customer?.billing).toEqual(billing);

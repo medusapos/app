@@ -60,7 +60,7 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 // v2's cart foot (TallyUI 3.18.0): Checkout opens the tender on Cash through the gate; the Card terminal tile then
 // takes the whole balance, as the cart's old Card terminal button did.
 const checkoutButton = () => screen.getByTestId('cart-checkout');
-async function payByCard() { await act(async () => { fireEvent.click(checkoutButton()); }); pickMethod('external'); take(); }
+async function payByCard() { await act(async () => { fireEvent.click(checkoutButton()); }); pickMethod('external'); await act(async () => { take(); }); }
 // v2's header state: wide beside the store and register name (row 09a.3), on a phone before the avatar (row 17a).
 const headerState = () => screen.queryByTestId('header-register-state')?.textContent ?? null;
 
@@ -295,7 +295,6 @@ describe('the register on the sale screen', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
     expect(screen.queryByRole('alert')).toBeNull();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     expect(record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: session.id, totalMinor: 1500 }));
     expect(record.mock.calls[0][0]).not.toHaveProperty('lateSessionId');
     await act(async () => { fireEvent.click(button('New sale')); });
@@ -309,7 +308,6 @@ describe('the register on the sale screen', () => {
     await screen.findByRole('button', { name: 'Open register panel' });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     await act(async () => { fireEvent.click(button('New sale')); });
     const panel = await openPanel();
     expect(panel.getByTestId('register-panel-title').textContent).toBe('Register 1');
@@ -566,7 +564,6 @@ describe('the register on the sale screen', () => {
     for (let sale = 0; sale < 2; sale++) {
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       await payByCard();
-      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
       await act(async () => { fireEvent.click(button('New sale')); });
     }
     const count = await startCount();
@@ -586,7 +583,6 @@ describe('the register on the sale screen', () => {
     await screen.findByRole('button', { name: 'Open register panel' });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     await act(async () => { fireEvent.click(button('New sale')); });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     const count = await startCount();
@@ -606,7 +602,6 @@ describe('the register on the sale screen', () => {
     for (let sale = 0; sale < 2; sale++) {
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       await payByCard();
-      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
       await act(async () => { fireEvent.click(button('New sale')); });
     }
     const [first, second] = await store.orders.find().exec();
@@ -644,7 +639,6 @@ describe('closing the register', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     await act(async () => { fireEvent.click(button('New sale')); });
     await closeWith(await startCount(), '100.00');
     const sheet = within(await screen.findByTestId('closure-sheet'));
@@ -763,8 +757,7 @@ describe('closing the register', () => {
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await act(async () => { fireEvent.click(checkoutButton()); });
     pickMethod('cash');
-    take();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     const sale = record.mock.calls[0][0];
     await act(async () => {
       await store.orders.insert({ ...sale, id: 'rejected-sale', syncStatus: 'rejected',
@@ -951,7 +944,6 @@ describe('closing the register', () => {
     await screen.findByRole('button', { name: 'Open register panel' });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     await act(async () => { fireEvent.click(button('New sale')); });
     await closeWith(await startCount(), '105.00');
     await act(async () => { fireEvent.click(await screen.findByTestId('closure-done')); });
@@ -995,7 +987,6 @@ describe('closing the register', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     await act(async () => { fireEvent.click(button('New sale')); });
     await closeWith(await startCount(), '100.00');
     await act(async () => { fireEvent.click(await screen.findByTestId('closure-done')); });
@@ -1015,7 +1006,6 @@ describe('closing the register', () => {
     await mount();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
     await act(async () => { fireEvent.click(button('New sale')); });
     await closeWith(await startCount(), '100.00');
     await act(async () => { fireEvent.click(await screen.findByTestId('closure-done')); });
@@ -1504,9 +1494,7 @@ describe('the tender gate', () => {
     fireEvent.click(checkoutButton());
     await screen.findByRole('button', { name: 'Open register panel' });
     fireEvent.click(await screen.findByTestId('tender-method-external'));
-    take();
-    const approve = await screen.findByRole('button', { name: 'Complete sale' });
-    await act(async () => { fireEvent.click(approve); });
+    await act(async () => { take(); });
     await waitFor(() => expect(record).toHaveBeenCalledOnce());
     expect(record.mock.calls[0][0].sessionId).toBe(opened.id);
     expect(record.mock.calls[0][0]).not.toHaveProperty('lateSessionId');
@@ -1519,12 +1507,12 @@ describe('the tender gate', () => {
     await mount();
     await screen.findByRole('button', { name: 'Open register panel' });
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
-    await payByCard();
-    const approve = await screen.findByRole('button', { name: 'Complete sale' });
+    await act(async () => { fireEvent.click(checkoutButton()); });
+    pickMethod('external');
     // A close lands under the tender (as a server close or another path could): saleSession goes undefined.
     await act(async () => { await (await sessions().findOne(session.id).exec())!.incrementalPatch({ status: 'closed' }); });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Open register panel' })).toBeNull());
-    await act(async () => { fireEvent.click(approve); });
+    await act(async () => { take(); });
     await waitFor(() => expect(record).toHaveBeenCalledOnce());
     expect(record.mock.calls[0][0]).toMatchObject({ lateSessionId: session.id });
     expect(record.mock.calls[0][0]).not.toHaveProperty('sessionId');
@@ -1566,9 +1554,11 @@ describe('the tender gate', () => {
     pickMethod('external');
     take();
     expect(tenderLegs()).toEqual(['Card terminal €15.00']);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
     // TallyUI 5.0.0 tender-pane.tsx:154 edits a reference in place only on startTender's unstamped leg; a taken leg has none.
     expect(screen.queryByRole('textbox', { name: 'Terminal reference' })).toBeNull();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    await screen.findByRole('button', { name: 'New sale' });
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0][0].payments).toEqual([expect.objectContaining({ method: 'external', amountMinor: 1500 })]);
   });
 });
