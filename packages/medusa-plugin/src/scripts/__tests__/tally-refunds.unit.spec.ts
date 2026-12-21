@@ -23,9 +23,29 @@ describe('parkedRefundLine', () => {
   })
 })
 
+it('U1 lists interrupted refunds with the plain resume command for each', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  const updated_at = new Date('2026-12-01T10:00:00Z')
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], pendingCredits: [], mismatches: [], interrupted: [
+    { command_id: 'cmd_1', order_id: 'order_1', display_id: 12, id: 'ref_1', updated_at },
+    { command_id: 'cmd_2', order_id: 'order_2', display_id: 13, id: 'ref_2', updated_at },
+  ] })
+  await tallyRefunds(args)
+  expect(info.mock.calls).toEqual([['no parked refunds'], ['interrupted refunds'],
+    ['command cmd_1, order order_1 (#12), refund ref_1; run tally-ledger-resolve cmd_1 resume'],
+    ['command cmd_2, order order_2 (#13), refund ref_2; run tally-ledger-resolve cmd_2 resume'], ['moved refunds']])
+})
+
+it('U2 omits the interrupted section when there are no interrupted refunds', async () => {
+  const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], interrupted: [], moved: [], pendingCredits: [], mismatches: [] })
+  await tallyRefunds(args)
+  expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds']])
+})
+
 it('lists a refund mismatch after moves, with both figures in major units', async () => {
   const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
-  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], pendingCredits: [], mismatches: [{
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], interrupted: [], moved: [], pendingCredits: [], mismatches: [{
     order_id: 'order_1', display_id: 12, currency_code: 'kwd', paymentId: 'pay_1', paymentIntentId: 'pi_1',
     kind: 'stripe_less', stripeMinor: 250, medusaMinor: 1000, at: '2026-12-16T12:00:00.000Z',
   }] })
@@ -36,14 +56,14 @@ it('lists a refund mismatch after moves, with both figures in major units', asyn
 
 it('omits the refund mismatches header when there are no mismatches', async () => {
   const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
-  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], pendingCredits: [], mismatches: [] })
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], interrupted: [], moved: [], pendingCredits: [], mismatches: [] })
   await tallyRefunds(args)
   expect(info.mock.calls).toEqual([['no parked refunds'], ['moved refunds']])
 })
 
 it('lists the resolution and its time at the end of the mismatch line', async () => {
   const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
-  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], pendingCredits: [], mismatches: [{ currency_code: 'eur', paymentId: 'pay_1',
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], interrupted: [], moved: [], pendingCredits: [], mismatches: [{ currency_code: 'eur', paymentId: 'pay_1',
     stripeMinor: 0, medusaMinor: 400, at: '2026-12-01', resolved: 'refund_failed', resolvedAt: '2026-12-02' }] })
   await tallyRefunds(args)
   expect(info.mock.calls.at(-1)?.[0]).toMatch(/, at 2026-12-01, resolved refund_failed at 2026-12-02$/)
@@ -51,7 +71,7 @@ it('lists the resolution and its time at the end of the mismatch line', async ()
 
 it('lists a pending credit line after moves with its resume command', async () => {
   const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
-  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [], pendingCredits: [
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], interrupted: [], moved: [], mismatches: [], pendingCredits: [
     { order_id: 'order_1', display_id: 12, refund_id: 'ref_1', stripe_refund_id: 're_1', amount: '6', currency_code: 'eur', transaction_count: 1 },
   ] })
   await tallyRefunds(args)
@@ -61,7 +81,7 @@ it('lists a pending credit line after moves with its resume command', async () =
 
 it('lists a pending credit line with two live transactions as a manual correction, not a rerun', async () => {
   const info = jest.fn(), args = { args: ['list'], container: { resolve: () => ({ info }) } } as unknown as ExecArgs
-  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], moved: [], mismatches: [], pendingCredits: [
+  jest.mocked(listParkedRefunds).mockResolvedValueOnce({ parked: [], interrupted: [], moved: [], mismatches: [], pendingCredits: [
     { order_id: 'order_1', display_id: 12, refund_id: 'ref_1', stripe_refund_id: 're_1', amount: '6', currency_code: 'eur', transaction_count: 2 },
   ] })
   await tallyRefunds(args)

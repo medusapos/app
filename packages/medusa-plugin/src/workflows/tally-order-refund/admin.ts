@@ -1,5 +1,6 @@
 import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys, Modules } from '@medusajs/framework/utils'
+import { CLAIM_LEASE_SECONDS } from '../../modules/tally-ledger/service'
 import { sessionTakesMoney } from '../../modules/tally-register/session-open'
 import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-guard'
 import { SYSTEM_PROVIDER_ID } from '../tally-order-create/resume'
@@ -84,6 +85,10 @@ export async function baselineOrderRefund(container: MedusaContainer, orderId: s
 
 export async function listParkedRefunds(container: MedusaContainer) {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const interrupted = await knex('tally_command as c').innerJoin('tally_refund as r', 'r.command_id', 'c.id')
+    .leftJoin('order as o', 'o.id', 'r.order_id').where({ 'c.type': 'order.refund', 'c.status': 'in_progress' })
+    .whereRaw('c.updated_at < now() - make_interval(secs => ?)', [CLAIM_LEASE_SECONDS]).orderBy('c.updated_at', 'asc')
+    .select('c.id as command_id', 'r.id', 'r.order_id', 'o.display_id', 'c.updated_at')
   const parked = await knex('tally_refund as r').leftJoin('order as o', 'o.id', 'r.order_id')
     .leftJoin('tally_command as c', 'c.id', 'r.command_id').leftJoin('tally_register_session as s', 's.id', 'r.session_id')
     .where('r.status', 'needs_admin').orderBy('r.created_at', 'asc')
@@ -109,5 +114,5 @@ export async function listParkedRefunds(container: MedusaContainer) {
       where tx.reference = 'refund' and tx.reference_id = r.id and tx.deleted_at is null) as transaction_count
     from refund r join order_transaction t on t.reference_id = r.id and t.reference = 'refund' join "order" o on o.id = t.order_id
     where r.deleted_at is null and t.deleted_at is null and r.metadata->'tally_credit_line'->>'status' = 'pending' order by r.id, t.id`)
-  return { parked, moved, pendingCredits, mismatches: rows.map(({ entry, ...order }) => ({ ...order, ...entry })) }
+  return { parked, interrupted, moved, pendingCredits, mismatches: rows.map(({ entry, ...order }) => ({ ...order, ...entry })) }
 }

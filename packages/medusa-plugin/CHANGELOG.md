@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **A refund run that was interrupted** (a restart or a lost connection while it ran) stayed `in_progress` until the till retried it, and `tally-ledger-resolve <commandId> resume` refused it as "not needs_admin" (#1518). Plain `resume` now finishes it after the repayment check; `tally-refunds list` shows it under "interrupted refunds"; every other action on it refuses with "run resume first" and writes nothing.
 - **`tally-ledger-resolve <commandId> resume` and `move`, and the till's retry of an interrupted refund,** could pay a customer who had been paid back another way while the refund was parked (#1501). They now make the check that `resume money-not-sent` makes. If a refund made since in Medusa Admin, in the Stripe Dashboard or at the till may have been the repayment, or Stripe can't be read, the goods are received, nothing is paid and the refund parks at step `refund` with a message that names what it found. A refund you recorded with `baseline … hand-made` and then resumed used to be paid on top; it now parks. See "Paying a parked refund again" in the README.
 - **`resume money-not-sent`** made no such check on an order with no till card payment. Now it does, and it refuses without writing anything.
 - **`tally-refunds unbaseline`** asked for a manual correction when the returned goods hadn't been received. Run `resume` first instead: it receives the goods without paying.
