@@ -1848,6 +1848,55 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('customer-add-company')).toHaveCount(0);
     await page.getByText('Company', { exact: true }).scrollIntoViewIfNeeded();
   } },
+  { id: '11.8', title: 'Add customer, buttons in view', state: 'Add Customer from Customers with both addresses open and a refused email: the message, Cancel and Add Customer stay in view under the scrolling fields', reach: async (page) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await customer(email);
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').click();
+    await page.getByTestId('customer-add-billing').click();
+    await page.getByTestId('customer-add-shipping').click();
+    await page.getByPlaceholder('email@example.com').fill(email);
+    await page.getByTestId('customer-save').click();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('customer-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('customer-cancel')).toBeInViewport({ ratio: 1 });
+  } },
+  { id: '11.8.1', title: 'Add customer from the cart, buttons in view', state: "The cart's Add Customer dialog with both addresses open: Cancel and Add Customer stay in view", only: ['tablet', 'phone'], reach: async (page, size) => {
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByTestId('cart-add-new-customer').click();
+    await page.getByTestId('customer-add-billing').click();
+    await page.getByTestId('customer-add-shipping').click();
+    await expect(page.getByTestId('customer-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('customer-cancel')).toBeInViewport({ ratio: 1 });
+  } },
+  { id: '11.9', title: 'Customers, Add tooltip', state: 'The add button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-add').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Add new customer');
+  } },
+  { id: '11.9.1', title: 'Customers, Customer Settings tooltip', state: 'The Customer Settings button hovered: its tooltip', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await openArea(page, 'Customers');
+    await page.getByTestId('customers-settings-button').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Customer Settings');
+  } },
+  { id: '11.13', title: 'Customers, sorted by ID', state: 'Customers with the ID column on, sorted by it from its heading: the arrow on ID, lowest first', only: ['desktop', 'tablet'], reach: async (page) => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const ids: string[] = [];
+    for (const name of ['ada', 'ben', 'cal']) ids.push(await customer(`${name}-${tag}@example.com`));
+    const key = `medusapos.customer-columns.${backend.replace(/\/+$/, '')}`;
+    await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ avatar: true, id: true, firstName: true,
+      lastName: true, email: true, billing: false, shipping: false, createdAt: false })), key);
+    try {
+      await page.reload();
+      await openArea(page, 'Customers');
+      await page.getByTestId('customers-search').fill(tag);
+      await expect(page.getByTestId(/^customer-row-/)).toHaveCount(3);
+      await page.getByTestId('customers-sort-id').click();
+      await expect(page.getByTestId('customers-sort-id-asc')).toBeVisible();
+      await expect(page.getByTestId(/^customer-row-/).first()).toHaveAttribute('data-testid', `customer-row-${[...ids].sort()[0]}`);
+    } finally { await page.evaluate(key => localStorage.removeItem(key), key); }
+  } },
   { id: '11.2', title: 'Customer Settings', state: 'Customer Settings open with Email dragged above First Name', only: ['desktop', 'tablet'], reach: async (page) => {
     await openArea(page, 'Customers');
     await page.getByTestId('customers-settings-button').click();
