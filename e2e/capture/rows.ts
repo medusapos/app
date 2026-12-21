@@ -1283,6 +1283,14 @@ export const rows: CaptureRow[] = [
       await page.unroute(orders);
     }
   } },
+  // AUDIT 18: v2 keeps the table's headings over its skeleton rows. The store never answers here.
+  { id: '10.1f', title: 'Orders, loading', state: "Orders before the store answers: skeleton rows under the table's own headings; a phone keeps the plain lines", only: ['tablet', 'phone'], reach: async (page) => {
+    await page.waitForLoadState('networkidle');
+    await page.route('**/admin/orders?**', () => {});
+    await openArea(page, 'Orders');
+    await expect(page.getByTestId('orders-loading')).toBeVisible();
+    await expect(page.getByTestId('list-skeleton-line').first()).toBeVisible();
+  }, after: (page) => page.unroute('**/admin/orders?**') },
   { id: '10.3', title: 'Order JSON (till sale)', state: "A till sale's Orders sheet, JSON tab as the tree, root open (v2 ref-7)", only: ['tablet'], reach: tillJson },
   { id: '10.3z', title: 'Orders reprint zoom', state: "A till sale's Orders Receipt with the zoom control, zoomed out to 80%", only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
