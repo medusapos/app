@@ -291,6 +291,29 @@ async function storeJson(page: Page, branch?: string) {
   await jsonTreeRoot(page, 'store-order', branch);
 }
 
+const setupReportPrinter = (page: Page) => page.getByTestId('settings-printers').getByTestId(/^settings-printer-/)
+  .filter({ hasText: 'Kitchen' }).filter({ hasText: 'Epson · 192.168.1.61' });
+
+async function addSetupReportPrinter(page: Page) {
+  await page.getByTestId('settings-add-printer').click();
+  const form = page.getByTestId('printer-form');
+  await form.getByTestId('printer-form-name').fill('Kitchen');
+  await form.getByTestId('printer-form-vendor-epson').click();
+  await form.getByTestId('printer-form-address').fill('192.168.1.61');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('printer-dialog')).toBeHidden();
+  await expect(setupReportPrinter(page)).toBeVisible();
+  return (await setupReportPrinter(page).getAttribute('data-testid'))!;
+}
+
+async function deleteSetupReportPrinter(page: Page) {
+  const rowId = (await setupReportPrinter(page).getAttribute('data-testid'))!;
+  await page.getByTestId(`${rowId}-menu`).click();
+  await page.getByTestId(`${rowId}-delete`).click();
+  await page.getByTestId('printer-delete-confirm').click();
+  await expect(setupReportPrinter(page)).toHaveCount(0);
+}
+
 export const rows: CaptureRow[] = [
   { id: '01', title: 'POS main, empty cart', state: 'Empty Sale', reach: async (page) => {
     await expect(tiles(page).first()).toBeVisible();
@@ -1704,6 +1727,25 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('printer-delete-confirm').click();
     await expect(row).toHaveCount(0);
   } },
+  // Host row 31 (desk 2026-12-21): v2's Copy setup report in the printer row menu (printing/printer-row.tsx).
+  { id: '15c.8', title: 'Settings, printing: Copy setup report in the printer menu', state: "A network printer's menu open: Edit, Set Default, Copy setup report, Delete (v2's printer-row menu)", only: ['desktop', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'printing');
+    const rowId = await addSetupReportPrinter(page);
+    await page.getByTestId(`${rowId}-menu`).click();
+    await expect(page.getByTestId(`${rowId}-copy-report`)).toHaveText('Copy setup report');
+  }, after: async (page) => {
+    await page.keyboard.press('Escape');
+    await deleteSetupReportPrinter(page);
+  } },
+  { id: '15c.9', title: 'Settings, printing: setup report copied', state: 'Copy setup report pressed on the web: "Setup report copied." under the printer row', only: ['desktop', 'phone'], reach: async (page, size) => {
+    await settings(page, size, 'printing');
+    const rowId = await addSetupReportPrinter(page);
+    // Headless Chromium has no clipboard permission: the shot shows the row's line, not the clipboard.
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } }));
+    await page.getByTestId(`${rowId}-menu`).click();
+    await page.getByTestId(`${rowId}-copy-report`).click();
+    await expect(page.getByTestId(`${rowId}-report-status`)).toHaveText('Setup report copied.');
+  }, after: (page) => deleteSetupReportPrinter(page) },
   { id: '15d', title: 'Settings, card readers', state: 'Settings › Card readers, a Stripe reader Not paired', reach: async (page, size) => {
     const undo = await stripeReader(page);
     try {
