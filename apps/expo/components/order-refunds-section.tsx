@@ -40,15 +40,15 @@ export function RefundRow({ testID, money, refundedMinor }: { testID: string; mo
 }
 
 type Card = {
-  id?: string;
+  id: string;
   stamp?: { createdAt: string; by?: string };
   amountMinor: number; reason?: string; pending: boolean;
   lines?: { orderLineId: string; quantity: number; taxMinor?: number; netMinor?: number }[];
 };
 
 /**
- * v2's Refunds section: one card per refund the store carries, in its order, then one per refund of this till the
- * store's copy does not carry yet. A pending refund has no money per line on the till, so its TAX and TOTAL read "—".
+ * v2's Refunds section: pending refunds first, then dated store refunds, then undated ones in store order.
+ * A pending refund has no money per line on the till, so its TAX and TOTAL read "—".
  */
 export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps, formatDate }: {
   stamps?: ReadonlyMap<string, { createdAt: string; by?: string }>; formatDate?: (iso: string) => string;
@@ -56,7 +56,7 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
 }) {
   const cards: Card[] = [
     ...(storeOrder?.refunds ?? []).map((refund) => ({ id: refund.id, amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false, stamp: stamps?.get(refund.id) })),
-    ...pending.map((record) => ({ amountMinor: exactRefundMinor(record), reason: record.envelope.payload.reason, pending: true,
+    ...pending.map((record) => ({ id: record.id, amountMinor: exactRefundMinor(record), reason: record.envelope.payload.reason, pending: true,
       stamp: { createdAt: record.createdAt },
       lines: record.envelope.payload.lines.filter((line) => line.quantity > 0).map(({ orderLineId, quantity }) => ({ orderLineId, quantity })) })),
   ];
@@ -77,6 +77,12 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
   }, [hasRecentStamp]);
   if (!cards.length) return null;
   const sum = cards.reduce((total, card) => total + card.amountMinor, 0);
+  cards.sort((a, b) => {
+    if (a.pending !== b.pending) return a.pending ? -1 : 1;
+    if (!a.stamp) return b.stamp ? 1 : 0;
+    if (!b.stamp) return -1;
+    return Date.parse(b.stamp.createdAt) - Date.parse(a.stamp.createdAt);
+  });
   const line = (id: string) => storeOrder?.lines.find((candidate) => candidate.id === id);
   return <View testID={testID} className="gap-2">
     <View className="flex-row items-center justify-between">
@@ -87,12 +93,12 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
     {cards.map((card, i) => {
       const id = `${testID}-card-${i}`;
       const reason = card.reason?.trim();
-      return <View key={i} testID={id} className="overflow-hidden rounded-md border border-border">
+      return <View key={card.id} testID={id} className="overflow-hidden rounded-md border border-border">
         {/* As in v2 (orders/view/sections/refunds.tsx), let long refund references wrap beside the amount. */}
         <View className="flex-row items-start justify-between gap-3 bg-destructive/10 p-2">
           <View className="min-w-0 flex-1">
             <Text testID={`${id}-title`} className="text-sm text-foreground">
-              {card.id ? `Refund #${card.id}` : `Refund ${i + 1}`}</Text>
+              {card.pending || !card.id ? `Refund ${cards.length - i}` : `Refund #${card.id}`}</Text>
             {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatRefundAge(card.stamp.createdAt, now)}</Text> : null}
             {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
           </View>
@@ -104,22 +110,24 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
         {reason ? <Text testID={`${id}-reason`} className="border-t border-border p-2 text-sm italic text-muted-foreground">
           {`“${reason}”`}</Text> : null}
         {card.lines?.length ? <View className="gap-1 border-t border-border p-2">
-          <View className="flex-row">
+          <View className="flex-row items-baseline gap-2 border-b border-border/40 pb-1">
             <Text className="flex-1 text-xs text-muted-foreground">PRODUCT</Text>
-            <Text className="w-12 text-right text-xs text-muted-foreground">QTY</Text>
-            <Text className="w-20 text-right text-xs text-muted-foreground">TAX</Text>
-            <Text className="w-20 text-right text-xs text-muted-foreground">TOTAL</Text>
+            <Text className="w-8 text-right text-xs text-muted-foreground">QTY</Text>
+            <Text className="w-14 text-right text-xs text-muted-foreground">TAX</Text>
+            <Text className="w-16 text-right text-xs text-muted-foreground">TOTAL</Text>
           </View>
           {card.lines.map((row, j) => {
             const sold = line(row.orderLineId);
-            return <View key={j} testID={`${id}-line-${j}`} className="flex-row items-center border-t border-border pt-1">
-              <View className="flex-1 flex-row flex-wrap items-center gap-1">
-                <Text className="text-sm text-foreground">{sold?.name ?? row.orderLineId}</Text>
-                {sold?.sku ? <Text className="rounded-sm bg-muted px-1 text-xs text-muted-foreground">{sold.sku}</Text> : null}
+            return <View key={j} testID={`${id}-line-${j}`} className="flex-row items-baseline gap-2 py-1">
+              <View className="flex-1 flex-row flex-wrap items-center gap-2">
+                <Text className="text-xs text-foreground">{sold?.name ?? row.orderLineId}</Text>
+                {sold?.sku ? <View className="rounded bg-primary/10 px-1 py-0.5">
+                  <Text className="text-xs font-medium tabular-nums text-primary">{sold.sku}</Text>
+                </View> : null}
               </View>
-              <Text className="w-12 text-right text-sm text-foreground">{`−${row.quantity}`}</Text>
-              <Text className="w-20 text-right text-sm text-foreground">{row.taxMinor === undefined ? '—' : minus(money, row.taxMinor)}</Text>
-              <Text className="w-20 text-right text-sm text-foreground">{row.netMinor === undefined ? '—' : minus(money, row.netMinor)}</Text>
+              <Text className="w-8 text-right tabular-nums text-xs text-muted-foreground">{`−${row.quantity}`}</Text>
+              <Text className="w-14 text-right tabular-nums text-xs text-muted-foreground">{row.taxMinor === undefined ? '—' : minus(money, row.taxMinor)}</Text>
+              <Text className="w-16 text-right tabular-nums text-xs text-foreground">{row.netMinor === undefined ? '—' : minus(money, row.netMinor)}</Text>
             </View>;
           })}
         </View> : null}
