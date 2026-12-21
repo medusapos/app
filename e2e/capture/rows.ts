@@ -2376,6 +2376,14 @@ export const rows: CaptureRow[] = [
     await openArea(page, 'Reports');
     await expect(page.getByTestId('sales-filters')).toBeVisible();
   } },
+  { id: '13.7', title: 'Reports: Print summary sheet', state: 'Print summary pressed after a sale: the Sales summary sheet with its scope line, the document preview and Print summary, as v2', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Reports');
+    await page.getByTestId('reports-print-summary').click();
+    const sheet = page.getByTestId('receipt-dialog');
+    await expect(sheet.getByTestId('reports-summary-sheet-scope')).toContainText('Today');
+    await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
+  } },
   { id: '13b', title: 'Closure history', state: 'Closures view after a close', reach: async (page) => {
     await closeRegister(page);
     await openArea(page, 'Reports');
