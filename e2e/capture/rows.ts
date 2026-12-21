@@ -1452,6 +1452,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('orders-settings-close').click();
     await expect(page.getByTestId(`orders-row-${order.id}-dateModified`)).not.toHaveText('');
   }, after: clearOrderColumns },
+  // 23e: v2 lists Actions, the arrow that opens the order, among the columns; with it off a row press still opens it.
+  { id: '10.13.9', title: 'Orders, Actions column off', state: 'Actions turned off in Order Settings: the rows end at Total with no arrow (v2 orders Actions column)', only: ['tablet'], reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await openArea(page, 'Orders');
+    const arrow = page.getByTestId('orders-table-card').getByTestId(/^orders-row-.*-actions$/);
+    await expect(arrow.first()).toBeVisible();
+    await page.getByTestId('orders-settings-button').click();
+    const toggle = page.getByTestId('orders-settings-column-actions');
+    await toggle.scrollIntoViewIfNeeded();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await page.getByTestId('orders-settings-close').click();
+    await expect(arrow).toHaveCount(0);
+  }, after: clearOrderColumns },
   { id: '10.13.7', title: 'Orders, Register chip pressed', state: "Orders with Register on and this till's chip pressed: the Register pill carries the till's name and the list is its sales (v2 orders Register cell)", only: ['tablet'], reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Orders');
