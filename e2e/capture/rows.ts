@@ -2310,6 +2310,22 @@ export const rows: CaptureRow[] = [
     await open.click();
     await expect(page.getByTestId('report-sheet-title')).toBeInViewport();
   } },
+  { id: '13.6', title: 'Reports: the orders checklist', state: 'The Orders report with one of two orders left out: its row is pale, and each row names its cashier', reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await sell(page, size, 'E2E-1');
+    await openArea(page, 'Reports');
+    await page.getByTestId('card-orders-open').click();
+    const rows = page.getByTestId('report-sheet-row');
+    await expect(rows.first()).toContainText(/\d{1,2}:\d{2}( [AP]M)? · \S/);
+    await expect(rows.first()).not.toContainText('Unknown');
+    await page.getByTestId('report-sheet-tick').first().click();
+    await expect(page.getByTestId('report-sheet-left-out')).toHaveText('1 left out');
+    await expect(rows.first()).toHaveCSS('opacity', '0.5');
+    await expect(rows.nth(1)).toHaveCSS('opacity', '1');
+  }, after: async (page) => {
+    await page.getByTestId('report-sheet-close').click();
+    await page.getByTestId('reports-orders-left-out-clear').click();
+  } },
   { id: '14a', title: 'Navigation (rail / header)', state: 'The Sale shell (a phone: its header)', reach: async (page) => {
     await expect(page.getByTestId('user-menu')).toBeVisible();
   } },
