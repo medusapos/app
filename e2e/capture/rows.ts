@@ -2219,6 +2219,21 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`earlier-closure-${closureId}-open`).click();
     await expect(page.getByTestId('closure-panel')).toBeVisible();
   } },
+  { id: '13b.12', title: 'Closure history, a page failed', state: 'Load more failed: the closures loaded stay, with the message and Retry alone', only: ['tablet', 'phone'], reach: async (page) => {
+    await closeRegister(page);
+    // The store answers the first page as holding more, and fails the next one.
+    await page.route(/\/tally\/v1\/registers\/[^/]+\/closures\?/, async (route) => {
+      if (new URL(route.request().url()).searchParams.has('before')) return route.fulfill({ status: 500, json: {} });
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, json: { ...await answer.json(), more: true } });
+    });
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('earlier-closures-more').click();
+    await expect(page.getByTestId('earlier-closures-error')).toBeVisible();
+    await expect(page.getByTestId('earlier-closures-more')).toHaveCount(0);
+    await page.getByTestId('earlier-closures-retry').scrollIntoViewIfNeeded();
+  }, after: async (page) => { await page.unroute(/\/tally\/v1\/registers\/[^/]+\/closures\?/); } },
   { id: '13.1', title: 'Reports refunds', state: 'Reports after a refunded sale', only: ['desktop'], reach: async (page, size) => {
     // The whole of the newest sale refunded from its Orders sheet, as e2e/reports.spec.ts does; E2E-2's stock is put back.
     const token = await adminToken();

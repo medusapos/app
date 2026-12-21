@@ -213,8 +213,10 @@ it.each(['first', 'further'])('a 403 on the %s page leaves only the denial and a
   for (const id of ['retry', 'more', 'offline', 'empty']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();
 });
 
-it('a failed Load more keeps the rows shown', async () => {
-  fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true })).mockResolvedValueOnce(response({}, 500));
+it.each([true, false])('a failed Load more keeps the rows shown and Retry succeeds with more=%s', async (hasMore) => {
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true }))
+    .mockResolvedValueOnce(response({}, 500))
+    .mockResolvedValueOnce(response({ closures: [second], more: hasMore }));
   mount();
   const more = await screen.findByTestId('earlier-closures-more');
   const moreClasses = classes(more);
@@ -222,10 +224,19 @@ it('a failed Load more keeps the rows shown', async () => {
   expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe('Could not load closures');
   const retryClasses = classes(screen.getByTestId('earlier-closures-retry'));
   expect(screen.getByTestId('earlier-closures-retry').textContent).toBe('Retry');
-  expect(screen.getByTestId('earlier-closures-more').textContent).toBe('Load more');
+  expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
   expect(retryClasses).toEqual(expect.arrayContaining(['border', 'border-border', 'rounded-md', 'min-h-11']));
   expect(retryClasses).toEqual(moreClasses);
   expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();
+
+  fireEvent.click(screen.getByTestId('earlier-closures-retry'));
+  await screen.findByTestId('earlier-closure-c11');
+  expect(rowIds()).toEqual(['earlier-closure-c12', 'earlier-closure-c11']);
+  expect(fetchedUrls().slice(1).map((url) => new URL(url).searchParams.get('before'))).toEqual(['12', '12']);
+  expect(screen.queryByTestId('earlier-closures-error')).toBeNull();
+  expect(screen.queryByTestId('earlier-closures-retry')).toBeNull();
+  if (hasMore) expect(screen.getByTestId('earlier-closures-more').textContent).toBe('Load more');
+  else expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
 });
 
 const mountOpenable = (onOpen: (opened: { closure: Closure; frozen: boolean }) => void, localClosures?: Closure[]) =>
