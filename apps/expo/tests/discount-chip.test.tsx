@@ -45,6 +45,31 @@ async function applyCode(fetchImpl: ReturnType<typeof start>, code: string, pric
 
 afterEach(cleanup);
 
+it('read-only rows keep their labels and amounts without removal, repricing or refusal UI', async () => {
+  const fetchImpl = start();
+  await applyCode(fetchImpl, 'save5', { save5: 500 });
+  const { container, rerender } = render(<AppliedCoupons sale={{ ...sale, removeCoupon: () => 'Refused' }} />);
+  const rows = within(container);
+  fireEvent.click(rows.getByRole('button', { name: 'Remove coupon SAVE5' }));
+  expect(rows.getByRole('alert').textContent).toBe('Refused');
+  rerender(<AppliedCoupons sale={{ ...sale, couponsRepricing: true }} readOnly />);
+  expect(container.textContent).toBe('SAVE5−€5.00');
+  expect(rows.queryByRole('button')).toBeNull();
+  rerender(<><OrderDiscountRow sale={sale} readOnly />
+    <AppliedCoupons sale={{ ...sale, order: { ...sale.order, couponPricesStale: true } }} readOnly /></>);
+  expect(rows.getByTestId('order-discount-row-0').textContent).toBe('Discount (10%)−€2.50');
+  expect(rows.getByTestId('coupon-row-save5').textContent).toBe('SAVE5−€5.00');
+  expect(rows.queryByRole('button')).toBeNull();
+});
+
+it('read-only coupons render nothing without codes even while repricing or stale', () => {
+  start();
+  const { container, rerender } = render(<AppliedCoupons sale={{ ...sale, couponsRepricing: true }} readOnly />);
+  expect(container.firstChild).toBeNull();
+  rerender(<AppliedCoupons sale={{ ...sale, order: { ...sale.order, couponPricesStale: true } }} readOnly />);
+  expect(container.firstChild).toBeNull();
+});
+
 it('the chip is used by both rows', async () => {
   const fetchImpl = start();
   await applyCode(fetchImpl, 'save5', { save5: 500 });
