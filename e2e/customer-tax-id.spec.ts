@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, captureCommands, createAdminCustomer, expectSalesSynced, inventoryLevel, openArea,
+import { addE2E1, adminToken, captureCommands, completeSale, createAdminCustomer, expectSalesSynced, inventoryLevel, openArea,
   ordersByClientId, setInventoryLevel, signIn, tenderCash, test, type PostedCommand } from './helpers';
 
 const taxIds = [{ type: 'eu_vat', value: 'DE123456789', country: 'DE' }];
@@ -48,7 +48,7 @@ async function enterTaxId(page: Page) {
 async function payCashExact(page: Page) {
   await page.getByTestId('cart-checkout').click();
   await tenderCash(page, 'exact');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
 }
 

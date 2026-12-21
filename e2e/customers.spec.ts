@@ -1,12 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, createAdminCustomer, credentials, inventoryLevel, openArea, ordersByClientId, setInventoryLevel, signIn,
+import { addE2E1, adminToken, backend, captureCommands, completeSale, createAdminCustomer, credentials, inventoryLevel, openArea, ordersByClientId, setInventoryLevel, signIn,
   cartTab, tenderCash, test } from './helpers';
 
 type Sale = { clientOrderId: string; customer: { customerId: string } };
 async function payCash(page: Page) {
   await page.getByTestId('cart-checkout').click();
   await tenderCash(page, 'exact');
-  await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+  await completeSale(page);
   await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
 }
 

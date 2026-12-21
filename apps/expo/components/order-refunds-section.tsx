@@ -38,6 +38,7 @@ export function RefundRow({ testID, money, refundedMinor }: { testID: string; mo
 }
 
 type Card = {
+  id?: string;
   stamp?: { createdAt: string; by?: string };
   amountMinor: number; reason?: string; pending: boolean;
   lines?: { orderLineId: string; quantity: number; taxMinor?: number; netMinor?: number }[];
@@ -52,7 +53,7 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
   storeOrder: StoreOrder | null | undefined; pending: readonly PosRefund[]; money: Money; testID: string;
 }) {
   const cards: Card[] = [
-    ...(storeOrder?.refunds ?? []).map((refund) => ({ amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false, stamp: stamps?.get(refund.id) })),
+    ...(storeOrder?.refunds ?? []).map((refund) => ({ id: refund.id, amountMinor: refund.amountMinor, reason: refund.reason, lines: refund.lines, pending: false, stamp: stamps?.get(refund.id) })),
     ...pending.map((record) => ({ amountMinor: exactRefundMinor(record), reason: record.envelope.payload.reason, pending: true,
       stamp: { createdAt: record.createdAt },
       lines: record.envelope.payload.lines.filter((line) => line.quantity > 0).map(({ orderLineId, quantity }) => ({ orderLineId, quantity })) })),
@@ -70,9 +71,11 @@ export function OrderRefundsSection({ storeOrder, pending, money, testID, stamps
       const id = `${testID}-card-${i}`;
       const reason = card.reason?.trim();
       return <View key={i} testID={id} className="overflow-hidden rounded-md border border-border">
-        <View className="flex-row justify-between bg-destructive/10 p-2">
-          <View>
-            <Text className="text-sm text-foreground">{`Refund ${i + 1}`}</Text>
+        {/* As in v2 (orders/view/sections/refunds.tsx), let long refund references wrap beside the amount. */}
+        <View className="flex-row items-start justify-between gap-3 bg-destructive/10 p-2">
+          <View className="min-w-0 flex-1">
+            <Text testID={`${id}-title`} className="text-sm text-foreground">
+              {card.id ? `Refund #${card.id}` : `Refund ${i + 1}`}</Text>
             {formatDate && card.stamp ? <Text testID={`${id}-date`} className="text-xs text-muted-foreground">{formatDate(card.stamp.createdAt)}</Text> : null}
             {card.pending ? <Text className="text-xs text-muted-foreground">Awaiting store</Text> : null}
           </View>

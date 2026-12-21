@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { adminToken, captureSales, expectSalesSynced, ordersByClientId, sellBySku, signIn, stockBySku, tenderCash, test } from './helpers';
+import { adminToken, captureSales, completeSale, expectSalesSynced, ordersByClientId, sellBySku, signIn, stockBySku, test } from './helpers';
 
 // TallyUI #146: RxDB 16.21.1's query cache could leave a sale inserted while the outbox's pending read was
 // in flight out of that read for good, so it sat "Waiting to sync" until the app restarted. Here the
@@ -35,9 +35,10 @@ test('two cash sales in quick succession both reach Medusa once, with no reload'
   await search.press('Enter');
   await expect(search).toHaveValue('');
   await page.getByTestId('cart-checkout').click();
-  await tenderCash(page, 'exact');
-  // No wait between the second sale's completion and the first sale's send.
-  await Promise.all([page.getByRole('button', { name: 'Complete sale', exact: true }).click(), releaseFirst()]);
+  await page.getByTestId('tender-quick-exact').click();
+  // The second sale now completes on Take, so release the first send alongside it.
+  await Promise.all([page.getByTestId('tender-take').click(), releaseFirst()]);
+  await completeSale(page);
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
 
   await expectSalesSynced(page);

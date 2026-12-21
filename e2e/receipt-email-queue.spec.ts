@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { signIn, startTender, tenderCash, test } from './helpers';
+import { completeSale, signIn, startTender, tenderCash, test } from './helpers';
 
 for (const status of [200, 400]) {
   test(status === 200 ? 'queued offline receipt is sent when online' : 'queued offline receipt shows the store refusal when online', async ({ page, context }) => {
@@ -18,7 +18,7 @@ for (const status of [200, 400]) {
     await expect(search).toHaveValue('');
     await startTender(page, 'cash');
     await tenderCash(page, 'exact');
-    await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+    await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
 
     await page.getByTestId('receipt-email-open').click();

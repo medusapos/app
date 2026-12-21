@@ -6,7 +6,7 @@ import { parseCommandResult } from '../modules/tally-ledger/command-result'
 import { takeBackStockWorkflow } from '../workflows/tally-order-create/workflow'
 import { currencyDecimals, minorToMajor } from '../workflows/tally-order-create/money'
 import { adoptStripeRefund } from '../workflows/tally-order-refund/adopt-stripe'
-import { resolveOrderRefund } from '../workflows/tally-order-refund/execute'
+import { resolveOrderRefund, resumeInterruptedRefund } from '../workflows/tally-order-refund/execute'
 
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> apply|reject [message]
 // npx medusa exec <built path>/tally-ledger-resolve.js <commandId> resume [money-not-sent]|apply <medusaRefundId>|move [<sessionId>]   (an order.refund)
@@ -23,6 +23,11 @@ export default async function tallyLedgerResolve({ container, args }: ExecArgs) 
   }
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const row = await knex('tally_command').where({ id }).first()
+  const interrupted = row?.type === 'order.refund' && row.status === 'in_progress'
+  if (interrupted && (action !== 'resume' || words.length)) {
+    throw new Error(`Command ${id}'s run was interrupted or is still running; run tally-ledger-resolve ${id} resume first; nothing written`)
+  }
   if (action === 'adopt-stripe') {
     const stripeRefundId = words[0], who = words.slice(1).join(' ')
     const { orderId, paymentId, refundId, amountMinor, currencyCode, creditLine, partial } =
@@ -33,10 +38,10 @@ export default async function tallyLedgerResolve({ container, args }: ExecArgs) 
     if (partial) logger.info(`The cash part is still to be paid; run tally-ledger-resolve ${id} resume before the register session closes.`)
     return
   }
-  const row = await knex('tally_command').where({ id }).first()
-  if (row?.status !== 'needs_admin') throw new Error(`Command ${id} is ${row?.status ?? 'missing'}, not needs_admin; nothing written`)
+  if (!interrupted && row?.status !== 'needs_admin') throw new Error(`Command ${id} is ${row?.status ?? 'missing'}, not needs_admin; nothing written`)
   if (row.type === 'order.refund') {
-    const outcome = await resolveOrderRefund(container, id, action, words[0], action === 'resume' && words[0] === 'money-not-sent')
+    const outcome = interrupted ? await resumeInterruptedRefund(container, id)
+      : await resolveOrderRefund(container, id, action, words[0], action === 'resume' && words[0] === 'money-not-sent')
     logger.info(`tally_ledger_resolve: refund command ${id} ${action}: ${outcome.kind === 'result' ? outcome.result.status : outcome.kind}`)
     return
   }

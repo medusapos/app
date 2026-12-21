@@ -13,7 +13,7 @@ import { fetchStoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
-import { confirmOfflineTake, pickMethod, take, tenderBalance, tenderLegRows, tenderLegs } from './tender-pane';
+import { confirmOfflineTake, keyIn, pickMethod, take, tenderBalance, tenderLegRows, tenderLegs } from './tender-pane';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/pos-connector', async (original) => (await import('./pos-connector-mock')).mockPosConnector(original));
@@ -129,9 +129,9 @@ it('offline: confirm takes the leg as an online take would', async () => {
   await checkout('offline');
   await takeAndAsk();
   await act(async () => { fireEvent.click(screen.getByTestId('tender-offline-confirm-confirm')); });
-  await waitFor(() => expect(tenderLegs()).toEqual(['Cash €15.00']));
+  await screen.findByRole('button', { name: 'New sale' });
   expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
-  expect(screen.getByTestId('tender-complete')).toHaveProperty('disabled', false);
+  expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments).toEqual([expect.objectContaining({ method: 'cash', amountMinor: 1500 })]);
 }, 15000);
 
 it('online: no Offline marks, and a take records the leg with no question', async () => {
@@ -139,7 +139,8 @@ it('online: no Offline marks, and a take records the leg with no question', asyn
   expect(screen.queryByTestId('tender-method-cash-offline')).toBeNull();
   expect(screen.queryByTestId('tender-method-external-offline')).toBeNull();
   await act(async () => { take(); });
-  await waitFor(() => expect(tenderLegs()).toEqual(['Cash €15.00']));
+  await screen.findByRole('button', { name: 'New sale' });
+  expect(vi.mocked(useOutboxContext().record).mock.calls[0][0].payments).toEqual([expect.objectContaining({ method: 'cash', amountMinor: 1500 })]);
   expect(screen.queryByTestId('tender-offline-confirm')).toBeNull();
 }, 15000);
 
@@ -148,6 +149,7 @@ it.each([
 ] as const)('marks the taken leg Recorded offline only for an offline take (%s at %ipx)', async (state, width) => {
   setWindowWidth(width);
   await checkout(state, width === 390);
+  keyIn('5.00');
   await act(async () => { take(); });
   if (state === 'offline') await confirmOfflineTake();
   await waitFor(() => expect(tenderLegRows()).toHaveLength(1));

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import {
-  adminToken, backend, cartTab, chooseRegion, expectSalesSynced, openArea, openRegister, ordersByClientId, startTender, submitSignIn, tenderCash, test,
+  adminToken, backend, cartTab, chooseRegion, completeSale, expectSalesSynced, openArea, openRegister, ordersByClientId, startTender, submitSignIn, tenderCash, test,
 } from './helpers';
 
 // ab7: a till sale taken offline names a variant the store deletes before the sale arrives, so the store refuses it with
@@ -112,7 +112,7 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
     await context.setOffline(true);
     await startTender(page, 'cash');
     await tenderCash(page, 'exact');
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
     const soldMinor = await paidTotalMinor(page);
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
@@ -162,7 +162,7 @@ test('a sale refused for a deleted variant reopens, drops that line, returns its
     await expect(page.getByTestId('tender-change')).toHaveCount(0);
     await expect(page.getByTestId('tender-refund-due')).toHaveCount(0);
     await expect(page.getByTestId('tender-complete')).toBeEnabled();
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
 
     // The paid screen: B's total, the cash returned is what was paid less it, and no change.
     const keptMinor = await paidTotalMinor(page);
@@ -222,7 +222,7 @@ test('a paid sale whose every item was deleted is discarded and the cash paid ba
     await context.setOffline(true);
     await startTender(page, 'cash');
     await tenderCash(page, 'exact');
-    await page.getByTestId('tender-complete').click();
+    await completeSale(page);
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
     const sold = eur(await paidTotalMinor(page));
     await page.getByRole('button', { name: 'New sale', exact: true }).click();

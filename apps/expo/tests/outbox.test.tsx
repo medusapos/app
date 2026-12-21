@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { PortalHost } from '@tallyui/primitives';
 import type { RxCollection } from 'rxdb';
@@ -614,8 +614,6 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
     // v2's cart foot: Checkout opens the tender on Cash; the Card terminal tile takes the whole balance.
     fireEvent.click(screen.getByTestId('cart-checkout'));
     fireEvent.click(await screen.findByTestId('tender-method-external'));
-    fireEvent.click(screen.getByTestId('tender-take'));
-    await screen.findByRole('button', { name: 'Complete sale' });
     return view;
   }
   /** Makes the next store insert write `stored(doc)` and then reject; resolves to the order the sale handed over. */
@@ -630,7 +628,7 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
       });
     });
   }
-  const approve = () => act(async () => { fireEvent.click(button('Complete sale')); });
+  const approve = () => act(async () => { fireEvent.click(screen.getByTestId('tender-take')); });
   const signOutDisabled = () => {
     fireEvent.click(screen.getByTestId('user-menu'));
     const disabled = button('Sign out').getAttribute('aria-disabled') === 'true';
@@ -681,13 +679,13 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
       await waitFor(() => expect(outbox.recent[0]).toMatchObject({ id: order.id, syncStatus: 'rejected' }));
 
       // Orders' Retry is the outbox's requeue: the stored order is pending again under a new commandId, and is sent.
-      await act(async () => { fireEvent.click(button('Retry')); });
+      await act(async () => { fireEvent.click(within(screen.getByTestId('orders-attention')).getByRole('button', { name: 'Retry' })); });
       await waitFor(() => expect(outbox.recent[0]).toMatchObject({ id: order.id, syncStatus: 'applied' }));
       const requeued = outbox.recent[0].commandId;
       expect(requeued).not.toBe(order.commandId);
 
       // The tender's retry hands over the same order under its original commandId: stored, never overwritten.
-      await approve();
+      await act(async () => { fireEvent.click(button('Retry')); });
       expect(await screen.findByRole('button', { name: 'Print receipt' })).toBeTruthy();
       expect(screen.queryByRole('alert')).toBeNull();
       expect(warn).toHaveBeenCalledWith('[outbox] Recorded an order stored under another commandId',
@@ -737,7 +735,7 @@ describe('the Products screen on the real outbox (TallyUI ce184e6)', () => {
     await waitFor(() => expect(error).toHaveBeenCalledWith('[outbox] A stored order has this id with different content', { orderId: order.id }));
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
 
-    await approve();
+    await act(async () => { fireEvent.click(button('Retry')); });
     await waitFor(() => expect(screen.getByRole('alert').textContent)
       .toBe(`The sale could not be saved: Order ${order.id} is already stored with different content`));
     // The retry's record is exactly this call; it throws the mismatch rather than counting the order as stored.

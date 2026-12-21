@@ -85,7 +85,6 @@ function expectDue(amount: string) {
 }
 
 async function complete() {
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   await screen.findByRole('button', { name: 'New sale' });
   expect(record).toHaveBeenCalledOnce();
   return record.mock.calls[0][0];

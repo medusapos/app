@@ -144,7 +144,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await expect(registerState(page)).toHaveText(stateText('Register closed'));
       await page.getByTestId('cart-checkout').click();
       await expect(page.getByRole('alert')).toHaveText('Open the register to take payment.');
-      await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('tender-complete')).toHaveCount(0);
       await expect(page.getByTestId('open-register-card')).toBeInViewport();
       await expect(page.getByTestId('open-register-button')).toBeInViewport();
       await shot(page, 'open-card');
@@ -587,7 +587,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 780 
       await page.getByTestId('cart-checkout').scrollIntoViewIfNeeded();
       await page.getByTestId('cart-checkout').click();
       await expect(page.getByRole('alert').filter({ hasText: 'Open the register' })).toHaveText('Open the register to take payment.');
-      await expect(page.getByRole('button', { name: 'Complete sale', exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('tender-complete')).toHaveCount(0);
       await shot(page, 'superseded');
       await chip.click();
       const dialog = page.getByTestId('refused-updates-dialog');

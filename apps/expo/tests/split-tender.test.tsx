@@ -108,7 +108,6 @@ function confirmVoid() {
   fireEvent.click(screen.getByTestId('tender-leg-void-dialog-confirm'));
 }
 async function complete() {
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   await screen.findByTestId('paid-new-sale');
   expect(record).toHaveBeenCalledOnce();
   const order = record.mock.calls[0][0];
@@ -496,7 +495,6 @@ it.each(['thermal-80mm', 'thermal-58mm'] as const)('auto-prints the next sale th
   add();
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
   tender('cash', '48.00');
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
   const secondPage = (await screen.findByTestId('receipt-thermal-frame')).getAttribute('srcdoc');
   expect(secondPage).toContain('Shirt');
   expect(secondPage).not.toBe(firstPage);

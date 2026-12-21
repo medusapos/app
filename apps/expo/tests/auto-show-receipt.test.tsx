@@ -79,12 +79,11 @@ async function mount() {
   await act(async () => { ({ rerender } = render(<><ProductsScreen /><PortalHost /></>)); });
   await screen.findByTestId('product-tile-Shirt');
 }
-/** Sells the Shirt for cash: Checkout, one cash leg for the full total, Complete. */
+/** Sells the Shirt for cash: Checkout, one cash leg for the full total. */
 async function sellShirt() {
   fireEvent.click(screen.getByTestId('product-tile-Shirt'));
   await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
-  takeLeg('cash', '24.00');
-  await act(async () => { fireEvent.click(screen.getByTestId('tender-complete')); });
+  await act(async () => { takeLeg('cash', '24.00'); });
 }
 /** The till is back on a new, empty sale: the product grid and the empty cart, with no Shirt line. */
 async function expectNextSale() {

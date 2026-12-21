@@ -206,8 +206,7 @@ describe('the live sale in the register (TallyUI 5.0.0 S3)', () => {
     await cashLegOnCart();
     await checkout();
     pickMethod('external');
-    take();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     expect(record).toHaveBeenCalledOnce();
     await act(async () => { fireEvent.click(button('New sale')); });
     await dismiss(await expectedCash('€105.00'));
@@ -305,8 +304,7 @@ describe('a close while a sale saves', () => {
     await mount();
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await checkout();
-    take();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     expect(record).toHaveBeenCalledOnce();
     const panel = await openPanel();
     await act(async () => { fireEvent.click(panel.getByTestId('register-panel-close')); });
@@ -340,8 +338,7 @@ describe('a close while a sale saves', () => {
     await mount();
     fireEvent.click(await screen.findByTestId('product-tile-Shirt'));
     await checkout();
-    take();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     expect(await screen.findByText('The sale could not be saved: Storage full')).toBeTruthy();
     // While the failed save is pending, the close is refused.
     let panel = await openPanel();
@@ -349,8 +346,7 @@ describe('a close while a sale saves', () => {
     expect(await screen.findByText(/Finish or cancel the sale in progress first\.|A sale is still being saved\./)).toBeTruthy();
     await dismiss(panel);
     expect(await closures()).toEqual([]);
-    // Retry is Complete sale again.
-    await act(async () => { fireEvent.click(button('Complete sale')); });
+    await act(async () => { fireEvent.click(button('Retry')); });
     expect(record).toHaveBeenCalledTimes(2);
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'New sale' })); });
     expect(await store.orders.find().exec()).toHaveLength(1);
@@ -420,8 +416,7 @@ describe('a web order refunded in the session (ae13)', () => {
     await cashLegOnCart();
     await checkout();
     pickMethod('external');
-    take();
-    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete sale' })); });
+    await act(async () => { take(); });
     await act(async () => { fireEvent.click(button('New sale')); });
     // A same-channel web order's 12.00 refunded to its own payment, stored as submitOrderRefund stores the plugin's answer:
     // no till tender (byMethod {}), the whole total as ownPaymentMinor (TallyUI#1914).

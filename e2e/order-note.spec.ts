@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addE2E1, adminToken, captureCommands, cartTab, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test,
+import { addE2E1, adminToken, captureCommands, cartTab, completeSale, inventoryLevel, ordersByClientId, setInventoryLevel, signIn, tenderCash, test,
   type PostedCommand } from './helpers';
 
 // The sale's note (v2 parity rows 8 and 04c, ADR 0024): the cart's note sheet (v2's Order details) and note row, kept with a
@@ -26,11 +26,11 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 780 
       await page.getByTestId('cart-note-close').click();
     };
     const noteRow = (page: Page) => page.getByTestId('cart-note-row');
-    // Cash exact and Complete sale, as sellBySku pays, stopping on the receipt (before New sale).
+    // Cash exact, as sellBySku pays, stopping on the receipt (before New sale).
     const payCashExact = async (page: Page) => {
       await page.getByTestId('cart-checkout').click();
       await tenderCash(page, 'exact');
-      await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+      await completeSale(page);
       await expect(page.getByRole('button', { name: 'New sale', exact: true })).toBeVisible();
     };
     // The suite shares E2E-1 stock (as register.spec.ts does): read its level before each test sells anything, and

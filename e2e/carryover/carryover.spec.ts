@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import {
-  addE2E1, adminToken, captureCommands, createAdminCustomer, cspViolations, discount, expectSalesSynced, ordersByClientId, sellBySku, signIn, storeRegister, test,
+  addE2E1, adminToken, captureCommands, completeSale, createAdminCustomer, cspViolations, discount, expectSalesSynced, ordersByClientId, sellBySku, signIn, storeRegister, test,
   type StoreRegisterSession,
 } from '../helpers';
 import { E2E_RUN } from '../ports';
@@ -307,7 +307,7 @@ test('a 3.2.x till (pos_orders v7) upgrades to 3.3.0 (v8): sales, split payments
       await page.getByTestId('split-tender-amount').fill('5.00');
       await page.getByTestId('split-tender-add-button').click();
       await expect(page.getByTestId('split-tender-summary')).toContainText('Change: €2.00');
-      await page.getByTestId('split-tender-complete').click();
+      await completeSale(page);
       await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
       await page.getByRole('button', { name: 'New sale', exact: true }).click();
       const sale3 = await sellBySku(page, ['E2E-2'], 'exact');
@@ -463,7 +463,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.34.0 with pos
       await page.getByTestId('split-tender-amount').fill('5.00');
       await page.getByTestId('split-tender-add-button').click();
       await expect(page.getByTestId('split-tender-summary')).toContainText('Change: €2.00');
-      await page.getByTestId('split-tender-complete').click();
+      await completeSale(page);
       await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
       await page.getByRole('button', { name: 'New sale', exact: true }).click();
       // The 100.00 float, the two cash sales and the split's 3.00 of net cash.

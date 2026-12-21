@@ -141,7 +141,6 @@ describe('on an iOS till', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
     pickMethod('external');
     take();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Complete sale' })); });
     expect((await screen.findByTestId('receipt-printer-select')).textContent).toBe('Counter');
     expect(screen.queryByTestId('receipt-thermal-frame')).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print receipt' })); });

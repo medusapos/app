@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { addE2E1, adminToken, appliedResponse, backend, captureCommands, cartTab, expectSalesSynced, ordersByClientId, signIn, test } from './helpers';
+import { addE2E1, adminToken, appliedResponse, backend, captureCommands, cartTab, completeSale, expectSalesSynced, ordersByClientId, signIn, test } from './helpers';
 
 type Sale = { clientOrderId: string; totalMinor: number;
   payments: { method: string; amountMinor: number; tenderedMinor?: number; changeMinor?: number }[] };
@@ -31,10 +31,11 @@ test('a split card-and-cash sale reaches Medusa once at the till\'s total, with 
   await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.00');
   await page.getByTestId('tender-method-cash').click();
   await key('5.00');
-  await page.getByTestId('tender-take').click();
-  await expect(page.getByTestId('tender-change')).toHaveText('Change €2.00');
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await page.getByTestId('tender-take').click();
+  await completeSale(page);
+  // (a) The last leg opens the paid screen with the change due.
+  await expect(page.getByTestId('paid-change-figure')).toHaveText('Change €2.00');
   await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
   await expect(page.getByLabel(/^Card terminal: \D*2\.00$/)).toBeVisible();
   await expect(page.getByLabel(/^Cash tendered: \D*5\.00$/)).toBeVisible();
@@ -83,9 +84,9 @@ test('a picked unit by card and the rest in cash reach Medusa once at the till\'
   await take.click();
   await expect(page.getByTestId('tender-entry-amount')).toHaveText(/2\.50$/);
   await page.getByTestId('tender-method-cash').click();
-  await take.click();
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await take.click();
+  await completeSale(page);
   await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
@@ -141,9 +142,9 @@ test('on a phone, a unit picked through Pick items by card and the rest in cash 
   await take.click();
   await expect(page.getByTestId('tender-entry-amount')).toHaveText(/2\.50$/);
   await page.getByTestId('tender-method-cash').click();
-  await take.click();
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await take.click();
+  await completeSale(page);
   await expect(page.getByLabel(/^Total: \D*5\.00$/)).toBeVisible();
   const { results } = await (await applied).json();
   await page.getByRole('button', { name: 'New sale', exact: true }).click();
@@ -196,9 +197,9 @@ test('flag on: a split cash and card sale collects only the card part on the rea
   await expect(page.getByTestId('tender-entry-amount')).toHaveText('€3.50');
   await page.getByTestId('tender-method-external').click();
   await expect(page.getByTestId('reader-connection-status')).toHaveText(/(?:^| · )Connected(?:$| · )/);
-  await page.getByTestId('tender-take').click();
   const applied = appliedResponse(page);
-  await page.getByTestId('tender-complete').click();
+  await page.getByTestId('tender-take').click();
+  await completeSale(page);
   await applied;
   expect(collects).toEqual([expect.objectContaining({ amountMinor: 350, readerId: 'tmr_front' })]);
   await expect.poll(() => commands.length).toBe(1);

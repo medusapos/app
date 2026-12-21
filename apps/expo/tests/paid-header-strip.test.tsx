@@ -98,8 +98,7 @@ async function payCash() {
   await click('product-tile-Shirt');
   if (screen.queryByTestId('phone-tab-cart')) await click('phone-tab-cart');
   await click('cart-checkout');
-  takeLeg('cash', '24.00');
-  await click('tender-complete');
+  await act(async () => { takeLeg('cash', '24.00'); });
   await screen.findByTestId('paid-footer');
 }
 
@@ -145,6 +144,17 @@ it.each([[900, true], [600, false]] as const)('puts the paid header over the sum
     expect(screen.queryByTestId('paid-column-header')).toBeNull();
     expect(within(header).getByTestId('user-menu')).toBeTruthy();
   }
+});
+
+it('keeps the paid headline and pickers outside paid-scroll and the receipt inside it', async () => {
+  await mount();
+  await payCash();
+  const pane = within(screen.getByTestId('paid-pane'));
+  const scroll = pane.getByTestId('paid-scroll');
+  for (const id of ['paid-change-due', 'receipt-template-select', 'receipt-printer-select']) {
+    expect(scroll.contains(pane.getByTestId(id))).toBe(false);
+  }
+  expect(scroll.contains(pane.getByTestId('paid-receipt'))).toBe(true);
 });
 
 it('keeps the paid column header above the open orders list', async () => {

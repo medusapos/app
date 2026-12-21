@@ -10,7 +10,7 @@ import { storeConfig } from '../lib/config';
 import { DEMO_ACCOUNTS } from '../lib/demo';
 import { PortalHost } from '@tallyui/primitives';
 import { setWindowWidth } from './window-width';
-import { pickMethod, take, tenderLegs } from './tender-pane';
+import { pickMethod, take, takeLeg, tenderLegs } from './tender-pane';
 import { useOutboxContext } from '../lib/outbox-context';
 import { capabilities, storeSettings } from './pos-connector-mock';
 import { POS_CONNECTOR_ID } from '../lib/pos-connector';
@@ -62,8 +62,8 @@ const signedIn = () => sessionFixture(session);
 const button = (name: string) => screen.getByRole('button', { name });
 // TallyUI 3.19.0's popover editor: a line's Remove is in its quantity popover.
 const removeLine = (name: string) => { fireEvent.click(button(`Edit quantity of ${name}`)); fireEvent.click(screen.getByTestId('quantity-popover-remove')); };
-// v2's cart foot (TallyUI 3.18.0): Checkout opens the tender on Cash; the Card terminal tile takes the whole balance.
-async function payByCard() { await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); }); pickMethod('external'); take(); }
+// Keep a balance due while the settings read settles or the cashier voids the leg.
+async function payByCard() { await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); }); takeLeg('external', '5.00'); }
 const pos = () => screen.findByRole('searchbox');
 
 beforeEach(() => {
@@ -258,13 +258,13 @@ describe('store settings flow', () => {
     expect(screen.queryByText('Offline')).toBeNull();
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     await payByCard();
-    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+    expect(tenderLegs()).toEqual(['Card terminal €5.00']);
 
     act(() => { window.dispatchEvent(new Event('offline')); });
     await act(async () => { window.dispatchEvent(new Event('online')); });
     expect(storeSettings).toHaveBeenCalledTimes(2);
     await act(async () => { settle.reject(new TypeError('Failed to fetch')); });
-    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+    expect(tenderLegs()).toEqual(['Card terminal €5.00']);
     expect(button('Complete sale')).toBeTruthy();
     expect(screen.queryByText('Offline')).toBeNull();
 
@@ -278,8 +278,9 @@ describe('store settings flow', () => {
     await act(async () => { settle.resolve({ currency: 'EUR', pricesIncludeTax: true, taxRatesPpm: { default: 190000 },
       pricingContext: { region_id: 'reg_de', currency_code: 'eur', publishable_key: 'pk_1' } }); });
     expect(region()).toBe('reg_eu');
-    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
-    await act(async () => { fireEvent.click(button('Complete sale')); });
+    expect(tenderLegs()).toEqual(['Card terminal €5.00']);
+    pickMethod('external');
+    await act(async () => { take(); });
     const record = vi.mocked(useOutboxContext().record);
     expect(record).toHaveBeenCalledOnce();
     expect(record.mock.calls[0][0]).toMatchObject({ pricesIncludeTax: false, totalMinor: 1500, taxMinor: 300 });
@@ -674,7 +675,7 @@ describe('store settings flow', () => {
     const startSale = async () => { fireEvent.click(screen.getByTestId('product-tile-Shirt')); await payByCard(); };
     // TallyUI 5.0.0: a taken leg is voided, not removed (use-sale.ts removeTender refuses PAYMENT_TAKEN), and stays listed.
     const inTender = (voided = 0) => {
-      expect(tenderLegs()).toEqual(Array(voided + 1).fill('Card terminal €15.00'));
+      expect(tenderLegs()).toEqual(Array(voided + 1).fill('Card terminal €5.00'));
       expect(button('Complete sale')).toBeTruthy();
     };
     // TallyUI 5.0.0 tender-pane.tsx:328: Back with a taken leg opens the cancel view; Cancel and void voids it, back to the cart.
@@ -736,10 +737,12 @@ describe('store settings flow', () => {
     expect(region()).toBe('reg_eu');
     fireEvent.click(screen.getByTestId('product-tile-Shirt'));
     expect(within(screen.getByTestId('cart-footer')).getByTestId('cart-checkout').textContent).toBe('Checkout €30.00');
-    await payByCard();
-    // The voided €15.00 leg stays listed (TallyUI 5.0.0 removeTender refuses PAYMENT_TAKEN, so Back voided it).
-    expect(tenderLegs()).toEqual(['Card terminal €15.00', 'Card terminal €30.00']);
-    await act(async () => { fireEvent.click(button('Complete sale')); });
+    await act(async () => { fireEvent.click(screen.getByTestId('cart-checkout')); });
+    pickMethod('external');
+    take();
+    // The voided €5.00 leg stays listed (TallyUI 5.0.0 removeTender refuses PAYMENT_TAKEN, so Back voided it).
+    expect(tenderLegs()).toEqual(['Card terminal €5.00', 'Card terminal €30.00']);
+    await screen.findByRole('button', { name: 'New sale' });
     const record = vi.mocked(useOutboxContext().record);
     expect(record).toHaveBeenCalledOnce();
     expect(record.mock.calls[0][0]).toMatchObject({ pricesIncludeTax: false, subtotalMinor: 2400, taxMinor: 600, totalMinor: 3000,
@@ -767,11 +770,12 @@ describe('store settings flow', () => {
     await payByCard();
     await act(async () => { settle.reject(choiceRequired({ regions })); });
     expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
-    expect(tenderLegs()).toEqual(['Card terminal €15.00']);
+    expect(tenderLegs()).toEqual(['Card terminal €5.00']);
     // A held choose result is not an outage: the status says the change waits for the sale, never "Offline".
     expect(within(screen.getByTestId('till-settings-notice')).getByText('Store settings changed; this applies after the current sale')).toBeTruthy();
     expect(screen.queryByText('Offline')).toBeNull();
-    await act(async () => { fireEvent.click(button('Complete sale')); });
+    pickMethod('external');
+    await act(async () => { take(); });
     expect(vi.mocked(useOutboxContext().record).mock.calls[0][0]).toMatchObject({ totalMinor: 1500, taxMinor: 300 });
     expect(screen.queryAllByTestId(/^choice-option-/)).toHaveLength(0);
     await act(async () => { fireEvent.click(button('New sale')); });

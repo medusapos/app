@@ -1,5 +1,5 @@
 import { expect, type Page, type Response } from '@playwright/test';
-import { addE2E1, adminToken, backend, captureCommands, cartTab, cartTaxRow, cartTotalRow, expectSalesSynced, inventoryLevel, openArea, ordersByClientId, setInventoryLevel, signIn, tenderCash, test } from './helpers';
+import { addE2E1, adminToken, backend, captureCommands, cartTab, cartTaxRow, cartTotalRow, completeSale, expectSalesSynced, inventoryLevel, openArea, ordersByClientId, setInventoryLevel, signIn, tenderCash, test } from './helpers';
 import { appliedResponse, saleResults } from './helpers';
 
 // Till coupons (ADR 0025, parity row 7): the till prices a Medusa promotion code through POST /tally/v1/promotions/preview
@@ -130,7 +130,7 @@ test('a €1.00 coupon typed in lower case prices the cart at €3.75, and Medus
     const applied = saleApplied = appliedResponse(page);
     await page.getByTestId('cart-checkout').click();
     await tenderCash(page, 'exact');
-    await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+    await completeSale(page);
     await expect(page.getByLabel(/^Total: /)).toHaveAttribute('aria-label', /^Total: \D*3\.75$/);
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
     const results = await saleResults(await applied);
@@ -175,7 +175,7 @@ test('a store order opened on another device shows its coupon code in the Discou
     await expect(sheet(page)).toHaveCount(0);
     await page.getByTestId('cart-checkout').click();
     await tenderCash(page, 'exact');
-    await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+    await completeSale(page);
     await page.getByRole('button', { name: 'New sale', exact: true }).click();
     await expectSalesSynced(page);
     const [order] = (await ordersByClientId(token)).filter((entry) => entry.metadata.tally_client_id === commands[0].payload.clientOrderId);
