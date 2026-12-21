@@ -155,7 +155,8 @@ it.each([['Alex Smith', 'AS', 1280], [undefined, 'A', 1280], ['Alex Smith', 'AS'
     expect(screen.queryByTestId('cashier-sheet')).toBeNull();
     open();
     expect(within(screen.getByTestId('cashier-sheet')).getByText(displayName)).toBeTruthy();
-    expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`${name ? 'admin@store.test · ' : ''}Test shop · Register 1 · since ${signedInAt} · 1 h 28 m`);
+    expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · Register 1 · since ${signedInAt} · 1 h 28 m`);
+    if (name) expect(screen.getByTestId('cashier-sheet').textContent).not.toContain('admin@store.test');
     expect(screen.getByTestId('user-sheet-admin').querySelector('svg')).not.toBeNull();
   });
 
@@ -252,7 +253,7 @@ it('omits the only register from the header and drawer and hides Switch while th
   vi.mocked(useRegister).mockReturnValue({ ...fixture, registers: [{ id: 'register-1', name: 'Register 1' }],
     register: { ...fixture.register, session: { ...OPEN_SESSION, opened_by: 'admin@store.test' } } });
   await mount('Alex Smith'); open();
-  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`admin@store.test · Test shop · since ${signedInAt} · 1 h 28 m`);
+  expect(screen.getByTestId('cashier-sheet-description').textContent).toBe(`Test shop · since ${signedInAt} · 1 h 28 m`);
   const drawer = screen.getByTestId('cashier-sheet-drawer');
   expect(drawer.textContent).not.toContain('Register 1');
   expect(within(drawer).getByText('€100.00')).toBeTruthy();

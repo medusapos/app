@@ -509,6 +509,85 @@ describe('Orders lists the whole store (row 10)', () => {
     expect(listOrders).toHaveBeenLastCalledWith(...listOrders.mock.calls[0]);
   });
 
+  describe('scrolling to the end of Orders', () => {
+    let scroll: HTMLElement;
+    beforeEach(async () => {
+      listOrders.mockResolvedValueOnce(page([storeOrder(3)], { hasMore: true, total: 3 }));
+      await mount();
+      scroll = screen.getByTestId('orders-scroll');
+      Object.defineProperties(scroll, {
+        offsetHeight: { value: 400 },
+        scrollHeight: { value: 1000, configurable: true },
+      });
+    });
+
+    it('S1: scrolling to 10% of a viewport from the end appends page 2', async () => {
+      listOrders.mockResolvedValueOnce(page([storeOrder(2)]));
+      fireEvent.scroll(scroll, { target: { scrollTop: 560 } });
+      await settle();
+      expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25 });
+      expect(openButtons()).toEqual(['Open order #1003', 'Open order #1002']);
+    });
+
+    it('S2: two scrolls before render and another during the read request only page 2 once', async () => {
+      let finish!: (answer: StoreOrderPage) => void;
+      listOrders.mockImplementationOnce(() => new Promise<StoreOrderPage>((resolve) => { finish = resolve; }));
+      act(() => {
+        fireEvent.scroll(scroll, { target: { scrollTop: 598 } });
+        vi.advanceTimersByTime(16); // Pass React Native Web's throttle in the same React batch.
+        fireEvent.scroll(scroll, { target: { scrollTop: 599 } });
+      });
+      await settle();
+      vi.advanceTimersByTime(16);
+      fireEvent.scroll(scroll, { target: { scrollTop: 600 } });
+      await settle();
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25 });
+      finish(page([storeOrder(2)]));
+      await settle();
+    });
+
+    it('S3: after page 2, scrolling up near the end does nothing and scrolling down reads page 3', async () => {
+      listOrders.mockResolvedValueOnce(page([storeOrder(2)], { hasMore: true }))
+        .mockResolvedValueOnce(page([storeOrder(1)]));
+      fireEvent.scroll(scroll, { target: { scrollTop: 600 } });
+      await settle();
+      expect(listOrders).toHaveBeenLastCalledWith(context, { page: 2, perPage: 25 });
+      Object.defineProperty(scroll, 'scrollHeight', { value: 1020 });
+      vi.advanceTimersByTime(16);
+      fireEvent.scroll(scroll, { target: { scrollTop: 590 } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(listOrders).toHaveBeenCalledTimes(2);
+      fireEvent.scroll(scroll, { target: { scrollTop: 620 } });
+      await settle();
+      expect(listOrders).toHaveBeenLastCalledWith(context, { page: 3, perPage: 25 });
+      expect(openButtons()).toHaveLength(3);
+    });
+
+    it('S4: no read outside the threshold or at the end of the last page', async () => {
+      fireEvent.scroll(scroll, { target: { scrollTop: 559 } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(listOrders).toHaveBeenCalledTimes(1);
+      listOrders.mockResolvedValueOnce(page([storeOrder(2), storeOrder(1)]));
+      fireEvent.click(screen.getByTestId('orders-load-more'));
+      await settle();
+      expect(screen.queryByTestId('orders-load-more')).toBeNull();
+      fireEvent.scroll(scroll, { target: { scrollTop: 600 } });
+      await settle();
+      expect(listOrders).toHaveBeenCalledTimes(2);
+    });
+
+    it('S5: a failed refresh leaves the fallback list with no scroll paging', async () => {
+      listOrders.mockRejectedValueOnce(new CustomerServiceError('network', 'offline'));
+      fireEvent.click(screen.getByTestId('orders-refresh'));
+      await settle();
+      expect(screen.getByTestId('orders-retry')).toBeTruthy();
+      fireEvent.scroll(scroll, { target: { scrollTop: 600 } });
+      await settle();
+      expect(listOrders).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('Load more appends page 2, with the store\'s count', async () => {
     const all = Array.from({ length: 40 }, (_, i) => storeOrder(40 - i, { placedAt: '2026-11-24T09:00:00.000Z' }));
     listOrders.mockResolvedValueOnce(page(all.slice(0, 25), { hasMore: true, total: 40 }))

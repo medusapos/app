@@ -317,6 +317,9 @@ describe('Refund a sale another till took (row 84)', () => {
       refunds: [{ id: 'refund_01', amountMinor: 1200, reason: 'Damaged', lines: [{ orderLineId: 'line_1', quantity: 1, netMinor: 1200, taxMinor: 0 }] }] };
     const sheet = await openStoreSheet(twoUnits);
     expect((await sheet.findByTestId('store-order-detail-refunded')).textContent).toBe(`−${money(1200)}`);
+    const deduction = sheet.getByTestId('store-order-detail-net-payment-refund').textContent;
+    expect(deduction).toBe(`−${money(1200)}`);
+    expect(deduction).toBe(sheet.getByTestId('store-order-detail-refunded').textContent);
     expect(sheet.getByTestId('store-order-detail-net-payment').textContent).toBe(money(1200));
     expect(sheet.getByTestId('store-order-refunds-summary').textContent).toBe(`1 refund · −${money(1200)}`);
     expect(sheet.getByTestId('store-order-refunds-card-0-amount').textContent).toBe(`−${money(1200)}`);
