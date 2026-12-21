@@ -12,12 +12,13 @@ import { copyText } from '../lib/copy-text';
 import { nativePrintHtml } from '../lib/native-print';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { isPrintCancelled, NETWORK_PRINT_FAILED, PRINT_FAILED } from '../lib/print-failure';
-import { deletePrinter, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
+import { deletePrinter, printerAcknowledgesJob, printerDraftRefusal, PRINTER_REFUSALS, printerProfilesOf, printerTestPage, printTestPage, savePrinter, usePrinterProfiles } from '../lib/printers';
 import { defaultStorage, type Session } from '../lib/session';
 import { buildPrinterSetupReport } from '../lib/setup-report';
 import { loadCachedSettings } from '../lib/store-settings';
 import { openDrawerOn, printTestReceipt } from '../lib/thermal-printing';
 import { version } from '../package.json';
+import { RefundProcessedToast, useRefundProcessedToast } from './refund-processed-toast';
 
 type PrintStatus = 'idle' | 'printing' | 'sent' | 'failed';
 const PHONE_BREAKPOINT = 600;
@@ -61,6 +62,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const collection = orders ? printerProfilesOf(orders) : undefined;
   const profiles = usePrinterProfiles(orders);
   const [status, setStatus] = useState<Record<string, PrintStatus>>({});
+  const toast = useRefundProcessedToast('settings-test-print-toast');
   const [reportStatus, setReportStatus] = useState<Record<string, string | undefined>>({});
   const pending = useRef(new Set<string>());
   const [editing, setEditing] = useState<{ printer?: PrinterProfile } | null>(null);
@@ -89,6 +91,7 @@ export function PrintersGroup({ session }: { session: Session }) {
   const testPrint = (profile: PrinterProfile) => {
     if (pending.current.has(profile.id)) return;
     pending.current.add(profile.id);
+    toast.clear();
     setReportStatus((current) => ({ ...current, [profile.id]: undefined }));
     const settle = (next: PrintStatus) => {
       pending.current.delete(profile.id);
@@ -98,8 +101,10 @@ export function PrintersGroup({ session }: { session: Session }) {
     const printed = profile.connectionType === 'system'
       ? printTestPage(profile, printerTestPage({ printerName: profile.name, storeName: store().name }))
       : printTestReceipt(profile, store());
-    printed.then(() => settle('sent'), (error: unknown) =>
-      settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
+    printed.then(() => {
+      settle('sent');
+      toast.show(`${printerAcknowledgesJob(profile) ? 'Printed on' : 'Sent to'} ${profile.name}`);
+    }, (error: unknown) => settle(!web && profile.connectionType === 'system' && isPrintCancelled(error) ? 'idle' : 'failed'));
   };
   const openForm = (printer?: PrinterProfile) => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing({ printer }); };
   const closeForm = () => { opening.current += 1; formPending.current = new Set(); setFormTest(null); setEditing(null); };
@@ -195,15 +200,14 @@ export function PrintersGroup({ session }: { session: Session }) {
         {reportStatus[profile.id] ? <Text testID={`${id}-report-status`} className="px-4 pb-4 text-sm text-muted-foreground">
           {reportStatus[profile.id]}
         </Text> : null}
-        {status[profile.id] === 'sent' ? <View className="px-4 pb-4">
-          <Text testID={`${id}-print-status`} className="text-sm text-muted-foreground">{`Sent to ${profile.name}`}</Text>
-        </View> : status[profile.id] === 'failed' ? <View className="px-4 pb-4">
+        {status[profile.id] === 'failed' ? <View className="px-4 pb-4">
           <Notice tone="bad" testID={`${id}-print-status`}
             title={profile.connectionType === 'system' ? PRINT_FAILED : NETWORK_PRINT_FAILED}
             actions={[{ label: 'Having trouble?', onPress: openPrinterGuide, primary: true, testID: `${id}-print-status-help` }]} />
         </View> : null}
       </Fragment>;
     })}
+    {toast.text ? <RefundProcessedToast testID={toast.testID} text={toast.text} /> : null}
     {networkRows.length > 0 ? <Text testID="settings-printers-note" className="px-4 pb-2 text-sm text-muted-foreground">
       Pick the printer for each receipt on the paid screen. A network printer with Open Cash Drawer on opens the cash drawer.
     </Text> : null}
