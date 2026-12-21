@@ -1588,6 +1588,17 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
   } },
+  { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('products-search').fill('E2E-1');
+    await area.getByRole('button', { name: 'Filter by In Stock' }).first().click();
+    await expect(area.getByTestId('product-filter-bar')).toContainText('In Stock');
+    await expect(area.getByTestId('products-search')).toHaveValue('E2E-1');
+  }, after: async (page) => {
+    await page.reload();
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  } },
   { id: '12.32', title: 'Products, sorted by Stock', state: 'Products area sorted by Stock from its heading, lowest count first, by number (v2 products table stock sort)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     const area = page.getByRole('main', { name: 'Products' });
