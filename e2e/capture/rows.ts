@@ -801,6 +801,19 @@ export const rows: CaptureRow[] = [
     expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
   } },
+  // AUDIT 13: v2 floats a print failure as a warning that stays until it is closed.
+  { id: '07.8', title: 'Paid, print failed', state: 'Paid screen after a cash sale and Print receipt with a print dialog that fails: the warning floats above the footer', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.evaluate(() => { window.print = () => { throw new Error('no dialog'); }; });
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await page.getByTestId('paid-print').click();
+    await expect(page.getByTestId('paid-print-failed')).toBeVisible();
+    await expect(page.getByTestId('paid-print-status')).toBeVisible();
+  } },
   // AUDIT 13: v2 keeps the open orders strip where Cart Settings puts it, on the paid screen too.
   { id: '07.7', title: 'Paid, open orders at the top', state: 'Cart Settings Open orders position Top, one sale parked, then a cash sale: the strip sits under the paid column header, above the summary', only: ['desktop', 'tablet'], reach: async (page, size) => {
     await page.getByTestId('cart-settings-button').click();
@@ -892,6 +905,21 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('paid-awaiting-status')).toHaveText('Awaiting store · Cash');
     await page.getByTestId('receipt-email-open').click();
     await expect(page.getByTestId('receipt-email-send')).toHaveText('Send when online');
+  } },
+  // AUDIT 13: v2 floats "Receipt email queued" with its second line when the receipt waits for the store.
+  { id: '07e.11', title: 'Paid, receipt email queued', state: 'Paid offline, then Send when online: the passing "Receipt email queued" toast with its second line, and the queued line in the footer', only: ['tablet', 'phone'], reach: async (page, size) => {
+    await page.context().setOffline(true);
+    await add(page, 'E2E-2');
+    await cart(page, size);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await confirmOfflineTake(page);
+    await completeSale(page);
+    await page.getByTestId('receipt-email-open').click();
+    await page.getByTestId('receipt-email-field').fill('buyer@example.com');
+    await page.getByTestId('receipt-email-send').click();
+    await expect(page.getByTestId('email-queued-toast')).toBeVisible();
   } },
   { id: '07e.2', title: 'Email receipt, empty field', state: 'Email receipt open with an empty Email Address field', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07e')!.reach(page, size);

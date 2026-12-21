@@ -532,8 +532,8 @@ test('Card readers: reads the till\'s region\'s providers; a terminal provider r
 });
 
 // #660 item 5: from 600 px (where the actions leave the phone stack) up, each receipt template's printer select and
-// Preview stay inside their row and the card, clear of the template name, with no horizontal scroll. Flat rows (768 up)
-// keep v2's convention, the actions starting beside the name, and the select keeps its full 224 px wherever it fits.
+// Preview stay inside their row and the card, clear of the template name, with no horizontal scroll. The format badge
+// sits beside the name, and the select keeps its full 224 px wherever it fits.
 test('Printing: each receipt template\'s printer select and Preview fit their row from 600 to 1440 wide', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await signIn(page);
@@ -554,23 +554,23 @@ test('Printing: each receipt template\'s printer select and Preview fit their ro
       if (!(await card.isVisible())) await list.getByRole('button', { name: 'Printing', exact: true }).click();
     }
     await expect(card).toBeVisible();
-    for (const [id, name, tag] of [['standard', 'Standard Receipt', 'Sales'], ['thermal-80mm', 'Thermal Receipt (80mm)', 'Thermal 80mm'],
-      ['thermal-58mm', 'Thermal Receipt (58mm)', 'Thermal 58mm'], ['gift', 'Gift Receipt', 'Gift']]) {
+    for (const [id, name, tag] of [['standard', 'Standard Receipt', 'HTML'], ['thermal-80mm', 'Thermal Receipt (80mm)', 'Thermal 80mm'],
+      ['thermal-58mm', 'Thermal Receipt (58mm)', 'Thermal 58mm'], ['gift', 'Gift Receipt', 'HTML']]) {
       const row = page.getByTestId(`settings-receipt-template-${id}`);
       await row.scrollIntoViewIfNeeded();
       const [rowBox, cardBox, nameBox] = [(await row.boundingBox())!, (await card.boundingBox())!, (await row.getByText(name, { exact: true }).boundingBox())!];
       // Squeezed out by the actions, the name wraps letter by letter in a column 0 px wide.
       expect.soft(nameBox.height, `${width} px: ${id}'s name keeps to two lines`).toBeLessThanOrEqual(40);
-      const [badgeBox, selectBox] = [(await row.getByText(tag, { exact: true }).boundingBox())!,
+      const badge = row.getByTestId(`settings-receipt-template-${id}-format`);
+      await expect(badge).toHaveText(tag);
+      const [badgeBox, selectBox] = [(await badge.boundingBox())!,
         (await page.getByTestId(`settings-receipt-template-${id}-printer`).boundingBox())!];
-      if (width >= 768) expect.soft(badgeBox.x - nameBox.x, `${width} px: ${id}'s actions sit beside its name`).toBeLessThanOrEqual(320);
-      // ...and the select follows the Badge rather than being pushed off to the right. Measured from the Badge text's right
-      // edge: 23 px on the Badge's line at 1024 and 1440 (the Badge's padding and border, then gap-3); at 768-900 the select
-      // wraps under the Badge and starts left of it (negative). 23 px plus a 4 px margin.
-      if (width >= 768) expect.soft(selectBox.x - (badgeBox.x + badgeBox.width), `${width} px: ${id}'s select starts just after its Badge`).toBeLessThanOrEqual(27);
+      expect.soft(badgeBox.x, `${width} px: ${id}'s badge starts after its name`).toBeGreaterThan(nameBox.x + nameBox.width);
+      expect.soft(badgeBox.x - nameBox.x, `${width} px: ${id}'s badge stays beside its name`).toBeLessThanOrEqual(320);
+      expect.soft(Math.abs((badgeBox.y + badgeBox.height / 2) - (nameBox.y + nameBox.height / 2)),
+        `${width} px: ${id}'s badge is on the same line as its name`).toBeLessThanOrEqual(4);
       if (width >= 900) expect.soft(Math.abs(selectBox.width - 224), `${width} px: ${id}'s select keeps 224 px`).toBeLessThanOrEqual(1);
-      // Boxed rows (600, 700) wrap the actions in a 224 px column (max-w-56), and the select measures exactly 224 px there,
-      // so the check is the stricter equality: never wider than its column, and never squeezed below it either.
+      // Below the split layout (600, 700) the select still has room for its full width.
       if (width < 768) expect.soft(Math.abs(selectBox.width - 224), `${width} px: ${id}'s boxed select is 224 px`).toBeLessThanOrEqual(1);
       for (const part of id === 'standard' ? ['printer'] : ['printer', 'preview']) {
         const box = (await page.getByTestId(`settings-receipt-template-${id}-${part}`).boundingBox())!;
