@@ -323,6 +323,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       cashier={openStore ? storeOrderTableCells(openStore, undefined, store.cashiers.get(openStore.id), cashierNames).cashier : undefined}
       tillKinds={openStore ? (store.paymentKinds.get(openStore.id) ?? null) : undefined} // The sheet shows the store's label until the row read names the till's kinds.
       tendered={openStore ? (store.tendered.get(openStore.id) ?? null) : undefined}
+      thumbnails={openStore ? store.thumbnails.get(openStore.id) : undefined}
       onReopen={(order) => {
         // The Sale screen takes the request and starts the new sale; Orders goes back to it as the rail does.
         requestReopen(order, session.baseUrl); setOpenStoreId(null);

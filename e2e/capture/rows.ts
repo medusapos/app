@@ -1234,6 +1234,19 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-detail-meta-emphasis')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-pos')).toHaveCount(0);
   } },
+  { id: '10.3.17', title: 'Order sheet item picture, web order', state: "A web order for a product with a Medusa thumbnail: the store sheet's item line shows the picture (v2 or-4)", only: ['tablet', 'phone'], reach: async (page) => {
+    const undo = await picturesOn(page);
+    try {
+      const order = await createStoreOnlyOrder(await adminToken(), 'E2E-3', `web-${crypto.randomUUID()}@example.com`);
+      await openArea(page, 'Orders');
+      await page.getByTestId('orders-table').getByTestId(`orders-row-${order.id}`).click();
+      // The box keeps its size while the picture loads, so wait for the picture itself.
+      const picture = page.getByTestId('store-order-detail-sheet').getByTestId('order-detail-line-image-0').locator('img');
+      await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete ? img.naturalWidth : 0).catch(() => 0)).toBeGreaterThan(0);
+    } finally {
+      await undo();
+    }
+  } },
   { id: '10.3.14', title: 'Order sheet Sync, store order', state: 'A web order canceled in Medusa Admin while its sheet is open: Sync reads it again and the sheet turns to Cancelled (v2 orders View tab)', only: ['tablet', 'phone'], reach: async (page) => {
     const token = await adminToken();
     const order = await createStoreOnlyOrder(token, 'E2E-3', `web-${crypto.randomUUID()}@example.com`);

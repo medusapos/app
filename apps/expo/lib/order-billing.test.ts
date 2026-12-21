@@ -110,7 +110,7 @@ describe('loadOrderRowDetails', () => {
       + 'billing_address.phone,shipping_address.address_1,shipping_address.address_2,shipping_address.city,shipping_address.province,'
       + 'shipping_address.postal_code,shipping_address.country_code,shipping_address.first_name,shipping_address.last_name,shipping_address.company,'
       + 'metadata,payment_collections.payments.id,'
-      + 'payment_collections.payments.canceled_at,updated_at', { headers: { Authorization: 'Bearer t' }, signal });
+      + 'payment_collections.payments.canceled_at,updated_at,items.id,items.thumbnail', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
   });
@@ -245,10 +245,28 @@ describe('loadOrderRowDetails', () => {
     expect([...tendered]).toEqual([['good', { tenderedMinor: 2000, changeMinor: 450 }], ['kindOnly', null], ['noMetadata', null]]);
   });
 
+  it('maps pictures by line id for each answered order, including orders without pictures', async () => {
+    const thumbnail = 'https://store.test/shirt.jpg';
+    const orders = [
+      { id: 'pictured', items: [{ id: 'l1' }, { id: 'l2', thumbnail }] },
+      { id: 'plain', items: [{ id: 'l3' }] },
+      { id: 'missing' }, { id: 'malformed', items: {} },
+      { id: 'invalid', items: [{ id: 'l4', thumbnail: '  ' }, { id: 'l5', thumbnail: null },
+        { id: 'l6', thumbnail: 5 }, { id: 7, thumbnail }] },
+    ];
+    const { context } = contextWith(json({ orders }));
+    const { thumbnails } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...thumbnails]).toEqual([
+      ['pictured', new Map([['l2', thumbnail]])], ['plain', new Map()], ['missing', new Map()],
+      ['malformed', new Map()], ['invalid', new Map()],
+    ]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
-      addresses: new Map(), phones: new Map(), modified: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(), editable: new Map() });
+      addresses: new Map(), phones: new Map(), modified: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(),
+      thumbnails: new Map(), editable: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

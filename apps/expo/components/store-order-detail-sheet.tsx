@@ -62,7 +62,7 @@ function EditView({ order, edit }: { order: StoreOrder; edit: StoreOrderEdit }) 
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, onReopen, onSync, refundOrder, refunds, refundStamps, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, thumbnails, onReopen, onSync, refundOrder, refunds, refundStamps, edit }: {
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
   order: StoreOrder | null; onClose: () => void; formatDate: (iso: string) => string;
@@ -77,6 +77,8 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
   tillKinds?: readonly PaymentMethodKind[] | null;
   /** A till sale's one tender's tendered and change, from the same row read; drawn only under a single payment row. */
   tendered?: StoreOrderTenderedChange | null;
+  /** Product pictures by Medusa line id from the table's row read. */
+  thumbnails?: ReadonlyMap<string, string>;
   onReopen?: (order: StoreOrder) => void;
   onSync?: (order: StoreOrder) => Promise<boolean>;
   /** The order read again with its refunds' lines (useStoreOrderWithRefundLines), and this till's `pos_refunds`: Refund needs both. */
@@ -155,7 +157,7 @@ export function StoreOrderDetailSheet({ order, initialView, onClose, formatDate,
         onBack={() => setReprint(false)} />
         : <><TabsContent value="view" className="mt-0 flex-1">
       <OrderDetail testID="store-order-detail" orderNumber={`Order #${order.reference}`} status={storeOrderStatus(order.status)}
-        {...storeOrderDetailFigures(order)}
+        {...storeOrderDetailFigures(order, thumbnails)}
         meta={[formatDate(order.placedAt), { text: settings?.storeName ?? '', emphasis: true }, cashier && cashier !== '—' ? cashier : '']}
         metaAccessory={order.clientOrderId ? <PosSourceBadge testID="order-detail-pos" /> : undefined}
         couponCodes={order?.coupons?.map((coupon) => coupon.code.toUpperCase()).join(', ') || undefined}

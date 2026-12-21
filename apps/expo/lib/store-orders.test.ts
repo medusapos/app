@@ -65,6 +65,17 @@ describe('storeOrderStatus', () => {
 });
 
 describe('storeOrderDetailFigures', () => {
+  it('adds an image only to the line with a matching Medusa id', () => {
+    const order = storeOrder('order_1', { lines: [
+      { id: 'l1', name: 'Hat', quantity: 1, subtotalMinor: 500, subtotalTaxMinor: 0, totalMinor: 500, taxMinor: 0 },
+      { id: 'l2', name: 'Shirt', quantity: 1, subtotalMinor: 1200, subtotalTaxMinor: 0, totalMinor: 1200, taxMinor: 0 },
+    ], totalMinor: 1700 });
+    const imageUrl = 'https://store.test/shirt.jpg';
+    const { lineItems } = storeOrderDetailFigures(order, new Map([['l2', imageUrl]]));
+    expect(lineItems[0]).not.toHaveProperty('imageUrl');
+    expect(lineItems[1]).toMatchObject({ name: 'Shirt', imageUrl });
+  });
+
   it.each([
     { pricesIncludeTax: true, unitPrice: '€12.00', total: '€24.00' },
     { pricesIncludeTax: false, unitPrice: '€10.00', total: '€20.00' },

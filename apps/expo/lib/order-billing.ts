@@ -68,10 +68,11 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const registers = new Map<string, string | null>();
   const cashiers = new Map<string, string | null>();
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
-  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered };
+  const thumbnails = new Map<string, Map<string, string>>();
+  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered, thumbnails };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...ADDRESS_FIELDS.map((field) => `billing_address.${field}`), 'billing_address.phone', ...ADDRESS_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
-    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'updated_at'].join(',');
+    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'updated_at', 'items.id', 'items.thumbnail'].join(',');
   let response: Response;
   try {
     response = await (context.fetch ?? fetch)(`${context.baseUrl}/admin/orders?${query}&limit=${ids.length}&fields=${fields}`,
@@ -83,11 +84,21 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
   for (const order of body.orders as { id?: unknown; updated_at?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
+    items?: unknown;
     metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_billing?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
     kinds.set(order.id, storeOrderTillKinds(order) ?? null);
     tendered.set(order.id, storeOrderTenderedChange(order));
+    const pictures = new Map<string, string>();
+    if (Array.isArray(order.items)) {
+      for (const item of order.items) {
+        if (typeof item?.id === 'string' && typeof item.thumbnail === 'string' && item.thumbnail.trim()) {
+          pictures.set(item.id, item.thumbnail.trim());
+        }
+      }
+    }
+    thumbnails.set(order.id, pictures);
     const note = order.metadata?.tally_note;
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     const updated = order.updated_at;
@@ -121,5 +132,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     billing.set(order.id, formatOrderAddress(billingAddress));
     shipping.set(order.id, formatOrderAddress(shippingAddress));
   }
-  return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered };
+  return { addresses, billing, editable, kinds, notes, phones, modified, shipping, registers, cashiers, tendered, thumbnails };
 }
