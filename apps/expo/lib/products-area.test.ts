@@ -33,11 +33,14 @@ describe('productAreaRows', () => {
     ] };
     expect(productAreaRows([shirt, mug], traits, 'EUR')).toEqual([
       { id: 'shirt-one', name: 'Shirt', sku: 'SHIRT', barcode: '5012345678900', price: '€12.50', stock: '7', stockStatus: 'in_stock',
+        stockValue: 7, priceValue: 1250,
         categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€12.50', salePrice: '', onSale: false,
         type: '', attributes: '', createdAt: '', updatedAt: '' },
       { id: 'mug-a', name: 'Mug · A', sku: 'MUG-A', barcode: '', price: '€5.00', stock: '3', stockStatus: 'in_stock', categories: '',
+        stockValue: 3, priceValue: 500,
         categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€5.00', salePrice: '', onSale: false, type: '', attributes: '', createdAt: '', updatedAt: '' },
       { id: 'mug-b', name: 'Mug · B', sku: 'MUG-B', barcode: '', price: '€6.00', stock: '0', stockStatus: 'out_of_stock', categories: '',
+        stockValue: 0, priceValue: 600,
         categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€6.00', salePrice: '', onSale: false, type: '', attributes: '', createdAt: '', updatedAt: '' },
     ]);
   });
@@ -53,6 +56,7 @@ describe('productAreaRows', () => {
   it('shows a missing SKU as empty and a missing price as a dash', () => {
     const doc: Doc = { id: 'p', title: 'Plain', variants: [{ id: 'v', prices: [], stock: { status: 'unknown' } }] };
     expect(productAreaRows([doc], traits, 'EUR')).toEqual([{ id: 'v', name: 'Plain', sku: '', barcode: '', price: '—',
+      stockValue: undefined, priceValue: undefined,
       stock: '—', stockStatus: 'unknown', categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '—', salePrice: '', onSale: false,
       type: '', attributes: '', createdAt: '', updatedAt: '' }]);
   });
@@ -113,6 +117,7 @@ describe('productAreaRows', () => {
 
 describe('productAreaStockLine', () => {
   const row = (stock: string, stockStatus: ProductAreaRow['stockStatus']): ProductAreaRow => ({ id: 'v', name: 'P', sku: 'P', barcode: '',
+    stockValue: undefined, priceValue: 100,
     price: '€1.00', stock, stockStatus, categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
     type: '', attributes: '', createdAt: '', updatedAt: '' });
 
@@ -129,6 +134,7 @@ describe('productAreaStockLine', () => {
 
 describe('filterProductAreaRows', () => {
   const row = (id: string, name: string, sku: string): ProductAreaRow => ({ id, name, sku, barcode: '', price: '€1.00', stock: '1',
+    stockValue: 1, priceValue: 100,
     stockStatus: 'in_stock', categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
     type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('1', 'E2E product 1', 'E2E-1'), row('4a', 'E2E product 4 · A', 'E2E-4'), row('4b', 'E2E product 4 · B', 'E2E-4B')];
@@ -169,6 +175,7 @@ describe('filterProductAreaRows', () => {
 
 describe('filterProductAreaRowsByCategory', () => {
   const row = (id: string, categoryIds: string[]): ProductAreaRow => ({ id, name: id, sku: id, barcode: '', price: '€1.00', stock: '1',
+    stockValue: 1, priceValue: 100,
     stockStatus: 'in_stock', categories: '', categoryIds, tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
     type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('1', ['drinks']), row('2', ['drinks', 'food']), row('3', ['food']), row('4', [])];
@@ -194,6 +201,7 @@ describe('STOCK_STATUS_DOTS', () => {
 
 describe('filterProductAreaRowsByStockStatus', () => {
   const row = (id: string, stockStatus: ProductAreaRow['stockStatus']): ProductAreaRow => ({ id, name: id, sku: id, barcode: '',
+    stockValue: 1, priceValue: 100,
     price: '€1.00', stock: '1', stockStatus, categories: '', categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
     type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('in', 'in_stock'), row('back', 'backorder'), row('out', 'out_of_stock'), row('unknown', 'unknown')];
@@ -321,6 +329,7 @@ describe('listProductTags', () => {
 
 describe('filterProductAreaRowsByTag', () => {
   const row = (id: string, tagIds: string[]): ProductAreaRow => ({ id, name: id, sku: id, barcode: '', price: '€1.00', stock: '1',
+    stockValue: 1, priceValue: 100,
     stockStatus: 'in_stock', categories: '', categoryIds: [], tagIds, collectionId: null, regularPrice: '€1.00', salePrice: '', onSale: false,
     type: '', attributes: '', createdAt: '', updatedAt: '' });
   const rows = [row('1', ['organic']), row('2', ['organic', 'seasonal']), row('3', ['seasonal']), row('4', [])];
@@ -416,9 +425,22 @@ describe('productAreaProducts', () => {
       optionFilters: [], variantOptions: { 'mug-a': {}, 'mug-b': {} },
       variantStock: { 'mug-a': { status: 'in_stock', quantity: 3 }, 'mug-b': { status: 'out_of_stock', quantity: 0 } },
       variants: [{ id: 'mug-a', title: 'A' }, { id: 'mug-b', title: 'B' }], sku: '', barcode: '', price: '€20.00 – €25.00',
+      stockValue: 3, priceValue: 2000,
       regularPrice: '€20.00 – €25.00', salePrice: '', onSale: false,
       type: '', attributes: '', createdAt: '', updatedAt: '', stock: '3', stockStatus: 'in_stock', categories: 'Kitchen',
       categoryIds: ['c1'], tagIds: ['tag_a'], collectionId: null, imageUrl: 'https://img.test/mug.png' }]);
+  });
+
+  it('sets numeric stock and price sort values independently for variants and products', () => {
+    const docs = [twoOf({}, { stock: { status: 'in_stock', quantity: 2 }, prices: eur(1500) })];
+    expect(productAreaRows(docs, traits, 'EUR')[1]).toMatchObject({ stockValue: 2, priceValue: 1500 });
+    expect(productAreaProducts(docs, traits, 'EUR')[0]).toMatchObject({ stockValue: 5, priceValue: 1500 });
+    expect(productAreaRows(docs, traits, 'USD')[1]).toMatchObject({ stockValue: 2, priceValue: undefined });
+    expect(productAreaProducts(docs, traits, 'USD')[0]).toMatchObject({ stockValue: 5, priceValue: undefined });
+
+    const untracked = [twoOf({ stock: { status: 'in_stock' } }, {})];
+    expect(productAreaRows(untracked, traits, 'EUR')[0]).toMatchObject({ stockValue: undefined, priceValue: 2000 });
+    expect(productAreaProducts(untracked, traits, 'EUR')[0]).toMatchObject({ stockValue: undefined, priceValue: 2000 });
   });
 
   const hoodie = { id: 'hoodie', title: 'Hoodie', options: [

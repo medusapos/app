@@ -15,10 +15,11 @@ import { saveSession } from '../lib/session';
 import { SessionProvider } from '../lib/session-context';
 import { useOutboxContext } from '../lib/outbox-context';
 import { registerTillReopen, tillReopenText } from '../lib/till-reopen';
-import { formatPaidDate } from '../lib/format-date';
+import { formatPaidDate, formatShortDay } from '../lib/format-date';
 import OrdersScreen, { ORDERS_NO_MATCH_TEXT } from '../app/orders';
 import { AppFrame, useFrameAccountPublisher } from '../components/app-frame';
 import { orderPillIcon } from '../components/filter-chip-icons';
+import { OrdersTable } from '../components/orders-table';
 import { setWindowWidth } from './window-width';
 
 vi.mock('../lib/scan-beep', () => ({ playScanTone: vi.fn(), vibrateScanFailure: vi.fn() }));
@@ -829,7 +830,7 @@ describe('orders on a phone (row 10.5)', () => {
   }
   const heads = ['Status', 'Order Number', 'Customer', 'Billing Address', 'Date Created', 'Cashier', 'Payment Method', 'Total'];
 
-  it('on a phone the Orders rows are two lines: number and total, then status, customer, date and payment method', async () => {
+  it('on a phone shows number and customer, then status, short day and payment method, with the total at right', async () => {
     setWindowWidth(390, 844);
     const order = sale('Blue shirt', 'applied', { cashierRef: 'ann@store.test', customer: { id: 'c1', name: 'Ada Lovelace' } });
     await mount(order);
@@ -839,11 +840,11 @@ describe('orders on a phone (row 10.5)', () => {
     expect(cell('number')).toBe(orderReference(order));
     expect(cell('total')).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));
     expect(cell('status')).toBe('Completed');
-    expect(cell('customer')).toBe('Ada Lovelace');
-    expect(cell('date')).toBe(formatPaidDate(order.createdAt));
+    expect(cell('customer')).toBe('\u00a0· Ada Lovelace');
+    expect(cell('date')).toBe(formatShortDay(order.createdAt));
     expect(cell('payment')).toBe('\u00a0· Cash');
     for (const head of heads) expect(table.queryByText(head, { exact: true })).toBeNull();
-    for (const name of ['billing', 'cashier', 'note-icon']) expect(screen.queryByTestId(`orders-row-${order.id}-${name}`)).toBeNull();
+    for (const name of ['billing', 'cashier', 'note-icon', 'refunded']) expect(screen.queryByTestId(`orders-row-${order.id}-${name}`)).toBeNull();
     expect(row.textContent).not.toContain('ann@store.test');
     expect(within(row).getByRole('button', { name: `Open order ${orderReference(order)}` })).toBeTruthy();
 
@@ -852,6 +853,29 @@ describe('orders on a phone (row 10.5)', () => {
     for (const head of heads) expect(wide.getByText(head, { exact: true })).toBeTruthy();
     expect(cell('cashier')).toBe('ann@store.test');
     expect(cell('payment')).toBe('Cash');
+  });
+
+  it('shows the refund under the original total on a phone', () => {
+    setWindowWidth(390, 844);
+    const order = sale('Blue shirt', 'applied');
+    render(<OrdersTable testID="orders" rows={[
+      { kind: 'local', key: order.id, order, storeId: 's1', refunds: [{ id: 'r1', amountMinor: 300 }] },
+    ]} formatDate={formatPaidDate} onOpen={vi.fn()} />);
+    const total = screen.getByTestId(`orders-row-${order.id}-total`);
+    const refunded = screen.getByTestId(`orders-row-${order.id}-refunded`);
+    expect(total.textContent).toBe(formatMoney({ amount: order.totalMinor, currency: 'EUR' }));
+    expect(refunded.textContent).toBe(`−${formatMoney({ amount: 300, currency: 'EUR' })}`);
+    expect(total.nextElementSibling).toBe(refunded);
+  });
+
+  it('groups the number with the customer and the status with the date on separate phone lines', async () => {
+    setWindowWidth(390, 844);
+    const order = sale('Blue shirt', 'applied');
+    await mount(order);
+    const cell = (name: string) => screen.getByTestId(`orders-row-${order.id}-${name}`);
+    expect(cell('customer').parentElement!.contains(cell('number'))).toBe(true);
+    expect(cell('status').parentElement!.contains(cell('customer'))).toBe(false);
+    expect(cell('status').parentElement!.contains(cell('date'))).toBe(true);
   });
 
   it('shows a labelled note icon on a phone without showing the note text', async () => {
