@@ -149,6 +149,7 @@ function CouponsList({ session }: { session: Session }) {
   </>);
   const scroller = <ScrollView testID="coupons-list" className={searching ? 'flex-1 opacity-60' : 'flex-1'}>
     <CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
+      order={columns.order}
       onFilterType={type => setFilters(current => ({ ...current, type }))}
       onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
     {hasMore && <View className="items-center gap-2 py-2">
