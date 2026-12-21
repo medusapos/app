@@ -33,7 +33,7 @@ import { useOrderSort } from '../lib/order-sort';
 import { filterOrders, orderFilterOptions } from '../lib/order-filters';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
-import { orderBillingCell, orderShippingCell, storeOrderTableCells } from '../lib/orders-table';
+import { orderBillingCell, orderPhone, orderShippingCell, storeOrderTableCells } from '../lib/orders-table';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { useRefundChecks, type RefundCheck } from '../lib/refund-checks';
@@ -289,6 +289,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       storeOrder={sheetStore} refunds={refundsCollection(localOrders)}
       refundStamps={tillRefundStamps}
       billing={openSale ? orderBillingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.billing) : undefined}
+      phone={openSale ? orderPhone({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.phones) : undefined}
       shipping={openSale ? orderShippingCell({ kind: 'local', key: openSale.id, order: openSale, storeId: openSaleStore?.id }, store.shipping) : undefined}
       formatDate={formatPaidDate} onRetry={requeue} onFlush={flush} stuck={state.stuck} />
     <StoreOrderDetailSheet order={openStore} initialView={storeInitialView} onClose={onClose} formatDate={formatPaidDate}
@@ -300,6 +301,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       refundOrder={storeSheetRefund} refunds={refundsCollection(localOrders)}
       refundStamps={storeRefundStamps}
       billing={openStore ? orderBillingCell({ kind: 'store', key: openStore.id, order: openStore }, store.billing) : undefined}
+      phone={openStore ? orderPhone({ kind: 'store', key: openStore.id, order: openStore }, store.phones) : undefined}
       shipping={openStore ? orderShippingCell({ kind: 'store', key: openStore.id, order: openStore }, store.shipping) : undefined}
       taxIds={openStore?.customer?.taxIds}
       note={openStore ? store.notes.get(openStore.id) ?? undefined : undefined}
