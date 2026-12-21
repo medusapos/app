@@ -1506,8 +1506,10 @@ describe('on a phone', () => {
     expect(texts('v4b')).toEqual(['B', 'E2E-4B', '€25.00', 'On backorder']);
     const productName = within(screen.getByTestId('product-list-row-p4')).getByText('E2E product 4');
     const singleVariantLabel = within(screen.getByTestId('product-list-row-v1')).getByText('E2E product 1');
+    const sku = within(screen.getByTestId('product-list-row-v1')).getByText('E2E-1');
     expect(getComputedStyle(productName).whiteSpace).toBe('nowrap');
     expect(getComputedStyle(singleVariantLabel).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(sku).whiteSpace).toBe('nowrap');
   });
 
   it('lists the rows in the sort saved from the wide table, as v2', () => {

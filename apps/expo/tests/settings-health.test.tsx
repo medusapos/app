@@ -316,6 +316,21 @@ describe('Store health pages', () => {
     expect(text('settings-health-logs-showing')).toBe('Showing 0 of 3');
   });
 
+  it('logs: filters by sync and keeps the original info levels in the debug report', async () => {
+    saleLogger.info('Register opened', {}, { actor: { id: 'c1' } });
+    saleLogger.info('Sale accepted', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o1', outcome: 'ok' } });
+    await mount();
+    expect(screen.getAllByTestId('settings-health-log-level').map(row => row.textContent)).toEqual(['sync', 'action']);
+    expect(screen.getByRole('button', { name: 'Show only action', pressed: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show only sync', pressed: false }));
+    expect(text('settings-health-log-event')).toBe('Sale accepted');
+    expect(text('settings-health-logs-level-chip')).toBe('sync ✕');
+    expect(screen.getByRole('button', { name: 'Show every level', pressed: true })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByTestId('settings-health-copy')); });
+    expect(writeText.mock.calls[0]![0]).toContain('INFO [sale] Register opened');
+    expect(writeText.mock.calls[0]![0]).toContain('INFO [sale] Sale accepted');
+  });
+
   it.each([768, 390])('logs: a level button or chip clears the level filter at width %i', async width => {
     setWindowWidth(width);
     saleLogger.info('Sale accepted', {}, { syncRecord: { collection: 'pos_orders', recordId: 'o1', outcome: 'ok' } });

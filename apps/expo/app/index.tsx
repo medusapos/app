@@ -609,12 +609,14 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     sale.cancelTender();
   };
   useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', tenderBack);
-  const sellableCount = sorted.length;
+  const phoneSearch = phone && catalogueQuery.trim() !== '';
+  const sellableCount = phoneSearch ? matchingCount : sorted.length;
   // Neither line names the store: the header already does, and v2's footer shows only the count and sync state.
   // The phone line also drops the unlisted count and puts an error before the count, where the ellipsis leaves it.
   const productCount = `${sellableCount.toLocaleString()} ${sellableCount === 1 ? 'product' : 'products'}`;
   const storeName = settings.storeName.trim() ? settings.storeName : connector.name;
-  const statusText = phone ? `${STATE_LABEL[pullState]}${error ? ` · ${error}` : ''} · ${productCount}`
+  const statusText = phoneSearch && pullState === 'synced' && !error ? productCount
+    : phone ? `${STATE_LABEL[pullState]}${error ? ` · ${error}` : ''} · ${productCount}`
     : `${STATE_LABEL[pullState]} · ${productCount}`
       + (unlisted?.count ? ` · ${unlisted.count.toLocaleString()} not sold in this channel${unlisted.stale ? ' (last check failed)' : ''}` : '')
       + (error ? ` · ${error}` : '');
@@ -767,7 +769,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // v2 shows the count and the sync arrow in a footer at the bottom right (docs products/sync s1-2).
   const footer = (prefix: string | undefined) => <View testID="catalogue-status-row" className="flex-row items-center justify-end gap-2">
     <Text className="shrink text-right text-xs text-muted-foreground" numberOfLines={1}>
-      {(prefix ? `${prefix} · ` : '') + statusText + (catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
+      {(prefix ? `${prefix} · ` : '') + statusText + (!phone && catalogueQuery.trim() ? ` · ${matchingCount.toLocaleString()} matching` : '')}
     </Text>
     {statusAccessory}
   </View>;

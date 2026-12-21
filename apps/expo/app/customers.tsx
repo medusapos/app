@@ -3,10 +3,11 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
 import { Path } from 'react-native-svg';
-import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, XIcon } from '@tallyui/components';
+import { Button, Card, createSvgIcon, Dialog, DialogContent, DialogTitle, IconButton, Loader, SearchIcon, SearchInput, Tabs, TabsContent, TabsList, TabsTrigger, Text as ButtonText, Tooltip, TooltipContent, TooltipTrigger, XIcon } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type Customer, type CustomerPage, type SyncContext } from '@tallyui/core';
 import { AreaAccountButton, FrameMenuButton, useFrameMenu } from '../components/app-frame';
 import { CatalogueSyncButton } from '../components/catalogue-sync-button';
+import { CustomerAddLayout } from '../components/customer-add-layout';
 import { CUSTOMER_GONE, CUSTOMER_LOAD_FAILED, CUSTOMER_LOADING } from '../components/customer-address-dialog';
 import { CustomerColumnsButton } from '../components/customer-columns-settings';
 import { CustomerEditor, NETWORK_ERROR_TEXT } from '../components/customer-editor';
@@ -191,8 +192,13 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
         setQuery(text);
       }} placeholder="Search customers"
         accessibilityLabel="Search customers" testID="customers-search" autoFocus />
-      {connector.createCustomer && <IconButton testID="customers-add" accessibilityLabel="Add customer"
-        onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>}
+      {connector.createCustomer && <Tooltip>
+        <TooltipTrigger asChild>
+          <IconButton testID="customers-add" accessibilityLabel="Add customer"
+            onPress={() => { createdCustomer.current = null; setRestoreId(null); setEditing('new'); }}><UserPlusIcon /></IconButton>
+        </TooltipTrigger>
+        <TooltipContent><ButtonText>Add new customer</ButtonText></TooltipContent>
+      </Tooltip>}
       <CustomerColumnsButton {...columns} />
       {!openMenu && <AreaAccountButton />}
     </View>);
@@ -269,9 +275,10 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             <TabsTrigger value="json" testID="customer-editor-tab-json" className="flex-1"><ButtonText>JSON</ButtonText></TabsTrigger>
           </TabsList>
         </View>}
-        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" role={editing && editing !== 'new' ? 'tabpanel' : undefined}
-          style={editing !== 'new' && tab === 'json' ? { display: 'none' } : undefined}>
         {editing !== null && <CustomerEditor key={editing === 'new' ? 'new' : editing.id}
+          layout={editing === 'new' ? (parts) => <CustomerAddLayout {...parts} onCancel={closeEditor} />
+            : ({ form, message, save }) => <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" role="tabpanel"
+              style={tab === 'json' ? { display: 'none' } : undefined}>{form}{message}{save}</ScrollView>}
           defaultCountry={loadCachedSettings(defaultStorage(), session.baseUrl)?.location.countryCode}
           loadAddresses={editing === 'new' ? undefined : () => loadCustomerAddresses(context, editing.id)}
           customer={editing === 'new' ? null : editing} onUnauthorized={onUnauthorized} save={async (values, billing, shipping) => {
@@ -296,7 +303,6 @@ function CustomersSearch({ session, onUnauthorized }: { session: Session; onUnau
             }
             closeEditor();
           }} saveLabel={editing === 'new' ? 'Add Customer' : undefined} optionalDetails />}
-        </ScrollView>
         {editing && editing !== 'new' && <TabsContent value="json" asChild>
           <ScrollView className="flex-1"><RecordJsonView record={editing} testID="customer-editor-json" /></ScrollView>
         </TabsContent>}

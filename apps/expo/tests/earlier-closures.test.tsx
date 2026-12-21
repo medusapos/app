@@ -29,8 +29,8 @@ const second = { closureId: 'c11', number: 11, openedAt: '2026-11-08T09:00:00Z',
 const third = { ...second, closureId: 'c10', number: 10 };
 const fetchImpl = vi.fn<typeof fetch>();
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const mount = () => render(<EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx}
-  registerName="Register 1" cashierNames={{ 'user-1': 'Ana' }} />);
+const mount = (onMore?: (more: boolean) => void) => render(<EarlierClosures session={session} registerId="reg/1" today="2026-11-10" ctx={ctx}
+  registerName="Register 1" cashierNames={{ 'user-1': 'Ana' }} onMore={onMore} />);
 const rowIds = () => screen.getAllByTestId(/^earlier-closure-[^-]+$/).map((row) => row.getAttribute('data-testid'));
 
 beforeEach(() => { fetchImpl.mockReset(); vi.stubGlobal('fetch', fetchImpl); });
@@ -38,7 +38,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('skips history offline, loads from the start online, and keeps loaded rows offline', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true }));
-  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {} };
+  const onMore = vi.fn();
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {}, onMore };
   const view = render(<EarlierClosures {...props} online={false} />);
   expect(fetchImpl).not.toHaveBeenCalled();
   expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
@@ -49,7 +50,9 @@ it('skips history offline, loads from the start online, and keeps loaded rows of
   expect(String(fetchImpl.mock.calls[0][0])).not.toContain('before=');
   expect(screen.queryByTestId('earlier-closures-offline')).toBeNull();
   expect(screen.getByTestId('earlier-closures-more')).toBeTruthy();
+  expect(onMore).toHaveBeenLastCalledWith(true);
   view.rerender(<EarlierClosures {...props} online={false} />);
+  expect(onMore).toHaveBeenLastCalledWith(false);
   expect(screen.getByTestId('earlier-closure-c12')).toBeTruthy();
   expect(screen.getByTestId('earlier-closures-offline').textContent).toBe('Unavailable offline');
   expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
@@ -149,12 +152,27 @@ it('lists earlier closures newest first and leaves out today', async () => {
 it('Load more appends the next page before the last number', async () => {
   fetchImpl.mockResolvedValueOnce(response({ closures: [first, second], more: true }))
     .mockResolvedValueOnce(response({ closures: [third], more: false }));
-  mount();
-  fireEvent.click(await screen.findByTestId('earlier-closures-more'));
+  const onMore = vi.fn();
+  mount(onMore);
+  const more = await screen.findByTestId('earlier-closures-more');
+  expect(onMore).toHaveBeenLastCalledWith(true);
+  fireEvent.click(more);
   await screen.findByTestId('earlier-closure-c10');
+  expect(onMore).toHaveBeenLastCalledWith(false);
   expect(rowIds()).toEqual(['earlier-closure-c12', 'earlier-closure-c11', 'earlier-closure-c10']);
   expect(fetchImpl.mock.calls[1][0]).toContain('before=11');
   expect(screen.queryByTestId('earlier-closures-more')).toBeNull();
+});
+
+it('says nothing more is waiting while the first page of a new choice loads', async () => {
+  const onMore = vi.fn();
+  const props = { session, registerId: 'reg/1', today: '2026-11-10', ctx, registerName: 'Till', cashierNames: {}, onMore };
+  fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true })).mockReturnValueOnce(new Promise<Response>(() => {}));
+  const view = render(<EarlierClosures {...props} />);
+  await screen.findByTestId('earlier-closures-more');
+  expect(onMore).toHaveBeenLastCalledWith(true);
+  view.rerender(<EarlierClosures {...props} registerId="reg/2" />);
+  expect(onMore).toHaveBeenLastCalledWith(false);
 });
 
 it('shows an empty state', async () => {
@@ -205,9 +223,11 @@ it('a failed load says why and Retry loads again', async () => {
 it.each(['first', 'further'])('a 403 on the %s page leaves only the denial and any loaded rows', async (page) => {
   if (page === 'further') fetchImpl.mockResolvedValueOnce(response({ closures: [first], more: true }));
   fetchImpl.mockResolvedValueOnce(response({}, 403));
-  mount();
+  const onMore = vi.fn();
+  mount(onMore);
   if (page === 'further') fireEvent.click(await screen.findByTestId('earlier-closures-more'));
   expect((await screen.findByTestId('earlier-closures-error')).textContent).toBe(NO_POS_ACCESS_MESSAGE);
+  expect(onMore).toHaveBeenLastCalledWith(false);
   if (page === 'further') expect(rowIds()).toEqual(['earlier-closure-c12']);
   else expect(screen.queryAllByTestId(/^earlier-closure-[^-]+$/)).toHaveLength(0);
   for (const id of ['retry', 'more', 'offline', 'empty']) expect(screen.queryByTestId(`earlier-closures-${id}`)).toBeNull();

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
-  Button, Card, CashRegisterIcon, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Button, Card, CashRegisterIcon, ListRow, OrderStatusBadge, OrderSyncNotices, orderReference, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, PrinterIcon, Text as TableText, Tooltip, TooltipContent, TooltipTrigger, useRowKeyboard,
 } from '@tallyui/components';
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
@@ -15,6 +15,7 @@ import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 import { NoteIcon } from './cart-note';
+import { ListSkeleton } from './list-skeleton';
 
 type ReopenState = { busy?: true; toCollectMinor?: number; failed?: TillReopenFailure };
 
@@ -53,7 +54,7 @@ export function PosSourceBadge({ testID }: { testID: string }) {
 // store orders' addresses, notes and cashier refs by id; `days` puts v2's day headers (Today, Yesterday, then the date) between the rows.
 // `onHandled` (the attention table only) adds v2's Handled: the sale is stamped dealt with and leaves the band.
 export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`, formatDate, onOpen, onOpenStore, onRetry, stuck,
-  onHandled, onReceipt, onReceiptStore, onReopen, onResume,
+  onHandled, onReceipt, onReceiptStore, onReopen, onResume, loadingLabel,
   onFilterCustomer,
   onFilterStatus,
   onFilterRegister,
@@ -63,6 +64,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, stickyHeader, sort, onSortChange,
   billing = NO_BILLING, notes = NO_NOTES, modified, shipping = NO_BILLING, cashiers, days, emptyState }: {
   emptyState?: ReactNode;
+  loadingLabel?: string;
   stickyHeader?: boolean;
   columns?: OrderColumnSettings; order?: OrderedColumn[];
   sort?: OrderSort; onSortChange?: (sort: OrderSort) => void;
@@ -137,7 +139,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
     if (item) line(item).open();
   }, () => {}); // The browser scrolls the focused row into view inside the screen's ScrollView.
   const keys = keyboard.onKeyDown ? keyboard : undefined;
-  if (items.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
+  const loading = items.length === 0 && loadingLabel !== undefined;
+  if (loading && phone) return <ListSkeleton testID="orders-loading" label={loadingLabel} />;
+  if (!loading && items.length === 0 && (phone || emptyState == null)) return emptyState ?? null;
   const retry = async (id: string) => {
     if (!onRetry || retrying.current.has(id)) return;
     retrying.current.add(id);
@@ -268,7 +272,8 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   const visible = order.filter((id) => columns[id]);
   const sticky = stickyHeader && Platform.OS === 'web';
   // Clip preserves the card's rounded corners without making it the sticky row's scroll container.
-  return <Card testID={`${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
+  return <Card testID={loading ? 'orders-loading' : `${testID}-card`} className={`${sticky ? '' : 'overflow-hidden'}${items.length === 0 ? ' flex-1' : ''}`}
+    {...(loading && { accessibilityRole: 'progressbar', accessibilityLabel: loadingLabel, 'aria-busy': true })}
     style={sticky ? { overflow: 'clip' as ViewStyle['overflow'] } : undefined}>
     <Table testID={testID} className="w-full">
       <TableHeader style={sticky ? { display: 'contents' } : undefined}>
@@ -278,7 +283,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           const label = ORDER_COLUMNS.find((column) => column.id === field)!.label;
           if (field === 'note' || field === 'createdVia' || field === 'actions') return <TableHead key={field} accessibilityLabel={label} className={columnClass[field]} />;
           const text = <TableText numberOfLines={1} className={field === 'total' ? 'text-right' : undefined}>{label}</TableText>;
-          if (!active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
+          if (loading || !active || !isOrderSortField(field)) return <TableHead key={field} className={columnClass[field]}>{text}</TableHead>;
           const dir = active.field === field ? active.dir : null;
           return <TableHead key={field} className={columnClass[field]} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Sort by ${label}`} testID={`orders-sort-${field}`} className="min-w-0 shrink flex-row items-center"
@@ -292,7 +297,12 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
           </TableHead>;
         })}
       </TableRow></TableHeader>
-      <TableBody {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>{items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
+      <TableBody {...(keys && { tabIndex: 0, onKeyDown: keys.onKeyDown })}>
+      {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>
+        {visible.map((field) => <TableCell key={field} className={columnClass[field]}>
+          <Skeleton testID="list-skeleton-line" shape="line" className="w-3/4" />
+        </TableCell>)}
+      </TableRow>) : items.length === 0 ? <View testID={`${testID}-empty`} className="items-center py-10">{emptyState}</View> : groups.map((group) => <Fragment key={group.day ?? ''}>
         {days && group.day ? <TableRow testID={`${rowTestID}-day-${group.day}`} className="bg-muted/50">
           <TableCell className="py-2"><Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">
             {dayLabel(group)}</Text></TableCell>

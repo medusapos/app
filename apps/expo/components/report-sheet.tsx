@@ -65,30 +65,44 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
         </DialogClose>}
       </View>
       <ScrollView className="flex-1" contentContainerClassName="px-4">
-        {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border px-4 py-3">
-          <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders" checked={leftOutCount === 0}
-            indeterminate={leftOutCount > 0 && leftOutCount < tickIds.length} onCheckedChange={onToggleAll} />
+        {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border">
+          <View className="size-12 items-center justify-center">
+            <Checkbox testID="report-sheet-tick-all" accessibilityLabel="All orders" checked={leftOutCount === 0}
+              indeterminate={leftOutCount > 0 && leftOutCount < tickIds.length} onCheckedChange={onToggleAll} />
+          </View>
           <Text className="flex-1 font-semibold">All orders</Text>
           {leftOutCount > 0 && <Text testID="report-sheet-left-out" className="text-muted-foreground">{leftOutCount} left out</Text>}
         </View>}
         {panel.rows.length === 0 ? <Text testID="report-sheet-empty" className="text-muted-foreground">{panel.empty ?? 'None in this period'}</Text>
+          : tickIds ? panel.rows.map(([order, time, payment, total], r) => {
+            const leftOut = panel.leftOut?.has(tickIds[r]);
+            return <View key={tickIds[r]} testID="report-sheet-row"
+              className={`min-h-12 flex-row items-center gap-3 border-b border-border py-2${leftOut ? ' opacity-50' : ''}`}>
+              <View className="size-12 items-center justify-center">
+                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${order}`}
+                  checked={!leftOut} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
+              </View>
+              <View className="min-w-0 flex-1">
+                <Text numberOfLines={1} className="font-semibold text-foreground">{order}</Text>
+                <Text className="text-sm text-muted-foreground">{time} · {panel.rowCashiers?.[r]}</Text>
+              </View>
+              <View className="items-end">
+                <Text className="tabular-nums text-foreground">{total}</Text>
+                <Text className="text-sm text-muted-foreground">{payment}</Text>
+              </View>
+            </View>;
+          })
           : phone ? panel.rows.map((row, r) => {
-            const leftOut = tickIds && panel.leftOut?.has(tickIds[r]);
-            const tone = leftOut ? 'text-muted-foreground' : 'text-foreground';
             const detail = panel.columns.flatMap(({ label, align }, i) => {
               if (i === 0 || i === main) return [];
               return [align === 'right' ? `${label} ${row[i]}` : row[i]];
             }).join(' · ');
             return <View key={r} testID="report-sheet-row" className="min-h-12 flex-row items-center border-b border-border">
-              {tickIds && <View className="size-12 items-center justify-center">
-                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${row[0]}`}
-                  checked={!leftOut} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
-              </View>}
               <View className="min-w-0 flex-1 gap-1 py-2">
                 <View className="flex-row items-baseline gap-2">
-                  <Text numberOfLines={1} ellipsizeMode="tail" className={`min-w-0 flex-1 font-semibold ${tone}`}>{row[0]}</Text>
+                  <Text numberOfLines={1} ellipsizeMode="tail" className="min-w-0 flex-1 font-semibold text-foreground">{row[0]}</Text>
                   <Text className="sr-only">{labels[main]}</Text>
-                  <Text numberOfLines={1} className={`shrink-0 tabular-nums ${tone}`}>{row[main]}</Text>
+                  <Text numberOfLines={1} className="shrink-0 tabular-nums text-foreground">{row[main]}</Text>
                 </View>
                 <Text className="text-sm text-muted-foreground">{detail}</Text>
               </View>
@@ -96,18 +110,13 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
           })
           : <Table>
             <TableHeader><TableRow>
-              {tickIds && <TableHead className="w-12 flex-none" />}
               {panel.columns.map((column, i) => <TableHead key={column.label} className={cellClass(i)}>
                 <Text className={textClass(i)}>{column.label}</Text>
               </TableHead>)}
             </TableRow></TableHeader>
             <TableBody>{panel.rows.map((row, r) => <TableRow key={r} testID="report-sheet-row">
-              {tickIds && <TableCell className="w-12 flex-none">
-                <Checkbox testID="report-sheet-tick" accessibilityLabel={`Include ${row[0]}`}
-                  checked={!panel.leftOut?.has(tickIds[r])} onCheckedChange={() => onToggleRow?.(tickIds[r])} />
-              </TableCell>}
               {row.map((cell, i) => <TableCell key={i} className={cellClass(i)}>
-                <Text className={`${tickIds && panel.leftOut?.has(tickIds[r]) ? 'text-muted-foreground' : 'text-foreground'} ${textClass(i) ?? ''}`}>{cell}</Text>
+                <Text className={`text-foreground ${textClass(i) ?? ''}`}>{cell}</Text>
               </TableCell>)}
             </TableRow>)}</TableBody>
           </Table>}

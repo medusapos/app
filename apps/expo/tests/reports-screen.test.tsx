@@ -47,6 +47,11 @@ function AccountPublisher({ open }: { open: () => void }) {
 }
 vi.mock('../lib/outbox-context', () => ({ useOutboxContext: vi.fn() }));
 vi.mock('../lib/register-context', () => ({ useRegister: vi.fn() }));
+vi.mock('react-native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-native')>();
+  return { ...actual, View: (props: React.ComponentProps<typeof actual.View>) =>
+    <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} /> };
+});
 vi.mock('@tallyui/components', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/components')>();
   return { ...actual, Text: (props: Parameters<typeof actual.Text>[0]) =>
@@ -1034,13 +1039,14 @@ describe('ReportsScreen', () => {
     expect(sheet.queryByTestId('report-sheet-left-out')).toBeNull();
     const checked = () => [tickAll, ...ticks].map((tick) => tick.getAttribute('aria-checked'));
     expect(checked()).toEqual(['true', 'true', 'true']);
-    const firstRef = within(rows[0]).getAllByRole('cell')[1].textContent!;
+    const firstRef = ticks[0].getAttribute('aria-label')!.slice('Include '.length);
     fireEvent.click(ticks[0]);
     const status = sheet.getByTestId('report-sheet-status');
     expect(status.textContent).not.toContain('left out');
     expect(tickAllRow.getByTestId('report-sheet-left-out').textContent).toBe('1 left out');
     expect(checked()).toEqual(['mixed', 'false', 'true']);
-    expect(within(rows[0]).getByText(firstRef).getAttribute('data-class')).toContain('text-muted-foreground');
+    expect(rows[0].getAttribute('data-class')).toContain('opacity-50');
+    expect(within(rows[0]).getByText(firstRef).getAttribute('data-class')).toContain('text-foreground');
     fireEvent.click(sheet.getByTestId('report-sheet-export'));
     const [, csv] = vi.mocked(downloadCsv).mock.calls[0];
     expect(csv.split('\r\n')).toHaveLength(3);
