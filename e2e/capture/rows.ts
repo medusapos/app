@@ -1234,6 +1234,16 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-refunds-card-0-date')).toHaveText(/ago$/);
     await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
   } },
+  // 22t: v2's reprint of an unsynced sale says so on the slip, as its paid screen does (receipt/use-receipt-document.ts).
+  { id: '10.3.12', title: 'Orders reprint, awaiting store', state: "A sale paid offline, reopened from Orders and reprinted: the slip says Awaiting store, not yet confirmed", only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07f')!.reach(page, size);
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail-receipt').click();
+    await expect(sheet.getByTestId('order-detail-receipt-view')).toContainText('Awaiting store · not yet confirmed');
+  } },
   { id: '10.3.10', title: "Store order sheet payments, another till's sale", state: "Another till's cash sale in this till's store sheet: the payment row with its Paid status and Paid in full (v2 or-3)", only: ['tablet'], reach: async (page) => {
     // Till B opens register-1 at the store, so this till closes its own session first (as 13b.8) and B's is closed
     // after; the next row's reset opens this till's register again.

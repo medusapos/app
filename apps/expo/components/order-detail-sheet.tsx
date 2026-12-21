@@ -127,6 +127,8 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
     registerName: resolved && resolved.orderId === order.id && resolved.sessionId === sessionId ? resolved.name : undefined,
     storeName: settings?.storeName ?? '', storeAddress: settings?.location.receiptAddress ?? settings?.location.addressLine, paymentMethods: TILL_PAYMENT_METHODS,
     ...(order.cashierRef ? { cashier } : {}),
+    // WCPOS v2 receipt/use-receipt-document.ts uses useAwaitsStore(order.uuid) until the store applies the sale.
+    ...(order.syncStatus === 'pending' ? { awaitingStore: true } : {}),
   }) : null;
   const reprintReceipt = receipt && order ? { ...receipt, header: { ...receipt.header, orderNumber: orderReference(order) } } : null;
   const outcome = receiptEmail ? paidEmailNotice(emailQueue, order?.id, sent) : undefined;
