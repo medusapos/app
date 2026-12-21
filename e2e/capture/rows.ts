@@ -651,6 +651,19 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-side-right').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  { id: '05a.4', title: 'Add Discount, Coupon tab offline', state: 'Coupon tab with the network off: "New coupon" is grey, the pointer rests on it and shows the reason', keepPointer: true, reach: async (page, size) => {
+    await addE2E1(page);
+    await cart(page, size);
+    await page.getByTestId('cart-add-menu').click();
+    await page.getByRole('menuitem', { name: 'Add Discount', exact: true }).click();
+    await page.getByTestId('add-discount-kind-coupon').click();
+    const add = page.getByTestId('add-coupon-new');
+    await expect(add).toBeEnabled();
+    await page.waitForLoadState('networkidle');
+    await page.context().setOffline(true);
+    await expect(add).toBeDisabled();
+    await add.hover({ force: true });
+  } },
   { id: '05b', title: 'Fee / shipping line', state: 'A fee and a shipping line added', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
