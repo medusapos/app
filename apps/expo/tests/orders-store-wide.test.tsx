@@ -1436,7 +1436,7 @@ describe('Order Settings (row 10.1)', () => {
     expect(screen.queryByTestId('orders-row-order_1-total-payment')).toBeNull();
   });
 
-  it('shows the billing address under Customer only when enabled and disables its switch without Customer', async () => {
+  it('shows the billing address under Customer only when enabled and keeps its choice while hidden', async () => {
     billingFetch.mockResolvedValue(billingAnswer([address('order_1', 'Shop St 1')]));
     await mount();
     open();
@@ -1446,13 +1446,20 @@ describe('Order Settings (row 10.1)', () => {
     const customer = within(screen.getByTestId('orders-row-order_1-customer'));
     expect(customer.getByTestId('orders-row-order_1-customer-billing').textContent).toBe('Shop St 1, Copenhagen, DK');
     fireEvent.click(column('customer'));
-    expect(column('customerBilling').hasAttribute('disabled') || column('customerBilling').getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(screen.queryByTestId('orders-settings-column-customerBilling')).toBeNull();
+    expect(screen.queryByTestId('orders-settings-column-customerShipping')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('medusapos.order-columns.https://store.test') ?? 'null')).toEqual({
+      ...DEFAULT_ORDER_COLUMNS, customerBilling: true, customer: false,
+    });
     expect(heads()).not.toContain('Customer');
     expect(screen.queryByTestId('orders-row-order_1-customer')).toBeNull();
     expect(cell('order_1', 'billing')).toBe('Shop St 1, Copenhagen, DK');
+    fireEvent.click(column('customer'));
+    expect(column('customerBilling').getAttribute('aria-checked')).toBe('true');
+    expect(column('customerShipping').getAttribute('aria-checked')).toBe('false');
   });
 
-  it('shows the shipping address under Customer only when enabled and disables its switch without Customer', async () => {
+  it('shows the shipping address under Customer only when enabled and keeps its choice while hidden', async () => {
     billingFetch.mockResolvedValue(billingAnswer([{ ...address('order_1', 'Shop St 1'), shipping_address: { address_1: 'Home St 2', country_code: 'de' } }]));
     await mount();
     open();
@@ -1462,7 +1469,24 @@ describe('Order Settings (row 10.1)', () => {
     const customer = within(screen.getByTestId('orders-row-order_1-customer'));
     expect(customer.getByTestId('orders-row-order_1-customer-shipping').textContent).toBe('Home St 2, DE');
     fireEvent.click(column('customer'));
-    expect(column('customerShipping').hasAttribute('disabled') || column('customerShipping').getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(screen.queryByTestId('orders-settings-column-customerBilling')).toBeNull();
+    expect(screen.queryByTestId('orders-settings-column-customerShipping')).toBeNull();
+    fireEvent.click(column('customer'));
+    expect(column('customerBilling').getAttribute('aria-checked')).toBe('false');
+    expect(column('customerShipping').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps the separate address columns and Payment Method under Total usable with Customer off', async () => {
+    await mount();
+    open();
+    fireEvent.click(column('customer'));
+    fireEvent.click(column('billing'));
+    expect(heads()).not.toContain('Billing Address');
+    fireEvent.click(column('shipping'));
+    expect(heads()).toContain('Shipping Address');
+    const total = within(screen.getByTestId('orders-settings-total'));
+    fireEvent.click(total.getByRole('switch', { name: 'Payment Method', checked: false }));
+    expect(cell('order_1', 'total-payment')).toBe('Card reader');
   });
 
   it('reloads a saved choice on remount and restores the defaults', async () => {

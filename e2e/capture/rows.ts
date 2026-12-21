@@ -1435,6 +1435,16 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('orders-settings-sheet')).toBeHidden();
     await expect(page.getByTestId('orders-table-card').getByTestId(/-total-payment$/).first()).toBeVisible();
   }, after: clearOrderColumns },
+  // 22r: a column's display switches go away with it and keep their choices (v2 columns-form ColumnDisplayOptions).
+  { id: '10.13.6', title: 'Order Settings, Customer off', state: 'Order Settings with Customer off: no Billing Address and Shipping Address switches under it; the separate address columns stay', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Orders');
+    await page.getByTestId('orders-settings-button').click();
+    await expect(page.getByTestId('orders-settings-column-customerBilling')).toBeVisible();
+    await page.getByTestId('orders-settings-column-customer').click();
+    await expect(page.getByTestId('orders-settings-column-customerBilling')).toHaveCount(0);
+    await expect(page.getByTestId('orders-settings-column-customerShipping')).toHaveCount(0);
+    await expect(page.getByTestId('orders-settings-column-billing')).toBeVisible();
+  }, after: clearOrderColumns },
   { id: '11', title: 'Customers', state: 'Customers searched to Ada Lovelace', reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     await customer(email);
@@ -1628,6 +1638,21 @@ export const rows: CaptureRow[] = [
     for (const id of ['stockStatus', 'regularPrice', 'salePrice', 'dateCreated', 'dateModified']) await page.getByTestId(`products-settings-column-${id}`).click();
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
+  } },
+  // 22g: v2's variable-image.tsx opens a variable product's variation rows from its thumbnail (Expanded rows mode).
+  { id: '12.30', title: 'Products, image opens variations', state: "Products area in Expanded rows: E2E product 4's image pressed, its two variant rows listed under it (v2 p1-1)",
+    only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    await page.getByTestId(/^product-image-toggle-/).first().click();
+    await expect(page.getByTestId(/^product-image-toggle-/).first()).toHaveAttribute('aria-expanded', 'true');
+  }, after: async (page) => {
+    // Later Products rows open E2E product 4 in place, the default.
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
   } },
   { id: '12.31', title: 'Products, stock status press', state: 'Products area searched to E2E-1, its In Stock status pressed: the stock filter reads In Stock and the search stays (v2 status-filter-cell)', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
