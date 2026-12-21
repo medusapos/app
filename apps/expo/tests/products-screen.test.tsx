@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
+import { SALE_DONE_TOAST_MS } from '../components/sale-done-toast';
 import { ADDED_TO_CART_TOAST_MS, SCAN_ADDED_TOAST_MS, SCAN_PAID_REFUSED } from '../components/scan-toast';
 import { storeConfig } from '../lib/config';
 import { formatReceiptDate } from '../lib/format-date';
@@ -346,40 +347,98 @@ describe('ProductsScreen catalogue', () => {
     }
   });
 
-  it("paid screen: a drain that sends another sale's queued receipt keeps this sale's Receipt sent", async () => {
-    const other = { ...savedSale(), id: 'other-sale', serverRefs: { orderId: 'order_other', totalMinor: 1200 } };
-    const outbox = { ...useOutboxContext(), orders: { findOne: (id: string) => ({
-      exec: async () => id === other.id ? other : null,
-    }) } as never };
-    vi.mocked(useOutboxContext).mockReturnValue(outbox);
-    vi.mocked(outbox.record).mockImplementationOnce(async order => {
-      vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [
-        { ...order, serverRefs: { orderId: 'order_current', totalMinor: 1200 } },
-      ] });
-    });
-    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{
-      id: 'shirt', title: 'Shirt', status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE',
-        prices: [{ amount: 12, currency_code: 'eur' }] }],
-    }] }));
-    const send = vi.spyOn(receiptEmail, 'emailReceipt').mockResolvedValue(undefined);
-    try {
+  describe('paid screen receipt email', () => {
+    beforeEach(async () => {
+      const outbox = { ...useOutboxContext(), orders: { findOne: (id: string) => ({
+        exec: async () => useOutboxContext().recent.find(order => order.id === id),
+      }) } as never };
+      vi.mocked(useOutboxContext).mockReturnValue(outbox);
+      vi.mocked(outbox.record).mockImplementationOnce(async order => {
+        vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [
+          { ...order, serverRefs: { orderId: 'order_current', totalMinor: 1200 } },
+        ] });
+      });
+      vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [{
+        id: 'shirt', title: 'Shirt', status: 'published', variants: [{ id: 'blue', title: 'Blue', sku: 'BLUE',
+          prices: [{ amount: 12, currency_code: 'eur' }] }],
+      }] }));
+      vi.spyOn(receiptEmail, 'emailReceipt').mockResolvedValue(undefined);
       await mount();
       fireEvent.click(screen.getByTestId('product-tile-Shirt'));
       await payByCard();
+    });
+    afterEach(() => {
+      vi.mocked(receiptEmail.emailReceipt).mockRestore();
+      vi.useRealTimers();
+    });
+
+    it('shows Email sent for the toast duration with no sent line after a direct send', async () => {
+      vi.useFakeTimers();
+      const saleId = useOutboxContext().recent[0].id;
+      await act(async () => { enqueueReceiptEmail(localStorage, 'https://store.test', saleId, 'older@example.com', Date.now(), true); });
+      expect(screen.getByTestId('receipt-email-queued')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('receipt-email-open'));
+      fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+      await act(async () => { fireEvent.click(screen.getByTestId('receipt-email-send')); });
+      expect(screen.getByTestId('email-sent-toast').textContent).toBe('Email sent');
+      expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
+      expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
+      act(() => { vi.advanceTimersByTime(1_000); });
+      fireEvent.click(screen.getByTestId('receipt-email-open'));
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+      fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+      await act(async () => { fireEvent.click(screen.getByTestId('receipt-email-send')); });
+      expect(screen.getByTestId('email-sent-toast').textContent).toBe('Email sent');
+      act(() => { vi.advanceTimersByTime(SALE_DONE_TOAST_MS - 1); });
+      expect(screen.getByTestId('email-sent-toast')).toBeTruthy();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+      expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
+      expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
+    });
+
+    it('New sale clears the toast and the next paid sale has none', async () => {
       fireEvent.click(screen.getByTestId('receipt-email-open'));
       fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
       fireEvent.click(screen.getByTestId('receipt-email-send'));
-      expect((await screen.findByTestId('receipt-email-sent')).textContent).toBe('Receipt sent to buyer@example.com.');
+      expect(await screen.findByTestId('email-sent-toast')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('paid-new-sale'));
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+      fireEvent.click(screen.getByTestId('product-tile-Shirt'));
+      await payByCard();
+      expect(screen.getByTestId('paid-new-sale')).toBeTruthy();
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+    });
 
-      send.mockClear();
-      vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [...useOutboxContext().recent, other] });
+    it("a drain that sends another sale's queued receipt shows nothing on this sale", async () => {
+      const other = { ...savedSale(), id: 'other-sale', serverRefs: { orderId: 'order_other', totalMinor: 1200 } };
+      const outbox = useOutboxContext();
+      vi.mocked(useOutboxContext).mockReturnValue({ ...outbox, recent: [...outbox.recent, other] });
       await act(async () => { enqueueReceiptEmail(localStorage, 'https://store.test', other.id, 'other@example.com', Date.now()); });
-      expect(send).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com');
+      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_other', 'other@example.com');
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+      expect(screen.queryByTestId('receipt-email-sent')).toBeNull();
+      expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
+    });
+
+    it("the drain replaces this sale's queued line with its sent line and no toast", async () => {
+      const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        act(() => { window.dispatchEvent(new Event('offline')); });
+        fireEvent.click(screen.getByTestId('receipt-email-open'));
+        fireEvent.change(screen.getByTestId('receipt-email-field'), { target: { value: 'buyer@example.com' } });
+        fireEvent.click(screen.getByTestId('receipt-email-send'));
+        expect(screen.getByTestId('receipt-email-queued').textContent).toContain('Receipt to buyer@example.com is queued');
+        expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+      } finally {
+        online.mockRestore();
+      }
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      expect(receiptEmail.emailReceipt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'order_current', 'buyer@example.com');
       expect(screen.getByTestId('receipt-email-sent').textContent).toBe('Receipt sent to buyer@example.com.');
       expect(screen.queryByTestId('receipt-email-queued')).toBeNull();
-    } finally {
-      send.mockRestore();
-    }
+      expect(screen.queryByTestId('email-sent-toast')).toBeNull();
+    });
   });
 
   it('clearing the default never rewrites an open sale', async () => {
