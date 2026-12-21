@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
 import type { PosOrder } from '@tallyui/pos';
@@ -259,6 +261,25 @@ it('keeps the paid column header above the open orders list', async () => {
   await click('open-orders-count');
   const header = screen.getByTestId('paid-column-header');
   expect(header.compareDocumentPosition(screen.getByTestId('open-orders-list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('keeps the Standard receipt on light paper in the four dark themes', async () => {
+  await mount();
+  await payCash();
+  expect(screen.getByTestId('paid-receipt').getAttribute('data-receipt-paper')).toBe('light');
+
+  const css = readFileSync(resolve(__dirname, '../global.css'), 'utf8');
+  const tokens = readFileSync(resolve(__dirname, '../node_modules/@tallyui/theme/src/tokens.css'), 'utf8');
+  const light = tokens.match(/@variant light\s*\{([^}]*)\}/)![1];
+  const paper = ":is(.dark, .ocean, .sunset, .monochrome) [data-receipt-paper='light']";
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').filter(rule => rule.includes('data-receipt-paper'));
+  expect(rules).toHaveLength(1);
+  const [selector, declarations] = rules[0].split('{');
+  expect(selector.trim().replace(/\s+/g, ' ')).toBe(`${paper}, ${paper} *`);
+  for (const name of ['card', 'card-foreground', 'foreground', 'muted-foreground', 'border', 'primary', 'primary-foreground', 'destructive']) {
+    const token = light.match(new RegExp(`--color-${name}:[^;]+;`))![0];
+    expect(declarations).toContain(token);
+  }
 });
 
 it('downloads the same receipt column and file name before and after picking a zoom', async () => {

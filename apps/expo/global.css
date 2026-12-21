@@ -100,3 +100,16 @@
     }
   }
 }
+
+/* v2's receipt-preview-viewport.web.tsx keeps the printed receipt on white paper. */
+:is(.dark, .ocean, .sunset, .monochrome) [data-receipt-paper='light'],
+:is(.dark, .ocean, .sunset, .monochrome) [data-receipt-paper='light'] * {
+  --color-card: #ffffff;
+  --color-card-foreground: #111827;
+  --color-foreground: #111827;
+  --color-muted-foreground: #656c79;
+  --color-border: #e5e7eb;
+  --color-primary: #5b5ef0;
+  --color-primary-foreground: #ffffff;
+  --color-destructive: #dc2626;
+}

@@ -1018,6 +1018,20 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('cart-settings-open-orders-bottom').click();
     await page.getByTestId('cart-settings-close').click();
   } },
+  // AUDIT 13: v2 (receipt-preview-viewport.web.tsx) keeps the printed receipt on white paper in a dark theme.
+  { id: '07.11', title: 'Paid, Dark theme', state: 'Paid screen in the Dark theme after a cash sale: the Standard receipt on white paper with dark ink', only: ['tablet', 'desktop'], reach: async (page, size) => {
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-dark').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-dark').click();
+    await openArea(page, 'POS');
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    await expect(page.getByTestId('paid-receipt')).toHaveAttribute('data-receipt-paper', 'light');
+  }, after: async (page, size) => {
+    await page.getByRole('button', { name: 'New sale', exact: true }).click();
+    await settings(page, size, 'theme');
+    await expect(() => page.getByTestId('theme-tile-light').scrollIntoViewIfNeeded({ timeout: 2000 })).toPass();
+    await page.getByTestId('theme-tile-light').click();
+  } },
   // AUDIT 13: v2 warns under the pickers when a thermal template goes to the print dialog.
   { id: '07.6', title: 'Paid, thermal template and the print dialog', state: 'Paid screen after a cash sale, the thermal 80mm template picked with only the print dialog to print on: the note between the pickers and the preview', only: ['tablet', 'phone'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);

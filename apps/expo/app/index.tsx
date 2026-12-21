@@ -1054,7 +1054,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     {paper && !networkPrinter && <ReceiptMismatchNote />}
     <View className="min-h-0 flex-1 px-3 pb-3">
       <ReceiptZoom frame={{ scrollTestID: 'paid-scroll' }}>{page !== undefined ? <ThermalPaidReceipt page={page} />
-        : <View testID="paid-receipt" ref={paidReceiptRef}>
+        : <View testID="paid-receipt" dataSet={{ receiptPaper: 'light' }} ref={paidReceiptRef}>
           <Receipt order={sale.stage.order} posOrder={paidPosOrder} awaitingStore={awaiting} store={receiptStore} paymentMethods={methods} actions={false}
             registerName={registerName ?? undefined}
             topInset={paidHeadline || pickers ? 0 : leadInset} formatDate={formatReceiptDate} taxLabel={taxLabel}
