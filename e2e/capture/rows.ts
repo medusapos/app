@@ -1903,7 +1903,6 @@ export const rows: CaptureRow[] = [
     await area.getByTestId('product-table-sort-name').click();
     await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
   } },
-  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
   // AUDIT 30: v2 keeps the table's headings over its skeleton rows while the products load. The store never answers here.
   { id: '12.37', title: 'Products, loading', state: 'Products area right after Clear and Refresh, before the store answers: skeleton rows under the table\'s own headings; a phone keeps the plain lines', only: ['tablet', 'phone'], reach: async (page) => {
     await openArea(page, 'Products');
@@ -1913,7 +1912,8 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('catalogue-clear-refresh').click();
     await expect(page.getByTestId('products-loading')).toBeVisible();
   }, after: (page) => page.unroute('**/admin/products?**') },
-  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo keep a plain tile. Phone rows keep the small square (v2 p1-1)',
+  // 23b: v2's image cell draws the whole photo (contain) in an 80px high box. E2E product 2's picture is made tall here.
+  { id: '12.33', title: 'Products, whole photos', state: 'Products area: the photos are whole, the tall one of E2E product 2 included, 80px high in the Image column; products with no photo show the grey picture artwork of v2. Phone rows keep the small square (v2 p1-1)',
     only: ['tablet', 'phone'], reach: async (page) => {
     const undo = await picturesOn(page);
     try {
