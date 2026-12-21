@@ -72,6 +72,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [historyCashiers, setHistoryCashiers] = useState<string[]>([]);
   const [tab, setTab] = useAreaState<ClosuresTab>(session, 'closures.tab', 'all');
   const [earlierRows, setEarlierRows] = useState<ClosureHistoryEntry[]>([]);
+  const [more, setMore] = useState(false);
   // A phone keeps the avatar in the stack header; a wide window has no header, so this row carries it.
   const openMenu = useFrameMenu();
 
@@ -196,7 +197,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
         scope: `Closure ${row.number} · ${registerNames[chosenRegister] || row.registerId?.slice(0, 8) || '—'}` }) : undefined}
-      cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows}
+      cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows} onMore={setMore}
       onCorrections={mergeCorrections} correctionCounts={correctionCounts}
       onRecount={recount ? (id, row, closure) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
@@ -207,7 +208,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
 
   return <View testID="closures-view" className="gap-4">
     {header}
-    {!openMenu ? <ClosuresStats stats={stats} ctx={ctx} online={online} /> : null}
+    <ClosuresStats stats={stats} ctx={ctx} online={online} phone={!!openMenu} more={showsEarlier && more} />
     {openMenu ? list : <Card testID="closures-card" className="gap-3 p-4">{list}</Card>}
     {panelTarget ? <ClosurePanel state={state} currency={currency} online={online} scope={panelTarget.scope}
       onPrint={canPrintHtml() && panelTarget.closure

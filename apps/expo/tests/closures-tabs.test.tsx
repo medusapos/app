@@ -119,10 +119,33 @@ describe('Closures tabs and the open session row', () => {
     expect(follows(screen.getByTestId('closures-tabs'), table)).toBe(true);
   });
 
+  it('Sessions shows the closed count while more pages remain, except on Open', async () => {
+    const own = closure();
+    await registerCollections(store.orders).closures.insert(own);
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => {
+      const more = !String(url).includes('before=');
+      const number = more ? 7 : 6;
+      return new Response(JSON.stringify({ closures: [{ closureId: `h${number}`, number, businessDay: own.business_day,
+        openedAt: own.opened_at, closedAt: own.closed_at, periodSalesTotalMinor: 900 }], more }));
+    }));
+    await mountClosures();
+    await screen.findByTestId('closure-row-c1');
+    await screen.findByTestId('earlier-closure-h7');
+    const detail = screen.getByTestId('closures-stat-sessions-detail');
+    expect(detail.textContent).toBe('2 loaded · more to load');
+    fireEvent.click(screen.getByTestId('closures-tab-open'));
+    expect(detail.textContent).toBe('1 open · 0 closed');
+    fireEvent.click(screen.getByTestId('closures-tab-all'));
+    fireEvent.click(await screen.findByTestId('earlier-closures-more'));
+    await screen.findByTestId('earlier-closure-h6');
+    expect(detail.textContent).toBe('1 open · 3 closed');
+  });
+
   it('offline, All and Closed hide the count while Open counts the local session', async () => {
     vi.mocked(useNetworkOnline).mockReturnValue(false);
     await mountClosures();
     expect(screen.getByTestId('earlier-closures-offline')).toBeTruthy();
+    expect(screen.getByTestId('closures-stat-sessions-detail').textContent).toBe('');
     expect(screen.queryByTestId('closures-count')).toBeNull();
     fireEvent.click(screen.getByTestId('closures-tab-closed'));
     expect(screen.getByTestId('earlier-closures-offline')).toBeTruthy();
