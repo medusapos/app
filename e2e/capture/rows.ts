@@ -2359,6 +2359,23 @@ export const rows: CaptureRow[] = [
     await page.getByTestId(`earlier-closure-${closureId}-open`).click();
     await expect(page.getByTestId('closure-panel')).toBeVisible();
   } },
+  { id: '13b.13', title: 'Closure history, cashier menu', state: 'Closures view with the cashier chip pressed: its menu opens over the page, the current choice ticked', reach: async (page) => {
+    await closeRegister(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('closures-cashier').click();
+    await expect(page.getByTestId('closures-cashier-menu')).toBeVisible();
+    await expect(page.getByTestId('closures-cashier-option-all')).toHaveAttribute('aria-checked', 'true');
+  } },
+  { id: '13b.14', title: 'Closure history, cashier chosen', state: 'Closures view with a cashier chosen: the chip is coloured, with an ✕ that clears it', reach: async (page) => {
+    await closeRegister(page);
+    await openArea(page, 'Reports');
+    await page.getByTestId('register-strip-open-closures').click();
+    await page.getByTestId('closures-cashier').click();
+    await page.getByTestId(/^closures-cashier-option-(?!all$)/).first().click();
+    await expect(page.getByTestId('closures-cashier-menu')).toHaveCount(0);
+    await expect(page.getByTestId('closures-cashier-remove')).toBeVisible();
+  } },
   { id: '13b.12', title: 'Closure history, a page failed', state: 'Load more failed: the closures loaded stay, with the message and Retry alone', only: ['tablet', 'phone'], reach: async (page) => {
     await closeRegister(page);
     // The store answers the first page as holding more, and fails the next one.
