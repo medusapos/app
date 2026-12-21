@@ -501,14 +501,18 @@ it.each(['confirm', 'cancel'])('hands the open till to the next cashier: %s', as
   vi.mocked(useRegister).mockReturnValue({ ...useRegister(), registers: [{ id: 'register-1', name: 'Register 1' }] });
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
-  expect(screen.queryByTestId('cashier-sheet')).toBeNull();
-  expect(screen.getByTestId('switch-confirm')).toBeTruthy();
+  expectConfirmOverSheet();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to the next cashier?');
   expect(screen.getByTestId('switch-confirm-description').textContent).toBe('The drawer stays open on Register 1.');
   expect(screen.getByTestId('switch-confirm-handover')).toBeTruthy();
   fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
   expect(localStorage.getItem('medusapos.session') === null).toBe(action === 'confirm');
+  expect(screen.queryByTestId('cashier-sheet') === null).toBe(action === 'confirm');
+  if (action === 'cancel') {
+    fireEvent.click(screen.getByTestId('cashier-sheet-another-account'));
+    expectConfirmOverSheet();
+  }
 });
 
 it('prints for the signed-in cashier without closing the confirm', async () => {
@@ -590,12 +594,17 @@ it.each(['confirm', 'cancel'])('opens the hand-over confirm for the selected cas
   seedHandToCashiers();
   await mount(); open();
   fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
-  expect(screen.queryByTestId('cashier-sheet')).toBeNull();
+  expectConfirmOverSheet();
   expect(screen.getByTestId('switch-confirm-title').textContent).toBe('Hand the till to Ben?');
   expect(localStorage.getItem('medusapos.session')).not.toBeNull();
   fireEvent.click(screen.getByTestId(`switch-confirm-${action}`));
   expect(screen.queryByTestId('switch-confirm')).toBeNull();
   expect(localStorage.getItem('medusapos.session') === null).toBe(action === 'confirm');
+  expect(screen.queryByTestId('cashier-sheet') === null).toBe(action === 'confirm');
+  if (action === 'cancel') {
+    fireEvent.click(screen.getByTestId('cashier-sheet-hand-to-ben@store.test'));
+    expectConfirmOverSheet();
+  }
 });
 
 it('shows only the heading and Another account… when no other cashier is recorded', async () => {

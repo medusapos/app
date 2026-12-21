@@ -1965,6 +1965,17 @@ export const rows: CaptureRow[] = [
       throw error;
     }
   }, after: undoHandOpenCarts },
+  // 25c: v2 keeps the user sheet open behind the hand-over confirm (user-sheet.tsx:661-669).
+  { id: '14b.hand.3', title: 'User menu, hand-over confirm', state: 'Another account… pressed: the hand-over confirm over the user sheet; Cancel goes back to the sheet', reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('cashier-sheet-another-account').click();
+    await page.getByTestId('switch-confirm-cancel').click();
+    await expect(page.getByTestId('switch-confirm')).toBeHidden();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+    await page.getByTestId('cashier-sheet-another-account').click();
+    await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+  } },
   { id: '14b.signout', title: 'User menu, sign-out confirm', state: 'Sign out pressed with the register open: the confirm over the user sheet', reach: async (page) => {
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();
