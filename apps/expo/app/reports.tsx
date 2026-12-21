@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
-import { Redirect, router, Stack, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Button, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
@@ -26,6 +26,8 @@ import { useReportStoreRefunds } from '../lib/report-refunds';
 import { catalogueLineJoin, downloadCsv, localDay, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
+import { useEscapeBack } from '../lib/use-escape-back';
+import { useHardwareBack } from '../lib/use-hardware-back';
 import { useNetworkOnline } from '../lib/use-network-online';
 import { loadCachedPricing, loadCachedSettings } from '../lib/store-settings';
 
@@ -65,7 +67,7 @@ export default function ReportsScreen() {
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const summaryLabel = summaryBusy ? 'Printing…' : 'Print summary';
-  // The Sales card whose report is open in the side sheet, as v2 opens a card's panel.
+  // The Sales card whose report is open, in the side sheet or, on a phone, as a page in place of the Sales room (v2).
   const [openCard, setOpenCard] = useState<PanelCardId | null>(null);
   const [productCategory, setProductCategory] = useState<string | null>(null);
   const [leftOutOrders, setLeftOutOrders] = useState<ReadonlySet<string>>(new Set());
@@ -105,6 +107,10 @@ export default function ReportsScreen() {
   const networkOnline = useNetworkOnline();
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
+  const pageOpen = width < PHONE_BREAKPOINT && openCard !== null && view === 'sales' && orders !== null && !!ctx && !!session;
+  const canGoBack = usePathname() === '/reports' && pageOpen && panelPrintPage === null;
+  useHardwareBack(canGoBack, closeCard);
+  useEscapeBack(canGoBack, closeCard);
   if (!session) return <Redirect href="/login" />;
   const refunds = refundsRead.state === 'ready' ? refundsRead.refunds : undefined;
   let summary = currency ? salesRoomFigures(sales, filters, currency, refunds, join, undefined, leftOutOrders, refundsRead.webOrders) : null;
@@ -136,13 +142,13 @@ export default function ReportsScreen() {
   const closurePrint = canPrint && !!lastClosure
     && !['open', 'counting', 'conflict'].includes(register.session?.status ?? '');
 
-  return <ScrollView className="flex-1 bg-background" role="main" aria-label="Reports" contentContainerClassName="px-6 pb-6"
+  const room = <ScrollView testID="reports-scroll" className="flex-1 bg-background" contentContainerClassName="px-6 pb-6"
+    style={pageOpen ? { display: 'none' } : undefined}
     contentContainerStyle={{ paddingTop: 24 + topInset }}>
     {(!loaded || loaded.owner === 'reports') && <View style={{ display: 'none' }}>
       <StoreSettingsGate hidden key={session.baseUrl} session={session} signOut={signOut} onUnauthorized={reportUnauthorized}
         onNoPosAccess={reportNoPosAccess} onCapabilities={mergeCapabilities} Leaf={Leaf} />
     </View>}
-    <Stack.Screen options={{ title: 'Reports', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
     {/* v2's avatar ends the window's top row, so it sits outside the centred column; Closures' header carries its own. */}
     {view === 'sales' && (!networkOnline || (!openMenu && account)) && <View className="flex-row justify-end">
       <OfflineMark testID="reports-offline" className="mr-auto pl-4" />
@@ -248,51 +254,6 @@ export default function ReportsScreen() {
             {summary.onlineUnread && refundsRead.state !== 'reading' ? <Text testID="report-where-sold-online-note"
               className="text-sm text-muted-foreground">Online orders couldn't be read, so Where sold shows this till's sales only.</Text> : null}
           </View>
-          {/* The error shows in the print sheet, where Print report is pressed now. */}
-          <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={null}
-            {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
-            onToggleRow={(id) => setLeftOutOrders((current) => {
-              const next = new Set(current);
-              if (next.has(id)) next.delete(id); else next.add(id);
-              return next;
-            })}
-            onToggleAll={() => setLeftOutOrders((current) =>
-              panel?.rowIds?.some((id) => current.has(id)) ? new Set() : new Set(panel?.rowIds))}
-            printIcon={<View className="text-primary-foreground"><PrinterIcon size={18} /></View>}
-            exportError={panelExportError}
-            onExport={Platform.OS === 'web' ? () => {
-              if (!panel) return;
-              try {
-                downloadCsv(panel.filename, reportPanelCsv(panel));
-                setPanelExportError(null);
-              } catch { setPanelExportError('Export failed. Try again.'); }
-            } : undefined}
-            onPrint={canPrint ? () => {
-              if (!panel) return;
-              setPanelPrintError(null);
-              setPanelPrintPage(reportPanelHtml(panel, { ctx, covers }));
-            } : undefined} />
-          {/* v2's print sheet (reports/index.mdx "Print or export"): Template and Printer above a preview of the page it prints. */}
-          {panel ? <ReceiptSheet open={panelPrintPage !== null} title={panel.title} templates={[{ id: 'report', title: 'Report' }]}
-            onOpenChange={(open) => { if (!open) { setPanelPrintPage(null); setPanelPrintError(null); } }}
-            printerLabel={Platform.OS === 'web' ? undefined : 'System print dialog'}
-            printLabel="Print report" printing={panelPrinting} onPrint={async () => {
-              if (panelPrintPage === null) return;
-              setPanelPrinting(true);
-              setPanelPrintError(null);
-              try {
-                await printHtml(panelPrintPage, { title: panel.title, failed: SUMMARY_PRINT_FAILED });
-              } catch (error) {
-                setPanelPrintError(error instanceof Error ? error.message : SUMMARY_PRINT_FAILED);
-              } finally { setPanelPrinting(false); }
-            }}>
-            {panelPrintError ? <Text testID="report-print-error" accessibilityRole="alert">{panelPrintError}</Text> : null}
-            {/* The preview is an iframe, so a native till's sheet has none. */}
-            {Platform.OS === 'web' ? <View className="h-[522px]">
-              {panelPrintPage === null ? null
-                : <FittedReceiptFrame page={panelPrintPage} title="Report preview" testID="report-print-preview" />}
-            </View> : null}
-          </ReceiptSheet> : null}
           {summary.notSentCount > 0 ? <Text testID="reports-not-sent">
             {`${summary.notSentCount} ${summary.notSentCount === 1 ? 'sale' : 'sales'} not sent yet`}
           </Text> : null}
@@ -313,4 +274,56 @@ export default function ReportsScreen() {
         onBack={() => { clearClosure(); setView('sales'); }} /> : null}
     </View>
   </ScrollView>;
+
+  return <View className="flex-1 bg-background" role="main" aria-label="Reports" style={pageOpen ? { paddingTop: topInset } : undefined}>
+    <Stack.Screen options={{ title: 'Reports', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
+    {room}
+    {view === 'sales' && orders !== null && ctx && summary ? <>
+      {/* The error shows in the print sheet, where Print report is pressed now. */}
+      <ReportSheet panel={panel} covers={covers} onClose={closeCard} printing={panelPrinting} printError={null}
+        {...(openCard === 'products' ? { categories, categoryId: category?.id ?? null, onCategoryChange: setProductCategory } : {})}
+        onToggleRow={(id) => setLeftOutOrders((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id); else next.add(id);
+          return next;
+        })}
+        onToggleAll={() => setLeftOutOrders((current) =>
+          panel?.rowIds?.some((id) => current.has(id)) ? new Set() : new Set(panel?.rowIds))}
+        printIcon={<View className="text-primary-foreground"><PrinterIcon size={18} /></View>}
+        exportError={panelExportError}
+        onExport={Platform.OS === 'web' ? () => {
+          if (!panel) return;
+          try {
+            downloadCsv(panel.filename, reportPanelCsv(panel));
+            setPanelExportError(null);
+          } catch { setPanelExportError('Export failed. Try again.'); }
+        } : undefined}
+        onPrint={canPrint ? () => {
+          if (!panel) return;
+          setPanelPrintError(null);
+          setPanelPrintPage(reportPanelHtml(panel, { ctx, covers }));
+        } : undefined} />
+      {/* v2's print sheet (reports/index.mdx "Print or export"): Template and Printer above a preview of the page it prints. */}
+      {panel ? <ReceiptSheet open={panelPrintPage !== null} title={panel.title} templates={[{ id: 'report', title: 'Report' }]}
+        onOpenChange={(open) => { if (!open) { setPanelPrintPage(null); setPanelPrintError(null); } }}
+        printerLabel={Platform.OS === 'web' ? undefined : 'System print dialog'}
+        printLabel="Print report" printing={panelPrinting} onPrint={async () => {
+          if (panelPrintPage === null) return;
+          setPanelPrinting(true);
+          setPanelPrintError(null);
+          try {
+            await printHtml(panelPrintPage, { title: panel.title, failed: SUMMARY_PRINT_FAILED });
+          } catch (error) {
+            setPanelPrintError(error instanceof Error ? error.message : SUMMARY_PRINT_FAILED);
+          } finally { setPanelPrinting(false); }
+        }}>
+        {panelPrintError ? <Text testID="report-print-error" accessibilityRole="alert">{panelPrintError}</Text> : null}
+        {/* The preview is an iframe, so a native till's sheet has none. */}
+        {Platform.OS === 'web' ? <View className="h-[522px]">
+          {panelPrintPage === null ? null
+            : <FittedReceiptFrame page={panelPrintPage} title="Report preview" testID="report-print-preview" />}
+        </View> : null}
+      </ReceiptSheet> : null}
+    </> : null}
+  </View>;
 }

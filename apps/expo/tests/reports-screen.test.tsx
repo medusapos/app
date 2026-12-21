@@ -838,6 +838,69 @@ describe('ReportsScreen', () => {
     expect(button.textContent).toBe('Print X-report');
   });
 
+  describe('Orders at 390 px', () => {
+    beforeEach(async () => {
+      const { clientWidth, clientHeight } = document.documentElement;
+      setWindowWidth(390, 844);
+      onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+      await store.orders.insert(order(1200, 'cash'));
+      mount();
+      await waitFor(() => expect(screen.getByTestId('card-orders-figure').textContent).toBe('1'));
+      fireEvent.click(screen.getByTestId('card-orders-open'));
+    });
+
+    it('hides the mounted Sales room until Sales brings it back', () => {
+      const main = within(screen.getByRole('main', { name: 'Reports' }));
+      const scroll = main.getByTestId('reports-scroll');
+      const room = within(scroll).getByTestId('sales-room');
+      expect(scroll.style.display).toBe('none');
+      const page = main.getByTestId('report-sheet');
+      expect(page.parentElement).toBe(scroll.parentElement);
+      expect(within(page).getByRole('heading', { name: 'Orders' })).toBeTruthy();
+      fireEvent.click(within(page).getByRole('button', { name: 'Sales' }));
+      expect(screen.queryByTestId('report-sheet')).toBeNull();
+      expect(main.getByTestId('sales-room')).toBe(room);
+      expect(scroll.style.display).not.toBe('none');
+    });
+
+    it('keeps an order left out after returning to Sales and reopening Orders', () => {
+      fireEvent.click(screen.getByTestId('report-sheet-tick'));
+      fireEvent.click(screen.getByRole('button', { name: 'Sales' }));
+      fireEvent.click(screen.getByTestId('card-orders-open'));
+      expect(screen.getByTestId('report-sheet-tick').getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('Escape closes the print sheet first, then the report page', async () => {
+      fireEvent.click(screen.getByTestId('report-sheet-print'));
+      await screen.findByTestId('receipt-dialog');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('receipt-dialog')).toBeNull());
+      expect(screen.getByTestId('report-sheet')).toBeTruthy();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('report-sheet')).toBeNull();
+    });
+
+    it('Escape leaves the report open while another overlay is over it', () => {
+      const overlay = document.body.appendChild(document.createElement('div'));
+      overlay.setAttribute('role', 'dialog');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByTestId('report-sheet')).toBeTruthy();
+      overlay.remove();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('report-sheet')).toBeNull();
+    });
+
+    it('keeps Orders and its ticks open as a dialog at 1024 px', async () => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(screen.getByTestId('report-sheet-tick'));
+      act(() => setWindowWidth(1024, 768));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByTestId('report-sheet-title').textContent).toBe('Orders');
+      expect(dialog.getByTestId('report-sheet-tick').getAttribute('aria-checked')).toBe('false');
+      expect(screen.getByTestId('reports-scroll').style.display).not.toBe('none');
+    });
+  });
+
   async function openProductsReport() {
     await store.orders.insert(order(1200, 'cash'));
     saveSession(localStorage, { baseUrl, email: 'admin@store.test', token: 'token' });
@@ -847,6 +910,17 @@ describe('ReportsScreen', () => {
     fireEvent.click(screen.getByTestId('card-products-open'));
     return screen.findByTestId('report-sheet');
   }
+
+  it('at 390 px Escape dismisses the category menu and leaves the report open', async () => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    setWindowWidth(390, 844);
+    onTestFinished(() => setWindowWidth(clientWidth, clientHeight));
+    const page = await openProductsReport();
+    fireEvent.click(within(page).getByTestId('report-sheet-category'));
+    fireEvent.keyDown(await screen.findByTestId('report-sheet-category-all'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('report-sheet-category-all')).toBeNull());
+    expect(screen.getByTestId('report-sheet')).toBe(page);
+  });
 
   it('a Sales card opens its report in the side sheet until Close', async () => {
     const sheet = await openProductsReport();

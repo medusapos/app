@@ -28,6 +28,30 @@ const props = { covers: 'Today', onClose: vi.fn(), printing: false, printError: 
 
 afterEach(() => { cleanup(); viewport.width = 390; });
 
+it('at 390 px shows the report as a page with a focused Sales button', () => {
+  const onClose = vi.fn();
+  render(<><ReportSheet {...props} panel={products} onClose={onClose} /><PortalHost /></>);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const page = within(screen.getByTestId('report-sheet'));
+  expect(page.getByRole('heading', { name: products.title })).toBe(page.getByTestId('report-sheet-title'));
+  expect(page.getByTestId('report-sheet-covers').textContent).toBe('Today');
+  expect(page.getByTestId('report-sheet-row').textContent).toContain('Tea');
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  const sales = page.getByRole('button', { name: 'Sales' });
+  expect(screen.getByTestId('report-sheet-close')).toBe(sales);
+  expect(document.activeElement).toBe(sales);
+  fireEvent.click(sales);
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('at 1024 px keeps both Close buttons in the dialog', () => {
+  viewport.width = 1024;
+  render(<><ReportSheet {...props} panel={products} /><PortalHost /></>);
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Sales' })).toBeNull();
+});
+
 it('at 390 px leads with the product and Amount, then labels the remaining figures in column order', () => {
   render(<><ReportSheet {...props} panel={products} /><PortalHost /></>);
   expect(screen.queryByRole('columnheader')).toBeNull();
