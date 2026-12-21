@@ -783,6 +783,24 @@ export const rows: CaptureRow[] = [
     await expect(page.getByTestId('paid-pdf-done')).toBeVisible();
     await expect(page.getByTestId('paid-download-pdf-loading')).toHaveCount(0);
   } },
+  // 25a: v2's paid screen sits in the till's own columns, with their divider and cart side (pos-columns.tsx:59-134).
+  { id: '07.5', title: 'Paid, cart on the left and divider moved', state: 'Paid screen after a cash sale with the cart on the left and the divider moved two steps on the till: the summary keeps that side and width', only: ['desktop', 'tablet'], reach: async (page) => {
+    await page.getByTestId('cart-settings-button').click();
+    await page.getByTestId('cart-settings-side-left').click();
+    await page.getByTestId('cart-settings-close').click();
+    await page.getByTestId('till-panels-handle').press('ArrowLeft');
+    await page.getByTestId('till-panels-handle').press('ArrowLeft');
+    const till = (await page.getByTestId('till-panels-end').boundingBox())!;
+    await addE2E1(page);
+    await page.getByTestId('cart-checkout').click();
+    await page.getByTestId('tender-quick-exact').click();
+    await page.getByTestId('tender-take').click();
+    await completeSale(page);
+    await expect(page.getByTestId('receipt-template-select')).toBeVisible();
+    const paid = (await page.getByTestId('paid-layout-end').boundingBox())!;
+    expect(Math.abs(paid.x - till.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(paid.width - till.width)).toBeLessThanOrEqual(1);
+  } },
   { id: '07e', title: 'Email receipt (paid screen)', state: 'Email receipt open on the paid screen', reach: async (page, size) => {
     await addE2E1(page);
     await cart(page, size);
@@ -1114,6 +1132,16 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('order-detail-customer')).toBeVisible();
     await expect(sheet.getByTestId('order-detail-phone')).toHaveText('+45 12 34 56 78'); // 22s
+  } },
+  // 25b: v2 shows the Customer block on every order, a guest's with a muted person glyph (orders/edit/view.tsx:134-140).
+  { id: '10.3.16', title: 'Order sheet Customer block, guest', state: "A guest cash sale's sheet scrolled past Payment: the Customer block says Guest beside the muted person glyph", only: ['tablet'], reach: async (page) => {
+    await sellBySku(page, ['E2E-1'], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    await expect(sheet.getByTestId('order-detail-customer').getByText('Guest', { exact: true })).toBeInViewport();
+    await expect(sheet.getByTestId('order-detail-customer-avatar').locator('svg')).toBeInViewport();
   } },
   // 22e: v2 shows the customer note in a tinted panel after the name and email, above the addresses (orders/view/sections/customer.tsx).
   { id: '10.3.7.2', title: 'Order sheet Customer block, customer note', state: "A sale for Ada Lovelace with the order note 'Leave at the side door', the till sheet scrolled to her Customer block: the note panel sits under her name and email, above the billing address (22e; v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
@@ -1982,6 +2010,17 @@ export const rows: CaptureRow[] = [
       throw error;
     }
   }, after: undoHandOpenCarts },
+  // 25c: v2 keeps the user sheet open behind the hand-over confirm (user-sheet.tsx:661-669).
+  { id: '14b.hand.3', title: 'User menu, hand-over confirm', state: 'Another account… pressed: the hand-over confirm over the user sheet; Cancel goes back to the sheet', reach: async (page) => {
+    await page.getByTestId('user-menu').click();
+    await page.getByTestId('cashier-sheet-another-account').click();
+    await page.getByTestId('switch-confirm-cancel').click();
+    await expect(page.getByTestId('switch-confirm')).toBeHidden();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+    await page.getByTestId('cashier-sheet-another-account').click();
+    await expect(page.getByTestId('switch-confirm-confirm')).toBeVisible();
+    await expect(page.getByTestId('cashier-sheet')).toBeVisible();
+  } },
   { id: '14b.signout', title: 'User menu, sign-out confirm', state: 'Sign out pressed with the register open: the confirm over the user sheet', reach: async (page) => {
     await page.getByTestId('user-menu').click();
     await expect(page.getByTestId('cashier-sheet')).toBeVisible();

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../app/index';
 import { OpenOrdersStrip } from '../components/open-orders';
 import { PaidFooter } from '../components/paid-footer';
+import { DEFAULT_CART_SETTINGS, saveCartSettings } from '../lib/cart-settings';
 import { draftsCollection, openOrderStore } from '../lib/order-store';
 import { useOutboxContext } from '../lib/outbox-context';
 import { PAID_PANE_PRINT_MARK } from '../lib/paid-print-style';
@@ -14,6 +15,7 @@ import { downloadReceiptPdf } from '../lib/receipt-pdf';
 import { getReceiptZoom, setReceiptZoom } from '../lib/receipt-zoom';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
+import { loadSplitRatio, saveSplitRatio } from '../lib/split-ratio';
 import { fetchStoreSettings } from '../lib/store-settings';
 import { useReplicatedProducts } from '../lib/use-replicated-products';
 import { capabilities, storeSettings } from './pos-connector-mock';
@@ -53,6 +55,7 @@ vi.mock('../components/paid-footer', async (original) => {
 });
 
 let store: Awaited<ReturnType<typeof openOrderStore>>;
+let baseUrl: string;
 const record = vi.fn(async (_order: PosOrder) => {});
 beforeEach(async () => {
   setReceiptZoom(null);
@@ -62,7 +65,8 @@ beforeEach(async () => {
     setItem: (key: string, value: string) => { data.set(key, value); },
     removeItem: (key: string) => { data.delete(key); },
   });
-  const session = { baseUrl: `https://paid-${crypto.randomUUID()}.test`, email: 'admin@store.test', token: 'jwt',
+  baseUrl = `https://paid-${crypto.randomUUID()}.test`;
+  const session = { baseUrl, email: 'admin@store.test', token: 'jwt',
     capabilities: { orderCreate: 4, taxRounding: { granularity: 'per_order' as const, mode: 'half_away_from_zero' as const } } };
   vi.mocked(useSession).mockReturnValue(sessionFixture(session));
   capabilities.mockResolvedValue(session.capabilities);
@@ -101,6 +105,34 @@ async function payCash() {
   await act(async () => { takeLeg('cash', '24.00'); });
   await screen.findByTestId('paid-footer');
 }
+
+it('uses the stored split for the paid receipt and summary', async () => {
+  saveSplitRatio(localStorage, baseUrl, 0.5);
+  await mount();
+  await payCash();
+  const start = screen.getByTestId('paid-layout-start');
+  const end = screen.getByTestId('paid-layout-end');
+  expect(start.style.flexGrow).toBe('0.5');
+  expect(end.style.flexGrow).toBe('0.5');
+  expect(within(start).getByTestId('paid-pane')).toBeTruthy();
+  expect(within(end).getByTestId('paid-summary')).toBeTruthy();
+});
+
+it.each([['left', 'row-reverse'], ['right', 'row']] as const)('keeps the paid summary on the %s', async (cartSide, direction) => {
+  saveCartSettings(localStorage, baseUrl, { ...DEFAULT_CART_SETTINGS, cartSide });
+  await mount();
+  await payCash();
+  expect(screen.getByTestId('paid-layout').style.flexDirection).toBe(direction);
+});
+
+it('saves a paid divider step for the store and carries it into New sale', async () => {
+  await mount();
+  await payCash();
+  fireEvent.keyDown(screen.getByTestId('paid-layout-handle'), { key: 'ArrowRight' });
+  expect(loadSplitRatio(localStorage, baseUrl)).toBeCloseTo(0.65);
+  await click('paid-new-sale');
+  expect(screen.getByTestId('till-panels-handle').getAttribute('aria-valuenow')).toBe('65');
+});
 
 it('keeps the cart title, register and avatar outside the marked paid receipt', async () => {
   await mount();
@@ -226,7 +258,7 @@ it('keeps the phone header, footer actions and close without a summary or strip'
   await mount(390);
   await payCash();
   expect(screen.getByTestId('header').dataset.headerShown).toBe('true');
-  for (const id of ['paid-layout', 'paid-summary', 'open-sale-tabs']) expect(screen.queryByTestId(id)).toBeNull();
+  for (const id of ['paid-layout', 'paid-layout-handle', 'paid-summary', 'open-sale-tabs']) expect(screen.queryByTestId(id)).toBeNull();
   const footer = within(screen.getByTestId('paid-footer'));
   for (const name of ['Print receipt', 'New sale']) expect(footer.getByRole('button', { name })).toBeTruthy();
   expect(within(screen.getByTestId('paid-pane')).getByTestId('paid-close')).toBeTruthy();

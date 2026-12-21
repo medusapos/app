@@ -260,7 +260,7 @@ describe('order detail (row 10)', () => {
     const line = within(sheet.getByTestId('order-detail-line-0'));
     expect(line.getByText('Blue shirt')).toBeTruthy();
     expect(line.getByText('1')).toBeTruthy();
-    expect(sheet.queryByTestId('order-detail-customer')).toBeNull();
+    expect(within(sheet.getByTestId('order-detail-customer')).getByText('Guest')).toBeTruthy();
     expect(sheet.getByText('Cash')).toBeTruthy();
     expect(sheet.getAllByText(formatMoney({ amount: order.totalMinor, currency: 'EUR' })!).length).toBeGreaterThan(0);
     fireEvent.click(sheet.getByTestId('order-detail-close'));

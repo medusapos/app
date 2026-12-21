@@ -50,7 +50,6 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   }, [open]);
   const handTo = (targetName: string) => {
     if (signOutLocked || paying || drawerStatus === 'counting') return;
-    onOpenChange(false);
     setConfirm({ kind: 'cashier', targetName });
   };
   const warningInput = { outbox, parkedSales, paidMinor, sessionStatus: register.session?.status };

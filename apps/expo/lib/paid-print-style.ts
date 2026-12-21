@@ -10,6 +10,8 @@ export const PAID_PRINT_CSS = `@media print {
   [data-print="scroll"] { overflow: visible !important; height: auto !important; max-height: none !important; flex: none !important;
     border: 0 !important; background: none !important; padding: 0 !important; margin: 0 !important }
   body:has(${pane}):not(:has([data-print="receipt"])) *:not(:has(${pane})):not(${pane}):not(${pane} *) { display: none !important }
+  /* The split's fractional flex-grow would leave the receipt at its screen share even with the summary hidden. */
+  [data-testid="paid-layout-start"] { flex-grow: 1 !important }
   ${RECEIPT_ZOOM_PRINT_RULES}
 }`;
 
