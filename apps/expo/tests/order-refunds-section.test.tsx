@@ -48,6 +48,79 @@ const refunded = (store: StoreOrder, pending: PosRefund[]) =>
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('OrderRefundsSection', () => {
+  it('moves each store card with its amount, reason and line when stamps arrive newest first', () => {
+    const refunds = [watch('a', 1, 'Small'), watch('b', 2, 'Damaged'), watch('c', 3, 'Wrong item')];
+    const props = { storeOrder: order(refunds), pending: [], money, testID: 'refunds' };
+    const { rerender } = render(<OrderRefundsSection {...props} />);
+    const nodes = refunds.map(({ id }, i) => {
+      expect(text(`refunds-card-${i}-title`)).toBe(`Refund #${id}`);
+      return screen.getByTestId(`refunds-card-${i}`);
+    });
+    const stamps = new Map(refunds.map(({ id }, i) => [id, { createdAt: `2026-12-20T1${i}:00:00Z` }]));
+    rerender(<OrderRefundsSection {...props} stamps={stamps} />);
+    [2, 1, 0].forEach((original, i) => {
+      const card = `refunds-card-${i}`, units = original + 1;
+      expect(text(`${card}-title`)).toBe(`Refund #${refunds[original].id}`);
+      expect(screen.getByTestId(card)).toBe(nodes[original]);
+      expect(text(`${card}-amount`)).toBe(`−${money(4500 * units)}`);
+      expect(text(`${card}-reason`)).toBe(`“${refunds[original].reason}”`);
+      expect(text(`${card}-line-0`)).toBe(`Aim Analog Watch24-MG04−${units}−${money(489 * units)}−${money(4011 * units)}`);
+    });
+  });
+
+  it('keeps store order within tied stamps and then within undated refunds', () => {
+    const store = order(['d', 'c', 'b', 'a'].map(id => watch(id, 1)));
+    const stamp = { createdAt: '2026-12-20T09:00:00Z' };
+    const stamps = new Map([['a', stamp], ['c', stamp]]);
+    render(<OrderRefundsSection storeOrder={store} pending={[]} money={money} testID="refunds" stamps={stamps} />);
+    expect(screen.getAllByTestId(/-title$/).map(node => node.textContent)).toEqual(['Refund #c', 'Refund #a', 'Refund #d', 'Refund #b']);
+  });
+
+  it('keeps an undated refund below a dated one whichever the store lists first', () => {
+    const stamps = new Map([['a', { createdAt: '2026-12-20T09:00:00Z' }]]);
+    for (const ids of [['a', 'b'], ['b', 'a']]) {
+      render(<OrderRefundsSection storeOrder={order(ids.map(id => watch(id, 1)))} pending={[]} money={money} testID="refunds" stamps={stamps} />);
+      expect(screen.getAllByTestId(/-title$/).map(node => node.textContent)).toEqual(['Refund #a', 'Refund #b']);
+      cleanup();
+    }
+  });
+
+  it('compares stamp instants across offsets', () => {
+    const stamps = new Map([['a', { createdAt: '2026-12-20T10:00:00+02:00' }], ['b', { createdAt: '2026-12-20T09:00:00Z' }]]);
+    render(<OrderRefundsSection storeOrder={order([watch('a', 1), watch('b', 1)])} pending={[]} money={money} testID="refunds" stamps={stamps} />);
+    expect(text('refunds-card-0-title')).toBe('Refund #b');
+    expect(text('refunds-card-1-title')).toBe('Refund #a');
+  });
+
+  it('puts pending refunds newest first ahead of even a later store stamp and numbers them by age', () => {
+    const pending = [pendingRefund(100, []), { ...pendingRefund(200, []), id: 'refund-2', createdAt: '2026-12-01T11:00:00Z' }];
+    const stamps = new Map([['a', { createdAt: '2026-12-20T09:00:00Z' }]]);
+    render(<OrderRefundsSection storeOrder={order([watch('a', 1)])} pending={pending} money={money} testID="refunds" stamps={stamps} />);
+    expect(text('refunds-card-0-title')).toBe('Refund 3');
+    expect(text('refunds-card-0-amount')).toBe(`−${money(200)}`);
+    expect(text('refunds-card-1-title')).toBe('Refund 2');
+    expect(text('refunds-card-1-amount')).toBe(`−${money(100)}`);
+    expect(text('refunds-card-2-title')).toBe('Refund #a');
+    expect(text('refunds-summary')).toBe(`3 refunds · −${money(4800)}`);
+  });
+
+  it('tints the SKU chip and aligns narrow figure columns in the header and line', () => {
+    show(order([watch('a', 1)]));
+    const row = screen.getByTestId('order-refunds-card-0-line-0');
+    const header = screen.getByText('PRODUCT').parentElement!;
+    // React Native Web drops className from the DOM. Read the props on the enclosing View or Text.
+    type Fiber = { type: unknown; memoizedProps?: { className?: string }; return: Fiber | null };
+    for (const [node, token] of [
+      [screen.getByText('24-MG04').parentElement!, 'bg-primary/10'],
+      [header.children[1], 'w-8'], [header.children[2], 'w-14'], [header.children[3], 'w-16'],
+      [row.children[1], 'w-8'], [row.children[2], 'w-14'], [row.children[3], 'w-16'],
+    ] as const) {
+      let fiber = (node as unknown as Record<string, Fiber>)[Object.keys(node).find(key => key.startsWith('__reactFiber$'))!].return;
+      while (fiber && typeof fiber.type !== 'string' && !fiber.memoizedProps?.className) fiber = fiber.return;
+      expect(fiber?.memoizedProps?.className?.split(/\s+/)).toContain(token);
+    }
+  });
+
   it('updates ages by refund id and the pending record’s own date, showing resolved authors only', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-01T10:01:00Z'));
@@ -56,14 +129,14 @@ describe('OrderRefundsSection', () => {
     const stamps = new Map([['ref_2', { createdAt: second }], ['ref_1', { createdAt: first, by: 'Ada Lane' }]]);
     render(<OrderRefundsSection storeOrder={order([watch('ref_1', 1), watch('ref_2', 1)])} pending={[record]} money={money}
       testID="refunds" stamps={stamps} formatDate={iso => `formatted ${iso}`} />);
-    expect(text('refunds-card-0-date')).toBe('51 minutes ago');
-    expect(text('refunds-card-0-by')).toBe('By Ada Lane');
+    expect(text('refunds-card-2-date')).toBe('51 minutes ago');
+    expect(text('refunds-card-2-by')).toBe('By Ada Lane');
     expect(text('refunds-card-1-date')).toBe('41 minutes ago');
     expect(screen.queryByTestId('refunds-card-1-by')).toBeNull();
-    expect(text('refunds-card-2-date')).toBe('1 minute ago');
-    expect(screen.queryByTestId('refunds-card-2-by')).toBeNull();
+    expect(text('refunds-card-0-date')).toBe('1 minute ago');
+    expect(screen.queryByTestId('refunds-card-0-by')).toBeNull();
     act(() => { vi.advanceTimersByTime(60_000); });
-    expect(text('refunds-card-2-date')).toBe('2 minutes ago');
+    expect(text('refunds-card-0-date')).toBe('2 minutes ago');
   });
 
   it('shows the long date with no timer for a three-day-old refund', () => {
@@ -87,7 +160,7 @@ describe('OrderRefundsSection', () => {
     vi.setSystemTime(new Date('2026-12-02T10:10:00Z'));
     const recent = { ...record, id: 'refund-2', createdAt: '2026-12-02T10:09:00Z' };
     rerender(<OrderRefundsSection storeOrder={order([])} pending={[record, recent]} money={money} testID="refunds" formatDate={iso => iso} />);
-    expect(text('refunds-card-1-date')).toBe('1 minute ago');
+    expect(text('refunds-card-0-date')).toBe('1 minute ago');
     expect(vi.getTimerCount()).toBe(1);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
@@ -122,12 +195,12 @@ describe('OrderRefundsSection', () => {
     expect(text('order-refunds-card-0-amount')).toBe(`−${money(4500)}`);
   });
 
-  it('shows the store reference and keeps the pending refund numbered by position', () => {
+  it('shows the store reference and numbers the pending refund by age', () => {
     const refund = watch('refund_01', 1);
     show(order([refund]), { pending: [pendingRefund(100, [])], refundedMinor: 4600 });
-    expect(text('order-refunds-card-0-title')).toBe(`Refund #${refund.id}`);
-    expect(text('order-refunds-card-1-title')).toBe('Refund 2');
-    expect(text('order-refunds-card-1')).toContain('Awaiting store');
+    expect(text('order-refunds-card-1-title')).toBe(`Refund #${refund.id}`);
+    expect(text('order-refunds-card-0-title')).toBe('Refund 2');
+    expect(text('order-refunds-card-0')).toContain('Awaiting store');
   });
 
   it('row 3: a partial refund, then the last units with a reason: both summed, the reason on its card only', () => {
@@ -159,14 +232,14 @@ describe('OrderRefundsSection', () => {
     show(order([watch('refund_01', 1)]), { pending: [pending], refundedMinor: 5700 });
     expect(text('net')).toBe(money(3300));
     expect(text('order-refunds-summary')).toBe(`2 refunds · −${money(5700)}`);
-    expect(text('order-refunds-card-0')).not.toContain('Awaiting store');
-    expect(text('order-refunds-card-1')).toContain('Refund 2');
-    expect(text('order-refunds-card-1')).toContain('Awaiting store');
-    expect(text('order-refunds-card-1-amount')).toBe(`−${money(1200)}`);
-    expect(screen.queryByTestId('order-refunds-card-1-reason')).toBeNull();
-    expect(text('order-refunds-card-1-line-0')).toBe('Plain strap−1——');
+    expect(text('order-refunds-card-1')).not.toContain('Awaiting store');
+    expect(text('order-refunds-card-0')).toContain('Refund 2');
+    expect(text('order-refunds-card-0')).toContain('Awaiting store');
+    expect(text('order-refunds-card-0-amount')).toBe(`−${money(1200)}`);
+    expect(screen.queryByTestId('order-refunds-card-0-reason')).toBeNull();
+    expect(text('order-refunds-card-0-line-0')).toBe('Plain strap−1——');
     // No store line matches: the line's id stands in for its name.
-    expect(text('order-refunds-card-1-line-1')).toBe('line_9−2——');
+    expect(text('order-refunds-card-0-line-1')).toBe('line_9−2——');
   });
 
   it('row 5b: a pending refund alone still shows the section, with its reason', () => {

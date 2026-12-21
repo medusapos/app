@@ -20,7 +20,9 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
   outbox: SwitchWarningInput['outbox']; parkedSales: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
 }) {
-  const { register, registerName, boundRegisterId, unbind } = useRegister();
+  const { register, registerName, registers, boundRegisterId, unbind } = useRegister();
+  const severalRegisters = registers.length > 1;
+  const sheetRegisterName = severalRegisters ? registerName ?? undefined : undefined;
   // Any session, even a closed one with an unfinished closure: unbinding would strand it.
   const sessionExists = register.session != null;
   const switchBlocked = !online ? 'Needs the store to switch' : sessionExists ? 'Close the register first' : undefined;
@@ -65,13 +67,13 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
   const totals = salesRoomFigures(sales.filter((order) => order.cashierRef === session.email), filters, currency).figures.totals;
   return <>
     {open && <CashierSheet cashier={{ name: displayName }} paying={paying}
-      description={[session.email !== displayName && session.email, storeName, registerName, since && `since ${since}`].filter(Boolean).join(' · ')}
+      description={[session.email !== displayName && session.email, storeName, sheetRegisterName, since && `since ${since}`].filter(Boolean).join(' · ')}
       signedInAt={signedInAt ? Date.parse(signedInAt) : undefined}
       salesToday={orders ? { amountMinor: totals.grossMinor, currency, salesCount: totals.orderCount } : undefined}
       drawer={!boundRegisterId ? undefined : drawerOpen ? {
         state: drawerStatus,
         figure: register.blind ? { kind: 'blind', salesCount: register.salesCount } : { kind: 'cash', amountMinor: register.expected.cash ?? 0, currency },
-        openedAt: openedAt ?? '—', opener: opener ? { name: opener } : undefined, registerName: registerName ?? undefined,
+        openedAt: openedAt ?? '—', opener: opener ? { name: opener } : undefined, registerName: sheetRegisterName,
         countingSince: register.session?.counting_started_at_gmt
           ? formatClosureDate(register.session.counting_started_at_gmt, closureContext(currency, { name: storeName })).time : undefined,
         onOpen: () => { onOpenChange(false); onRegister(); },
@@ -86,7 +88,7 @@ export function UserSheet({ session, displayName, storeName, currency, online, p
         onAnotherAccount: () => handTo('the next cashier'), disabled: signOutLocked,
       } : undefined}
       awaitingStore={outbox.sales.pending}
-      register={boundRegisterId ? {
+      register={boundRegisterId && severalRegisters ? {
         name: registerName ?? boundRegisterId, heldReason: switchBlocked,
         onSwitch: () => {
           if (switchBlocked) return;
