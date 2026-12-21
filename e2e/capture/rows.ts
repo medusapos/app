@@ -1766,7 +1766,7 @@ export const rows: CaptureRow[] = [
     await page.evaluate((key) => localStorage.removeItem(key), `medusapos.products-area.${backend.replace(/\/+$/, '')}`);
   } },
   // 22w: every column has a switch, Product and Actions too; Product's display switches go away with it (v2 columns-form).
-  { id: '12.33', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {
+  { id: '12.34', title: 'Products settings, Product and Actions off', state: 'Product Settings with Product and Actions off: no SKU, Barcode and Attributes switches under Product, and the table behind has neither column', only: ['tablet'], reach: async (page) => {
     await openArea(page, 'Products');
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-column-name').click();
