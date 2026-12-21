@@ -1,5 +1,5 @@
-import { useState, type JSX } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { Platform, View } from 'react-native';
 import { Button, Dialog, DialogContent, DialogFooter, DialogTitle, IconButton, Input, Label, Loader, Text, XIcon } from '@tallyui/components';
 import { CustomerServiceError } from '@tallyui/core';
 import { EMAIL_SHAPE } from '../lib/email-shape';
@@ -36,6 +36,15 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const willQueue = !online || orderId === undefined;
+  const openButton = useRef<View>(null);
+  const wasOpen = useRef(false);
+  // Match WCPOS v2's receipt-actions.tsx onCloseAutoFocus.
+  useEffect(() => {
+    if (wasOpen.current && !open && Platform.OS === 'web') {
+      (openButton.current as unknown as HTMLElement)?.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open]);
   function openDialog() {
     setText(defaultEmail ?? '');
     setEmailError(null);
@@ -85,7 +94,7 @@ export function EmailReceipt({ orderId, online, defaultEmail, send, queue, onUna
     }
   }
   return <View dataSet={{ print: 'hide' }} className="max-w-full shrink items-start gap-2">
-    <Button variant="outline" testID="receipt-email-open" onPress={openDialog}>
+    <Button ref={openButton} variant="outline" testID="receipt-email-open" onPress={openDialog}>
       <Text>Email receipt</Text>
     </Button>
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
