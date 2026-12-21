@@ -5,6 +5,7 @@ import type { SessionStorage } from './session';
 
 export type ProductAreaRow = {
   id: string; name: string; sku: string; barcode: string; price: string; stock: string;
+  stockValue: number | undefined; priceValue: number | undefined;
   stockStatus: StockLevel['status']; categories: string; categoryIds: string[];
   // v2's Regular and Sale price: the price before a Medusa sale price list, and the sale price ('' without a sale).
   regularPrice: string; salePrice: string; onSale: boolean;
@@ -179,12 +180,14 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
       sku: variant.sku ?? '',
       barcode: variant.barcode ?? '',
       price: label(resolved?.current),
+      priceValue: resolved?.current.amount,
       regularPrice: label(resolved?.was ?? resolved?.current),
       salePrice: resolved?.was ? label(resolved.current) : '',
       onSale: Boolean(resolved?.was),
       createdAt: typeof created_at === 'string' && Number.isFinite(Date.parse(created_at)) ? created_at : '',
       updatedAt: typeof updated_at === 'string' && Number.isFinite(Date.parse(updated_at)) ? updated_at : '',
       stock: typeof variant.stock.quantity === 'number' ? variant.stock.quantity.toLocaleString() : STOCK_STATUS_LABELS[variant.stock.status],
+      stockValue: typeof variant.stock.quantity === 'number' ? variant.stock.quantity : undefined,
       stockStatus: variant.stock.status,
       categories: categories.map((category) => category.name).join(', '),
       categoryIds: categories.map((category) => category.id),
@@ -219,9 +222,10 @@ const STATUS_ORDER: StockLevel['status'][] = ['in_stock', 'backorder', 'out_of_s
 function stockSummary(levels: StockLevel[]) {
   const stockStatus = STATUS_ORDER.find((status) => levels.some((level) => level.status === status)) ?? 'unknown';
   const quantities = levels.map((level) => level.quantity);
-  const stock = quantities.every((quantity) => typeof quantity === 'number')
-    ? quantities.reduce((sum: number, quantity) => sum + quantity!, 0).toLocaleString() : STOCK_STATUS_LABELS[stockStatus];
-  return { stockStatus, stock };
+  const stockValue = quantities.every((quantity) => typeof quantity === 'number')
+    ? quantities.reduce((sum: number, quantity) => sum + quantity!, 0) : undefined;
+  const stock = stockValue?.toLocaleString() ?? STOCK_STATUS_LABELS[stockStatus];
+  return { stockStatus, stock, stockValue };
 }
 
 /** One entry per product with more than one sellable variant; a single-variant product stays a plain variant row. */
@@ -246,6 +250,7 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
     const variantStock = Object.fromEntries(variants.map(({ id, stock }) => [id, stock]));
     // TallyUI's getVariantOptions when it gives groups; else the cached document's own options.
     const groups = traits.getVariantOptions?.(product) ?? [];
+    const range = resolvePriceRange(variants, currency);
     const regular = variants.map((variant) => resolvePrice(variant.prices, currency)).flatMap((resolved) =>
       resolved ? [{ prices: [{ ...(resolved.was ?? resolved.current), kind: 'base' as const }] }] : []);
     return {
@@ -257,7 +262,8 @@ export function productAreaProducts(products: readonly unknown[], traits: Produc
       sku: '', barcode: '', salePrice: '', onSale: false, attributes: '', type: productTypeValue(product, types),
       createdAt: typeof created_at === 'string' && Number.isFinite(Date.parse(created_at)) ? created_at : '',
       updatedAt: typeof updated_at === 'string' && Number.isFinite(Date.parse(updated_at)) ? updated_at : '',
-      price: rangeLabel(resolvePriceRange(variants, currency)),
+      price: rangeLabel(range),
+      priceValue: range?.min.amount,
       regularPrice: rangeLabel(resolvePriceRange(regular, currency)),
       variantStock, ...stockSummary(variants.map(({ stock }) => stock)),
       categories: categories.map((category) => category.name).join(', '),

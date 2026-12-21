@@ -1560,6 +1560,16 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-close').click();
     await expect(page.getByTestId('product-table-sort-dateCreated')).toBeVisible();
   } },
+  { id: '12.32', title: 'Products, sorted by Stock', state: 'Products area sorted by Stock from its heading, lowest count first, by number (v2 products table stock sort)', only: ['tablet'], reach: async (page) => {
+    await openArea(page, 'Products');
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-stock').click();
+    await expect(area.getByTestId('product-table-sort-stock-asc')).toBeVisible();
+  }, after: async (page) => {
+    const area = page.getByRole('main', { name: 'Products' });
+    await area.getByTestId('product-table-sort-name').click();
+    await expect(area.getByTestId('product-table-sort-name-asc')).toBeVisible();
+  } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
   { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {

@@ -38,7 +38,7 @@ const tea: ProductAreaRow = {
   id: 'p1', name: 'Tea', sku: 'TEA-1', barcode: '4006381333931', price: '€3.00', stock: '12', stockStatus: 'in_stock',
   categories: 'Drinks', categoryIds: ['c1'], tagIds: [], collectionId: null, imageUrl: 'https://img.test/tea.png',
   regularPrice: '€3.00', salePrice: '', onSale: false, type: 'Hot drinks', attributes: 'Size: Large, Leaf: Green',
-  createdAt: '', updatedAt: '',
+  createdAt: '', updatedAt: '', stockValue: 12, priceValue: 300,
 };
 // A product with no image (the placeholder tile), on sale.
 const coffee: ProductAreaRow = { ...tea, id: 'p2', name: 'Coffee', sku: 'COF-1', imageUrl: undefined,
