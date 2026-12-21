@@ -128,7 +128,7 @@ export function EarlierClosures({ session, registerId, today, ctx, registerName,
     {!online ? <Text testID="earlier-closures-offline" className="text-muted-foreground">Unavailable offline</Text> : <>
     {!loading && rows.length === 0 && !error ? <Text testID="earlier-closures-empty" className="text-foreground">
       {heading === null ? 'No closures in this period' : 'No earlier closures'}</Text> : null}
-    {more ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
+    {more && !error ? <Pressable testID="earlier-closures-more" accessibilityRole="button" disabled={loading}
       className="min-h-11 items-center justify-center rounded-md px-4 border border-border"
       onPress={() => void load(fetchedRows[fetchedRows.length - 1].number)}>
       <Text className="text-foreground">{loading ? 'Loading…' : 'Load more'}</Text>

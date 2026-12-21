@@ -32,11 +32,12 @@ const TruckIcon = createSvgIcon('TruckIcon', () => <><Path d="M14 18V6a2 2 0 0 0
   <Path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><Circle cx={17} cy={18} r={2} /><Circle cx={7} cy={18} r={2} /></>);
 
 /** v2's cart "+" menu: Add new customer, then the charges and the order discount (offered on an empty cart too). */
-export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut, storeBaseUrl, cartSide = 'right', phone = false }: {
+export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut, storeBaseUrl, online = true, cartSide = 'right', phone = false }: {
   sale: ReturnType<typeof useSale>; onAddCustomer?: () => void; discountShortcut?: boolean;
   cartSide?: 'left' | 'right'; phone?: boolean;
   /** The session's store base URL (as the user sheet's Medusa Admin link): the Coupon tab's "New coupon" opens Admin there. */
   storeBaseUrl?: string;
+  online?: boolean;
   readCoupons?: () => Promise<{ coupons: StoreCoupon[]; truncated: boolean } | null> }) {
   const [kind, setKind] = useState<'custom' | 'fee' | 'discount' | 'shipping' | null>(null);
   const [open, setOpen] = useState(false);
@@ -121,6 +122,7 @@ export function CartAddMenu({ sale, onAddCustomer, readCoupons, discountShortcut
         <DialogHeader><DialogTitle>Add Discount</DialogTitle></DialogHeader>
         <DiscountForm layout="dialog" title="Add Discount" currency={sale.order.currency}
           autoFocus={focusAmount.current}
+          {...(!online && { newCouponDisabledReason: 'Coupons are created when the store is reachable' })}
           {...(coupons && { onApplyCoupon: (code: string) => sale.applyCouponDetailed(code),
             coupons: (listed ?? []).map(({ code, type, value, label, endsAt }) => ({ code,
               amountLabel: type === 'percentage' ? `${value}%` : formatMoney({ amount: value, currency: sale.order.currency }),

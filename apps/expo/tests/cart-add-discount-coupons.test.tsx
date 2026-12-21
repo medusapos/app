@@ -26,17 +26,19 @@ const coupons: StoreCoupon[] = [
 ];
 const list = { coupons, truncated: false };
 let sale: ReturnType<typeof useSale>;
-function start(capabilities: ServerCapabilities = { orderCreate: 6, coupons: true }) {
+function start(capabilities: ServerCapabilities = { orderCreate: 6, coupons: true }, online?: boolean) {
   const readCoupons = vi.fn<() => Promise<typeof list | null>>().mockResolvedValue(list);
   const fetchImpl = vi.fn<typeof fetch>();
   const discountCodes = createMedusaDiscountCodes({ baseUrl: 'https://store.test', token: () => 't', fetchImpl });
-  function SaleView() {
+  function SaleView({ online }: { online?: boolean }) {
     sale = useSale(pricing, { registerId: 'register-1', cashierRef: 'cashier', capabilities, discountCodes });
-    return <><CartAddMenu sale={sale} readCoupons={readCoupons} storeBaseUrl="https://store.test" /><AppliedCoupons sale={sale} /></>;
+    return <><CartAddMenu sale={sale} readCoupons={readCoupons} storeBaseUrl="https://store.test" online={online} /><AppliedCoupons sale={sale} /></>;
   }
-  render(<><TaxProvider {...taxProviderProps(pricing)}><SaleView /></TaxProvider><PortalHost /></>);
+  const { rerender } = render(<SaleView online={online} />, {
+    wrapper: ({ children }) => <><TaxProvider {...taxProviderProps(pricing)}>{children}</TaxProvider><PortalHost /></>,
+  });
   act(() => { sale.add(blue, traits); });
-  return { readCoupons, fetchImpl };
+  return { readCoupons, fetchImpl, rerender, SaleView };
 }
 async function openDiscount() {
   fireEvent.click(screen.getByTestId('cart-add-menu'));
@@ -114,6 +116,42 @@ describe('Add Discount coupon tab', () => {
     const sheet = await openDiscount();
     fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
     fireEvent.click(sheet.getByTestId('add-coupon-new'));
+    expect(openMedusaAdmin).toHaveBeenCalledExactlyOnceWith('https://store.test/app/promotions/create');
+  });
+
+  it('keeps New coupon disabled with a reason while offline', async () => {
+    start(undefined, false);
+    const sheet = await openDiscount();
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    const button = sheet.getByTestId('add-coupon-new');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent)
+      .toBe('Coupons are created when the store is reachable');
+    fireEvent.click(button);
+    expect(openMedusaAdmin).not.toHaveBeenCalled();
+  });
+
+  it('still applies a typed coupon code while offline', async () => {
+    const { fetchImpl } = start(undefined, false);
+    fetchImpl.mockResolvedValueOnce(response([{ code: 'save5', couponId: 'PROMO_1',
+      lines: [{ lineId: sale.order.lineItems[0].id, amountMinor: 125 }] }]));
+    const sheet = await openPicker();
+    fireEvent.change(screen.getByTestId('add-coupon-search-input'), { target: { value: 'save5' } });
+    fireEvent.click(sheet.getByTestId('add-coupon-combobox'));
+    await act(async () => { fireEvent.click(sheet.getByTestId('add-coupon-submit')); });
+    expect(sale.order.display.coupons?.map(({ code }) => code)).toEqual(['save5']);
+    expect(screen.queryByTestId('cart-add-discount-sheet')).toBeNull();
+  });
+
+  it('enables New coupon when the store comes back online with the dialog open', async () => {
+    const { rerender, SaleView } = start(undefined, false);
+    const sheet = await openDiscount();
+    fireEvent.click(sheet.getByTestId('add-discount-kind-coupon'));
+    expect(sheet.getByTestId('add-coupon-new').getAttribute('aria-disabled')).toBe('true');
+    rerender(<SaleView online />);
+    const button = sheet.getByTestId('add-coupon-new');
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(button);
     expect(openMedusaAdmin).toHaveBeenCalledExactlyOnceWith('https://store.test/app/promotions/create');
   });
 

@@ -5,7 +5,7 @@ import { Avatar, createSvgIcon, IconButton, ListRow, OpenSaleTabs, XIcon } from 
 import { formatMoney } from '@tallyui/core';
 import type { OpenSale } from '@tallyui/pos';
 import { customerInitials } from '../lib/guest-initials';
-import { openOrderAge, openOrderState, type TillOpenSale } from '../lib/open-order-row';
+import { isOpenOrderStale, openOrderAge, openOrderItems, openOrderState, type TillOpenSale } from '../lib/open-order-row';
 import { AppText as Text } from './app-text';
 
 /** The open-sale strip: v2's count of open orders at its start, only while the tabs overflow, then the tabs. */
@@ -52,7 +52,10 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
     </View>
     <ScrollView>
       {sales.map((sale) => {
-        const age = openOrderAge(sale.openedAt ?? sale.parkedAt, nowMs);
+        const since = sale.openedAt ?? sale.parkedAt;
+        const age = openOrderAge(since, nowMs);
+        const stale = isOpenOrderStale(since, nowMs);
+        const ageColor = stale ? 'text-warning-text' : 'text-muted-foreground';
         return <ListRow key={sale.id} testID={`open-orders-row-${sale.id}`} selected={sale.current} onPress={() => onSelect(sale.id)}
           leading={<Avatar size="sm" tone="primary" fallback={customerInitials(sale.customerName)} testID={`open-orders-row-${sale.id}-avatar`} />}
           trailing={
@@ -60,10 +63,10 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
               <Text testID={`open-orders-row-${sale.id}-total`} numberOfLines={1} className="font-semibold text-foreground tabular-nums">
                 {formatMoney({ amount: sale.totalMinor, currency })}
               </Text>
-              <View className="flex-row items-center gap-1 text-muted-foreground">
+              <View className="flex-row items-center gap-1">
                 {age !== undefined && <>
-                  <ClockIcon size={12} />
-                  <Text testID={`open-orders-row-${sale.id}-age`} className="text-xs text-muted-foreground">{age}</Text>
+                  <View className={ageColor}><ClockIcon size={12} /></View>
+                  <Text testID={`open-orders-row-${sale.id}-age`} className={`text-xs ${ageColor}${stale ? ' font-semibold' : ''}`}>{age}</Text>
                 </>}
                 <View className={`h-1.5 w-1.5 rounded-full ${sale.awaitingStore ? 'bg-warning' : 'bg-primary'}`} />
                 <Text testID={`open-orders-row-${sale.id}-state`} className="text-xs text-muted-foreground">{openOrderState(sale)}</Text>
@@ -74,7 +77,7 @@ export function OpenOrdersList({ sales, currency, onSelect, onClose }: {
             {sale.customerName ?? 'Guest'}
           </Text>
           <Text testID={`open-orders-row-${sale.id}-items`} numberOfLines={1} className="text-sm text-muted-foreground">
-            {sale.itemCount >= 3 ? `${sale.itemCount} items · ${sale.firstItem}` : sale.firstItem ?? ''}
+            {openOrderItems(sale)}
           </Text>
         </ListRow>;
       })}
