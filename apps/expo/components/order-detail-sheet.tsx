@@ -56,6 +56,11 @@ export function OrderCustomerBlock({ testID, name, email, billing, shipping, tax
         {name && email ? <Text testID={`${testID}-email`} className="text-xs text-muted-foreground">{email}</Text> : null}
       </View>
     </View>
+    {/* v2 orders/view/sections/customer.tsx places the note above the addresses. */}
+    {note ? <View testID={`${testID}-note`} className="mt-1 rounded-r-md border border-l-4 border-border border-l-primary bg-primary/5 px-3 py-2.5">
+      <Text className="text-xs font-semibold text-foreground">Customer note</Text>
+      <Text testID={`${testID}-note-text`} className="mt-0.5 text-xs text-foreground/80">{note}</Text>
+    </View> : null}
     <DetailLine testID={`${testID}-billing`} label="Billing address" value={billing} />
     {shipping?.trim() && shipping.trim() !== billing?.trim() ? <DetailLine testID={`${testID}-shipping`} label="Shipping address" value={shipping} /> : null}
     {taxIds?.length ? <View testID={`${testID}-tax-ids`}>
@@ -65,7 +70,6 @@ export function OrderCustomerBlock({ testID, name, email, billing, shipping, tax
         <Text className="text-sm text-foreground">{value}</Text>
       </View>)}
     </View> : null}
-    {note ? <Text testID={`${testID}-note`} className="text-sm text-muted-foreground">{`Customer note: ${note}`}</Text> : null}
   </View>;
 }
 

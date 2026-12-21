@@ -1070,6 +1070,26 @@ export const rows: CaptureRow[] = [
     await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
     await expect(sheet.getByTestId('order-detail-customer')).toBeVisible();
   } },
+  // 22e: v2 shows the customer note in a tinted panel after the name and email, above the addresses (orders/view/sections/customer.tsx).
+  { id: '10.3.7.2', title: 'Order sheet Customer block, customer note', state: "A sale for Ada Lovelace with the order note 'Leave at the side door', the till sheet scrolled to her Customer block: the note panel sits under her name and email, above the billing address (22e; v2 or-3)", only: ['tablet', 'phone'], reach: async (page, size) => {
+    const email = `ada-${crypto.randomUUID()}@example.com`;
+    await customer(email);
+    await add(page, 'E2E-1');
+    await cart(page, size);
+    await page.getByTestId('cart-foot-more').click();
+    await page.getByTestId('cart-foot-menu').getByRole('menuitem', { name: 'Order details', exact: true }).click();
+    await page.getByPlaceholder('Order note', { exact: true }).fill('Leave at the side door');
+    await page.getByTestId('cart-note-close').click();
+    await page.getByRole('button', { name: 'Customer: Guest', exact: true }).click();
+    await page.getByTestId('customer-dropdown-search').fill(email);
+    await page.getByLabel(`Ada Lovelace, ${email}`, { exact: true }).click();
+    await sellBySku(page, [], 'exact');
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const sheet = page.getByTestId('order-detail-sheet');
+    await sheet.getByTestId('order-detail').evaluate(scroll => { scroll.scrollTop = scroll.scrollHeight; });
+    await expect(sheet.getByTestId('order-detail-note-text')).toHaveText('Leave at the side door');
+  } },
   { id: '10.3.7.1', title: 'Order sheet Customer block, default customer', state: "A sale started on the Settings default customer, Ada Lovelace, the till sheet scrolled past Payment to her Customer block; its billing address is her own 1 Market St, Copenhagen, which the till read from Medusa when the sale started (ad1, #1001; v2 or-3)", only: ['tablet'], reach: async (page) => {
     const email = `ada-${crypto.randomUUID()}@example.com`;
     const id = await customer(email);
