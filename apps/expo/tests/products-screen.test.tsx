@@ -4258,13 +4258,37 @@ describe('ProductsScreen wedge scan anywhere (phone Products view)', () => {
     expect(screen.queryByTestId('scan-toast')).toBeNull();
   });
 
-  it('drops the matching count when returning to Products from the phone Cart', async () => {
+  it('keeps the offline label and error before the phone search count', async () => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'offline', error: 'Failed to fetch',
+      products: [{ id: 'apple', title: 'Apple', status: 'published',
+        variants: [{ id: 'apple-one', title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }] }] }));
+    await mountPhone();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Zebra' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Offline · cached catalogue · Failed to fetch · 0 products');
+  });
+
+  it.each([
+    [{ state: 'offline' as const }, 'Offline · cached catalogue · 0 products'],
+    [{ state: 'synced' as const, error: 'Failed to fetch' }, 'Up to date · Failed to fetch · 0 products'],
+  ])('keeps the status beside the phone search count for %o', async (state, text) => {
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ ...state, products: [] }));
+    await mountPhone();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Zebra' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe(text);
+  });
+
+  it('restores the phone catalogue count on clearing the search or returning from the Cart', async () => {
     vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: ['Apple', 'Zebra'].map((title) => ({
       id: title, title, status: 'published', variants: [{ id: `${title}-one`, title: 'One size', prices: [{ amount: 1, currency_code: 'eur' }] }],
     })) }));
     await mountPhone();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Apple' } });
-    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 2 products · 1 matching');
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'a' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('2 products');
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('Up to date · 2 products');
+    fireEvent.change(search, { target: { value: 'Apple' } });
+    expect(screen.getByTestId('catalogue-status-row').textContent).toBe('1 product');
     fireEvent.click(screen.getByTestId('phone-tab-cart'));
     fireEvent.click(screen.getByTestId('phone-tab-products'));
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');

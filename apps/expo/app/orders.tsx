@@ -273,6 +273,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       {searching ? <View testID="orders-searching-line" className="h-0.5 bg-primary" /> : null}
       <View testID="orders-table-frame" className={searching ? 'opacity-60' : undefined}>
       <OrdersTable testID="orders-table" rowTestID="orders-row" rows={rows} formatDate={formatPaidDate} onOpen={onOpen} onReceipt={onReceipt}
+        loadingLabel={firstLoad ? ORDERS_LOADING_TEXT : undefined}
         stickyHeader sort={sort} onSortChange={setSort}
         onFilterCustomer={onFilterCustomer}
         onFilterStatus={onFilterStatus}
@@ -290,7 +291,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
             onPress={() => { setSearch(''); setFilters({}); }}><ButtonText className="text-muted-foreground">Clear filters</ButtonText></Button>
         </View> : <EmptyState testID="orders-empty" title={ORDERS_EMPTY_TEXT} description={ORDERS_EMPTY_DESCRIPTION} />} />
       </View>
-      {firstLoad ? <ListSkeleton testID="orders-loading" label={ORDERS_LOADING_TEXT} /> : null}
+      {firstLoad && rows.length > 0 ? <ListSkeleton testID="orders-loading" label={ORDERS_LOADING_TEXT} /> : null}
       {!fallback && store.unreadable > 0 ? <Text testID="orders-unreadable" className="text-sm text-muted-foreground">
         {`${store.unreadable} ${store.unreadable === 1 ? 'order' : 'orders'} couldn't be read.`}</Text> : null}
       {!fallback && store.hasMore ? <Button variant="outline" className="self-center" testID="orders-load-more"

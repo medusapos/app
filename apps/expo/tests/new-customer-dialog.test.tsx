@@ -4,6 +4,8 @@ import { PortalHost } from '@tallyui/primitives';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Customer, CustomerInput, CustomerPatch } from '@tallyui/core';
 import { NewCustomerDialog } from '../components/new-customer-dialog';
+import { CUSTOMER_SAVE_FAILED } from '../components/customer-editor';
+import { setWindowWidth } from './window-width';
 
 const ada: Customer = { id: 'ada', name: 'Ada', firstName: 'Ada', email: 'ada@example.com' };
 const nia: Customer = { id: 'nia', name: 'Nia', firstName: 'Nia', email: 'nia@example.com' };
@@ -28,6 +30,34 @@ function fill(email: string, firstName: string) {
 const saveCustomer = () => act(async () => { fireEvent.click(screen.getByTestId('customer-save')); });
 
 describe('NewCustomerDialog', () => {
+  it.each([767, 768])('keeps the Add actions and save error outside the scrolling fields at %i px', async (width) => {
+    setWindowWidth(width);
+    const { create } = setup();
+    create.mockRejectedValue(new Error('failed'));
+    fill(ada.email!, 'Ada');
+    await saveCustomer();
+    const save = screen.getByTestId('customer-save');
+    const cancel = screen.getByTestId('customer-cancel');
+    expect(cancel.textContent).toBe('Cancel');
+    expect(Boolean(save.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(width < 768);
+    const scrolls = [];
+    for (let el = screen.getByPlaceholderText('email@example.com').parentElement; el; el = el.parentElement) {
+      if (getComputedStyle(el).overflowY === 'auto') scrolls.push(el);
+    }
+    expect(scrolls).toHaveLength(1);
+    expect(scrolls[0].contains(save)).toBe(false);
+    expect(scrolls[0].contains(cancel)).toBe(false);
+    expect(scrolls[0].contains(screen.getByText(CUSTOMER_SAVE_FAILED))).toBe(false);
+  });
+
+  it('cancels without saving', () => {
+    const { create, onOpenChange } = setup();
+    fill(ada.email!, 'Ada');
+    fireEvent.click(screen.getByTestId('customer-cancel'));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('shows an email error without creating a customer for a malformed address', async () => {
     const { create } = setup();
     fill('ada@example', 'Ada');

@@ -23,7 +23,10 @@ export function OpenOrdersStrip({ sales, currency, listOpen, position = 'bottom'
       <Text className="font-medium text-foreground tabular-nums">{`${sales.length} ${listOpen === (position === 'bottom') ? '▾' : '▴'}`}</Text>
     </Pressable>}
     <View className="min-w-0 flex-1">
-      <OpenSaleTabs sales={sales} currency={currency} onSelect={onSelect} onNew={onNew} onOverflowChange={setOverflowing} />
+      <OpenSaleTabs sales={sales} currency={currency} onOverflowChange={setOverflowing}
+        onSelect={(id) => { if (listOpen) onListOpenChange(false); onSelect(id); }}
+        onNew={() => { if (listOpen) onListOpenChange(false); onNew(); }}
+        onNewWhenBlank={() => { if (listOpen) onListOpenChange(false); }} />
     </View>
   </View>;
 }

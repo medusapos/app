@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { AppText as Text } from './app-text';
 import {
-  ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, RegisterPanel, RegisterPicker,
+  ClosureSheet, InfoCircleIcon, OpenRegisterCard, orderReference, RegisterColumn, RegisterCount, type RegisterCountProps, RegisterPanel, RegisterPicker,
 } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import {
@@ -14,7 +14,7 @@ import { openCashDrawer } from '../lib/thermal-printing';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { useSession } from '../lib/session-context';
-import { formatShiftDuration } from '../lib/shift-duration';
+import { formatShiftDuration, SHIFT_TICK_MS } from '../lib/shift-duration';
 import { canPrintHtml, closureContext, LastClosureSheet, printClosure, storeApproval, useApprove, type RefusedSale } from './register-close';
 import { MovementToast, movementToastText, useMovementToast } from './movement-toast';
 import { useRefusedRegisterNotice } from './refused-register-chip';
@@ -184,6 +184,16 @@ export function RegisterPanelSheet({ currency, store, online, open, onOpenChange
   </>;
 }
 
+// RegisterColumn mounts the slot only while counting. Keep ticks here so only the description changes.
+function TickingRegisterCount({ descriptionAt, ...props }: RegisterCountProps & { descriptionAt: (nowMs: number) => string | undefined }) {
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), SHIFT_TICK_MS);
+    return () => clearInterval(interval);
+  }, []);
+  return <RegisterCount {...props} description={descriptionAt(nowMs)} />;
+}
+
 /**
  * Above the cart until a session is open: the picker while unbound, then the open card, with the cart still
  * usable below. RegisterColumn swaps the cart out wholesale, so it is used only for a non-conflict session, for
@@ -224,12 +234,12 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
   const unsentNote = unsentSalesNote(useUnsentSaleCount(countShows ? session.id : undefined));
   const [cancelFailed, setCancelFailed] = useState(false);
   useEffect(() => { setCancelFailed(false); }, [session?.id]);
-  let description: string | undefined;
-  if (countShows) {
+  const descriptionAt = (nowMs: number) => {
+    if (!countShows) return;
     const since = formatClosureDate(session.opened_at_gmt, closureContext(currency, { name: storeName })).time;
-    description = [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, Date.now()),
+    return [storeName, since && `open since ${since}`, formatShiftDuration(session.opened_at_gmt, nowMs),
       signedIn && openerName(session.opened_by, signedIn.email, signedIn.name || signedIn.email)].filter(Boolean).join(' · ');
-  }
+  };
   // ADR 0023: store-verified at register contract 3 with the store's registerApproval while the store holds the
   // session; otherwise ADR 0018's second login, with no proof.
   const capabilities = signedIn?.capabilities;
@@ -286,7 +296,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
       onPick={pick} currency={currency} cartEmpty={cartEmpty}
       countSlot={<View className="flex-1">
         {cancelFailed ? <Text testID="count-cancel-error" accessibilityRole="alert" className="px-4 pt-3 text-destructive">Couldn't go back to selling. Try again.</Text> : null}
-        <RegisterCount register={counting} currency={currency} approve={approveCount} onPrint={printCount} registerName={registerName ?? undefined}
+        <TickingRegisterCount register={counting} currency={currency} approve={approveCount} onPrint={printCount} registerName={registerName ?? undefined}
           notices={unsentNote || openCarts ? <>
             {unsentNote ? <View testID="count-unsent-sales"
               className="flex-row items-center gap-2 rounded-md border border-border px-3 py-2">
@@ -299,7 +309,7 @@ export function RegisterGate({ currency, storeName = '', online, refused, cartEm
               <Text className="flex-1 text-sm text-foreground">{openCarts}</Text>
             </View> : null}
           </> : undefined}
-          description={description} onCancel={() => {
+          descriptionAt={descriptionAt} onCancel={() => {
             setCancelFailed(false);
             register.actions.backToSelling().catch(() => setCancelFailed(true));
           }} />

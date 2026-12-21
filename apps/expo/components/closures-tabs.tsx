@@ -11,7 +11,7 @@ const TABS: { value: ClosuresTab; label: string }[] = [
 
 /** v2's segmented All | Open | Closed above the Closures list, with the shown sessions' count at the right. */
 export function ClosuresTabs({ value, onChange, count }: {
-  value: ClosuresTab; onChange: (tab: ClosuresTab) => void; count: number;
+  value: ClosuresTab; onChange: (tab: ClosuresTab) => void; count: number | null;
 }): JSX.Element {
   return <View testID="closures-tabs" className="flex-row flex-wrap items-center justify-between gap-2">
     <ToggleGroup type="single" variant="outline" aria-label="Sessions" value={value}
@@ -21,6 +21,6 @@ export function ClosuresTabs({ value, onChange, count }: {
         <Text>{tab.label}</Text>
       </ToggleGroupItem>)}
     </ToggleGroup>
-    <AppText testID="closures-count" className="text-muted-foreground">{count === 1 ? '1 session' : `${count} sessions`}</AppText>
+    {count !== null ? <AppText testID="closures-count" className="text-muted-foreground">{count === 1 ? '1 session' : `${count} sessions`}</AppText> : null}
   </View>;
 }

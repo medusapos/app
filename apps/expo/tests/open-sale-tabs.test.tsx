@@ -223,6 +223,30 @@ it('a row switches to its sale and closes the list', async () => {
   expect(screen.getByTestId(`open-sale-tab-${first}`).getAttribute('aria-selected')).toBe('true');
 });
 
+it.each(['another', 'the current'])('pressing %s tab closes Open orders and shows that sale', async (which) => {
+  overflowTabs();
+  const [first] = await parkTwo();
+  add(); add();
+  const tabId = which === 'another' ? `open-sale-tab-${first}` : saleTabs().getByRole('tab', { selected: true }).getAttribute('data-testid')!;
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  expect(await screen.findByTestId('open-orders-list')).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByTestId(tabId)); });
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+  expect(screen.getByTestId(tabId).getAttribute('aria-selected')).toBe('true');
+  expect(cartLineCells('Shirt')[0]).toBe(which === 'another' ? '1' : '2');
+});
+
+it.each(['a sale', 'a blank cart'])('pressing + on %s closes Open orders and shows a blank cart', async (start) => {
+  overflowTabs();
+  await parkTwo();
+  if (start === 'a sale') add();
+  fireEvent.click(await screen.findByTestId('open-orders-count'));
+  expect(await screen.findByTestId('open-orders-list')).toBeTruthy();
+  await newSale();
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+  expect(screen.getByTestId('cart-empty')).toBeTruthy();
+});
+
 it('the list marks only the sale on screen, and the mark moves with a switch', async () => {
   overflowTabs();
   const ids = await parkTwo();

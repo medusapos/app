@@ -6,10 +6,15 @@ import { ReportSheet } from '../components/report-sheet';
 import type { ReportPanel } from '../lib/report-panels';
 
 const viewport = vi.hoisted(() => ({ width: 390 }));
-vi.mock('react-native', async (importOriginal) => ({
-  ...await importOriginal<typeof import('react-native')>(),
-  useWindowDimensions: () => ({ width: viewport.width, height: 844, scale: 1, fontScale: 1 }),
-}));
+vi.mock('react-native', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-native')>();
+  return {
+    ...actual,
+    View: (props: React.ComponentProps<typeof actual.View>) =>
+      <actual.View {...props} dataSet={{ class: props.className ?? '', ...props.dataSet }} />,
+    useWindowDimensions: () => ({ width: viewport.width, height: 844, scale: 1, fontScale: 1 }),
+  };
+});
 
 const base = {
   more: 0, status: '3 orders', filename: 'report.csv', range: { from: '2026-12-01', to: '2026-12-01' },
@@ -75,7 +80,8 @@ it('at 390 px leads with Tax and puts Net and Gross on the second line', () => {
     .toEqual(['VAT 20%', 'Tax', '€2.00', 'Net €10.00 · Gross €12.00']);
 });
 
-it('at 390 px leads with Total, joins time and payment unlabelled and keeps the order ticks', () => {
+it.each([390, 1024])('at %i px lists orders with cashiers and ticks and dims only the order left out', (width) => {
+  viewport.width = width;
   const orders: ReportPanel = {
     ...base, card: 'orders', title: 'Orders',
     columns: [
@@ -83,13 +89,19 @@ it('at 390 px leads with Total, joins time and payment unlabelled and keeps the 
       { label: 'Payment', align: 'left' }, { label: 'Total', align: 'right' },
     ],
     rows: [['#21', '14:10', 'Cash', '€6.00'], ['#20', '14:05', 'Card', '€12.00']],
+    rowCashiers: ['Ann', 'Unknown'],
     rowIds: ['order-a', 'order-b'], leftOut: new Set(['order-b']), leftOutCount: 1,
   };
   const onToggleRow = vi.fn(), onToggleAll = vi.fn();
   render(<><ReportSheet {...props} panel={orders} onToggleRow={onToggleRow} onToggleAll={onToggleAll} /><PortalHost /></>);
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('columnheader')).toBeNull();
   const [first, second] = screen.getAllByTestId('report-sheet-row');
+  expect(first.getAttribute('data-class')).not.toContain('opacity-50');
+  expect(second.getAttribute('data-class')).toContain('opacity-50');
+  expect(within(first).getByText('14:10 · Ann')).toBeTruthy();
   expect(within(second).getAllByText(/.+/).map((cell) => cell.textContent))
-    .toEqual(['#20', 'Total', '€12.00', '14:05 · Card']);
+    .toEqual(['#20', '14:05 · Unknown', '€12.00', 'Card']);
   expect(within(first).getByRole('checkbox', { name: 'Include #21', checked: true })).toBeTruthy();
   const tick = within(second).getByTestId('report-sheet-tick');
   expect(tick).toBe(within(second).getByRole('checkbox', { name: 'Include #20', checked: false }));

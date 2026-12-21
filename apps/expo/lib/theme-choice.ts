@@ -21,9 +21,10 @@ export function loadThemeChoice(storage: SessionStorage | null): ThemeChoice {
   } catch { return DEFAULT_THEME_CHOICE; }
 }
 
-export function saveThemeChoice(storage: SessionStorage | null, choice: ThemeChoice): void {
-  try { storage?.setItem(KEY, choice); }
-  catch { /* The choice still applies for this run. */ }
+export function saveThemeChoice(storage: SessionStorage | null, choice: ThemeChoice): boolean {
+  if (!storage) return false;
+  try { storage.setItem(KEY, choice); return true; }
+  catch { return false; }
 }
 
 // A choice notifies every mounted reader and the app's theme subscription.
@@ -34,13 +35,14 @@ export function subscribeThemeChoice(listener: (choice: ThemeChoice) => void): (
   return () => { listeners.delete(listener); };
 }
 
-export function chooseTheme(storage: SessionStorage | null, choice: ThemeChoice): void {
-  saveThemeChoice(storage, choice);
+export function chooseTheme(storage: SessionStorage | null, choice: ThemeChoice): boolean {
+  const saved = saveThemeChoice(storage, choice);
   listeners.forEach((listener) => listener(choice));
+  return saved;
 }
 
 /** The applied choice, live, even when storage could not save it. */
-export function useThemeChoice(storage: SessionStorage | null): { choice: ThemeChoice; save: (choice: ThemeChoice) => void } {
+export function useThemeChoice(storage: SessionStorage | null): { choice: ThemeChoice; save: (choice: ThemeChoice) => boolean } {
   const [choice, setChoice] = useState(() => loadThemeChoice(storage));
   useEffect(() => subscribeThemeChoice((next) => setChoice(next)), [storage]);
   const save = useCallback((next: ThemeChoice) => chooseTheme(storage, next), [storage]);

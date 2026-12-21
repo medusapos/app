@@ -36,7 +36,7 @@ export function filterGroupIcon(): ReactElement {
 const CreditCardIcon = createSvgIcon('CreditCardIcon', () => (
   <Path d="M3 8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm0 2h18M7 15h.01M11 15h2" />
 ));
-const UserStarIcon = createSvgIcon('UserStarIcon', () => <>
+export const UserStarIcon = createSvgIcon('UserStarIcon', () => <>
   <Circle cx={12} cy={7} r={4} />
   <Path d="M4 21v-2a4 4 0 0 1 4-4h3.5M18 20.01l-2.172 1.138a.392.392 0 0 1-.568-.41l.415-2.411-1.757-1.707a.389.389 0 0 1 .217-.665l2.428-.352 1.086-2.193a.392.392 0 0 1 .702 0l1.086 2.193 2.428.352a.389.389 0 0 1 .217.665l-1.757 1.707.415 2.41a.39.39 0 0 1-.568.411z" />
 </>);

@@ -19,11 +19,23 @@ const mount = (onChange = vi.fn(), value = filters) => {
 
 afterEach(cleanup);
 
+// react-native-web drops the Tailwind classes from the DOM.
+function classes(node: Element) {
+  type Fiber = { memoizedProps?: { className?: string }; return: Fiber | null };
+  const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'))!;
+  const found: string[] = [];
+  for (let fiber: Fiber | null = (node as unknown as Record<string, Fiber>)[key]; fiber; fiber = fiber.return) {
+    if (fiber.memoizedProps?.className) found.push(fiber.memoizedProps.className);
+  }
+  return found.join(' ').split(/\s+/);
+}
+
 it('shows the period and the chosen register\'s label', () => {
   mount();
   expect(screen.getByTestId('closures-filters')).toBeTruthy();
   expect(screen.getByTestId('closures-period').textContent).toMatch(/^Today · /);
   expect(screen.getByTestId('closures-cashier').textContent).toBe('All cashiers');
+  expect(screen.queryByTestId('closures-cashier-remove')).toBeNull();
 });
 
 it('a period preset calls onChange with that preset and range', async () => {
@@ -45,6 +57,31 @@ it('choosing a cashier sets cashierId and All cashiers clears it', () => {
   fireEvent.click(screen.getByTestId('closures-cashier'));
   fireEvent.click(screen.getByTestId('closures-cashier-option-all'));
   expect(onChange).toHaveBeenLastCalledWith({ ...filters, cashierId: null });
+});
+
+it('clears the highlighted cashier without opening the menu', () => {
+  const onChange = mount(vi.fn(), { ...filters, cashierId: 'user-2' });
+  expect(classes(screen.getByTestId('closures-cashier'))).toContain('bg-primary/10');
+  const remove = screen.getByTestId('closures-cashier-remove');
+  expect(remove.getAttribute('aria-label')).toBe('Remove');
+  fireEvent.click(remove);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...filters, cashierId: null });
+  expect(screen.queryByTestId('closures-cashier-menu')).toBeNull();
+});
+
+it('marks the current cashier in a bounded menu and only closes when picked again', () => {
+  const onChange = mount(vi.fn(), { ...filters, cashierId: 'user-2' });
+  fireEvent.click(screen.getByTestId('closures-cashier'));
+  const menu = within(screen.getByTestId('closures-cashier-menu'));
+  const options = menu.getAllByTestId(/^closures-cashier-option-/);
+  expect(options.map(option => option.textContent)).toEqual(['All cashiers', 'Ana', 'Ben']);
+  const chosen = menu.getByTestId('closures-cashier-option-user-2');
+  expect(classes(chosen)).toContain('max-h-96');
+  expect(chosen.getAttribute('role')).toBe('radio');
+  expect(chosen.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(chosen);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('closures-cashier-menu')).toBeNull();
 });
 
 it('choosing a register sets registerId', () => {

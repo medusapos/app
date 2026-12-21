@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
-import type { LogEntry } from '@tallyui/pos';
 import { Button, SearchInput, Text as TallyText } from '@tallyui/components';
 import { useAreaState } from '../lib/area-state';
 import { copyText } from '../lib/copy-text';
-import { debugInfo, filterLogs, logCounts, logStatus, logTime, type LogsPill } from '../lib/health-logs';
+import { debugInfo, filterLogs, logCounts, logKind, logStatus, logTime, type LogKind, type LogsPill } from '../lib/health-logs';
 import { formatLogLine, recentLogs, subscribeRecentLogs, type KeptLogEntry } from '../lib/logging';
 import { markLogsSeen } from '../lib/logs-seen';
 import type { PluginSummary } from '../lib/plugin-summary';
@@ -15,14 +14,18 @@ import { AppText as Text } from './app-text';
 // Health and Settings switch to their split layout at this width.
 const LOGS_TABLE_MIN_WIDTH = 768;
 const STATUS_WIDTH = 'w-48 max-w-[25%]';
+const LEVEL_DOT = {
+  error: 'bg-destructive', warn: 'bg-warning', action: 'bg-primary', sync: 'bg-info',
+  info: 'bg-muted-foreground', debug: 'bg-muted-foreground',
+};
 
 function LogLevel({ level, active, onPress, table }: {
-  level: LogEntry['level']; active: boolean; onPress: () => void; table: boolean;
+  level: LogKind; active: boolean; onPress: () => void; table: boolean;
 }) {
   return <Pressable role="button" aria-pressed={active} accessibilityState={{ selected: active }} hitSlop={16}
     accessibilityLabel={active ? 'Show every level' : `Show only ${level}`} onPress={onPress}
     className={`flex-row items-center gap-1 ${table ? 'w-20' : ''}`}>
-    <View className={`h-2 w-2 rounded-full ${level === 'error' ? 'bg-destructive' : level === 'warn' ? 'bg-warning' : 'bg-muted-foreground'}`} />
+    <View className={`h-2 w-2 rounded-full ${LEVEL_DOT[level]}`} />
     <Text testID="settings-health-log-level" className="text-sm text-foreground">{level}</Text>
   </Pressable>;
 }
@@ -45,7 +48,7 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const owner = { baseUrl, email };
   const [pill, setPill] = useAreaState<LogsPill>(owner, 'healthLogs.pill', 'all');
-  const [level, setLevel] = useAreaState<LogEntry['level'] | null>(owner, 'healthLogs.level', null);
+  const [level, setLevel] = useAreaState<LogKind | null>(owner, 'healthLogs.level', null);
   const [query, setQuery] = useAreaState(owner, 'healthLogs.query', '');
   useEffect(() => {
     const refresh = () => {
@@ -79,8 +82,9 @@ export function HealthLogs({ baseUrl, email, waiting, plugin, fill }: {
     : !filtered.length ? <Text testID="settings-health-logs-no-match" className="text-sm text-muted-foreground">No log entries match.</Text>
     : null;
   const rows = filtered.map((entry, index) => {
-    const active = entry.level === level;
-    const levelButton = <LogLevel level={entry.level} active={active} table={showTable} onPress={() => setLevel(active ? null : entry.level)} />;
+    const kind = logKind(entry);
+    const active = kind === level;
+    const levelButton = <LogLevel level={kind} active={active} table={showTable} onPress={() => setLevel(active ? null : kind)} />;
     const ok = entry.syncRecord?.outcome === 'ok';
     const chip = !ok && entry.syncRecord?.code && (entry.level === 'error' || entry.level === 'warn');
     const tone = ok ? 'text-success' : 'text-foreground';
