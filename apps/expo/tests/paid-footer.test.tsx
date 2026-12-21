@@ -11,7 +11,7 @@ import { printSalePage } from '../lib/receipt-templates';
 vi.mock('@tallyui/components', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tallyui/components')>();
   return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
-    <actual.Button {...props} dataSet={{ class: props.className ?? '' }} /> };
+    <actual.Button {...props} dataSet={{ class: props.className ?? '', size: props.size ?? '' }} /> };
 });
 
 // The print dialog, observed; the rest of the module (templates, page) stays real.
@@ -188,6 +188,31 @@ describe('PaidFooter', () => {
     rerender(<PaidFooter {...props} />);
     expect(button.getAttribute('aria-disabled')).not.toBe('true');
     expect(screen.queryByTestId('paid-new-sale-loading')).toBeNull();
+  });
+
+  it('uses the large size for New sale but not Print receipt', () => {
+    mount();
+    expect(screen.getByTestId('paid-new-sale').getAttribute('data-size')).toBe('lg');
+    expect(screen.getByTestId('paid-print').getAttribute('data-size')).not.toBe('lg');
+  });
+
+  it('keeps New sale from shrinking beside the receipt actions by default', () => {
+    mount();
+    const classes = screen.getByTestId('paid-new-sale').getAttribute('data-class')?.split(/\s+/);
+    expect(classes).toContain('shrink-0');
+    expect(classes).not.toContain('w-full');
+  });
+
+  it('centres the footer actions with tighter spacing', () => {
+    mount();
+    const footer = screen.getByTestId('paid-footer');
+    type Fiber = { memoizedProps?: { testID?: string; className?: string }; return: Fiber | null };
+    const key = Object.keys(footer).find((name) => name.startsWith('__reactFiber$'))!;
+    let fiber: Fiber | null = (footer as unknown as Record<string, Fiber>)[key];
+    while (fiber && fiber.memoizedProps?.testID !== 'paid-footer') fiber = fiber.return;
+    const classes = fiber?.memoizedProps?.className?.split(/\s+/);
+    for (const name of ['items-center', 'gap-2', 'p-3']) expect(classes).toContain(name);
+    for (const name of ['items-start', 'gap-3', 'p-4']) expect(classes).not.toContain(name);
   });
 
   it('puts New sale first at full width when primaryFirst is set', () => {

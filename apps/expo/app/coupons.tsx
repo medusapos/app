@@ -16,12 +16,12 @@ import { StripHeightContext } from '../components/store-refused';
 import { useCouponColumns } from '../lib/coupon-columns';
 import { activeCouponFilters, filterCoupons, type CouponFilters } from '../lib/coupon-filters';
 import { medusaAdminPromotionUrl, medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
-import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
+import { COUPON_LIST_PLUGIN_CONTRACT, COUPON_PAGE_PLUGIN_CONTRACT, COUPON_STATUS_PLUGIN_CONTRACT, readPluginInfoSummary } from '../lib/plugin-contract';
 import { matchesWords } from '../lib/search-words';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
 import { defaultStorage, type Session } from '../lib/session';
-import { readCouponListing, type CouponListing } from '../lib/store-coupons';
+import { readCouponListing, readCouponPage, type CouponListing } from '../lib/store-coupons';
 
 export const LOADING_COUPONS_TEXT = 'Loading coupons…';
 export const PLUGIN_TOO_OLD_TEXT = "This store's MedusaPOS plugin can't list coupons. Update the plugin on the store.";
@@ -34,7 +34,7 @@ export const NO_FILTER_MATCH_TEXT = 'No coupons match these filters';
 // Medusa's way: promotions are made in Admin, so the till's list is read-only.
 export const ADMIN_NOTE_TEXT = 'Coupons are created and edited in Medusa Admin.';
 
-type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: CouponListing[]; truncated: boolean };
+type List = { state: 'loading' } | { state: 'too-old' } | { state: 'error' } | { state: 'ready'; coupons: CouponListing[]; count: number; truncated: boolean };
 
 // v2's read-only Coupons area lists all store codes on contract 17 and till-usable codes on older plugins.
 export default function CouponsScreen() {
@@ -59,6 +59,11 @@ function CouponsList({ session }: { session: Session }) {
   const [query, setQuery] = useAreaState(session, 'coupons.query', '');
   const [filters, setFilters] = useAreaState<CouponFilters>(session, 'coupons.filters', {});
   const request = useRef(0);
+  const paged = contract !== null && contract >= COUPON_PAGE_PLUGIN_CONTRACT;
+  const needle = query.trim();
+  const serverQuery = paged ? needle : '';
+  const [pageQuery, setPageQuery] = useState('');
+  const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   const openMenu = useFrameMenu();
@@ -77,24 +82,43 @@ function CouponsList({ session }: { session: Session }) {
   }, [contract, session, reads]);
 
   useEffect(() => {
+    if (serverQuery === pageQuery) return;
+    const timer = setTimeout(() => setPageQuery(serverQuery), 300);
+    return () => clearTimeout(timer);
+  }, [serverQuery, pageQuery]);
+
+  useEffect(() => {
     if (contract === null) return;
     if (contract < COUPON_LIST_PLUGIN_CONTRACT) { setList({ state: 'too-old' }); return; }
     const current = ++request.current;
     // A refresh keeps the loaded list on screen until the new one arrives.
     setRefreshing(list.state === 'ready');
+    setMore('idle');
     setList((prev) => prev.state === 'ready' ? prev : { state: 'loading' });
-    readCouponListing(session, contract).then((answer) => {
+    const result = paged ? readCouponPage(session, contract, { q: pageQuery, offset: 0 }) : readCouponListing(session, contract);
+    result.then((answer) => {
       if (current !== request.current) return;
       setRefreshing(false);
-      setList(answer ? { state: 'ready', ...answer } : { state: 'error' });
+      setList(answer ? { state: 'ready', count: answer.coupons.length, ...answer } : { state: 'error' });
     });
     return () => { ++request.current; };
-  }, [contract, session, reads]);
+  }, [contract, session, reads, paged, pageQuery]);
 
-  const readAgain = () => setReads((count) => count + 1);
-  const needle = query.trim();
+  const readAgain = (q = serverQuery) => { setPageQuery(q); setReads((count) => count + 1); };
   const loaded = list.state === 'ready' ? list.coupons : [];
-  const searched = needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
+  const hasMore = paged && list.state === 'ready' && loaded.length < list.count;
+  const loadMore = async () => {
+    if (!paged) return;
+    const current = ++request.current;
+    setMore('loading');
+    const page = await readCouponPage(session, contract, { q: needle, offset: loaded.length });
+    if (current !== request.current) return;
+    if (!page) { setMore('error'); return; }
+    const ids = new Set(loaded.map(coupon => coupon.id));
+    setList({ state: 'ready', ...page, coupons: loaded.concat(page.coupons.filter(coupon => !ids.has(coupon.id))) });
+    setMore('idle');
+  };
+  const searched = !paged && needle ? loaded.filter((coupon) => matchesWords(needle, [coupon.code, coupon.label])) : loaded;
   const shown = filterCoupons(searched, filters);
   const filtered = activeCouponFilters(filters) > 0;
   const centred = (children: ReactNode) => <View className={phone ? 'flex-1 items-center justify-center gap-2 px-6' : 'items-center gap-2 px-6'}>{children}</View>;
@@ -105,9 +129,9 @@ function CouponsList({ session }: { session: Session }) {
   else if (list.state === 'too-old') body = centred(<Text testID="coupons-too-old" className="text-center text-sm text-muted-foreground">{PLUGIN_TOO_OLD_TEXT}</Text>);
   else if (list.state === 'error') body = centred(<>
     <Text testID="coupons-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>
-    <Button variant="outline" testID="coupons-retry" onPress={readAgain}><ButtonText>Retry</ButtonText></Button>
+    <Button variant="outline" testID="coupons-retry" onPress={() => readAgain()}><ButtonText>Retry</ButtonText></Button>
   </>);
-  else if (loaded.length === 0) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
+  else if (loaded.length === 0 && !serverQuery) body = centred(<EmptyState testID="coupons-empty" title={allCodes ? NO_STORE_COUPONS_TEXT : NO_COUPONS_TEXT} description={NO_COUPONS_DESCRIPTION} />);
   else if (shown.length === 0) body = centred(<>
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text testID="coupons-no-match" className="text-sm text-foreground">{filtered ? NO_FILTER_MATCH_TEXT : NO_MATCH_TEXT(query.trim())}</Text>
@@ -118,7 +142,15 @@ function CouponsList({ session }: { session: Session }) {
   </>);
   const table = <ScrollView testID="coupons-list" className="flex-1"><CouponsTable coupons={shown} emptyState={body} columns={allCodes ? columns.settings : { ...columns.settings, usage: false }}
     onFilterType={type => setFilters(current => ({ ...current, type }))}
-    onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} /></ScrollView>;
+    onOpen={(coupon) => openMedusaAdmin(medusaAdminPromotionUrl(session.baseUrl, coupon.id!))} />
+    {hasMore && <View className="items-center gap-2 py-2">
+      <Button variant="outline" testID="coupons-load-more" onPress={loadMore}
+        disabled={more === 'loading' || refreshing || pageQuery !== needle}>
+        <ButtonText>{more === 'loading' ? 'Loading…' : 'Load more'}</ButtonText>
+      </Button>
+      {more === 'error' && <Text testID="coupons-load-more-error" accessibilityRole="alert" className="text-sm text-muted-foreground">{COUPONS_ERROR_TEXT}</Text>}
+    </View>}
+  </ScrollView>;
 
   return <View className="flex-1 bg-background" role="main" aria-label="Coupons">
     <View className="flex-row items-center gap-2 px-4 pb-2" style={{ paddingTop: 16 + topInset }}>
@@ -131,7 +163,7 @@ function CouponsList({ session }: { session: Session }) {
       {!openMenu && <AreaAccountButton />}
     </View>
     {list.state === 'ready' && loaded.length > 0 && <View className="px-4 pb-2"><CouponFilterBar value={filters} onChange={setFilters} showStatus={allCodes} /></View>}
-    {phone ? body ?? table : <Card testID="coupons-table-card" className="mx-4 flex-1 overflow-hidden">{table}</Card>}
+    {phone ? (hasMore ? table : body ?? table) : <Card testID="coupons-table-card" className="mx-4 flex-1 overflow-hidden">{table}</Card>}
     {list.state === 'ready' && <View testID="coupons-footer" className="flex-row items-center gap-2 border-t border-border px-4 py-2">
       <View className="flex-1 flex-row items-center gap-2">
         <Text testID="coupons-admin-note" className="text-sm text-muted-foreground">{ADMIN_NOTE_TEXT}</Text>
@@ -142,10 +174,10 @@ function CouponsList({ session }: { session: Session }) {
         </Pressable>
       </View>
       <Text testID="coupons-count" className="text-sm text-muted-foreground">
-        {`Showing ${shown.length} of ${loaded.length}${list.truncated ? '+' : ''}`}</Text>
+        {`Showing ${shown.length} of ${list.count}${list.truncated ? '+' : ''}`}</Text>
       <CatalogueSyncButton testID="coupons-refresh" accessibilityLabel="Refresh coupons" syncing={refreshing}
-        menuTestIDs={{ sync: 'coupons-sync-now', clear: 'coupons-clear-refresh' }} onSync={readAgain}
-        onClearAndRefresh={() => { setQuery(''); setFilters({}); readAgain(); }} />
+        menuTestIDs={{ sync: 'coupons-sync-now', clear: 'coupons-clear-refresh' }} onSync={() => readAgain()}
+        onClearAndRefresh={() => { setQuery(''); setFilters({}); readAgain(''); }} />
     </View>}
   </View>;
 }

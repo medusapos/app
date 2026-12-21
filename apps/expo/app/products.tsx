@@ -77,7 +77,16 @@ const sheetEdit: ProductEditController = {
   open: () => {}, commit: () => {}, dismiss: () => {},
 };
 const StockEditing = createContext(false);
+const ProductCategories = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
 const ProductTags = createContext<{ names: ReadonlyMap<string, string>; select: (id: string) => void }>({ names: new Map(), select: () => {} });
+
+function CategoriesCell({ row }: { row: ProductAreaItem }) {
+  const { names, select } = useContext(ProductCategories);
+  const ids = row.categoryIds.filter((id) => names.has(id));
+  return ids.length ? <Text numberOfLines={1}>
+    {ids.map((id, index) => <Fragment key={id}>{index ? ', ' : ''}<Text role="button"
+      testID={`product-category-${row.id}-${id}`} onPress={() => select(id)}>{names.get(id)}</Text></Fragment>)}</Text> : null;
+}
 
 function TagsCell({ row }: { row: ProductAreaItem }) {
   const { names, select } = useContext(ProductTags);
@@ -160,7 +169,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
       <Text className={row.stockStatus === 'unknown' ? 'text-muted-foreground' : undefined}>{STOCK_STATUS_LABELS[row.stockStatus]}</Text>
     </View> },
   { id: 'category', header: 'Category', flex: 1.5, sortValue: (row) => row.categories,
-    render: (row) => <Text numberOfLines={1}>{row.categories}</Text> },
+    render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
     render: (row) => <Text className="tabular-nums">{row.price}</Text> },
@@ -263,6 +272,7 @@ export default function ProductsAreaScreen() {
   const rows = useMemo(() => ready ? productAreaRows(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const products = useMemo(() => ready ? productAreaProducts(ready.products, ready.traits, ready.currency, types) : [], [ready, types]);
   const categories = useMemo(() => ready ? listCategories(ready.products, ready.traits) : [], [ready]);
+  const categoryNames = useMemo(() => new Map(categories.map(({ id, name }) => [id, name])), [categories]);
   // Row 78: the Regular price edit, for a user the store allows (GET /tally/v1/permissions). editProducts is opt-in
   // in TallyUI, so the cashier carries it only on the store's yes; any other answer is an empty permission list.
   const editProducts = useEditProducts(session);
@@ -391,6 +401,10 @@ export default function ProductsAreaScreen() {
   // Without a header the sign-in / refused strip lies over the top of the screen (as on the Sale screen).
   const topInset = useContext(StripHeightContext);
   if (!session) return <Redirect href="/login" />;
+  const selectCategory = (id: string | null) => {
+    setCategoryId(id);
+    saveProductsAreaCategory(defaultStorage(), session.baseUrl, id);
+  };
   const selectTag = (id: string | null) => {
     setTagId(id);
     saveProductsAreaTag(defaultStorage(), session.baseUrl, id);
@@ -400,8 +414,7 @@ export default function ProductsAreaScreen() {
     setStockStatus(null);
     setCollection(null);
     selectTag(null);
-    setCategoryId(null);
-    saveProductsAreaCategory(defaultStorage(), session.baseUrl, null);
+    selectCategory(null);
   };
   // One cache per store and pricing context: the area reads only while the Sale holds no catalogue for this store.
   const saleHolds = loaded?.owner === 'sale';
@@ -437,6 +450,7 @@ export default function ProductsAreaScreen() {
         chosen: filter.title, remove: `Remove ${filter.title}`, search: PRODUCTS_OPTION_SEARCH(filter.title), none: PRODUCTS_OPTION_NONE, titled: true }} />)}
   </View> } : {};
   return <ToggleVariations.Provider value={toggleVariations}><OpensInPlace.Provider value={inPlace}><ProductLines.Provider value={columns.settings}>
+  <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
   <ProductEditing.Provider value={edit}>
   <StockEditing.Provider value={stockEdit}>
@@ -465,10 +479,7 @@ export default function ProductsAreaScreen() {
             onChange: (value) => setStockStatus((value as StockLevel['status'] | undefined) ?? null) }]}
           terms={categories.length ? { category: {
             options: categories.map((category) => ({ value: category.id, label: category.name })), value: activeId ?? undefined,
-            onChange: (id) => {
-              setCategoryId(id ?? null);
-              saveProductsAreaCategory(defaultStorage(), session.baseUrl, id ?? null);
-            },
+            onChange: (id) => selectCategory(id ?? null),
           } } : undefined} />
       </View>
       {tags.length || collections.length ? <View className="shrink-0 flex-row gap-2">
@@ -530,5 +541,5 @@ export default function ProductsAreaScreen() {
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">
       {scanToast.toast ? <ScanToast toast={scanToast.toast} /> : null}
     </View>
-  </View></StockEditing.Provider></ProductEditing.Provider></ProductTags.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
+  </View></StockEditing.Provider></ProductEditing.Provider></ProductTags.Provider></ProductCategories.Provider></ProductLines.Provider></OpensInPlace.Provider></ToggleVariations.Provider>;
 }

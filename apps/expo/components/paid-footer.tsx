@@ -83,12 +83,13 @@ export function PaidFooter({ emailReceipt, notice, print, autoPrint, autoPrintPe
     } else current.notify();
     return () => { if (current.notify === notify) current.notify = undefined; onPrintDoneRef.current?.(false); };
   }, [autoPrint]);
-  const doneButton = <Button testID="paid-new-sale" onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : undefined}>
+  const doneButton = <Button testID="paid-new-sale" size="lg" onPress={newSale} disabled={autoPrintPending} className={primaryFirst ? 'w-full' : 'shrink-0'}>
     {autoPrintPending ? <Loader size="sm" testID="paid-new-sale-loading" /> : null}
     <Text>{doneLabel}</Text>
   </Button>;
+  // Match v2's receipt-stage.tsx footer alignment and spacing.
   return <View testID="paid-footer" dataSet={{ print: 'hide' }}
-    className="flex-row flex-wrap items-start gap-3 border-t border-border bg-card p-4">
+    className="flex-row flex-wrap items-center gap-2 border-t border-border bg-card p-3">
     {primaryFirst ? doneButton : null}
     {emailReceipt}
     {downloadPdf ? <Button variant="outline" testID="paid-download-pdf" disabled={pdf === 'making'} onPress={() => makePdf(downloadPdf)}>
