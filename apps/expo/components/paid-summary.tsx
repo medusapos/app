@@ -83,9 +83,11 @@ export function PaidSummary({ order, posOrder, storeName, taxLabel, awaiting, ho
     {receipt.paidBack?.map((cut, index) => <Text key={index} testID={`paid-summary-pay-back-${index}`} className="text-foreground">
       {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${formatMoney({ amount: cut.amountMinor, currency: order.currency })}`}
     </Text>)}
-    {paidMinor >= totals.totalMinor && <Text testID="paid-in-full" className="text-success">
-      {time ? t('pos_checkout.paid_in_full_at', { time }) : t('pos_checkout.paid_in_full')}
-    </Text>}
+    {paidMinor >= totals.totalMinor && <View className="border-t border-border pt-2">
+      <Text testID="paid-in-full" className="font-semibold text-success">
+        {time ? t('pos_checkout.paid_in_full_at', { time }) : t('pos_checkout.paid_in_full')}
+      </Text>
+    </View>}
     </ScrollView>
   </View>;
 }

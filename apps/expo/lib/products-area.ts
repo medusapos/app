@@ -207,6 +207,7 @@ export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'saleP
   // One "<group>: <value>, <value>" line per option group, as v2's "Size: XS, S, M".
   options: { name: string; values: string[] }[];
   optionFilters: ProductOptionFilter[];
+  optionMatches?: ReadonlySet<string>;
   variantOptions: Record<string, Record<string, string>>;
   variantStock: Record<string, StockLevel>;
   // Its variant rows' ids in catalogue order, with the variant's title (its id when it has none).
@@ -301,7 +302,7 @@ export function productAreaItems(shown: ProductAreaRow[], products: ProductAreaP
     const product = owners.get(row.id);
     if (!product) { top.push(row); continue; }
     if (!subRows.has(product.id)) { subRows.set(product.id, []); top.push(product); }
-    subRows.get(product.id)!.push(row);
+    if (!product.optionMatches || product.optionMatches.has(row.id)) subRows.get(product.id)!.push(row);
   }
   const items = top.map((entry): ProductAreaItem => 'variants' in entry
     ? { ...entry, ...(stockStatus ? stockSummary(subRows.get(entry.id)!.map(({ id }) => entry.variantStock[id])) : {}),
