@@ -1290,6 +1290,24 @@ export const rows: CaptureRow[] = [
     await expect(sheet.getByTestId('order-refunds-card-0-date')).toHaveText(/ago$/);
     await sheet.getByTestId('order-refunds').scrollIntoViewIfNeeded();
   } },
+  // 27a: v2's refund sheet: a full-height panel on the right. Nothing is refunded here.
+  { id: '10.3.18', title: 'Refund panel', state: "Refund on a synced till sale: the form in a full-height right-hand panel, one unit chosen, its buttons in view (v2 orders/refund.tsx)", reach: async (page, size) => {
+    await sell(page, size, 'E2E-2');
+    await expectSalesSynced(page);
+    await openArea(page, 'Orders');
+    await page.getByRole('button', { name: /^Open order / }).first().click();
+    const refund = page.getByTestId('order-detail-sheet').getByTestId('order-detail-refund');
+    await expect(refund).toBeVisible({ timeout: 15_000 });
+    await refund.click();
+    const panel = page.getByTestId('refund-modal');
+    await panel.getByTestId(/^refund-qty-/).first().getByText('+').click();
+    await expect(panel.getByTestId('refund-submit')).toBeInViewport({ ratio: 1 });
+    const box = (await panel.boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    expect(box.width).toBeLessThanOrEqual(640);
+    expect(Math.round(box.x + box.width)).toBe(width);
+    expect(Math.round(box.height)).toBe(height);
+  } },
   // 22t: v2's reprint of an unsynced sale says so on the slip, as its paid screen does (receipt/use-receipt-document.ts).
   { id: '10.3.12', title: 'Orders reprint, awaiting store', state: "A sale paid offline, reopened from Orders and reprinted: the slip says Awaiting store, not yet confirmed", only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07f')!.reach(page, size);
