@@ -198,7 +198,7 @@ describe('reportPanel', () => {
     expect(includedRows(result)).toBe(result.rows);
     expect(includedRows({ ...result, leftOut: new Set() })).toBe(result.rows);
     expect(result.more).toBe(1);
-    expect(result.status).toBe('2 orders · €12.00 · 1 more');
+    expect(result.status).toBe('2 orders · €12.00');
     expect(result.leftOutCount ?? 0).toBe(0);
     const csv = reportPanelCsv(result).split('\r\n');
     expect(csv[0]).toBe('"Order","Time","Payment","Total"');
@@ -217,7 +217,8 @@ describe('reportPanel', () => {
     const leftOut = new Set(['order-00000001', 'order-00000060', 'elsewhere']);
     const input = { figures: figures(), orders, ctx, today, leftOut };
     const partial = reportPanel('orders', input);
-    expect(partial.status).toBe('2 orders · €12.00 · 1 more');
+    expect(partial.status).toBe('2 orders · €12.00');
+    expect(partial.more).toBe(1);
     expect(partial.leftOutCount).toBe(2);
     expect(partial.rows).toEqual(result.rows);
     const partialCsv = reportPanelCsv(partial);

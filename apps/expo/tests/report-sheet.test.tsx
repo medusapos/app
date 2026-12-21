@@ -41,6 +41,8 @@ it('at 390 px shows the report as a page with a focused Sales button', () => {
   expect(page.getByRole('heading', { name: products.title })).toBe(page.getByTestId('report-sheet-title'));
   expect(page.getByTestId('report-sheet-covers').textContent).toBe('Today');
   expect(page.getByTestId('report-sheet-row').textContent).toContain('Tea');
+  expect(page.queryByTestId('report-sheet-more')).toBeNull();
+  expect(page.getByTestId('report-sheet-status').textContent).toBe(products.status);
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   const sales = page.getByRole('button', { name: 'Sales' });
   expect(screen.getByTestId('report-sheet-close')).toBe(sales);
