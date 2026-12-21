@@ -2486,6 +2486,33 @@ describe('the Regular price edit', () => {
     expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE_EDIT);
   });
 
+  it('on a phone, where nothing is edited, the note says so', async () => {
+    setWindowWidth(390, 844);
+    setUp();
+    await mountRead();
+    await screen.findByTestId('products-list');
+    expect(inputs()).toHaveLength(0);
+    expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
+  });
+
+  it('explains a denial on variant regular prices and counted stock only', async () => {
+    setUp({ editProducts: false, contract: 19 });
+    await mountRead();
+    press('product-variations-p4');
+    for (const id of ['product-regular-price-v1', 'product-stock-v1', 'product-regular-price-v4b']) {
+      const trigger = screen.getByTestId(id).parentElement!;
+      expect(trigger.tabIndex).toBe(0);
+      expect(trigger.getAttribute('role')).toBe('presentation');
+      fireEvent.focus(trigger);
+      expect(screen.getByRole('tooltip').textContent).toBe("You don't have permission to edit products. An administrator can grant it in Medusa Admin.");
+      fireEvent.blur(trigger);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    }
+    for (const id of ['product-regular-price-p4', 'product-stock-p4', 'product-stock-v4b']) {
+      expect(screen.getByTestId(id).closest('[tabindex="0"]')).toBeNull();
+    }
+  });
+
   it('U2: without editProducts, or on plugin contract 11 (which never asks), no input and the old note', async () => {
     const { permissionReads } = setUp({ editProducts: false });
     await mountRead();
@@ -2501,6 +2528,10 @@ describe('the Regular price edit', () => {
     expect(inputs()).toHaveLength(0);
     expect(screen.getByTestId('products-admin-note').textContent).toBe(PRODUCTS_ADMIN_NOTE);
     expect(old.permissionReads()).toEqual([]);
+    for (const id of ['product-regular-price-v1', 'product-stock-v1']) {
+      expect(screen.getByTestId(id).closest('[tabindex="0"]')).toBeNull();
+    }
+    expect(screen.queryByText(/permission to edit products/)).toBeNull();
   });
 
   it('U3: with editProducts but no productEdit on the snapshot, no input', async () => {

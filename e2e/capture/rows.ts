@@ -2260,6 +2260,13 @@ export const rows: CaptureRow[] = [
       await undo();
     }
   } },
+  // AUDIT 30: v2 explains a price the login may not edit. The store's own answer is replaced by a clear no.
+  { id: '12.41', title: 'Products, editing not allowed', state: 'A login that may not edit products rests on a Regular price: the figure is greyed and the tooltip says who can grant it', only: ['tablet'], keepPointer: true, reach: async (page) => {
+    await page.route('**/tally/v1/permissions', (route) => route.fulfill({ json: { permissions: { editProducts: false } } }));
+    await openArea(page, 'Products');
+    await page.getByRole('main', { name: 'Products' }).getByTestId(/^product-regular-price-/).first().hover();
+    await expect(page.getByRole('tooltip')).toContainText('permission to edit products');
+  }, after: (page) => page.unroute('**/tally/v1/permissions') },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
   { id: '12.29', title: 'Products, category name pressed', state: 'Products area after pressing Food, the second category of E2E product 1 (in Drinks and Food): the Category pill reads Food and only Food rows show', only: ['tablet'], reach: async (page) => {

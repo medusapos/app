@@ -3,6 +3,7 @@ import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Circle, Path, Rect, Svg } from 'react-native-svg';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import {
+  Tooltip, TooltipContent, TooltipTrigger,
   Button, Card, ChevronDownIcon, ChevronRightIcon, IconButton, ProductEditSheet, ProductFilterBar, ProductList, ProductTable, SearchIcon, SearchInput, Text, type ProductTableColumn,
 } from '@tallyui/components';
 import type { MedusaProductDocument } from '@tallyui/connector-medusa';
@@ -29,7 +30,7 @@ import { formatShortDay } from '../lib/format-date';
 import { STOCK_EDIT_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withStockEdit } from '../lib/stock-levels';
 import {
-  PRODUCTS_ADMIN_NOTE_EDIT_STOCK,
+  PRODUCTS_ADMIN_NOTE_EDIT_STOCK, PRODUCTS_EDIT_DENIED,
   filterPlaceRowsByOptions, PRODUCTS_NONE_WITH_OPTIONS, PRODUCTS_OPTION_NONE, PRODUCTS_OPTION_SEARCH,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, loadProductsAreaCategory, loadProductsAreaTag, productAreaItems, productAreaPlaceItems, productAreaProducts,
@@ -84,7 +85,7 @@ const OpensInPlace = createContext(false);
 // The Product sub-switches (SKU, Barcode, Attributes); the screen provides its settings, as ToggleVariations.
 const ProductLines = createContext<Record<'productSku' | 'productBarcode' | 'productAttributes', boolean>>(DEFAULT_PRODUCTS_AREA_COLUMNS);
 // The price edit controller (row 78), null while the user may not edit; the screen provides it, as ToggleVariations.
-const ProductEditing = createContext<ProductEditController | null>(null);
+const ProductEditing = createContext<{ edit: ProductEditController | null; denied: boolean }>({ edit: null, denied: false });
 // The sheet is read-only by design: price and stock edits stay in the table cells.
 const sheetEdit: ProductEditController = {
   targetOf: () => null, stateOf: () => ({ phase: 'idle', snapshot: null, notice: null }),
@@ -112,9 +113,17 @@ function TagsCell({ row }: { row: ProductAreaItem }) {
 }
 
 function StockCell({ row }: { row: ProductAreaItem }) {
-  const edit = useContext(ProductEditing), stockEdit = useContext(StockEditing);
-  const text = <Text className="tabular-nums" testID={`product-stock-${row.id}`}>{row.stock}</Text>;
-  return edit && stockEdit && row.kind === 'variant' && row.stock !== STOCK_STATUS_LABELS[row.stockStatus]
+  const { edit, denied } = useContext(ProductEditing), stockEdit = useContext(StockEditing);
+  const counted = row.kind === 'variant' && row.stock !== STOCK_STATUS_LABELS[row.stockStatus];
+  const text = <Text className={denied && counted ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
+    testID={`product-stock-${row.id}`}>{row.stock}</Text>;
+  if (denied && counted) return <Tooltip>
+    <TooltipTrigger asChild>
+      <Pressable role="none" tabIndex={0} className="items-end">{text}</Pressable>
+    </TooltipTrigger>
+    <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
+  </Tooltip>;
+  return edit && stockEdit && counted
     ? <EditableStockCount row={row} edit={edit} readOnly={text} /> : text;
 }
 
@@ -132,9 +141,16 @@ function StockStatusCell({ row }: { row: ProductAreaItem }) {
 
 // v2's Regular price: greyed beside a sale price, as v2's demo; an input on a variant row while the user may edit it.
 function RegularPriceCell({ row }: { row: ProductAreaItem }) {
-  const edit = useContext(ProductEditing);
-  const text = <Text className={`tabular-nums${row.onSale ? ' text-muted-foreground' : ''}`}
+  const { edit, denied } = useContext(ProductEditing);
+  const hint = denied && row.kind === 'variant';
+  const text = <Text className={`tabular-nums${row.onSale || hint ? ' text-muted-foreground' : ''}`}
     testID={`product-regular-price-${row.id}`}>{row.regularPrice}</Text>;
+  if (hint) return <Tooltip>
+    <TooltipTrigger asChild>
+      <Pressable role="none" tabIndex={0} className="items-end">{text}</Pressable>
+    </TooltipTrigger>
+    <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
+  </Tooltip>;
   return edit && row.kind === 'variant'
     ? <EditableRegularPrice row={row} edit={edit} readOnly={text} /> : text;
 }
@@ -315,7 +331,7 @@ export default function ProductsAreaScreen() {
   // in TallyUI, so the cashier carries it only on the store's yes; any other answer is an empty permission list.
   const editProducts = useEditProducts(session);
   const cashier = useMemo<Cashier>(() => ({ id: session?.email ?? '', name: session?.name ?? session?.email ?? '',
-    permissions: editProducts ? ['editProducts'] : [] }), [session?.email, session?.name, editProducts]);
+    permissions: editProducts === 'allowed' ? ['editProducts'] : [] }), [session?.email, session?.name, editProducts]);
   // A variant row's id is its variant id; its product is the catalogue document holding it.
   const owners = useMemo(() => new Map(ready ? catalogueEntries([...ready.products], ready.traits).map(({ product, variant }) =>
     [variant.id, ready.traits.getId ? ready.traits.getId(product) : (product as { id: string }).id] as const) : []), [ready]);
@@ -505,7 +521,7 @@ export default function ProductsAreaScreen() {
   <ProductCategories.Provider value={{ names: categoryNames, select: selectCategory }}>
   <ProductTags.Provider value={{ names: tagNames, select: selectTag }}>
   <ProductStockFilter.Provider value={(status) => setStockStatus(status)}>
-  <ProductEditing.Provider value={edit}>
+  <ProductEditing.Provider value={{ edit, denied: editProducts === 'denied' }}>
   <StockEditing.Provider value={stockEdit}>
   <View className="flex-1 bg-background" role="main" aria-label="Products">
     <Stack.Screen options={{ title: 'Products', headerShown: !!openMenu, headerLeft: () => <FrameMenuButton />, headerRight: () => <View className="pr-4"><AreaAccountButton /></View> }} />
@@ -546,7 +562,7 @@ export default function ProductsAreaScreen() {
       </Button>}
     </ScrollView> : null}
     <View className="px-4 pb-2">
-      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
+      <Text className="text-sm text-muted-foreground" testID="products-admin-note">{edit && !phone ? stockEdit ? PRODUCTS_ADMIN_NOTE_EDIT_STOCK : PRODUCTS_ADMIN_NOTE_EDIT : PRODUCTS_ADMIN_NOTE}</Text>
       {stockEdit && stockSetup ? <Text className="text-sm text-muted-foreground" testID="products-stock-setup">{stockSetup}</Text> : null}
     </View>
     {/* v2's Open in place: a Products back link, then the product's name; the search, chips and sort stay as they were. */}
