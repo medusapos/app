@@ -409,14 +409,14 @@ test('the Products area\'s Regular price and Sale price columns grey a sale vari
     await expect(page.getByTestId(`product-sale-price-${variantId}`)).toHaveText('€3.00');
     const saleRegular = page.getByTestId(`product-edit-basePrice-${variantId}`);
     await expect(saleRegular).toHaveValue('€4.25');
-    // E2E product 1 has no sale: its regular price stands and its sale cell is empty.
+    // E2E product 1 has no sale, so its sale cell shows a dash.
     const first = page.locator('[data-testid^="product-row-"]', { hasText: 'E2E product 1' }).filter({ hasText: 'E2E-1' }).first();
     const regular = first.locator('[data-testid^="product-edit-basePrice-"]');
     await expect(regular).toHaveValue('€2.00');
     await expect(saleRegular).not.toHaveCSS('text-decoration-line', /line-through/);
     const colour = (cell: typeof regular) => cell.evaluate((el) => getComputedStyle(el).color);
     expect(await colour(saleRegular)).not.toBe(await colour(regular));
-    await expect(first.locator('[data-testid^="product-sale-price-"]')).toHaveText('');
+    await expect(first.locator('[data-testid^="product-sale-price-"]')).toHaveText('–');
     await page.getByTestId('products-settings-button').click();
     await page.getByTestId('products-settings-restore').click();
     await page.getByTestId('products-settings-close').click();

@@ -35,16 +35,21 @@ export function SummaryPayments({ currency, payments, totalMinor, paidMinor, rem
   const money = (amount: number) => formatMoney({ amount, currency })!;
   return <View testID={testID} className="gap-3">
     <Text className="font-semibold text-foreground">Payments</Text>
-    {payments.map(payment => <SummaryPaymentRow key={payment.id} payment={payment} currency={currency} />)}
-    <OrderSummaryLine testID="summary-total" label="Total" bold amount={money(totalMinor)} />
+    {payments.length > 0 && <View>
+      {payments.map(payment => <View key={payment.id} className="border-b border-border py-2">
+        <SummaryPaymentRow payment={payment} currency={currency} semiboldName />
+      </View>)}
+    </View>}
+    <OrderSummaryLine testID="summary-total" label="Total" amount={money(totalMinor)} />
     <OrderSummaryLine testID="summary-paid" label="Paid" amount={money(paidMinor)} />
     {remainingMinor !== undefined && <OrderSummaryLine testID="summary-remaining" label="Remaining" bold amount={money(remainingMinor)} />}
     {changeMinor !== undefined && changeMinor > 0 && <OrderSummaryLine testID="summary-change" label="Change" amount={money(changeMinor)} />}
   </View>;
 }
 
-export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-payment', capturedLabel, children }: {
+export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-payment', capturedLabel, semiboldName, children }: {
   payment: SummaryPayment; currency: string; testIDPrefix?: string; capturedLabel?: string; children?: ReactNode;
+  semiboldName?: boolean;
 }): JSX.Element {
   const t = useT();
   const money = (amount: number) => formatMoney({ amount, currency })!;
@@ -58,6 +63,9 @@ export function SummaryPaymentRow({ payment, currency, testIDPrefix = 'summary-p
             className="text-sm text-muted-foreground line-through">{payment.label}</Text>
           <Text testID={`${testID}-amount`} style={{ textDecorationLine: 'line-through' }}
             className="text-sm line-through">{money(payment.amountMinor)}</Text>
+        </View> : semiboldName ? <View className="flex-1 flex-row items-center justify-between">
+          <Text className="font-semibold text-foreground">{payment.label}</Text>
+          <Text className="text-sm tabular-nums">{money(payment.amountMinor)}</Text>
         </View> : <OrderSummaryLine className="flex-1" label={payment.label} amount={money(payment.amountMinor)} />}
         {payment.status === 'voided' ? <Text testID={`${testID}-status`}
           className="text-sm text-muted-foreground">{t('pos_checkout.cancelled')}</Text>

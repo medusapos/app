@@ -17,7 +17,7 @@ it('fits measured receipts without enlarging them and waits at 100% for both wid
 
 it.each([
   [65, false, 70, 60], [100, false, 110, 90], [70, true, 80, 60],
-  [200, true, 200, 190], [50, true, 60, 50],
+  [200, true, 200, 190], [50, true, 60, 40], [10, true, 20, 10],
 ] as const)('steps from %i (picked: %s) to the next stop in either direction', (shown, picked, up, down) => {
   expect(stepReceiptZoom(shown, picked, 1)).toBe(up);
   expect(stepReceiptZoom(shown, picked, -1)).toBe(down);
@@ -73,11 +73,13 @@ it('steps down from fit and disables only the button at its limit', () => {
   render(preview);
   fireEvent.click(zoomOut());
   expect(percent()).toBe('90%');
-  for (let count = 0; count < 4; count++) fireEvent.click(zoomOut());
-  expect(percent()).toBe('50%');
+  for (const stop of ['80%', '70%', '60%', '50%', '40%', '30%', '20%', '10%']) {
+    fireEvent.click(zoomOut());
+    expect(percent()).toBe(stop);
+  }
   expect(zoomOut().getAttribute('aria-disabled')).toBe('true');
   expect(zoomIn().getAttribute('aria-disabled')).not.toBe('true');
-  for (let count = 0; count < 15; count++) fireEvent.click(zoomIn());
+  for (let count = 0; count < 19; count++) fireEvent.click(zoomIn());
   expect(percent()).toBe('200%');
   expect(zoomIn().getAttribute('aria-disabled')).toBe('true');
   expect(zoomOut().getAttribute('aria-disabled')).not.toBe('true');

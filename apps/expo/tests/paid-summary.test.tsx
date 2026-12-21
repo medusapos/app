@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { TextProps, ViewProps } from 'react-native';
 import { orderReference } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { buildReceiptData, createOrderBuilder, type Discount, displayLineTotalMinor, finalizeOrder } from '@tallyui/pos';
 import { PaidSummary } from '../components/paid-summary';
+import { SummaryPayments } from '../components/summary-payments';
+
+vi.mock('react-native', async (original) => {
+  const actual = await original<typeof import('react-native')>();
+  return { ...actual,
+    View: (props: ViewProps) => <actual.View {...props} dataSet={{ ...props.dataSet, class: props.className ?? '' }} />,
+    Text: (props: TextProps) => <actual.Text {...props} {...{ dataSet: { class: props.className } }} />,
+  };
+});
 
 afterEach(cleanup);
 
@@ -112,10 +122,35 @@ it('shows each cart line total and confirms payment in full', () => {
   expect(summary.getByTestId('paid-in-full').textContent).toBe('Paid in full');
 });
 
+it('does not say Paid in full while the payments fall short of the total', () => {
+  const { posOrder, props, rerender, summary } = renderSummary();
+  rerender(<PaidSummary {...props} posOrder={{ ...posOrder,
+    payments: posOrder.payments.map((payment) => ({ ...payment, amountMinor: payment.amountMinor - 1 })) }} />);
+  expect(summary.queryByTestId('paid-in-full')).toBeNull();
+});
+
+it('keeps Total and Paid plain and emphasizes Remaining', () => {
+  render(<SummaryPayments currency="EUR" payments={[]} totalMinor={1200} paidMinor={0} remainingMinor={1200} />);
+  for (const id of ['summary-total', 'summary-paid', 'summary-remaining']) {
+    const classes = Array.from(screen.getByTestId(id).children, text => text.getAttribute('data-class'));
+    const weight = id === 'summary-remaining' ? expect.stringContaining('font-bold') : expect.not.stringMatching(/font-(semi)?bold/);
+    expect(classes).toEqual([weight, weight]);
+  }
+});
+
 it('shows each local payment time and closes with the last one', () => {
   const times = [5, 42].map(minute => new Date(2026, 0, 15, 10, minute).toISOString());
   const { posOrder, summary } = renderSummary(undefined, undefined, false, times, false);
   const [first, last] = posOrder.payments;
+  for (const payment of posOrder.payments) {
+    const row = summary.getByTestId(`summary-payment-${payment.id}`);
+    expect(row.parentElement!.getAttribute('data-class')?.split(' ')).toContain('border-b');
+    expect(within(row).getByText('Cash').getAttribute('data-class')).toContain('font-semibold');
+    expect(within(row).getByText(formatMoney({ amount: payment.amountMinor, currency: 'EUR' })!).getAttribute('data-class')).toContain('tabular-nums');
+  }
+  const paid = summary.getByTestId('paid-in-full');
+  expect(paid.getAttribute('data-class')).toContain('font-semibold');
+  expect(paid.parentElement!.getAttribute('data-class')).toContain('border-t');
   expect(summary.getByTestId(`summary-payment-${first.id}-time`).textContent).toBe('10:05');
   expect(summary.getByTestId(`summary-payment-${last.id}-time`).textContent).toBe('10:42');
   expect(summary.getByTestId('paid-in-full').textContent).toBe('Paid in full · 10:42');

@@ -146,7 +146,7 @@ test('the receipt preview zooms on screen only, and print and Download PDF stay 
   await page.emulateMedia({ media: 'screen' });
   const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
   while (await zoomOut.isEnabled()) await zoomOut.click();
-  await expect(percent).toHaveText('50%');
+  await expect(percent).toHaveText('10%');
 });
 
 test('paid screen downloads the Standard receipt as a PDF', async ({ page }) => {

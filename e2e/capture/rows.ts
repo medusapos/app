@@ -869,6 +869,13 @@ export const rows: CaptureRow[] = [
     await zoomOut.click();
     await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('80%');
   } },
+  { id: '07z.1', title: 'Paid receipt at its smallest zoom', state: 'Paid screen after a cash sale, the preview zoomed out as far as it goes: 10%, Zoom out disabled (v2 stops at 10%)', only: ['tablet'], reach: async (page, size) => {
+    await rows.find(row => row.id === '07')!.reach(page, size);
+    const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+    for (let i = 0; i < 12 && await zoomOut.isEnabled(); i++) await zoomOut.click();
+    await expect(page.getByTestId('receipt-zoom-percent')).toHaveText('10%');
+    await expect(zoomOut).toBeDisabled();
+  } },
   { id: '07p', title: 'Orders in print, paid sale waiting', state: 'Orders printed (print media) while a cash sale waits on the paid screen (r2)', only: ['tablet'], reach: async (page, size) => {
     await rows.find(row => row.id === '07')!.reach(page, size);
     await openArea(page, 'Orders');
@@ -2213,6 +2220,24 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('products-settings-variations-list').click();
     await page.getByTestId('products-settings-x').click();
   } },
+  { id: '12.39', title: 'Products, expanded rows filtered by an option', state: "Products area in Expanded rows: value B pressed on E2E product 4: only that variation is listed under it, with the option's pill (v2 variable product row)",
+    only: ['tablet', 'phone'], reach: async (page, size) => {
+    await openArea(page, 'Products');
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-popover').click();
+    await page.getByTestId('products-settings-x').click();
+    if (size === 'phone') { // A phone row has no attribute links: the opened product's chip filters it.
+      await page.getByRole('button', { name: '2 variations, E2E product 4', exact: true }).click();
+      await page.getByTestId(/^product-option-filters-/).getByRole('button').first().click();
+      await page.getByTestId(/-value-/).filter({ hasText: /^B$/ }).first().click();
+    } else await page.getByTestId(/^product-option-.*-B$/).first().click();
+    await expect(page.getByRole('button', { name: '1 of 2 variations, E2E product 4', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId(/^product-option-filters-/)).toBeVisible();
+  }, after: async (page) => {
+    await page.getByTestId('products-settings-button').click();
+    await page.getByTestId('products-settings-variations-list').click();
+    await page.getByTestId('products-settings-x').click();
+  } },
   // 27d: v2 opens a variation's own sheet from its row's chevron (products/table/rows.tsx).
   { id: '12.35', title: 'Variation sheet', state: "E2E product 4 opened in place, then the chevron of its variation B: the read-only sheet named for the variation, with its own SKU and price",
     reach: async (page) => {
@@ -2290,6 +2315,14 @@ export const rows: CaptureRow[] = [
     } finally {
       await undo();
     }
+  } },
+  // AUDIT 30: v2 counts the variants with exactly the scanned code, not the rows that contain it.
+  { id: '12.40', title: 'Products, code scanned', state: 'Products area after a wedge scan of E2E-4: the table lists that product with E2E-4B too, and the toast says 1 product matches', only: ['tablet', 'phone'], reach: async (page) => {
+    await openArea(page, 'Products');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await wedgeScan(page, 'E2E-4', { enter: true });
+    await expect(page.getByTestId('scan-toast').filter({ visible: true })).toContainText('1 product matches');
+    await expect(page.getByRole('main', { name: 'Products' }).getByTestId('products-search')).toHaveValue('E2E-4');
   } },
   // 22d: v2's Category cell filters by the pressed name. E2E product 1 is put in Drinks and Food for the row, and Food (its
   // second name) is pressed; the after hook puts it back in Drinks alone and forgets the stored category.
