@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Path } from 'react-native-svg';
 import {
-  createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+  ChevronLeftIcon, createSvgIcon, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
   Button, Checkbox, Dialog, DialogClose, DialogContent, DialogTitle, IconButton, Table, TableBody, TableCell, TableHead, TableHeader,
   TableRow, Text, XIcon,
 } from '@tallyui/components';
@@ -12,7 +12,7 @@ const PHONE_BREAKPOINT = 600;
 
 const FolderIcon = createSvgIcon('FolderIcon', () => <Path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />);
 
-// A Sales card's report in a right-hand sheet, as v2's Reports opens each card (reports/index.mdx).
+// A Sales card's report opens as a page on a phone and a right-hand sheet on wider windows.
 export function ReportSheet({ panel, covers, onClose, onExport, exportError, onPrint, printing, printError, printIcon, onToggleRow, onToggleAll,
   categories, categoryId, onCategoryChange }: {
   panel: ReportPanel | null; covers: string; onClose: () => void; onExport?: () => void; onPrint?: () => void;
@@ -22,6 +22,11 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
   categories?: { id: string; name: string }[]; categoryId?: string | null; onCategoryChange?: (id: string | null) => void;
 }) {
   const phone = useWindowDimensions().width < PHONE_BREAKPOINT;
+  const pageOpen = phone && panel !== null;
+  const back = useRef<View>(null);
+  useEffect(() => {
+    if (pageOpen && Platform.OS === 'web') (back.current as unknown as HTMLElement)?.focus({ preventScroll: true });
+  }, [pageOpen]);
   const labels = panel?.columns.map(({ label }) => label) ?? [];
   const main = ['Total', 'Amount', 'Tax'].map((label) => labels.indexOf(label)).find((i) => i >= 0) ?? labels.length - 1;
   const tickIds = onToggleRow && onToggleAll ? panel?.rowIds : undefined;
@@ -29,11 +34,17 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
   const categoryName = categories?.find(({ id }) => id === categoryId)?.name ?? 'All categories';
   const cellClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'items-end' : undefined;
   const textClass = (index: number) => panel?.columns[index]?.align === 'right' ? 'text-right tabular-nums' : undefined;
-  return <Dialog open={panel !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-    {panel ? <DialogContent side="right" testID="report-sheet" className={phone ? 'flex-col p-0 max-w-full' : 'flex-col p-0'}>
+  const content = panel
+    ? <>
       <View className="flex-row items-start justify-between gap-3 p-4">
         <View className="flex-1 gap-1">
-          <DialogTitle testID="report-sheet-title" className="text-lg font-semibold">{panel.title}</DialogTitle>
+          {phone ? <View className="flex-row items-center gap-3">
+            <Pressable ref={back} testID="report-sheet-close" role="button" onPress={onClose}
+              className="min-h-11 flex-row items-center gap-1">
+              <ChevronLeftIcon size={20} /><Text>Sales</Text>
+            </Pressable>
+            <Text role="heading" testID="report-sheet-title" className="shrink text-lg font-semibold">{panel.title}</Text>
+          </View> : <DialogTitle testID="report-sheet-title" className="text-lg font-semibold">{panel.title}</DialogTitle>}
           <Text testID="report-sheet-covers" className="text-sm text-muted-foreground">{covers}</Text>
           {categories && onCategoryChange ? <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -49,9 +60,9 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
             </DropdownMenuContent>
           </DropdownMenu> : null}
         </View>
-        <DialogClose asChild>
+        {!phone && <DialogClose asChild>
           <IconButton variant="ghost" size="sm" accessibilityLabel="Close"><XIcon size={16} /></IconButton>
-        </DialogClose>
+        </DialogClose>}
       </View>
       <ScrollView className="flex-1" contentContainerClassName="px-4">
         {tickIds && panel.rows.length > 0 && <View testID="report-sheet-tick-all-row" className="flex-row items-center gap-3 border-b border-border px-4 py-3">
@@ -106,7 +117,7 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
         {printError ? <Text accessibilityRole="alert" testID="report-sheet-print-error">{printError}</Text> : null}
         {exportError ? <Text accessibilityRole="alert" testID="report-sheet-export-error">{exportError}</Text> : null}
         <View className="flex-row flex-wrap gap-2">
-          <Button variant="outline" testID="report-sheet-close" onPress={onClose}><Text>Close</Text></Button>
+          {!phone && <Button variant="outline" testID="report-sheet-close" onPress={onClose}><Text>Close</Text></Button>}
           {onExport ? <Button variant="outline" testID="report-sheet-export" onPress={onExport}>
             <Text>Export CSV</Text>
           </Button> : null}
@@ -115,6 +126,10 @@ export function ReportSheet({ panel, covers, onClose, onExport, exportError, onP
           </Button> : null}
         </View>
       </View>
-    </DialogContent> : null}
+    </>
+    : null;
+  if (phone) return panel ? <View testID="report-sheet" className="flex-1 bg-card">{content}</View> : null;
+  return <Dialog open={panel !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+    {panel ? <DialogContent side="right" testID="report-sheet" className="flex-col p-0">{content}</DialogContent> : null}
   </Dialog>;
 }
