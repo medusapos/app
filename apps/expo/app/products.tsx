@@ -52,11 +52,12 @@ import { useEscapeBack } from '../lib/use-escape-back';
 import { useWedgeScan, useWedgeScanField } from '../lib/use-wedge-scan';
 
 // The row's product thumbnail, or a plain tile of the same size when the product has none.
-function ProductThumb({ row, size }: { row: Pick<ProductAreaRow, 'id' | 'name' | 'imageUrl'>; size: number }) {
+function ProductThumb({ row, phone }: { row: Pick<ProductAreaRow, 'id' | 'name' | 'imageUrl'>; phone?: boolean }) {
+  const style = phone ? { width: 40, height: 40 } : { width: '100%' as const, height: 80 };
   return row.imageUrl
-    ? <Image.Root source={{ uri: row.imageUrl }} alt={row.name} contentFit="cover" className="rounded border border-border"
-      style={{ width: size, height: size }} testID={`product-image-${row.id}`} />
-    : <View className="rounded border border-border bg-muted" style={{ width: size, height: size }}
+    ? <Image.Root source={{ uri: row.imageUrl }} alt={row.name} contentFit={phone ? 'cover' : 'contain'}
+      className={phone ? 'rounded border border-border' : 'rounded'} style={style} testID={`product-image-${row.id}`} />
+    : <View className="rounded border border-border bg-muted" style={style}
       testID={`product-image-placeholder-${row.id}`} />;
 }
 
@@ -155,7 +156,7 @@ function VariationsToggle({ item }: { item: ProductItem }) {
 function VariableProductImage({ row }: { row: ProductItem }) {
   const toggle = useContext(ToggleVariations);
   const inPlace = useContext(OpensInPlace);
-  const thumb = <ProductThumb row={row} size={40} />;
+  const thumb = <ProductThumb row={row} />;
   if (inPlace) return thumb;
   return <Pressable role="button" testID={`product-image-toggle-${row.id}`} aria-expanded={row.open}
     accessibilityLabel={`${row.open ? 'Hide' : 'Show'} variations, ${row.name}`} onPress={() => toggle(row.id)}>
@@ -165,8 +166,9 @@ function VariableProductImage({ row }: { row: ProductItem }) {
 
 const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // v2's image column: no head label, not sortable.
-  { id: 'image', header: 'Image', hideHeader: true, width: 64, render: (row) =>
-    row.kind === 'product' ? <VariableProductImage row={row} /> : <ProductThumb row={row} size={40} /> },
+  { id: 'image', header: 'Image', hideHeader: true, width: 96, render: (row) =>
+    row.kind === 'product' ? <VariableProductImage row={row} />
+      : row.sub ? <View className="pl-3"><ProductThumb row={row} /></View> : <ProductThumb row={row} /> },
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
@@ -227,7 +229,7 @@ function PhonePriceStock({ row }: { row: Pick<ProductAreaRow, 'id' | 'price' | '
 // a variation sub-row is indented under its product row and shows the variant's title.
 function PhoneRow({ row, image, onOpen }: { row: VariantItem; image: boolean; onOpen: () => void }) {
   return <View className={`flex-row gap-3 px-4 py-3${row.sub ? ' pl-8' : ''}`} testID={`product-list-row-${row.id}`}>
-    {image ? <ProductThumb row={row} size={40} /> : null}
+    {image ? <ProductThumb row={row} phone /> : null}
     <View className="min-w-0 flex-1">
       <Text numberOfLines={1}>{row.label}</Text>
       {row.sku ? <Text className="text-sm text-muted-foreground">{row.sku}</Text> : null}
@@ -241,7 +243,7 @@ function PhoneRow({ row, image, onOpen }: { row: VariantItem; image: boolean; on
 // v2's phone product row: the name with the variations toggle under it, the price range over the stock line.
 function PhoneProductRow({ item, image, onOpen }: { item: ProductItem; image: boolean; onOpen: () => void }) {
   return <View className="flex-row gap-3 px-4 py-3" testID={`product-list-row-${item.id}`}>
-    {image ? <ProductThumb row={item} size={40} /> : null}
+    {image ? <ProductThumb row={item} phone /> : null}
     <View className="min-w-0 flex-1">
       <Text numberOfLines={1}>{item.name}</Text>
       <VariationsToggle item={item} />
